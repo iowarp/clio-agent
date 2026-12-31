@@ -163,6 +163,7 @@ def beam_profile_fwhm(positions: list[float], intensities: list[float]) -> dict:
   the plugin's own records. A tool that writes files says `read_only=False`. The card shows each.
 - It returns plain data. A wrong input raises an exception that says what is wrong.
 - `async def` with `host: PluginHost` when it uses CLIO ([The plugin file](#the-plugin-file)).
+- `subject="path"` names the parameter whose value follows the title in the conversation.
 - `timeout=` is the most seconds of a call. `replaces=workspace.tools.fs_read_file` has it run in
   that tool's place; `await host.tools.original(arguments)` calls the one it replaced.
 - Name it for the field (`beam_profile`, not `plot`): two tools of one name do not fit one agent.
@@ -416,6 +417,10 @@ open `await host.file.path()` with a library that reads parts (h5py), and return
 
 A file that names another (HDF5 links, a list of frames): `await host.file.linked("../raw/dark.h5")`
 is the path of the other one. CLIO asks the person first when it is outside the workspace.
+
+A function named `export` gives what an exported conversation has of the plugin without scripts:
+`{"text": markdown, "data": anything}`, either or both, or `None`. The page itself is kept with what
+it read before `view.ready()`; there and in the export `view.offers('tools/call')` is `false`.
 
 ### CLIO's own parts
 

@@ -39,7 +39,8 @@ from clio_agent.plugins.source import PluginSource, SourceForm
 #: The parameters of what ``clio`` offers, in order; ``*`` starts those given by name only.
 SIGNATURES: Final[Mapping[str, str]] = {
     # decorators
-    "tool": "* name description title read_only bookkeeping defer callers permission timeout replaces",
+    "tool": "* name description title read_only bookkeeping defer callers permission timeout replaces "
+    "subject",
     "hook": "event * id before after tools fail_closed title may timeout purposes shows",
     "command": "name * title arguments",
     "view_data": "name",

@@ -738,30 +738,12 @@ def test_piece_backed_export_round_trip_and_bounded_fallback() -> None:
         )
         for idx in range(1, 4)
     ]
-    science_log: dict[str, Any] = {
-        "in_study": True,
-        "study": "e_000001",
-        "entries": [
-            {
-                "id": "e_000001",
-                "type": "question",
-                "status": "open",
-                "fields": {"statement": "Does the piece archive remain 100% lossless?"},
-                "links": [],
-            },
-            {
-                "id": "e_000002",
-                "type": "conclusion",
-                "status": "active",
-                "fields": {
-                    "answer": "Yes, every byte round-trips identically.",
-                    "claims": [],
-                    "unvalidated": [],
-                },
-                "links": [{"relation": "question", "to": "e_000001"}],
-            },
-        ],
-        "stops": [],
+    plugins: dict[str, Any] = {
+        "lab-notes": {
+            "title": "Lab notes",
+            "text": "Every byte **round-trips** identically.",
+            "data": {"entries": [{"id": "e_000001", "statement": large_text}]},
+        }
     }
     transcript: dict[str, Any] = {
         "version": "1",
@@ -771,7 +753,7 @@ def test_piece_backed_export_round_trip_and_bounded_fallback() -> None:
         "transforms": [],
         **root,
         "children": children,
-        "science_log": science_log,
+        "plugins": plugins,
     }
 
     spilled_utf8_bytes = ("spilled line\n" * 2000).encode("utf-8")
@@ -861,7 +843,7 @@ def test_piece_backed_export_round_trip_and_bounded_fallback() -> None:
     assert "Message 0 in sess_child_1." not in doc_section
     assert "Child sessions (3)" in doc_section
     assert "<pre>" not in doc_section
-    assert "Does the piece archive remain 100% lossless?" in doc_section
+    assert "Every byte <strong>round-trips</strong> identically." in doc_section
 
     # 4. All pieces parse cleanly and index conforms to clio.archive-pieces.v1.
     pieces = parse_pieces_from_html(index_html)
@@ -870,8 +852,7 @@ def test_piece_backed_export_round_trip_and_bounded_fallback() -> None:
     reconstructed = reconstruct_export_from_html(index_html)
     index = reconstructed["index"]
     assert index["format"] == ARCHIVE_PIECES_FORMAT
-    assert index["in_study"] is True
-    assert index["science_log_piece"] == "science-log"
+    assert index["plugins_piece"] == "plugins"
     assert index["totals"]["sessions"] == 4
     assert len(index["sessions"]) == 4
     assert "tool_output_text" not in index["snapshot"]

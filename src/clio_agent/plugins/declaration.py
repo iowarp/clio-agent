@@ -220,6 +220,8 @@ class ToolPart(Part):
     timeout_s: float | None = None
     #: The tool it stands in for, as ``<plugin>.<tool>``.
     replaces: str = ""
+    #: The parameter whose value a call's row shows after the title; empty: CLIO chooses.
+    subject: str = ""
 
 
 class HookPart(Part):

@@ -45,8 +45,8 @@ cmd '{"op":"key","key":"Enter"}'
 cmd '{"op":"mark","label":"kickoff sent"}'
 deadline=$(( $(date +%s) + HOURS * 3600 )); opened=0; shots=0; last_shot=0
 status() { curl -s "$API/v1/sessions/$SID" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))'; }
-busy_branches() { curl -s "$API/v1/sessions/$SID/export" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("science_log") or {}; print(sum(b.get("task_status") in ("accepted","running","active","queued") for b in d.get("branches") or []))'; }
-in_study() { curl -s "$API/v1/sessions/$SID/export" | python3 -c 'import json,sys; print("science_log" in json.load(sys.stdin))'; }
+busy_branches() { curl -s "$API/v1/sessions/$SID/export" | python3 -c 'import json,sys; d=((json.load(sys.stdin).get("plugins") or {}).get("science-log") or {}).get("data") or {}; print(sum(b.get("task_status") in ("accepted","running","active","queued") for b in d.get("branches") or []))'; }
+in_study() { curl -s "$API/v1/sessions/$SID/export" | python3 -c 'import json,sys; print("science-log" in (json.load(sys.stdin).get("plugins") or {}))'; }
 sleep 60
 while [ "$(date +%s)" -lt "$deadline" ]; do
   if [ $opened = 0 ] && [ "$(in_study)" = True ]; then

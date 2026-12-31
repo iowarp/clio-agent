@@ -4908,6 +4908,7 @@ def test_rewound_entries_of_a_study_leave_its_capture_and_export(
 ) -> None:
     """What a rewind took of a study, and a child it took, is in no capture and no export."""
     from clio_agent.gact import data_sources
+    from clio_agent.gact.views import catalog
     from tests._marketplace import MARKETPLACE_ROOT
     from tests._science_events import science_entry
 
@@ -4944,8 +4945,10 @@ def test_rewound_entries_of_a_study_leave_its_capture_and_export(
             id="science-log",
             root=str(MARKETPLACE_ROOT / "plugins" / "science-log"),
             marketplace="clio",
+            data=(SimpleNamespace(id="export"),),
         )
-        monkeypatch.setattr(data_sources, "plugin_giving", lambda *_: (plugin, "rows"))
+        monkeypatch.setattr(data_sources, "conversation_plugins", lambda *_: [plugin])
+        monkeypatch.setattr(catalog, "plugin_title", lambda _: "Science Log")
         statement = {"statement": f"Compare retained metrics {KEPT_BEFORE_MARKER}"}
         study = science_entry(app, sid, "question", statement, "call_q_keep")["id"]
         claim = {"claim": f"Drift {REMOVED_MARKER}", "refuting_prediction": "It is ruled out."}
@@ -4998,7 +5001,7 @@ def test_rewound_entries_of_a_study_leave_its_capture_and_export(
             ],
         )
 
-        before = client.get(f"/v1/sessions/{sid}/export").json()["science_log"]
+        before = client.get(f"/v1/sessions/{sid}/export").json()["plugins"]["science-log"]["data"]
         assert dropped in {entry["id"] for entry in before["entries"]}
 
         rewind = client.post(
@@ -5014,8 +5017,10 @@ def test_rewound_entries_of_a_study_leave_its_capture_and_export(
         assert KEPT_BEFORE_MARKER in rec_text
         assert REMOVED_MARKER not in rec_text
         rec_data = json.loads(rec_text)
-        assert [e["id"] for e in rec_data["science_log"]["entries"]] == [study]
-        assert [b["session_id"] for b in rec_data["science_log"]["branches"]] == [sid]
+        assert [e["id"] for e in rec_data["plugins"]["science-log"]["data"]["entries"]] == [study]
+        assert [
+            b["session_id"] for b in rec_data["plugins"]["science-log"]["data"]["branches"]
+        ] == [sid]
 
         html_resp = client.post(
             f"/v1/sessions/{sid}/export",

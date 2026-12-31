@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit
 from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
 
-from clio_agent.gact.session_export_study import study_section
+from clio_agent.gact.session_export_plugins import plugin_sections
 
 CSS = """
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f5f7f8;color:#233238;font:16px/1.65 system-ui,sans-serif}
@@ -22,7 +22,7 @@ article.user{background:#eaf4f4;border-color:#c5dedf}.activity{border-left:2px s
 pre{font:13px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;background:#f2f5f6;border-radius:8px;overflow:auto;max-height:360px}code{font-family:ui-monospace,monospace;font-size:.88em}
 .output{max-height:360px;overflow:auto;padding:0 12px;border:1px solid #e0e8eb;border-radius:8px}dl{margin:0}dt{font-weight:600;font-size:13px;color:#58717a}dd{margin:0 0 10px;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #d9e1e4;padding:8px;text-align:left}
 img{max-width:100%;height:auto}figure{margin:24px 0}figcaption{font-size:14px;color:#58717a}.notice{padding:12px 16px;background:#eaf4f4;border-radius:8px}.files li{overflow-wrap:anywhere}details{margin:16px 0}summary{cursor:pointer}section{scroll-margin-top:20px}
-.export-section{margin:32px 0}.science-card{background:white;border:1px solid #d9e1e4;border-radius:14px;padding:20px;margin:16px 0}.science-badge{display:inline-block;padding:2px 8px;border-radius:999px;background:#eaf4f4;color:#233238;font-size:12px;font-weight:600;margin-left:8px}.science-table{background:white;margin:12px 0}
+.export-section{margin:32px 0}.export-section :is(h2,h3){margin:24px 0 8px}.export-section :is(ul,ol){padding-left:1.4em;list-style:revert}
 @media(max-width:600px){main{padding:0 14px;margin:24px auto}article{padding:16px}h1{font-size:28px}}
 """
 
@@ -349,18 +349,17 @@ def document_body(
             + "".join(parts)
             + "</section>"
         )
-    science_html = study_section(transcript.get("science_log"))
-    science_nav = '<a href="#science-log">Science log</a>' if science_html else ""
+    plugin_html, plugin_links = plugin_sections(transcript, renderer)
     body = (
         '<main><header><p class="eyebrow">CLIO session archive</p>'
         f"<h1>{escape(transcript['session']['title'])}</h1><p>{escape(manifest['mode'].title())} export, "
         f"{len(transcript['messages'])} messages, {len(transcript['tool_records'])} tool records</p>"
-        f'<nav><a href="#conversation">Conversation & activity</a>{science_nav}<a href="#saved-images">Captured results</a><a href="#included-files">Files</a>'
+        f'<nav><a href="#conversation">Conversation & activity</a>{plugin_links}<a href="#saved-images">Captured results</a><a href="#included-files">Files</a>'
         '<a href="#evidence">Evidence & skills</a></nav></header>'
         '<section id="conversation">'
         + "".join(sections)
         + "</section>"
-        + science_html
+        + plugin_html
         + renderer.previews()
         + '<section id="included-files"><h2>Included files</h2><p>The archive keeps the full transcript, tool inputs and outputs, traces and loaded skill instructions.</p>'
         '<nav><a href="transcript.json">Raw transcript</a><a href="manifest.json">Complete file inventory and checksums</a><a href="evidence.html">Read tools and skills</a></nav><ul class="files">'
@@ -511,7 +510,7 @@ def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any])
         else ""
     )
 
-    science_html = study_section(transcript.get("science_log"), whole=False)
+    plugin_html, _ = plugin_sections(transcript, renderer, whole=False)
 
     return (
         '<main><header><p class="eyebrow">CLIO session archive</p>'
@@ -523,6 +522,6 @@ def enhanced_fallback_body(transcript: dict[str, Any], manifest: dict[str, Any])
         + "".join(articles)
         + "</section>"
         + children_html
-        + science_html
+        + plugin_html
         + "</main>"
     )

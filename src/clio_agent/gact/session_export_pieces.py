@@ -4,7 +4,7 @@ Splits an interactive HTML session archive into inert
 ``<script type="application/octet-stream" data-clio-piece="...">`` blocks
 (gzip + contiguous base64) so the browser decompresses only the small boot
 index and active session view on load, while retaining 100% of every session's
-messages, tool calls/results, semantic events, loaded skills, science log, and
+messages, tool calls/results, semantic events, loaded skills, what plugins keep, and
 spilled tool outputs inside the single ``.html`` file.
 """
 
@@ -21,7 +21,6 @@ import zipfile
 from collections import deque
 from collections.abc import Iterator, Mapping
 from typing import Any
-from urllib.parse import quote
 
 from clio_agent.gact.protocol.v3.tool_reference import (
     TOOL_INLINE_CHARS,
@@ -55,7 +54,7 @@ _RAW_META_KNOWN_KEYS = frozenset(
         "mode",
         "exported_at",
         "transforms",
-        "science_log",
+        "plugins",
         "children",
         "session",
         "workspace",
@@ -513,13 +512,11 @@ def iter_archive_piece_elements(
 
     blobs = BlobCollector()
     rows = [transcript, *transcript.get("children", [])]
-    root_sid = str(transcript["session"]["id"])
 
-    science_log = transcript.get("science_log")
-    science_log_piece_id: str | None = None
-    if isinstance(science_log, dict):
-        science_log_piece_id = "science-log"
-        yield from iter_json_piece(science_log_piece_id, blobs.encode(science_log))
+    plugins_piece: str | None = None
+    if plugins := transcript.get("plugins"):
+        plugins_piece = "plugins"
+        yield from iter_json_piece(plugins_piece, blobs.encode(plugins))
         yield from blobs.drain_pieces()
 
     session_entries: list[dict[str, Any]] = []
@@ -588,7 +585,6 @@ def iter_archive_piece_elements(
             }
         yield from blobs.drain_pieces()
 
-    science_log_resp_key = f"GET /v1/sessions/{root_sid}/science-log"
     processed_responses: dict[str, Any] = {}
     resp_n = 0
     raw_responses = snapshot.get("responses")
@@ -635,23 +631,6 @@ def iter_archive_piece_elements(
             else:
                 processed_responses[key] = entry
 
-    if isinstance(science_log, dict):
-        if approximate_chars(science_log, SNAPSHOT_JSON_INLINE_CHARS) <= SNAPSHOT_JSON_INLINE_CHARS:
-            processed_responses[science_log_resp_key] = {"status": 200, "json": science_log}
-        else:
-            processed_responses[science_log_resp_key] = {
-                "status": 200,
-                "piece_json": science_log_piece_id,
-            }
-        # The study is one for all of its conversations.
-        for branch in science_log.get("branches") or ():
-            if (name := branch["session_id"]) != root_sid:
-                same = {"status": 200, "same_as": science_log_resp_key}
-                processed_responses[f"GET /v1/sessions/{name}/science-log"] = same
-        for name, record in (science_log.get("calls") or {}).items():
-            key = f"GET /v1/transforms/{quote(name, safe='')}"
-            processed_responses[key] = {"status": 200, "json": {"transform": record}}
-
     processed_tables: dict[str, Any] = {}
     table_n = 0
     raw_tables = snapshot.get("tables")
@@ -684,8 +663,9 @@ def iter_archive_piece_elements(
         "mode": str(manifest.get("mode", transcript.get("mode", "transcript"))),
         "exported_at": transcript.get("exported_at"),
         "transforms": transcript.get("transforms", []),
-        "in_study": isinstance(science_log, dict),
-        "science_log_piece": science_log_piece_id,
+        # The plugins that put something of theirs in it, and where that is.
+        "plugins": list(plugins or ()),
+        "plugins_piece": plugins_piece,
         "manifest": manifest,
         "totals": {
             "sessions": len(rows),
@@ -811,9 +791,8 @@ def reconstruct_export_from_html(html: str) -> dict[str, Any]:
         **root_row,
         "children": children,
     }
-    science_log_piece = index.get("science_log_piece")
-    if isinstance(science_log_piece, str) and science_log_piece in pieces:
-        reconstructed_transcript["science_log"] = decode_blobs(read_json(science_log_piece), pieces)
+    if plugins_piece := index.get("plugins_piece"):
+        reconstructed_transcript["plugins"] = decode_blobs(read_json(plugins_piece), pieces)
 
     reconstructed_spilled: dict[str, bytes] = {}
     for source_path, meta in (index.get("spilled_output_pieces") or {}).items():

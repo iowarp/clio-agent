@@ -1,7 +1,7 @@
 """Omit attached source-document content from portable session exports.
 
 Sharing a conversation about a licensed or paywalled document should keep the
-transcript, tool activity, science log, and interactive app captures while
+transcript, tool activity, what plugins keep, and interactive app captures while
 replacing rendered document pages, extracted document figures, and copied runs
 of source-document text with short placeholders naming the document and page.
 """
@@ -2413,8 +2413,6 @@ def scrub_transcript_document_renders(
 
         if "interactions" in row:
             row["interactions"] = index.scrub_value(row["interactions"])
-        if "science_log" in row:
-            row["science_log"] = index.scrub_value(row["science_log"])
         if "surfaces" in row:
             row["surfaces"] = index.scrub_value(row["surfaces"])
         if "degradations" in row:
@@ -2422,8 +2420,8 @@ def scrub_transcript_document_renders(
         if "summary" in row:
             row["summary"] = index.scrub_value(row["summary"])
 
-    if "science_log" in cleaned:
-        cleaned["science_log"] = index.scrub_value(cleaned["science_log"])
+    if "plugins" in cleaned:
+        cleaned["plugins"] = index.scrub_value(cleaned["plugins"])
 
     return cleaned, extra_omissions
 

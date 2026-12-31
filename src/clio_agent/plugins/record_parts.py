@@ -239,6 +239,7 @@ class _Rows:
             bookkeeping=part.bookkeeping,
             timeout_s=part.timeout_s,
             replaces=part.replaces,
+            subject=part.subject,
             **self._code(part),
             **settings,
             **({"input_schema": self.schemas[part.name]} if self.schemas is not None else {}),

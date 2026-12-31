@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from conftest import Clio, part_text, tool_parts, wait_for
 
@@ -337,7 +338,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         _wait_settled(clio, client, sid, "Baseline failed check")
 
         # --- Mid-study assertions: Run 1 failed, both plan close and conclusion refused --- #
-        log1 = clio.get(f"/v1/sessions/{sid}/export")["science_log"]
+        log1 = clio.get(f"/v1/sessions/{sid}/export")["plugins"]["science-log"]["data"]
         assert log1["in_study"] is True, f"study not opened{clio.explain()}"
         checks = {"uri": f"study://{log1['study']}/checks", "session_id": sid}
         by_type1: dict[str, list[dict[str, Any]]] = {}
@@ -390,7 +391,7 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
         client.messages.post(sid, "Run the improved solver and conclude the study.")
         _wait_settled(clio, client, sid, "recorded and plan closed")
 
-        log2 = clio.get(f"/v1/sessions/{sid}/export")["science_log"]
+        log2 = clio.get(f"/v1/sessions/{sid}/export")["plugins"]["science-log"]["data"]
         entries2 = {str(entry["id"]): entry for entry in log2["entries"]}
         by_type2: dict[str, list[dict[str, Any]]] = {}
         for entry in log2["entries"]:
@@ -434,6 +435,28 @@ def test_science_check_refuses_until_passing_run_and_closes_plan(clio: Clio) -> 
 
         work2 = clio.get(f"/v1/sessions/{sid}/work")
         assert work2["plan"]["status"] == "done", f"plan did not close: {work2}"
+
+        # The study is a section of the exported document, before any script, and the record of
+        # each call it cites is beside its entries.
+        cited = [row["call_id"] for row in obs2["fields"]["lineage"]]
+        assert cited and all(log2["calls"][name]["environment"] for name in cited)
+        page = httpx.get(
+            f"{clio.url}/v1/sessions/{sid}/export",
+            params={"mode": "transcript"},
+            headers=clio._headers(),
+            timeout=60,
+        )
+        section = page.text.partition("<script")[0]
+        section = section.partition('<section id="plugin-science-log"')[2].partition("</section>")[
+            0
+        ]
+        for said in (
+            "Science Log</h2>",
+            "<h2>Answer</h2>",
+            f"<td>{_PLAN_ITEM_TEXT}</td>",
+            "Result 2",
+        ):
+            assert said in section, f"{said!r} is not in the study's section: {section[:3000]}"
 
         messages = client.messages.list(sid)
         plan_calls = tool_parts(messages, "plan_update")

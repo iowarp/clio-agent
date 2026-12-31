@@ -72,9 +72,21 @@
    "module": "view.py"
   },
   {
+   "attr": "calls",
+   "description": "`call` for every call the study cites, by its id: what a saved copy of the page reads.",
+   "id": "calls",
+   "module": "view.py"
+  },
+  {
    "attr": "study_rows",
    "description": "The rows of a study, by its address: `study://<study>/measurements`, `/entries`, `/checks` or `/records/<view>`.",
    "id": "rows",
+   "module": "view.py"
+  },
+  {
+   "attr": "export",
+   "description": "What an exported conversation has of its study: the text to read, and all of it as data.",
+   "id": "export",
    "module": "view.py"
   }
  ],
@@ -94,10 +106,11 @@
   {
    "name": "log_entry",
    "kind": "python",
-   "title": "Log entry",
+   "title": "Record log entry",
    "description": "Write one entry of the study log: one of question, hypothesis, experiment, observation,\nevidence, reframe, conclusion, conflict, view, check. fields hold the type's fields; links\nname the entries it relates to ({relation: id}). Per type: question {statement: str, scope?:\nstr, budget?: Budget} links {reframes: question?, builds_on: conclusion|question?[]};\nhypothesis {claim: str, refuting_prediction: str, formula?: str} links {question: question,\narises_from: evidence|hypothesis|observation?[]}; experiment {method: str, sample_size?:\nint} links {hypothesis: hypothesis}; observation {from_calls?: list[str], result?: str,\nmeasurements?: list[Measurement], outcome?: Outcome, cost?: float, derived_from?: str,\nenvironment?: str} links {experiment: experiment, check: check?}; evidence {interpretation:\nstr, strength: weak|moderate|strong|inconclusive, analysis_call?: str, seed?: int|str} links\n{observation: observation[], supports: hypothesis?[], refutes: hypothesis?[]}; reframe\n{rationale: str} links {old_question: question, new_question: question, evidence:\nevidence|observation[]}; conclusion {answer?: str, claims: list[Claim], confidence:\nlow|medium|high, caveats?: list[str], relation: answers|refutes_premise|replaces,\nunvalidated?: list[str]} links {question: question, merges: conclusion?[]}; conflict\n{description: str} links {between:\ncheck|conclusion|conflict|evidence|experiment|hypothesis|observation|question|reframe|view[]};\nview {dashboard_id: str, title: str, purpose: str} links {serves: hypothesis|question[]};\ncheck {statement?: str, role: objective|evidence, method: str, basis: str, kind?: str,\nplan_item?: int} links {serves: experiment|hypothesis|question[], supersedes: check?}. A\nmeasurement is {metric, value?, source?: {call, field}, unit?, conditions?} (source.field is\na path into the call's result, such as readings.0.value); a conclusion claim is {text,\ncites, analysis_call?}. An Observation cites the recorded calls behind it in from_calls (the\ncall: reference each tool result carries) as each empirical run lands — refuting pilots,\ncandidate runs whose repeats disagreed, and confirmation runs alike, so every run the answer\nrecounts is in the log; a Conclusion's claims each cite entries. A check states what must\nhold before the run that decides it: role objective is a target on the phenomenon or\ncandidate that the person asked the result to reach (absent in measurement, characterization\nor hypothesis-testing studies with no target), while role evidence tests whether the\nmeasurement, method or model can be trusted (including plan_item checks when no target was\nset); method names the engine and the result field that is the verdict, basis where the\ncriterion and its numbers came from; plan_item binds it to that item of the approved plan's\nacceptance checklist and takes the item's text as its statement. An Observation resolves a\ncheck with a check link and outcome {call, field}: the log copies the verdict from that\nfield of the cited call's result (true or false, the text pass, fail or inconclusive, or a\nprocess's exit_code) and never takes it from your words. An incomplete read of a result is\nnot a failed measurement or a repeat run. Record the read limitation separately from the\ncheck's verdict. Every run stays on the record under its idea: when a check is repeated\nacross runs, each repeat is its own observation on that check so passes and failures\naccumulate (state mixed when both occur). A conflict (links: {between: [...]}) records\ndisagreement on the same inputs. It starts open; describing a resolution does not change its\nstatus. conclusion_facts flags any target cited from a passing repeat when other repeats on\nthe same inputs failed. A Conclusion is accepted when every check in its scope has an\noutcome, a claim cites a passing run of each objective, and either an evidence check has an\noutcome or unvalidated says what could not be checked here and why. When a run refutes an\ninitial hypothesis or surfaces a law or candidate explanation not yet in the study, that new\nexplanation is its own hypothesis entry with its own experiment and confirmation\nobservations rather than an untested claim placed straight into conclusion. A hypothesis may\nrecord where it came from (arises_from in links: the observations, evidence or hypotheses\nthat prompted it or the ideas it combines); a question may record an earlier question of\nthis study that it changes (reframes) or the conclusion or question of an earlier study it\nstarts from (builds_on). A view attaches a dashboard this conversation published\n(dashboard_id: the report id publish_dashboard_report returned; build it with the\ncreate-dashboard skill) to the study; its charts and tables can read\nstudy://<study>/measurements, /entries, /checks or /records/<name>, which stay current as\nentries arrive. Returns the entry id; a conclusion also returns the entries of the study\n(including helper branches) still open, planned or running (not_closed); a refusal names its\nreason.",
    "read_only": false,
    "bookkeeping": true,
+   "subject": "type",
    "defer": false,
    "callers": null,
    "permission": null,
@@ -107,10 +120,11 @@
   {
    "name": "link",
    "kind": "python",
-   "title": "Link entries",
+   "title": "Link log entries",
    "description": "Add a relation between two entries of the study, such as evidence that supports another branch's\nhypothesis. ran links an experiment to a run of it: to_id is the call: reference its tool\nresult carries, linked as the run starts so the experiment shows running while it runs. Only\nruns linked this way count toward its status; calls an observation cites, such as input\nreads or setup, are evidence, not runs.",
    "read_only": false,
    "bookkeeping": true,
+   "subject": "relation",
    "defer": false,
    "callers": null,
    "permission": null,
@@ -120,10 +134,11 @@
   {
    "name": "set_status",
    "kind": "python",
-   "title": "Set entry status",
+   "title": "Update log status",
    "description": "Record a status change of an entry (for a question: answered or superseded; for a hypothesis:\nsupported, refuted or superseded; for a dropped, unrun or superseded experiment: abandoned\nor superseded; deferred for one the person wants kept for later), with the reason. For a\nconflict, use resolved with the evidence that reconciled it, or open while the disagreement\nstands. An incorrect observation can be superseded by a corrected reading of the same run; a\nlater run does not supersede an earlier failure. Experiment running, unknown,\nawaiting_verdict and done states come automatically from the runs linked to it and verdicts.\nThe entry itself is never edited. Waiving a check (status waived) asks the person first and\nrecords who answered; so does withdrawing a check that already has an outcome. A no returns\nnot_approved and the check stays open.",
    "read_only": false,
    "bookkeeping": true,
+   "subject": "status",
    "defer": false,
    "callers": null,
    "permission": null,
@@ -133,10 +148,11 @@
   {
    "name": "query_log",
    "kind": "python",
-   "title": "Query study log",
+   "title": "Query science log",
    "description": "Read the study's entries, every branch's, with sources and current status. filter may hold type\n(question, hypothesis, experiment, observation, evidence, reframe, conclusion, conflict,\nview, check — across questions, hypotheses, experiments, observations, conclusions,\nconflicts, and checks), branch, status, ids, links_to (with relation), text and limit.\nObservations' measurements also come back as rows. A check comes back with what the log\nderives for it (derived: its state, its results, its outcomes grouped by idea, and whether\nit was written after a run or changed after a result), a conclusion with the checks in its\nscope, and stops lists the writes the log refused and the person's decisions. Table views\ncan also read study://<study>/checks alongside /measurements, /entries, and /records/<name>.\nfilter.study reads another study of this workspace by its id (list_studies gives the ids):\nwhat an earlier study found can inform this one, and stays that study's record.",
    "read_only": true,
    "bookkeeping": false,
+   "subject": "",
    "defer": false,
    "callers": null,
    "permission": null,
@@ -150,6 +166,7 @@
    "description": "List the studies of this workspace: each one's id, its root question, whether it is concluded,\nhow many ideas, runs (calls linked to an experiment as ran), results (observations) and\nchecks it holds and when it was last written. Read one with query_log and filter.study.",
    "read_only": true,
    "bookkeeping": false,
+   "subject": "",
    "defer": false,
    "callers": null,
    "permission": null,
@@ -163,6 +180,7 @@
    "description": "Write the measurements of the Observations matching filter to a data file (parquet, or csv)\nnext to a manifest with the Observation ids, condition keys and the file's SHA-256, for your own\nanalysis code.",
    "read_only": false,
    "bookkeeping": true,
+   "subject": "",
    "defer": null,
    "callers": null,
    "permission": null,
@@ -176,6 +194,7 @@
    "description": "Write the report of this conversation's study to studies/<study>/report.md, or a new version\nof it: what was asked and found, what was tried, a table of the checks made from the log, and\nwhat was not checked, with a link from each result to its entry. It is written beside the\nconversation from the log alone, so record what is missing first. Returns the path and version.",
    "read_only": false,
    "bookkeeping": true,
+   "subject": "",
    "defer": null,
    "callers": null,
    "permission": null,

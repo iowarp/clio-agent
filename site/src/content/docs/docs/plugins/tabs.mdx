@@ -236,6 +236,19 @@ The agent writes `"dataUri": "notes://open"` in a component. The function gets t
 as `request["uri"]` and gives a list of rows. It is asked each time, and a view reads again when your plugin writes a
 record.
 
+## In an exported conversation
+
+An export keeps the tab as you left it: the page draws once more, out of sight, and the export has what it read until `view.ready()`. Tools are off there, so `view.offers('tools/call')` is `false`, for that drawing and in the export. Before `view.ready()`, read there what your page otherwise reads after a click.
+
+Someone may read the export without scripts, or as JSON. A data function named `export` gives both. It returns a dictionary with either or both of:
+
+| Key | Where it goes |
+|---|---|
+| `text` | Markdown. A section of the exported document, under the plugin's title. HTML in it stays text |
+| `data` | Any JSON. In the JSON export, under `plugins`, by the plugin's id |
+
+It returns `None` when it has nothing for this conversation. A plugin without `data` there has the [records](/docs/plugins/tools/#use-clio-from-a-tool) it wrote in the conversation in the JSON export. When the function fails, the rest is exported, and `recording.issues` says why.
+
 ## The agent sees the tab
 
 While the tab is on screen, the agent reads the lines of `view.state` with your next message, and with them what you selected. It can also look at the tab, and then gets a picture of it. When the tab is not on screen it looks in the background, and nothing you have open changes. So "what do you think of the tab?" works, and so does "make the third column wider".

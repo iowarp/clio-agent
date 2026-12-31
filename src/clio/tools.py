@@ -35,6 +35,7 @@ resolution error naming both.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -78,8 +79,12 @@ class ToolSpec:
     timeout: float | None = None
     #: The tool it stands in for, as ``<plugin>.<tool>``; empty for a tool of its own.
     replaces: str = ""
+    #: The parameter whose value a call's row shows after the title; empty: CLIO chooses.
+    subject: str = ""
 
     def __post_init__(self) -> None:
+        if self.subject and self.subject not in inspect.signature(self.function).parameters:
+            raise ValueError(f"tool {self.name!r}: it has no parameter {self.subject!r} (subject)")
         check_callers(self.callers, f"tool {self.name!r}")
         check_permission(self.permission, f"tool {self.name!r}")
         check_timeout(self.timeout, f"tool {self.name!r}: timeout")
@@ -164,6 +169,7 @@ def tool(
     permission: Action | None = None,
     timeout: float | None = None,
     replaces: Any = "",
+    subject: str = "",
 ) -> Any:
     """Declare a Python tool. Usable bare (``@tool``) or with options.
 
@@ -175,7 +181,8 @@ def tool(
     by name only until ``search_tools`` loads its schema. ``callers`` and
     ``permission`` are the plugin's defaults and ``timeout`` is the most seconds a call
     may take. ``replaces`` names the tool of another plugin that this one stands in for,
-    such as ``workspace.tools.fs_read_file``.
+    such as ``workspace.tools.fs_read_file``. ``subject`` names the parameter that says what a
+    call is about; its value follows the title in the conversation: ``subject="path"``.
     """
 
     replaced = _replaced(replaces)
@@ -193,6 +200,7 @@ def tool(
             permission=permission,
             timeout=timeout,
             replaces=replaced,
+            subject=subject,
         )
 
     if function is not None:

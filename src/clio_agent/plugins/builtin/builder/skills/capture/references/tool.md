@@ -15,6 +15,7 @@ def beam_profile_fwhm(positions: list[float], intensities: list[float]) -> dict:
   the plugin's own records. A tool that writes files says `read_only=False`. The card shows each.
 - It returns plain data. A wrong input raises an exception that says what is wrong.
 - `async def` with `host: PluginHost` when it uses CLIO (`references/plugin-file.md`).
+- `subject="path"` names the parameter whose value follows the title in the conversation.
 - `timeout=` is the most seconds of a call. `replaces=workspace.tools.fs_read_file` has it run in
   that tool's place; `await host.tools.original(arguments)` calls the one it replaced.
 - Name it for the field (`beam_profile`, not `plot`): two tools of one name do not fit one agent.

@@ -50,6 +50,7 @@
    "description": "Get live current, hourly, and daily weather for a named location. Returns a validated clio.weather.v1 data object with local times and explicit UTC offsets; present it with create_a2ui_surface when a forecast view helps. The tool returns seven calendar dates beginning today at the location; show the hours and days relevant to the user's question.",
    "read_only": false,
    "bookkeeping": false,
+   "subject": "",
    "defer": null,
    "callers": null,
    "permission": null,

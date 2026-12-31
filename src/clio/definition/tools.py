@@ -80,6 +80,7 @@ def declare(owner: type, name: str) -> dict[str, Any]:
                 "bookkeeping": tool.bookkeeping,
                 "timeout_s": tool.timeout,
                 "replaces": tool.replaces,
+                "subject": tool.subject,
                 **function_at(owner, tool.function),
             }
         )
