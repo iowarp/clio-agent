@@ -39,7 +39,7 @@ from clio_agent.plugins.source import PluginSource, SourceForm
 #: The parameters of what ``clio`` offers, in order; ``*`` starts those given by name only.
 SIGNATURES: Final[Mapping[str, str]] = {
     # decorators
-    "tool": "* name description title read_only defer callers permission timeout replaces",
+    "tool": "* name description title read_only bookkeeping defer callers permission timeout replaces",
     "hook": "event * id before after tools fail_closed title may timeout purposes shows",
     "command": "name * title arguments",
     "view_data": "name",
@@ -60,7 +60,7 @@ SIGNATURES: Final[Mapping[str, str]] = {
     "PromptFile": "path",
     "McpServer.stdio": "name command args * env files tools optional start_timeout timeout",
     "McpServer.http": "name url * headers transport tools optional start_timeout timeout",
-    "Tab": "id * title titles icon page resource server navigation",
+    "Tab": "id * title titles icon page resource server navigation links sources",
     "Viewer": "id * title titles icon files companions page edits default",
     "Mention": "id * title titles icon files find describe",
     "Secret": "value",

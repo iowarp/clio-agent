@@ -236,8 +236,8 @@ show first, the remembered settings, and the requests that are `off`.
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
 | `clio/controls {buttons, modes, menu, facts, exports, contents, title?, unsaved}` | `{}`, then `clio/control` on a click. With `unsaved` the frame says "Not saved", the tab stays mounted, and closing it or the window asks the person first; so does a proposal that waits |
 | `clio/state {lines}`, `clio/selection {selection}` | `{}` |
-| `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` after a reload, for this file or tab while the app runs. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
-| `clio/open {target}`, `clio/draft {text}` | `{}` |
+| `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` when the page loads again, for this file or tab in this window, also after the window was reloaded. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
+| `clio/open {target}`, `clio/draft {text}` | `{}`. A `conversation` target opens at a call of it with `call` |
 | `clio/link {url}` | `{opened}`, after the person's click |
 | `clio/enlarge {enlarged}` | `{enlarged}`. The canvas's own control: the person undoes it with the same button or Escape |
 | `clio/allow {capability}` | `{allowed}`. The person is asked when the plugin does not list it and nobody said |
@@ -481,11 +481,12 @@ person's `choices`.
 
 | Where the rows are | What they hold |
 | --- | --- |
-| `GET /v1/sessions/{session}/plugin-tabs` | A `PageTabRow` for each page tab of the plugins the conversation's agent carries, after the A2UI tabs |
+| `GET /v1/sessions/{session}/plugin-tabs` | A `PageTabRow` for each page tab of the plugins the conversation's agent carries, after the A2UI tabs. Its `links` are the schemes of links that open it: `science-entry://<place>` in a message, a file or a chart opens the tab, which gets `<place>` as its `locator`, or as `clio/focus` when it is open |
 | `GET /v1/plugin-pages` | A `PageTabRow` with `placement: "primary"`, and `page`, `plugin_ref` and `context_session_id` as in every row there. `POST .../open` answers it with its context and no surfaces; the view is then opened in that context |
 | `GET /v1/workspaces/{workspace}/views/viewers` | The `ViewerList`: every viewer of the installed and trusted plugins |
 | The same with one of `path`, `artifact` and `version`, or `resource` | The viewers that fit that file, in the order of **Open with**, and `file_type`, `viewer`, `why` and `open_with`. The app says with `clio_viewer=true` that it has a viewer of its own, and with `declined`, once for each, which viewers answered `clio/unsupported` |
 | `PUT /v1/workspaces/{workspace}/views/viewers/choice` | Takes `{file_type, viewer}`; `viewer: null` clears the choice. Answers the new `ViewerList` |
+| `POST /v1/data-sources/table-query` | The rows behind an address of a plugin's own (`study://…/measurements`), for a chart, table or map. The body is that of an artifact's table query with `uri` and `session_id`. The plugin's tab names the data function in `sources`; it is asked each time, and views read again on `plugin.record` and `call.view_rows`. Refusals: `data_source_unknown`, `data_source_failed`. No rows yet: `empty: "data_source_empty"` |
 
 A tab or page opens only in a conversation whose agent carries the plugin, and ends when it is
 taken out. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own

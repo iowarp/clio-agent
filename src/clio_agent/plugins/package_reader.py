@@ -167,6 +167,7 @@ class Reader:
                     )
                 )
         self._mentions(kept)
+        self._sources(kept)
         self._fill_servers(kept)
         return PluginDeclaration(
             id=plugin,
@@ -188,6 +189,24 @@ class Reader:
                             code=FindingCode.plugin_part_missing,
                             message=f"The mention `{part.name}` uses `{name}`, which is not in "
                             "`data`.",
+                            file=part.file,
+                            line=part.line,
+                            fix="Add that function to `data`.",
+                        )
+                    )
+
+    def _sources(self, kept: Mapping[tuple[PartKind, str], Part]) -> None:
+        """Say which functions a tab names that are not data functions of the plugin."""
+
+        for part in kept.values():
+            if not isinstance(part, TabPart):
+                continue
+            for name in dict.fromkeys(part.sources.values()):
+                if (PartKind.data, name) not in kept:
+                    self.findings.append(
+                        Finding(
+                            code=FindingCode.plugin_part_missing,
+                            message=f"The tab `{part.name}` uses `{name}`, which is not in `data`.",
                             file=part.file,
                             line=part.line,
                             fix="Add that function to `data`.",

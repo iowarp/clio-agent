@@ -29,7 +29,6 @@ from clio_agent.gact.agents import toolset_inventory
 from clio_agent.gact.browser.tools import BROWSER_TOOLS
 from clio_agent.gact.builder.tools import BUILDER_TOOLS
 from clio_agent.gact.builder.try_page import build_try_plugin_page_tool
-from clio_agent.gact.science_log.tools import SCIENCE_LOG_TOOLS
 from clio_agent.gact.streams.tools import STREAM_TOOLS
 from clio_agent.gact.task_declarations import (
     TASK_COMPATIBILITY_ALIASES,
@@ -144,7 +143,6 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.runtime_package_tools import (  # noqa: PLC0415
         build_manage_runtime_package_tool,
     )
-    from clio_agent.gact.science_log.tools import BUILDERS as SCIENCE_LOG_BUILDERS  # noqa: PLC0415
     from clio_agent.gact.search_assistant import (  # noqa: PLC0415
         build_clio_search_read_tool,
         build_clio_search_tool,
@@ -223,7 +221,6 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "clio_search": build_clio_search_tool,
         "clio_search_read": build_clio_search_read_tool,
         **MEMORY_BUILDERS,
-        **SCIENCE_LOG_BUILDERS,
         **BROWSER_BUILDERS,
         **STREAM_BUILDERS,
         **BUILDER_BUILDERS,
@@ -317,7 +314,6 @@ _SINGLE_NAMES = frozenset(
         "look_at_view",
         "show_in_workbench",
         *_A2UI_PRODUCERS,
-        *SCIENCE_LOG_TOOLS,
         *BUILDER_TOOLS,
         *BROWSER_TOOLS,
         *STREAM_TOOLS,

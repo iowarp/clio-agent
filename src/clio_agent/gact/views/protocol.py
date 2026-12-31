@@ -635,9 +635,16 @@ class OpenFolderTarget(_FromPage):
     path: WorkspacePath
 
 
-class OpenEntityTarget(_FromPage):
-    kind: Literal["artifact", "conversation"]
+class OpenArtifactTarget(_FromPage):
+    kind: Literal["artifact"]
     id: EntityId
+
+
+class OpenConversationTarget(_FromPage):
+    kind: Literal["conversation"]
+    id: EntityId
+    #: Open it where it made this call.
+    call: EntityId | None = None
 
 
 class OpenWorkTarget(_FromPage):
@@ -650,7 +657,11 @@ class OpenParams(_FromPage):
     """Something of CLIO's to open."""
 
     target: Annotated[
-        OpenFileTarget | OpenFolderTarget | OpenEntityTarget | OpenWorkTarget,
+        OpenFileTarget
+        | OpenFolderTarget
+        | OpenArtifactTarget
+        | OpenConversationTarget
+        | OpenWorkTarget,
         Field(discriminator="kind"),
     ]
 

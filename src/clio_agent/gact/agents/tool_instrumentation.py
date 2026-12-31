@@ -349,8 +349,8 @@ def native_tool(
     ``bookkeeping`` declares that a call starts no computation, measurement or job of
     its own, even though it changes state: it keeps CLIO's records (a log, plan, todo
     list or report), shows or drives a view, talks to the person, or waits on or steers
-    work already started. Checks that ask "did the agent run new work?" (the science
-    log's stop hook) skip such calls. The default is ``False``: a tool that says nothing
+    work already started. Checks that ask "did the agent run new work?" skip such calls
+    (``CallRecord.bookkeeping``). The default is ``False``: a tool that says nothing
     counts as work.
     """
 
@@ -378,6 +378,7 @@ def plugin_tool(
     name: str,
     desc: str | None,
     read_only: bool,
+    bookkeeping: bool = False,
     title: str = "",
     args: dict[str, Any] | None = None,
 ) -> Any:
@@ -393,6 +394,7 @@ def plugin_tool(
     setattr(func, REPRESENTATION_ATTR, DEFAULT_REPRESENTATION)
     setattr(func, TITLE_ATTR, sanitize_tool_title(title) or sanitize_tool_title(name))
     setattr(func, READ_ONLY_ATTR, bool(read_only))
+    setattr(func, BOOKKEEPING_ATTR, bool(bookkeeping))
     return _clio_native_tool_class()(func=func, name=name, desc=desc, args=args)
 
 

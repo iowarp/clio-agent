@@ -15,7 +15,10 @@
       "reason": "",
       "detail": "",
       "content": "page",
-      "placement": "tab"
+      "placement": "tab",
+      "links": [
+        "science-entry"
+      ]
     },
     {
       "id": "atlas/page",
@@ -32,7 +35,8 @@
       "reason": "view_page_missing",
       "detail": "views/atlas.html is not in the installed version.",
       "content": "page",
-      "placement": "primary"
+      "placement": "primary",
+      "links": []
     }
   ],
   "refused": [
@@ -85,7 +89,10 @@
         "plugin_title": "Science log",
         "view": "log",
         "title": {
-          "$repeat": ["x", 41]
+          "$repeat": [
+            "x",
+            41
+          ]
         },
         "titles": {
           "es": "Diario científico"

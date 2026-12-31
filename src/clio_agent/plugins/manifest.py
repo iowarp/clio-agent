@@ -87,7 +87,7 @@ _EXTENSION_FIELDS = (
 SUPPORTED_PLATFORMS = ("linux", "darwin", "windows")
 #: Providers a plugin may ask account grants from (HS4); CLIO's own sign-in covers each.
 ACCOUNT_PROVIDERS = ("github", "google_drive", "globus", "ndp")
-_TAB_FIELDS = ("id", "title", "titles", "icon", "server", "resource", "page")
+_TAB_FIELDS = ("id", "title", "titles", "icon", "server", "resource", "page", "links", "sources")
 #: The id of a plugin's ``navigation`` page when it names none.
 NAVIGATION_ID = "page"
 _HTTPS_ORIGIN = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
@@ -301,6 +301,7 @@ def _check_host_semantics(ext: Mapping[str, Any], plugin: str) -> None:
                     f"{where}.server goes with resource, and this one has a page",
                     fix="Remove server",
                 )
+            _check_addresses(tab, where)
             continue
         if "server" in tab and (not isinstance(tab["server"], str) or not tab["server"]):
             raise ManifestError(f"{where}.server must name a server in mcp.json")
@@ -354,6 +355,23 @@ def _check_host_semantics(ext: Mapping[str, Any], plugin: str) -> None:
             f"{plugin}: {NAMESPACE}.setup may set only files, a list of paths relative to "
             "the plugin's data folder"
         )
+
+
+def _check_addresses(tab: Mapping[str, Any], where: str) -> None:
+    """``links`` and ``sources``: addresses of the plugin's own that its tab stands for."""
+
+    from clio.views import scheme_problem  # noqa: PLC0415
+
+    links, sources = tab.get("links", []), tab.get("sources", {})
+    if not isinstance(links, list):
+        raise ManifestError(f"{where}.links lists schemes", fix='Write a list: ["bench"]')
+    if not isinstance(sources, Mapping) or not all(isinstance(v, str) for v in sources.values()):
+        raise ManifestError(
+            f"{where}.sources maps schemes to data functions", fix='Write {"bench": "bench-rows"}'
+        )
+    for scheme in (*links, *sources):
+        if problem := scheme_problem(scheme):
+            raise ManifestError(f"{where}: the scheme {scheme!r} {problem}")
 
 
 def _data_relative(path: Any) -> bool:

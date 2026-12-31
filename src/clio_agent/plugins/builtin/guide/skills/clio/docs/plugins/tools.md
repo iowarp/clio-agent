@@ -34,6 +34,7 @@ The class lists it: `tools = [beam_profile_fwhm]`.
 |---|---|
 | `read_only=True` | It runs without asking. Say this only when it changes nothing |
 | `read_only=False` | It changes files. It follows the conversation's approval mode, and the card says that it can change files |
+| `bookkeeping=True` | It only keeps your plugin's own records. A behavior that looks at what the agent did can leave it out |
 | `permission=Action.allow` | It runs without asking although it changes something. Keep it for a tool that writes only the plugin's own records |
 | `permission=Action.ask` | It asks at each call, unless a rule of the person's or the approval mode that approves everything says otherwise |
 | Neither | It follows the conversation's approval mode |

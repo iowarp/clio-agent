@@ -17,7 +17,7 @@ What the Science log wrote before it was a plugin on this API is read as its rec
 from __future__ import annotations
 
 import threading
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
@@ -74,6 +74,26 @@ def _of_event(event: dict[str, Any]) -> KeptRecord:
     )
 
 
+def record_of_event(event: Mapping[str, Any]) -> KeptRecord | None:
+    """The record a conversation's event holds, ``None`` for any other event."""
+
+    found = _of_plugin(event)
+    return found[1] if found is not None else None
+
+
+def _of_plugin(content: Mapping[str, Any]) -> tuple[str, KeptRecord] | None:
+    """``(plugin, record)`` of an event that holds a record."""
+
+    event = (content.get("payload") or {}).get("record")
+    if not isinstance(event, dict):
+        return None
+    if content.get("event_type") == EVENT_TYPE:
+        return str(event["plugin"]), _of_event(event)
+    if content.get("event_type") == _science_records.EVENT_TYPE:
+        return _science_records.PLUGIN, _science_records.read(event)
+    return None
+
+
 class _Loaded:
     """The records of each conversation this process has read, for one app.
 
@@ -94,17 +114,9 @@ class _Loaded:
         found: dict[str, dict[str, KeptRecord]] = {}
         live = getattr(app.state.task_history.arc, "_live", None)
         for segment in live.iter_session_event_segments(conversation) if live is not None else ():
-            content = segment.content
-            event = (content.get("payload") or {}).get("record")
-            if not isinstance(event, dict):
-                continue
-            if content.get("event_type") == EVENT_TYPE:
-                plugin, row = str(event["plugin"]), _of_event(event)
-            elif content.get("event_type") == _science_records.EVENT_TYPE:
-                plugin, row = _science_records.PLUGIN, _science_records.read(event)
-            else:
-                continue
-            found.setdefault(plugin, {}).setdefault(row.record.id, row)
+            if (held := _of_plugin(segment.content)) is not None:
+                plugin, row = held
+                found.setdefault(plugin, {}).setdefault(row.record.id, row)
         with self.lock:
             return self.rows.setdefault(
                 conversation, {plugin: list(rows.values()) for plugin, rows in found.items()}
@@ -334,4 +346,4 @@ def _before(at: str, moment: str) -> bool:
         raise HostError(HostReason.invalid, f"a record or a clear has no time: {exc}") from exc
 
 
-__all__ = ["EVENT_TYPE", "StoredRecords", "holds_records"]
+__all__ = ["EVENT_TYPE", "StoredRecords", "holds_records", "record_of_event"]

@@ -63,7 +63,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
     ),
     (("/v1/catalog", "/v1/commands", "/v1/tools"), "catalog"),
     (("/v1/permissions", "/v1/interactions", "/v1/policies"), "interactions"),
-    (("/v1/tasks", "/v1/questions", "/v1/studies"), "tasks"),
+    (("/v1/tasks", "/v1/questions"), "tasks"),
     (("/v1/browser",), "browser"),
     (("/v1/voice",), "voice"),
     (
@@ -152,7 +152,7 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     if (
         "/questions" in path
         or "/coordination-grants" in path
-        or "/science-log" in path
+        or "/data-sources" in path
         or "/tasks" in path
         or "/agent-tasks" in path
         or "/async-processes" in path

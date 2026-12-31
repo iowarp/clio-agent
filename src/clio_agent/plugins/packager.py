@@ -532,6 +532,8 @@ _TAB_KEYS = {
     "title": "title",
     "titles": "titles",
     "icon": "icon",
+    "links": "links",
+    "sources": "sources",
     "server": "server",
     "resource": "resource",
     "page": "page",

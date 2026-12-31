@@ -75,6 +75,8 @@ class ToolRecord:
     description: str = ""
     title: str = ""
     read_only: bool = False
+    #: A call of it is no work of its own.
+    bookkeeping: bool = False
     defer: bool | None = None
     #: Declared ``direct`` / ``code`` / ``both``; None: not declared.
     callers: str | None = None
@@ -242,6 +244,10 @@ class TabRecord:
     navigation: bool = False
     titles: dict[str, str] = field(default_factory=dict)
     icon: str = ""
+    #: The schemes of links that open it.
+    links: tuple[str, ...] = ()
+    #: The data function behind each scheme of a chart's or table's address.
+    sources: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

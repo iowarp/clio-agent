@@ -63,6 +63,7 @@ ROWS: dict[str, tuple[str, ...]] = {
         "title",
         "description",
         "read_only",
+        "bookkeeping",
         "defer",
         "callers",
         "permission",

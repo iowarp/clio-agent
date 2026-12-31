@@ -71,6 +71,7 @@ tool(
     description: str = "",
     title: str = "",
     read_only: bool | None = None,
+    bookkeeping: bool = False,
     defer: bool | None = None,
     callers: Callers | None = None,
     permission: Action | None = None,
@@ -211,6 +212,8 @@ Tab(
     server: str = "",
     titles: Mapping[str, str] = ...,
     navigation: bool = False,
+    links: Sequence[str] = (),
+    sources: Mapping[str, DataSpec] = ...,
 )
 ```
 
@@ -226,6 +229,8 @@ A tab beside the conversation, or the plugin's page in the left bar.
 | `server` | The server that has `resource`; not needed when the plugin has one. |
 | `titles` | The title in other languages, such as `{"es": "Estructuras"}`. |
 | `navigation` | `True`: it is the plugin's page in the left bar, not a tab. A plugin has one. |
+| `links` | The schemes of the plugin's own links. `[Run 3](bench://run-3)` in a message or a file opens the tab with `run-3` as the place to show (`clio/focus`): `["bench"]`. |
+| `sources` | The rows of a chart or table by the scheme of its `dataUri`, each given by a data function of the plugin: `{"bench": bench_rows}`. The function gets `{"uri": "bench://runs"}` and returns a list of rows. A view that shows them reads them again when they change. |
 
 ### `Viewer`
 
@@ -758,6 +763,7 @@ The artifacts of the workspace.
 |---|---|
 | `register(path: str, *, role: str = "", produced_by: str = "")` | Keep a file as an artifact: a new version when the path is known already. |
 | `create(name: str, content: str \| bytes, *, kind: str = "")` | Write `content` to a file of the workspace and register it. |
+| `create_table(name: str, rows: Sequence[Mapping[str, Any]])` | Write `rows` to a data file of the workspace and register it: `runs.parquet` or `runs.csv`, by the name's ending. A column whose values are not all numbers, or all true or false, is text. |
 | `transform(inputs: Sequence[str], outputs: Sequence[str], *, call: str = "")` | Record that `outputs` were made from `inputs`: references or paths. |
 | `get(ref: str)` | An artifact by its reference, id or path: the last version without a number. |
 | `query(*, kind: str = "", path: str = "", conversation: str = "")` | The last versions of the workspace's artifacts, the oldest first. |

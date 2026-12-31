@@ -115,6 +115,7 @@ class RecordedCalls:
             started_at=str(told.get("started_at") or ""),
             completed_at="" if running else ended,
             artifacts=tuple(use for found in transforms for use in _artifacts(found)),
+            environment=_environment(transforms),
         )
 
     def _transforms(self, name: str) -> list[Any]:
@@ -220,6 +221,13 @@ def _model(session: Any, transforms: Sequence[Any]) -> str:
     named = [str(own.get(key) or "") for key in ("provider_id", "model_id")]
     recorded = [str(getattr(found.environment, "model_id", "") or "") for found in transforms]
     return next(filter(None, recorded), "") or "/".join(filter(None, named))
+
+
+def _environment(transforms: Sequence[Any]) -> dict[str, str]:
+    own = transforms[0].environment if transforms else None
+    names = ("tier", "python_version", "clio_version", "image_digest")
+    found = {name: getattr(own, name, None) for name in names}
+    return {name: str(getattr(value, "value", value)) for name, value in found.items() if value}
 
 
 def _task(handle: str | None, structured: Any) -> str:

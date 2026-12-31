@@ -38,6 +38,15 @@ from clio.host import (
 )
 
 
+def check_table(name: str, rows: Any) -> None:
+    """Raise unless ``rows`` can be a table in a file with this name."""
+
+    if not name.lower().endswith((".parquet", ".csv")):
+        raise HostError(HostReason.invalid, f"{name}: a table is a .parquet or a .csv file")
+    if not rows or not all(isinstance(row, Mapping) and row for row in rows):
+        raise HostError(HostReason.invalid, f"{name}: give one mapping or more, one for each row")
+
+
 class HostAccess(StrEnum):
     """What kind of code a host is for."""
 
@@ -55,7 +64,7 @@ class HostAccess(StrEnum):
 CHANGES: Mapping[Capability, frozenset[str]] = {
     Capability.context: frozenset({"retire", "replace", "compact"}),
     Capability.records: frozenset({"append", "append_all"}),
-    Capability.artifacts: frozenset({"register", "create", "transform"}),
+    Capability.artifacts: frozenset({"register", "create", "create_table", "transform"}),
     Capability.tasks: frozenset({"background", "start_subagent", "progress", "cancel"}),
 }
 

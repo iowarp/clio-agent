@@ -462,13 +462,10 @@ def build_transcript_with_scopes(
             row["session"] = filtered_session
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
-    from clio_agent.gact.science_log.active_branch import active_science_log_view  # noqa: PLC0415
+    from clio_agent.gact.session_export_study import exported_study  # noqa: PLC0415
 
-    science_log, science_log_issues = active_science_log_view(
-        app, sid, scopes, excluded_sessions=frozenset(excluded_sessions)
-    )
-    if science_log_issues:
-        root["recording"]["issues"].extend(science_log_issues)
+    study, study_issues = exported_study(app, sid, frozenset(excluded_sessions))
+    root["recording"]["issues"].extend(study_issues)
     payload: dict[str, Any] = {
         "version": "1",
         "export_schema": "clio.session-export.v2",
@@ -477,8 +474,8 @@ def build_transcript_with_scopes(
         **root,
         "children": children,
     }
-    if science_log.get("in_study"):
-        payload["science_log"] = science_log
+    if study is not None:
+        payload["science_log"] = study
     return payload, scopes
 
 

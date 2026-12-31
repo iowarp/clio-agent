@@ -1172,7 +1172,6 @@ clio_agent/gact/routes/response_feedback.py
 clio_agent/gact/routes/runtime_settings.py
 clio_agent/gact/routes/sandbox_setup.py
 clio_agent/gact/routes/schedules.py
-clio_agent/gact/routes/science_log.py
 clio_agent/gact/routes/search.py
 clio_agent/gact/routes/search_assistant.py
 clio_agent/gact/routes/session_a2ui_preservation.py
@@ -1195,7 +1194,6 @@ clio_agent/gact/routes/storage_ndp_endpoints.py
 clio_agent/gact/routes/storage_obsidian.py
 clio_agent/gact/routes/storage_sftp.py
 clio_agent/gact/routes/streams.py
-clio_agent/gact/routes/study_sources.py
 clio_agent/gact/routes/system.py
 clio_agent/gact/routes/table_route_shared.py
 clio_agent/gact/routes/tasks.py
@@ -1242,9 +1240,6 @@ clio_agent/gact/sandbox_setup.py
 clio_agent/gact/sandbox_setup_progress.py
 clio_agent/gact/scheduler.py
 clio_agent/gact/scheduler_runtime.py
-clio_agent/gact/science_log/__init__.py
-clio_agent/gact/science_log/entries.py
-clio_agent/gact/science_log/tools.py
 clio_agent/gact/search_assistant.py
 clio_agent/gact/selected_model_refresh.py
 clio_agent/gact/semantic_events.py

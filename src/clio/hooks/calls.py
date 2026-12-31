@@ -62,6 +62,8 @@ class CallRecord:
         started_at: When it started, as ISO 8601 text.
         completed_at: When it ended; empty while it runs.
         artifacts: The artifact versions it read and made.
+        environment: Where it ran, as far as CLIO recorded it: ``tier`` (``host``, ``venv``,
+            ``image``...), ``python_version``, ``clio_version``, ``image_digest``.
     """
 
     ref: str
@@ -84,6 +86,7 @@ class CallRecord:
     started_at: str = ""
     completed_at: str = ""
     artifacts: tuple[ArtifactUse, ...] = ()
+    environment: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -537,6 +537,7 @@ class PartMaker:
                 title=given.text("title"),
                 description=given.text("description").strip() or doc,
                 read_only=given.choice("read_only"),
+                bookkeeping=given.flag("bookkeeping"),
                 permission=given.word("permission", Action, text=True),
                 callers=given.word("callers", Callers, text=True),
                 defer=given.choice("defer"),
@@ -990,6 +991,10 @@ class PartMaker:
                 row[name] = list(value)
             elif key == "mentions" and name in ("find", "describe"):
                 row[name] = self._data_function(value, made, name)
+            elif key == "tabs" and name == "sources" and isinstance(value, Mapping):
+                row[name] = {
+                    scheme: self._data_function(rows, made, name) for scheme, rows in value.items()
+                }
         navigation = _Arguments(made).flag("navigation")
         row.pop("navigation", None)
         parts = self.checked(

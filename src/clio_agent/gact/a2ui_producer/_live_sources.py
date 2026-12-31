@@ -1,7 +1,7 @@
 """A view's data source, live or pinned (taskable run_code plan, Part 3).
 
 A chart, table or map reads one fixed version (``artifact://artifact_<id>``) or follows
-its source: a study source, or a named artifact at its latest version
+its source: a plugin's rows, or a named artifact at its latest version
 (``artifact://<workspace>/<name>@latest``). The producer checks a named source against
 the version that is latest now, and reports each binding in the tool result
 (``data_bindings``) so the agent knows which views will follow their data.

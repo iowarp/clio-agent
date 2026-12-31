@@ -599,6 +599,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "description": tool.description,
                     "title": tool.title,
                     "read_only": tool.read_only,
+                    **({"bookkeeping": True} if tool.bookkeeping else {}),
                     "defer": tool.defer
                     if tool.defer is not None
                     else record.disclosure.get("defer"),

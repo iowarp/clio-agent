@@ -144,6 +144,7 @@
    "query_log",
    "list_studies",
    "export_measurements",
+   "write_report",
    "spawn_agent_task",
    "spawn_agents_parallel",
    "spawn_skill_task",
@@ -172,7 +173,8 @@
    "run-a-study"
   ],
   "hooks": [
-   "science-log.study-recorded"
+   "science-log.study-recorded",
+   "science-log.plan-checks"
   ],
   "subagents": [
    "explore",

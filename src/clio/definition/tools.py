@@ -77,6 +77,7 @@ def declare(owner: type, name: str) -> dict[str, Any]:
                 **row,
                 "description": inspect.cleandoc(tool.description),
                 "read_only": tool.read_only,
+                "bookkeeping": tool.bookkeeping,
                 "timeout_s": tool.timeout,
                 "replaces": tool.replaces,
                 **function_at(owner, tool.function),

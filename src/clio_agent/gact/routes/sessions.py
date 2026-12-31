@@ -44,8 +44,6 @@ from clio_agent.gact.routes.transcript_change import transcript_change, transcri
 from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.side_sessions import (
     is_read_only_side_session,
-    is_report_writer_side_session,
-    same_report_writer,
     side_session_guard,
 )
 from clio_agent.gact.transcript_reads import session_messages
@@ -202,17 +200,6 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         sess = await run_off_loop(app.state.sessions.get, sid)
         if sess is None:
             raise session_not_found(sid)
-        if (
-            is_report_writer_side_session(sess)
-            and sess.parent_session_id
-            and session_kind(sess) == "lookup"
-        ):
-            # The store publishes this row before the creation worker returns its ID.
-            async with side_session_guard(app, sess.parent_session_id):
-                current = await run_off_loop(app.state.sessions.get, sid)
-                if current is None or not same_report_writer(current, sess):
-                    raise session_not_found(sid)
-                return await delete_record(sid, current)
         if (
             is_read_only_side_session(sess)
             and sess.parent_session_id

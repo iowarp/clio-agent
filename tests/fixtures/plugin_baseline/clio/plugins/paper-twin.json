@@ -147,6 +147,7 @@
    "query_log",
    "list_studies",
    "export_measurements",
+   "write_report",
    "view_pdf",
    "latex_build",
    "latex_outline",
@@ -193,7 +194,8 @@
    "inspect-office-package"
   ],
   "hooks": [
-   "science-log.study-recorded"
+   "science-log.study-recorded",
+   "science-log.plan-checks"
   ],
   "subagents": [
    "explore",

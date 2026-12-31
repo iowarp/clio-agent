@@ -71,6 +71,7 @@ def built(row: Mapping[str, Any], resolution: Resolution, *, original: Any = Non
         name=row["name"],
         desc=row["description"] or None,
         read_only=read_only,
+        bookkeeping=bool(row.get("bookkeeping")),
         title=str(row.get("title") or getattr(spec, "title", "") or ""),
     )
 

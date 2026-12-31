@@ -97,7 +97,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/plugin-tabs",
     "/shown/",
     "/tasks",
-    "/science-log",
+    "/data-sources",
     "/browser",
     "/work/",
 )

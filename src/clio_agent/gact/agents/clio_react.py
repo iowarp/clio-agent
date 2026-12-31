@@ -697,9 +697,9 @@ class _Loop:
         tool = self.agent.tools.get(call.name)
         if tool is None:
             return _CallOutcome(f"Unknown tool: {call.name}", True)
+        from clio._host_records import CALL_PREFIX  # noqa: PLC0415
         from clio_agent.gact.artifacts.observer_bridge import MODEL_CALL_SLOT  # noqa: PLC0415
         from clio_agent.gact.model_media import CALL_MEDIA, SCRIPT_MEDIA  # noqa: PLC0415
-        from clio_agent.gact.science_log.lineage import call_reference  # noqa: PLC0415
         from clio_agent.gact.tool_observation import (  # noqa: PLC0415
             INLINE_COLLECTION,
             collected_observation,
@@ -745,7 +745,7 @@ class _Loop:
         )
         told.extend(guidance)
         if slot.get("call_id"):
-            outcome.call_ref = call_reference(self.recorder.session, slot["call_id"])
+            outcome.call_ref = f"{CALL_PREFIX}{self.recorder.session}/{slot['call_id']}"
         # What the harness told the agent about this call is shown to the user too.
         for source, text in told:
             emit_injection(source, text, call_id=call.id, agent_id=self.recorder.expert_id)

@@ -28,6 +28,7 @@
       "kind": "tool",
       "native": false,
       "read_only": true,
+      "bookkeeping": false,
       "permission": null,
       "callers": null,
       "defer": null,

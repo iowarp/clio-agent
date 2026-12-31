@@ -631,7 +631,6 @@ async def start(app: Any, *, stopping: asyncio.Event | None = None) -> None:
         app.state.obligations_task = asyncio.create_task(
             _run_obligations(), name="clio-obligations"
         )
-    app.state.science_log_reads = set()
 
 
 async def close(
@@ -644,8 +643,6 @@ async def close(
     conversations = getattr(app.state, "conversations", None)
     if conversations is not None:
         conversations.close_admission()
-    science_log_reads = getattr(app.state, "science_log_reads", None)
-    app.state.science_log_reads = None
     obligations_task = getattr(app.state, "obligations_task", None)
     if obligations_task is not None and not obligations_task.done():
         obligations_task.cancel()
@@ -664,14 +661,6 @@ async def close(
         await native.request_shutdown()
     if conversations is not None:
         await conversations.shutdown()
-    # Science-log views also read workspace files, so they run concurrently
-    # off the Core writer but must finish before its stores are released.
-    for settled in tuple(science_log_reads or ()):
-        await settled.wait()
-    # A cancelled HTTP request can still be minting a report or retiring its
-    # writer after the model turn drained. Both need the live stores below.
-    for attempt in tuple(getattr(app.state, "study_report_writes", {}).values()):
-        await attempt.settled.wait()
     if conversations is not None:
         await conversations.drain_controls()
     errors: list[BaseException] = []

@@ -202,9 +202,9 @@ def build_update_a2ui_components_tool() -> Any:
         }
         result.update(export_report)
         if source_notes:
-            # Live study sources with no rows yet: their field names wait for the
+            # A plugin's rows, when there are none yet: their field names wait for the
             # first entries (Addendum B), so the agent knows they were not checked.
-            result["study_sources_unchecked"] = source_notes
+            result["data_sources_unchecked"] = source_notes
         if data_bindings:
             # Which views follow their source (live) and which show one version (pinned).
             result["data_bindings"] = data_bindings

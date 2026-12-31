@@ -163,6 +163,7 @@
   "query_log",
   "list_studies",
   "export_measurements",
+  "write_report",
   "list_models",
   "usage",
   "refresh_provider_models",
@@ -230,7 +231,8 @@
   "inspect-office-package"
  ],
  "hooks": [
-  "science-log.study-recorded"
+  "science-log.study-recorded",
+  "science-log.plan-checks"
  ],
  "subagents": [
   "curator",
@@ -1761,8 +1763,8 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "",
-   "kind": "native",
+   "title": "Log entry",
+   "kind": "python",
    "plugin": "science-log"
   },
   {
@@ -1771,8 +1773,8 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "",
-   "kind": "native",
+   "title": "Link entries",
+   "kind": "python",
    "plugin": "science-log"
   },
   {
@@ -1781,8 +1783,8 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "",
-   "kind": "native",
+   "title": "Set entry status",
+   "kind": "python",
    "plugin": "science-log"
   },
   {
@@ -1790,9 +1792,9 @@
    "defer": false,
    "callers": null,
    "permission": null,
-   "read_only": false,
-   "title": "",
-   "kind": "native",
+   "read_only": true,
+   "title": "Query study log",
+   "kind": "python",
    "plugin": "science-log"
   },
   {
@@ -1800,9 +1802,9 @@
    "defer": false,
    "callers": null,
    "permission": null,
-   "read_only": false,
-   "title": "",
-   "kind": "native",
+   "read_only": true,
+   "title": "List studies",
+   "kind": "python",
    "plugin": "science-log"
   },
   {
@@ -1811,8 +1813,18 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "",
-   "kind": "native",
+   "title": "Export measurements",
+   "kind": "python",
+   "plugin": "science-log"
+  },
+  {
+   "name": "write_report",
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "read_only": false,
+   "title": "Write study report",
+   "kind": "python",
    "plugin": "science-log"
   },
   {
@@ -2891,6 +2903,7 @@
     "query_log",
     "list_studies",
     "export_measurements",
+    "write_report",
     "list_models",
     "usage",
     "refresh_provider_models",
@@ -2958,7 +2971,8 @@
     "inspect-office-package"
    ],
    "hooks": [
-    "science-log.study-recorded"
+    "science-log.study-recorded",
+    "science-log.plan-checks"
    ],
    "subagents": [
     "curator",
@@ -3499,6 +3513,7 @@
     "query_log",
     "list_studies",
     "export_measurements",
+    "write_report",
     "list_models",
     "usage",
     "refresh_provider_models",
@@ -3566,7 +3581,8 @@
     "inspect-office-package"
    ],
    "hooks": [
-    "science-log.study-recorded"
+    "science-log.study-recorded",
+    "science-log.plan-checks"
    ],
    "subagents": [
     "curator",
@@ -4107,6 +4123,7 @@
     "query_log",
     "list_studies",
     "export_measurements",
+    "write_report",
     "list_models",
     "usage",
     "refresh_provider_models",
@@ -4174,7 +4191,8 @@
     "inspect-office-package"
    ],
    "hooks": [
-    "science-log.study-recorded"
+    "science-log.study-recorded",
+    "science-log.plan-checks"
    ],
    "subagents": [
     "curator",

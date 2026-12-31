@@ -8,7 +8,7 @@ Parent exports include user forks, but not internal peer checkpoint recovery cop
 
 If you clear, rewind or delete messages while the browser collects visuals, the server checks captured chat views, image URLs and inline artifact links against the transcript at export time. A retained view can revert to its earlier components. The export reports validation warnings for retained views and actions, even when no view could be rendered. The server omits captured data used only by discarded messages, views or child sessions where recorded references identify it. Data shared with retained sessions and their saved dashboards remains available.
 
-If the browser captured a shared Science log through a session later excluded from the export, the server rebuilds the retained branch's view only when it can verify the study, its writers and the cited calls. Otherwise the review lists the missing log under **Uncaptured visual dependencies**.
+The study of an exported conversation comes from the Science log plugin, as its tab reads it: the server asks the plugin while it writes the export, so nothing a rewind took is in it, and conversations left out of the export are left out of the study. The record of each call the study cites is added beside it.
 
 All modes include complete saved outputs from the selected sessions' canonical `tool-output` stores. The server enumerates those owning directories; paths supplied in recorded results never authorize arbitrary reads. Other sessions, links and nonregular files are excluded. Transcript embeds complete readable output text and original bytes. Effects and Full also provide the files separately, with portable links, hashes and export-time identity. Missing stores or streams remain explicit gaps.
 

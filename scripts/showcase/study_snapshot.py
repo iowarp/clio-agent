@@ -3,7 +3,7 @@
 The audit, the Wordle reference and the hidden-law scorer read this snapshot, so
 each report can be re-run on exactly the record it was made from:
 
-* ``science_log``: ``GET /v1/sessions/{sid}/science-log`` (branches and entries);
+* ``science_log``: in ``GET /v1/sessions/{sid}/export`` (branches and entries);
 * ``calls``: every tool call of every branch, from ``GET /v1/sessions/{b}/messages``
   (tool, input, result text, error, and any plugin view event);
 * ``transforms``: ``GET /v1/transforms/{call_id}`` for every analysis call a claim or
@@ -81,7 +81,7 @@ def analysis_calls(entries: list[dict[str, Any]]) -> set[str]:
 
 
 def snapshot(api: str, session: str) -> dict[str, Any]:
-    view = _get(api, f"/v1/sessions/{session}/science-log") or {}
+    view = (_get(api, f"/v1/sessions/{session}/export") or {}).get("science_log") or {}
     branches = [row["session_id"] for row in view.get("branches") or []]
     calls = [call for branch in branches for call in branch_calls(api, branch)]
     transforms = {}

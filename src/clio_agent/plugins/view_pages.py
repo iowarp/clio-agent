@@ -70,6 +70,8 @@ def declared_views(record: PluginRecord) -> ManifestParts:
                 icon=row.icon,
                 page=row.page,
                 navigation=row.navigation,
+                links=row.links,
+                sources=row.sources,
             )
             for row in record.tabs
         ),

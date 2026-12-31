@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -50,14 +50,10 @@ logger = logging.getLogger(__name__)
 #: Server-owned approval profile of a read-only side session.
 READ_ONLY_SIDE_PROFILE = "read-only-side"
 
-#: Server-owned approval profile of an ephemeral study-report side session (SL10).
-REPORT_WRITER_SIDE_PROFILE = "study-report-side"
 
 #: Typed audit reason on a tool call the read-only posture denied.
 REASON_READ_ONLY_SIDE_SESSION = "read_only_side_session_denied"
 
-#: Typed audit reason on a tool call the study-report side posture denied.
-REASON_REPORT_WRITER_SIDE_SESSION = "study_report_side_session_denied"
 
 #: The metadata key describing an aside.
 SIDE_SESSION_METADATA_KEY = "side_session"
@@ -72,39 +68,19 @@ def is_read_only_side_session(session: Any) -> bool:
     return str(getattr(session, "approval_profile", "") or "") == READ_ONLY_SIDE_PROFILE
 
 
-def is_report_writer_side_session(session: Any) -> bool:
-    """True when ``session`` is an ephemeral study-report side session."""
-
-    return str(getattr(session, "approval_profile", "") or "") == REPORT_WRITER_SIDE_PROFILE
-
-
-def same_report_writer(current: "Session", expected: "Session") -> bool:
-    """Match a persisted writer after a wait or a failed write evicted the original."""
-    return (
-        current.id == expected.id
-        and current.created_at == expected.created_at
-        and current.parent_session_id == expected.parent_session_id
-        and is_report_writer_side_session(current)
-    )
-
-
 def policy_mode(session: Any) -> str:
     """The mode the permission resolver evaluates ``session``'s tool calls under.
 
-    A read-only side session resolves under the read-only ACL, and a study-report
-    side session resolves under the study-report ACL, whatever their stored mode;
+    A read-only side session resolves under the read-only ACL, whatever its stored mode;
     every other session resolves under its own ``mode``.
     """
 
     from clio_agent.gact.runtime.plan_acl import (  # noqa: PLC0415
         READ_ONLY_POLICY_MODE,
-        REPORT_WRITER_POLICY_MODE,
     )
 
     if session is None:
         return ""
-    if is_report_writer_side_session(session):
-        return REPORT_WRITER_POLICY_MODE
     if is_read_only_side_session(session):
         return READ_ONLY_POLICY_MODE
     return str(getattr(session, "mode", "") or "")
@@ -115,11 +91,8 @@ def policy_deny_reason(mode: str) -> str:
 
     from clio_agent.gact.runtime.plan_acl import (  # noqa: PLC0415
         READ_ONLY_POLICY_MODE,
-        REPORT_WRITER_POLICY_MODE,
     )
 
-    if mode == REPORT_WRITER_POLICY_MODE:
-        return REASON_REPORT_WRITER_SIDE_SESSION
     return REASON_READ_ONLY_SIDE_SESSION if mode == READ_ONLY_POLICY_MODE else "policy_deny"
 
 
@@ -131,8 +104,6 @@ def policy_deny_source(mode: str, mode_lock_message: str, by_rule: bool) -> str:
     """
 
     reason = policy_deny_reason(mode)
-    if mode_lock_message and reason == REASON_REPORT_WRITER_SIDE_SESSION:
-        return "the study-report writer can only read and write the report"
     if mode_lock_message and reason == REASON_READ_ONLY_SIDE_SESSION:
         return "this conversation is read-only"
     if mode_lock_message:
@@ -409,132 +380,17 @@ async def _create_aside(
     return initialized
 
 
-def report_side_sessions_of(
-    app: "FastAPI", parent_session_id: str, *, study: str = ""
-) -> list["Session"]:
-    """Every live study-report side session of ``parent_session_id``."""
-
-    from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
-
-    query = PageQuery(archived=None, parent_session_id=parent_session_id)
-    out: list["Session"] = []
-    for session in app.state.sessions.select(query):
-        if session.parent_session_id != parent_session_id:
-            continue
-        if not is_report_writer_side_session(session):
-            continue
-        meta = (getattr(session, "metadata", None) or {}).get(SIDE_SESSION_METADATA_KEY) or {}
-        if study and str(meta.get("study") or "") != study:
-            continue
-        out.append(session)
-    return out
-
-
-@asynccontextmanager
-async def open_report_side_session(
-    app: "FastAPI",
-    parent: "Session",
-    *,
-    study: str,
-    copy_context: Callable[[str, str], Awaitable[int]],
-    retire: Callable[["Session"], Coroutine[Any, Any, None]],
-) -> AsyncIterator["Session"]:
-    """Reserve the parent through writer input staging, not the model turn."""
-
-    from clio_agent.gact.message_submission_errors import session_not_found  # noqa: PLC0415
-    from clio_agent.gact.off_loop import join_cleanup, join_off_loop, run_off_loop  # noqa: PLC0415
-
-    sessions: SessionStore = app.state.sessions
-    created: Session | None = None
-
-    async def create(owner: Session) -> Session:
-        # Keep the receipt even if join_cleanup raises the caller's cancellation.
-        nonlocal created
-        created = await run_off_loop(
-            sessions.create,
-            workspace_id=owner.workspace_id,
-            title=f"Study report: {owner.title[:60]}",
-            parent_session_id=owner.id,
-            model=dict(owner.model or {}),
-            agent=dict(owner.agent or {}) or None,
-            metadata={
-                SIDE_SESSION_METADATA_KEY: {
-                    "parent_session_id": owner.id,
-                    "read_only": False,
-                    "posture": "study_report",
-                    "study": study,
-                    "ephemeral": True,
-                }
-            },
-            approval_profile=REPORT_WRITER_SIDE_PROFILE,
-        )
-        return created
-
-    async def rollback(original: BaseException) -> None:
-        if created is not None:
-            try:
-                await retire(created)
-            except (Exception, asyncio.CancelledError) as cleanup_error:
-                original.add_note(f"report_side_retire_failed: {type(cleanup_error).__name__}")
-                logger.exception("report_side_retire_failed side=%s", created.id)
-
-    async with side_session_guard(app, parent.id):
-        owner = await join_off_loop(sessions.get, parent.id)
-        if owner is None or owner.id != parent.id or owner.created_at != parent.created_at:
-            raise session_not_found(parent.id)
-        for previous in await join_off_loop(report_side_sessions_of, app, parent.id, study=study):
-            # Leave preconditions cancellable; delete_conversation shields its own erase phase.
-            await retire(previous)
-            trace.event(
-                "SIDE-SESSION",
-                "report_side_session_retired parent=%s side=%s study=%s reason=superseded",
-                parent.id,
-                previous.id,
-                study,
-            )
-        try:
-            side = await join_cleanup(create(owner))
-            copied = await copy_context(parent.id, side.id)
-            updated, count = await join_off_loop(
-                _persist_copied_count, app, sessions, side.id, copied
-            )
-            if updated is None:
-                raise session_not_found(side.id)
-            initialized = await join_off_loop(sessions.get, side.id)
-            if initialized is None or not same_report_writer(initialized, side):
-                raise session_not_found(side.id)
-            trace.event(
-                "SIDE-SESSION",
-                "report_side_session_opened parent=%s side=%s study=%s messages=%d",
-                parent.id,
-                side.id,
-                study,
-                count,
-            )
-            yield initialized
-        except (Exception, asyncio.CancelledError) as error:
-            # Internal retirement reserves only the writer, not this parent.
-            await join_cleanup(rollback(error))
-            raise
-
-
 __all__ = [
     "READ_ONLY_SIDE_PROFILE",
     "REASON_READ_ONLY_SIDE_SESSION",
-    "REASON_REPORT_WRITER_SIDE_SESSION",
     "REFUSAL_SIDE_SESSION_READ_ONLY",
-    "REPORT_WRITER_SIDE_PROFILE",
     "SIDE_SESSION_METADATA_KEY",
     "is_read_only_side_session",
-    "is_report_writer_side_session",
-    "open_report_side_session",
     "open_side_session",
     "policy_deny_reason",
     "policy_deny_source",
     "policy_mode",
     "refuse_side_session_write",
-    "report_side_sessions_of",
-    "same_report_writer",
     "side_session_guard",
     "side_sessions_of",
 ]

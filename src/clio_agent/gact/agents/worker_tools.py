@@ -83,6 +83,7 @@ def worker_tool(row: Mapping[str, Any], *, original: Any = None) -> Any:
         name=name,
         desc=call.__doc__ or None,
         read_only=read_only,
+        bookkeeping=bool(row.get("bookkeeping")),
         title=str(row.get("title") or ""),
         args=properties,
     )

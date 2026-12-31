@@ -157,7 +157,6 @@ def _reminder_text(
     state: dict[str, Any],
     rows: list[dict[str, Any]],
     again: bool,
-    open_checks: list[dict[str, Any]] | None = None,
 ) -> str:
     from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
 
@@ -175,15 +174,6 @@ def _reminder_text(
         )
     else:
         items = f" All {len(rows)} acceptance checklist items have evidence."
-    if open_checks:
-        from clio_agent.gact import plan_checks  # noqa: PLC0415
-
-        items += (
-            f"\nThis conversation is in a study, and {len(open_checks)} of its checks "
-            f"{'are' if len(open_checks) != 1 else 'is'} still open (no outcome, or a target "
-            "with no passing run), which keeps the plan open:\n"
-            f"{plan_checks.open_study_checks_text(open_checks)}"
-        )
     return (
         f"{head}{items}\n"
         "A plan ends in one of two ways, with plan_update: status done, with evidence for "
@@ -287,21 +277,9 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     if waits:
         _skip(session_id, "waiting_on_task")
         return False
-    from clio_agent.gact import plan_checks  # noqa: PLC0415
-
     items = checklist.checklist_items(state["text"])
-    rows = checklist.rows_with(
-        items, checklist.evidence_of(session), plan_checks.bound_items(app, session_id, items)
-    )
-    open_checks = plan_checks.open_study_checks(app, session_id)
-    fingerprint = _fingerprint(
-        state,
-        {
-            **checklist.evidence_of(session),
-            **{f"check:{row['item']}": row["evidence"] for row in rows if row.get("check")},
-            **{f"open:{row['id']}": row["missing"] for row in open_checks},
-        },
-    )
+    rows = checklist.rows_with(items, checklist.evidence_of(session))
+    fingerprint = _fingerprint(state, checklist.evidence_of(session))
     session_messages = (
         list(app.state.messages.get(session_id, []))
         if hasattr(getattr(app.state, "messages", None), "get")
@@ -349,7 +327,7 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     accept_session_input(
         app,
         session_id,
-        _reminder_text(state, rows, unchanged > 0, open_checks),
+        _reminder_text(state, rows, unchanged > 0),
         metadata={"stop_loop_redrive": True, "plan_reminder": count},
         steer_message_id=mail_id,
         source="hook",

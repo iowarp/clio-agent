@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import mimetypes
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from clio._host_records import ARTIFACT_PREFIX, CALL_PREFIX
+from clio._host_rules import check_table
 from clio.host import ArtifactVersion, HostError, HostReason
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.plugin_host._call_results import locate
@@ -100,6 +103,30 @@ class HostArtifacts:
             return self._keep(target, kind=kind, call=self._scope.call)
 
         return await join_off_loop(write)
+
+    async def create_table(self, name: str, rows: Sequence[Mapping[str, Any]]) -> ArtifactVersion:
+        """:meth:`clio.host.Artifacts.create_table`."""
+
+        def written() -> bytes:
+            found = [dict(row) for row in rows]
+            if name.lower().endswith(".csv"):
+                text = io.StringIO(newline="")
+                writer = csv.DictWriter(
+                    text, list(dict.fromkeys(key for row in found for key in row))
+                )
+                writer.writeheader()
+                writer.writerows(found)
+                return text.getvalue().encode()
+            import pyarrow.parquet as arrow_parquet  # noqa: PLC0415
+
+            from clio_agent.gact.data_sources import rows_table  # noqa: PLC0415
+
+            out = io.BytesIO()
+            arrow_parquet.write_table(rows_table(found), out)
+            return out.getvalue()
+
+        check_table(name, rows)
+        return await self.create(name, await run_off_loop(written), kind="dataset")
 
     async def transform(
         self, inputs: Sequence[str], outputs: Sequence[str], *, call: str = ""

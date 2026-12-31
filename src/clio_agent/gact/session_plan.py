@@ -370,7 +370,6 @@ def update_plan(
     async tasks (:mod:`clio_agent.gact.plan_reminder`); closing or rewriting it ends the wait.
     """
     from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
-    from clio_agent.gact import plan_checks  # noqa: PLC0415
     from clio_agent.gact import plan_reminder as reminder  # noqa: PLC0415
 
     session = _session(app, session_id)
@@ -429,26 +428,9 @@ def update_plan(
         )
     items = checklist.checklist_items(after)
     given = checklist.parse_evidence(evidence, items)
-    bound = plan_checks.bound_items(app, session_id, items)
-    checklist.refuse_bound_evidence(items, given, bound)
-    if status == "done":
-        open_checks = plan_checks.open_study_checks(app, session_id)
-        if open_checks:
-            message = (
-                f"The plan stays {current or 'open'}: this conversation is in a study, and "
-                f"{len(open_checks)} of its checks {'are' if len(open_checks) != 1 else 'is'} "
-                "still open (a check with no outcome, or a target with no passing run):\n"
-                f"{plan_checks.open_study_checks_text(open_checks)}\n"
-                "A plan in a study closes when every check has an outcome and every target "
-                "has a passing run. Run what decides each one and log the observation with "
-                "its outcome; or ask the person to waive a check, or supersede it with one "
-                "the person agrees to. Nothing in this call was written."
-            )
-            plan_checks.record_refused_close(app, session_id, open_checks, message)
-            raise PlanError(message, "plan_checks_open")
     if status == "done" and items:
         held = {} if reopened else checklist.evidence_of(session)
-        rows = checklist.rows_with(items, {**held, **given}, bound)
+        rows = checklist.rows_with(items, {**held, **given})
         if checklist.unanswered_items(rows):
             if not change:  # nothing else in this call: keep what was given for the retry
                 checklist.record_evidence(app, session_id, session, items, given)
@@ -505,7 +487,7 @@ def update_plan(
         result["reason"] = (reason or "").strip()
     if items:
         result["checklist"] = checklist.rows_with(
-            items, checklist.evidence_of(_session(app, session_id)), bound
+            items, checklist.evidence_of(_session(app, session_id))
         )
     return result
 
@@ -617,10 +599,7 @@ def build_plan_update_tool() -> Any:
                 f"{answered} with evidence"
             )
             if result["status"] == "done":
-                bound = [
-                    str(row["evidence"]) for row in rows if row.get("check") and row.get("evidence")
-                ]
-                reply += f" ({'; '.join(bound)})." if bound else "."
+                reply += "."
             else:
                 reply += "; done takes evidence for each."
         if result["status"] == "done" and (left := _unfinished_todos(app, session_id)):
