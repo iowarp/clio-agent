@@ -80,6 +80,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/schedules",
     "/sources",
     "/timeline",
+    "/plugin-activity",
     "/trace",
     "/provenance",
     "/questions",
