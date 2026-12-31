@@ -106,7 +106,7 @@ The component table in `plans/scientific-visualization-plan.md` is not a list of
 
 | Component | State |
 | --- | --- |
-| HDF5 tree (`packages/hdf5-viewer`, `@h5web/app` 17.0.0, h5grove route in clio-agent) | Exists |
+| HDF5 tree (`@h5web/app` 17.0.0, the viewer of the marketplace's `hdf5` plugin) | Exists |
 | `clio.mesh-viewport.v1` (three.js) | Exists |
 | `clio.map.v1` (MapLibre) | Exists |
 | `clio.chart.v1` (Vega-Lite) | Exists |

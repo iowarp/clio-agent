@@ -170,9 +170,9 @@ def test_a_data_function_answers_a_value_or_bytes(lab: _Lab) -> None:
 
 
 @pytest.fixture
-def unconfined(tmp_path: Path) -> Iterator[_Lab]:
+def named(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[_Lab]:
     """The lab under a name of its own: a process prepares a plugin's packages once."""
-    server = _Lab(tmp_path, "bench")
+    server = _Lab(tmp_path, request.param)
     try:
         yield server
     finally:
@@ -180,12 +180,13 @@ def unconfined(tmp_path: Path) -> Iterator[_Lab]:
         close_programs()
 
 
+@pytest.mark.parametrize("named", ["bench"], indirect=True)
 def test_a_view_asks_before_its_plugin_runs_with_nothing_to_confine_it(
-    unconfined: _Lab, monkeypatch: pytest.MonkeyPatch
+    named: _Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The plugin was trusted where a sandbox held it, and this computer has lost that."""
 
-    lab = unconfined
+    lab = named
     monkeypatch.setattr(own_access, "can_confine", lambda: False)
     with lab.store.changing() as state:
         state["marketplaces"][lab.market].pop("own_access", None)
@@ -224,6 +225,48 @@ def test_a_view_asks_before_its_plugin_runs_with_nothing_to_confine_it(
     assert allowed.status_code == 200, allowed.text
     lab.workspace = first
     assert lab.data(lab.open(), "reversed").status_code == 200
+
+
+@pytest.mark.parametrize("named", ["shelf"], indirect=True)
+def test_a_file_the_open_one_names_is_read_when_the_person_says_so(named: _Lab) -> None:
+    lab = named
+    (lab.root.parent / "raw.track").write_bytes(TRACK * 2)
+    (lab.root.parent / "other.track").write_bytes(TRACK)
+    viewer = lab.open()
+    # The workspace needs no question, and a list of links raises none.
+    assert lab.data(viewer, "beside", {"file": "walk.marks"}).json() == 5
+    quiet = lab.data(viewer, "beside", {"file": "../raw.track", "ask": False})
+    assert "nobody allowed reading it" in quiet.json()["error"]["message"]
+    gone = lab.data(viewer, "beside", {"file": "../gone.track"})
+    assert "which is not there" in gone.json()["error"]["message"]
+    closed = lab.data(viewer, "beside", {"file": str(plugin_service(lab.app).store.state_path)})
+    assert "closed to every plugin" in closed.json()["error"]["message"]
+    assert not _heard(lab)
+
+    def answered(name: str, allow: bool) -> Any:
+        got: list[Any] = []
+        reading = threading.Thread(
+            target=lambda: got.append(lab.data(viewer, "beside", {"file": f"../{name}"}))
+        )
+        reading.start()
+        file, deadline = str(lab.root.parent / name), time.monotonic() + 60
+        while not [row for row in _heard(lab) if row["file"] == file]:
+            assert time.monotonic() < deadline and not got, got and got[0].text
+            time.sleep(0.05)
+        # The answer is to the question about this file, and to no other.
+        assert lab.client.post(f"{viewer}/access", json={"allow": True}).status_code == 404
+        reply = lab.client.post(f"{viewer}/access", json={"allow": allow, "file": file})
+        assert reply.status_code == 204, reply.text
+        reading.join(60)
+        return got[0]
+
+    assert _reason(answered("other.track", False)) == (502, "plugin_failed")
+    assert answered("raw.track", True).json() == len(TRACK) * 2
+    # Both answers hold.
+    before = len(_heard(lab))
+    assert lab.data(viewer, "beside", {"file": "../raw.track", "ask": False}).json() == 24
+    assert _reason(lab.data(viewer, "beside", {"file": "../other.track"})) == (502, "plugin_failed")
+    assert len(_heard(lab)) == before
 
 
 def _heard(lab: _Lab) -> list[dict[str, Any]]:

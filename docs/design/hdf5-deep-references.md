@@ -24,32 +24,29 @@ that precision.
 `@run.h5::/entry/data`:
 - `::` is the silx/NeXus file-plus-object URL convention.
 - A single `:` clashes with Windows paths (`C:\...`).
-- It leaves room for slices later: `@run.h5::/entry/data[0, :, 100:200]`. The
-  h5grove `data` route already parses that `selection` syntax.
+- It leaves room for slices later: `@run.h5::/entry/data[0, :, 100:200]`.
 
 ## Server (clio-agent)
 
-- **Listing.** Reuse the h5grove route from #1910: `meta` gives one level of
-  children with kind/shape/dtype, and `paths` gives a whole-file list for typed
-  search. Both are contained by `gact/hdf5_view.py` (links and VDS never leave
-  the workspace).
+- **Listing.** `GET /v1/workspaces/{wid}/references?q=run.h5::/entry/da` gives the
+  children of `/entry` whose name has `da` in it, with kind, shape and dtype
+  (`gact/hdf5_objects.py`; links never leave the workspace).
 - **Reference.** No new kind: a `workspace_file` context reference with
   `navigation = {workspace_id, path, locator: "/entry/data"}`. clio-schemas'
   `ContextReferenceMessageBlock.navigation` is already a string map.
-- **Admission.** Resolve the locator through `hdf5_view` (exists, contained,
+- **Admission.** Resolve the locator through `hdf5_objects` (exists, contained,
   not an unfollowable link). A bad locator is a typed `context_ref_invalid`,
   never silently dropped.
 - **Delivery to the agent.** HDF5 is never inlined (`workspace_path` mode). Add
   the locator and a small object summary (kind, shape, dtype, attributes such
-  as `NX_class`, units) from the same `meta` call. The agent reads data with the
+  as `NX_class`, units). The agent reads data with the
   hdf5 plugin tools (`get_by_path`, `read_partial_dataset`).
 
 ## UI (gact-tui)
 
 - **Picker.** `composer-reference-controller.ts` accepts on Tab today. Add a
   drill-in state: Tab on a container (an HDF5 file or group) loads its children
-  through the repository's `readWorkspaceHdf5`, and only when the server
-  advertises `x_clio_hdf5_viewer`.
+  through the reference search.
 - **Chip and navigation.** The label shows `file › /path`. Navigation opens the
   file tab with the locator (`composer-reference-navigation.ts`).
 - **Showcase.** Covers loading, empty group, refused link and missing locator.

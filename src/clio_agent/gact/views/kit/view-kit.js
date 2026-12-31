@@ -694,7 +694,10 @@ async function Ae(e = {}) {
 		controls: (e) => m("clio/controls", e),
 		state: (e) => (u = e, l.has("clio/state") ? Promise.resolve() : m("clio/state", { lines: e })),
 		selection: (e) => l.has("clio/selection") ? Promise.resolve() : m("clio/selection", { selection: e }),
-		remember: (e) => m("clio/memory", { value: e }),
+		remember: (e, { everywhere: t = !1 } = {}) => m("clio/memory", {
+			value: e,
+			everywhere: t
+		}),
 		open: (e) => m("clio/open", { target: e }),
 		draft: (e) => m("clio/draft", { text: e }),
 		link: async (e) => (await p("clio/link", { url: e }).answer).opened,

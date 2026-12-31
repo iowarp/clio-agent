@@ -1,9 +1,15 @@
-"""The question above a view whose plugin nothing on this computer can confine any more.
+"""The question above a view about what its plugin may reach on this computer.
 
-A plugin trusted where a sandbox held it may later find none. Its next start is asked about
-(:mod:`clio_agent.plugins.own_access`): in a conversation with a permission request, and here
-for a view opened outside one. The app hears ``view.access.requested``, asks, and posts
-``{allow}`` to ``.../views/openings/{opening}/access``.
+Two things are asked about in a conversation with a permission request, and here for a view
+opened outside one:
+
+* the next start of a plugin that was trusted where a sandbox held it, and that nothing can
+  confine any more (:mod:`clio_agent.plugins.own_access`);
+* a file outside the workspace that the open one names
+  (:mod:`clio_agent.plugin_host.linked`).
+
+The app hears ``view.access.requested``, asks, and posts ``{allow, file}`` to
+``.../views/openings/{opening}/access``.
 
 One question for a plugin in a workspace is open at a time, and what tries the same meanwhile
 has the same answer. A no holds while the server runs. A view that is closed or ends takes its
@@ -31,23 +37,27 @@ type _Key = tuple[str, str, str]
 
 
 class AccessQuestions:
-    """The questions about plugins' own access that wait above a view, and what was refused."""
+    """The questions about plugins' access that wait above a view, and what was refused."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         #: One at a time for a plugin in a workspace.
         self._asking: dict[_Key, threading.Lock] = {}
-        #: By opening: set once it is answered, and the answer.
-        self._waiting: dict[str, tuple[threading.Event, list[bool]]] = {}
-        self._refused: set[_Key] = set()
+        #: By opening: the file it is about, set once it is answered, and the answer.
+        self._waiting: dict[str, tuple[str, threading.Event, list[bool]]] = {}
+        self._refused: set[tuple[_Key, str]] = set()
 
-    def ask(self, app: Any, view: OpenView, *, allowed: Callable[[], bool]) -> bool | None:
-        """Ask above ``view`` whether its plugin may run with the person's own access.
+    def ask(
+        self, app: Any, view: OpenView, *, allowed: Callable[[], bool], file: str = ""
+    ) -> bool | None:
+        """Ask above ``view`` whether its plugin may run with the person's own access, or read
+        ``file``.
 
         Args:
             app: The app.
             view: The opening.
             allowed: Whether that was allowed by now, for what waited on another's question.
+            file: The path of a file outside the workspace; empty for the plugin's own access.
 
         Returns:
             The person's answer, for the caller to keep; ``None``: the view was closed first.
@@ -59,16 +69,17 @@ class AccessQuestions:
         with one:
             if allowed():
                 return True
-            if key in self._refused:
+            if (key, file) in self._refused:
                 return False
             over, answer = threading.Event(), list[bool]()
             with self._lock:
-                self._waiting[opening.id] = (over, answer)
+                self._waiting[opening.id] = (file, over, answer)
             row = ViewAccessRequested(
                 opening=opening.id,
                 plugin=view.source.plugin[1],
                 plugin_title=opening.plugin_title,
                 title=opening.title,
+                file=file,
             )
             try:
                 _publish(app, VIEW_ACCESS_REQUESTED, row.encode())
@@ -80,15 +91,16 @@ class AccessQuestions:
                     self._waiting.pop(opening.id, None)
                 _publish(app, VIEW_ACCESS_SETTLED, ViewAccessSettled(opening=opening.id).encode())
             if answer == [False]:
-                self._refused.add(key)
+                self._refused.add((key, file))
             return answer[0] if answer else None
 
-    def answer(self, opening: str, *, allow: bool) -> bool:
-        """The person's answer. ``False``: nothing was asked above that view."""
+    def answer(self, opening: str, *, allow: bool, file: str = "") -> bool:
+        """The person's answer. ``False``: that was not asked above the view."""
         with self._lock:
-            over, answer = self._waiting.pop(opening, (None, []))
-            if over is None:
+            asked, over, answer = self._waiting.get(opening, ("", None, []))
+            if over is None or asked != file:
                 return False
+            del self._waiting[opening]
             answer.append(allow)
             over.set()
         return True

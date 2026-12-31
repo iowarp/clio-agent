@@ -783,8 +783,9 @@ The file a viewer has open, and the companions it declared. For data functions.
 | `companions()` | The files that belong to it. |
 | `read(start: int = 0, length: int \| None = None, *, name: str = "")` | `length` bytes from `start`, to the end without one; `name` for a companion. |
 | `path(name: str = "")` | A path this function can open for reading, on the machine it runs on. |
+| `linked(target: str, *, beside: Path \| None = None, ask: bool = True)` | The path of a file that an open one names, such as an HDF5 external link's. |
 
-A data function can call `info`, `companions`, `read`, `path`.
+A data function can call `info`, `companions`, `read`, `path`, `linked`.
 
 ### `HostError`
 

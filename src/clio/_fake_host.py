@@ -1105,6 +1105,16 @@ class _File:
         (folder / wanted).write_bytes(self._given[wanted])
         return folder / wanted
 
+    async def linked(self, target: str, *, beside: Path | None = None, ask: bool = True) -> Path:
+        del ask  # nobody is there to be asked
+        folder = self._host.world.root.resolve()
+        found = ((beside.parent if beside else folder) / target).resolve()
+        if not found.is_relative_to(folder):
+            raise HostError(HostReason.path_outside, f"{target} is outside the workspace")
+        if not found.is_file():
+            raise HostError(HostReason.file_unavailable, f"{target} is not there")
+        return found
+
 
 _PARTS: Mapping[Capability, Callable[[FakeHost], Any]] = {
     Capability.session: _Session,

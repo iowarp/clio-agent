@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Query
 
 from clio_agent.gact.context_reference_domain import ContextReferenceError
+from clio_agent.gact.context_reference_hdf5 import (
+    LOCATOR_SEPARATOR,
+    SUFFIXES,
+    LocatorError,
+    mentioned_objects,
+)
 from clio_agent.gact.context_reference_result import reference_result as _reference_result
 from clio_agent.gact.context_reference_search import (
     empty_query_limit_per_kind,
@@ -19,6 +26,7 @@ from clio_agent.gact.external_agents.manager import ExternalAgentManager
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.routes.workspace_file_listing import collect_workspace_file_entries
+from clio_agent.gact.routes.workspace_file_read import readable_workspace_file
 from clio_agent.gact.routes.workspace_file_scope import (
     WorkspaceFileScope,
     is_session_file_scope,
@@ -111,6 +119,30 @@ async def _worktree_references(
     return {"references": results, "degradations": []}
 
 
+async def _inside_file(app: FastAPI, wid: str, query: str) -> dict[str, Any] | None:
+    """The objects a mention such as ``run.h5::/entry/da`` is about; ``None``: it is no such."""
+
+    file_id, separator, locator = query.strip().partition(LOCATOR_SEPARATOR)
+    if not separator or Path(file_id).suffix.lower() not in SUFFIXES:
+        return None
+    root = resolve_workspace_file_scope(app, wid).root
+
+    def rows() -> list[dict[str, Any]]:
+        path = readable_workspace_file(app, wid, file_id, whole_file=False)
+        return mentioned_objects(root, path, file_id, locator or "/")
+
+    try:
+        return {"references": await run_off_loop(rows), "degradations": []}
+    except LocatorError as exc:
+        raise ContextReferenceError(
+            status_code=exc.status,
+            error=exc.code,
+            message=str(exc),
+            details={"ref_kind": "workspace_file", "ref_id": query.strip()},
+            recoverable=True,
+        ).http_exception() from exc
+
+
 def register_reference_routes(app: FastAPI) -> None:
     """Register the structured context-reference discovery endpoint."""
 
@@ -120,8 +152,13 @@ def register_reference_routes(app: FastAPI) -> None:
         q: str = "",
         kinds: Annotated[list[str] | None, Query()] = None,
     ) -> dict[str, Any]:
-        """Search files, resources, artifacts, sessions, and agent runs."""
+        """Search files, resources, artifacts, sessions, and agent runs.
 
+        ``q`` of the form ``run.h5::/entry/da`` lists the objects of that group of the file.
+        """
+
+        if (inside := await _inside_file(app, wid, q)) is not None:
+            return inside
         selected: list[str] | None = None
         if kinds:
             selected = []

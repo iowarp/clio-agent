@@ -67,6 +67,18 @@ async def header(request: dict, host: PluginHost) -> dict:
     return {"header": (await host.file.read(0, 80)).decode("ascii", "replace")}
 ```
 
+### Large files, and files that name others
+
+For a format with parts, let Python open the file and give the page only the part it asks for. `await host.file.path()` is a path that a library such as h5py can open, and `ViewBytes(rows, "application/octet-stream", start=offset, size=total)` says which part the bytes are.
+
+Some formats keep their data in other files, as an HDF5 file with links does. `await host.file.linked("../raw/dark.h5")` gives the path of a file that the open one names:
+
+- A file in the workspace, or in the folder of the open file, is given at once.
+- For a file elsewhere, CLIO asks the person. The answer holds for that file while CLIO runs. A no is an error with the reason as its message.
+- `ask=False` does not ask, so that a list of links raises no questions. Ask when the person opens one.
+
+CLIO's [HDF5 viewer](https://github.com/iowarp/clio-agent-marketplace/tree/main/plugins/hdf5) is built this way, with nothing a plugin of yours lacks. Its page is an existing web application, built with its own framework into one script beside the HTML.
+
 ## Answer CLIO
 
 ```js title="table-viewer/views/table.js"
@@ -84,6 +96,7 @@ sort = view.context.memory ?? {};
 - `fileChanged` runs when the file on disk is another now, for example because the agent wrote it.
 - `focus` shows a place in the file again. The place is the `locator` your page gave with a selection.
 - `view.context.memory` is what `view.remember(...)` kept.
+- In an HDF5 file, a selection whose `locator` is the path of an object (`/entry/data`) goes into the message as `run.h5::/entry/data`, and the agent reads what that object is.
 
 ## Tell the agent what you see
 

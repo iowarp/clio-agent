@@ -38,8 +38,8 @@ def readable_workspace_file(
 ) -> Path:
     """Resolve an existing file with the same ownership, redaction and size policy as previews.
 
-    ``whole_file=False`` is for callers that read a bounded piece of the file (the HDF5
-    viewer's slices); they skip the whole-file size cap and bound each response instead.
+    ``whole_file=False`` is for callers that read a bounded piece of the file (a page's
+    viewer); they skip the whole-file size cap and bound each response instead.
     Only the read-only file preview may open a saved task result outside the project.
     """
 
