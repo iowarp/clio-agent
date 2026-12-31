@@ -76,6 +76,14 @@ __all__ = [
 _AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft", "clio/answer", "clio/listen")
 #: Requests about the file a viewer was opened on.
 _FILE_REQUESTS = ("clio/file/propose", "clio/unsupported")
+#: What needs CLIO, its agent or the person there: an exported conversation has none of them.
+_LIVE_REQUESTS = (
+    "tools/call",
+    *_AGENT_REQUESTS,
+    "clio/a2ui/action",
+    "clio/file/propose",
+    "clio/media",
+)
 
 
 class _Row(BaseModel):
@@ -272,6 +280,9 @@ class ViewOpeningRequest(_Strict):
     session_id: Text | None = None
     #: Exactly for a viewer.
     file: FileSource | None = None
+    #: Nobody looks at it: the app has it draw once, to keep what it reads in an exported
+    #: conversation. It acts on nothing and nobody is asked about it.
+    for_export: bool = False
 
     @model_validator(mode="after")
     def _fits(self) -> ViewOpeningRequest:
@@ -585,6 +596,7 @@ def requests_off(
     edits: bool,
     file_writable: bool,
     carried: bool = True,
+    for_export: bool = False,
 ) -> list[OffRequest]:
     """The requests an opening does not offer, for :attr:`ViewOpening.off`.
 
@@ -600,7 +612,14 @@ def requests_off(
         file_writable: Whether the open file is the current version of a file CLIO may write.
         carried: Whether the conversation has the plugin. A viewer opens without that, and
             the plugin's tools and behaviors are then not the conversation's.
+        for_export: Whether it is shown for an exported conversation. What works only in CLIO
+            is off, there and here alike, so the page draws once what it draws in the export.
     """
+    if for_export:
+        return [
+            OffRequest(request=request, reason=ViewOffReason.saved_copy)
+            for request in _LIVE_REQUESTS
+        ]
     off: list[tuple[str, ViewOffReason]] = []
     unowned = ViewOffReason.no_conversation if scope is ViewScope.workspace else None
     if unowned is None and not carried:

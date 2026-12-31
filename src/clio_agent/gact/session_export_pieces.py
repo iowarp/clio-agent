@@ -668,6 +668,12 @@ def iter_archive_piece_elements(
             else:
                 processed_tables[table_key] = table_val
 
+    # The files of plugin pages, each once: views of one plugin share theirs, and all the kit.
+    page_files = {
+        digest: blobs.put_bytes(content)
+        for digest, content in (snapshot.get("page_files") or {}).items()
+    }
+
     yield from blobs.drain_pieces()
 
     index: dict[str, Any] = {
@@ -700,6 +706,21 @@ def iter_archive_piece_elements(
             "sessions": snapshot.get("sessions", {}),
             "tables": processed_tables,
             "failures": snapshot.get("failures", []),
+            "views": [
+                {
+                    **view,
+                    "page": [
+                        {
+                            "path": file["path"],
+                            "type": file["type"],
+                            "piece": page_files[file["sha256"]],
+                        }
+                        for file in view["page"]
+                    ],
+                }
+                for view in snapshot.get("views", [])
+            ],
+            "unsaved_views": snapshot.get("unsaved_views", []),
         },
     }
     yield from iter_json_piece("archive-index", index)

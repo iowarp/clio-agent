@@ -10,14 +10,13 @@ reports to the third what it blocked.
 from __future__ import annotations
 
 import asyncio
-import mimetypes
 import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import HTMLResponse
 from starlette.requests import ClientDisconnect
 
 from clio.host import Capability
@@ -38,6 +37,7 @@ from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, fr
 from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable_hosts
 from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
+from clio_agent.gact.views.page_files import file_response
 from clio_agent.gact.views.page_source import PageSourceError
 from clio_agent.gact.views.page_tools import call_tool, deliver_action
 from clio_agent.gact.views.policy import (
@@ -53,21 +53,7 @@ from clio_agent.gact.views.viewer_routes import register_viewer_routes
 from clio_agent.plugin_host.reach import Reach
 from clio_agent.plugins.view_pages import view_file
 
-__all__ = ["media_type", "register_view_routes"]
-
-#: What a browser checks before it runs or applies a file; the computer's own table may
-#: call these something else.
-_MEDIA_TYPES = {
-    ".html": "text/html",
-    ".js": "text/javascript",
-    ".mjs": "text/javascript",
-    ".css": "text/css",
-    ".json": "application/json",
-    ".wasm": "application/wasm",
-    ".svg": "image/svg+xml",
-    ".webp": "image/webp",
-    ".woff2": "font/woff2",
-}
+__all__ = ["register_view_routes"]
 
 #: What an engine sends a report as; nothing else is read.
 _REPORT_TYPES = frozenset({"application/csp-report", "application/reports+json"})
@@ -154,14 +140,6 @@ async def _json(request: Request) -> Any:
         return await request.json()
     except ValueError as exc:
         raise _error(422, "invalid_request", "The body is not JSON.") from exc
-
-
-def media_type(path: Path) -> str:
-    """What a file of a page is served as."""
-
-    return _MEDIA_TYPES.get(path.suffix.lower()) or (
-        mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    )
 
 
 def register_view_routes(app: FastAPI) -> None:
@@ -317,7 +295,8 @@ def register_view_routes(app: FastAPI) -> None:
             hosts = blocked_hosts(body)
         except ValueError as exc:
             raise _error(422, "invalid_request", str(exc)) from exc
-        if hosts:
+        # Nobody looks at a page that is drawn for an export, so nobody is asked about it.
+        if hosts and view.loaded is None:
             service = _service(request)
             await asyncio.to_thread(host_questions(app).report, app, view, hosts, service=service)
         return Response(status_code=204)
@@ -354,7 +333,7 @@ def register_view_routes(app: FastAPI) -> None:
                 service=service,
                 session_id=view.opening.session_id or "",
             )
-            may = page_capabilities(
+            live = view.loaded is None and Capability.live_connections in page_capabilities(
                 app, view.source.plugin, view.source.capabilities, view.opening.session_id
             )
             if path.startswith(KIT_FOLDER):
@@ -365,10 +344,12 @@ def register_view_routes(app: FastAPI) -> None:
                 page_address(service, opening),
                 hosts,
                 report=report_address(service, opening),
-                live=Capability.live_connections in may,
+                live=live,
             )
 
         target, headers = await asyncio.to_thread(read)
         if target is None:
             return Response("Not found", status_code=404, headers=headers)
-        return FileResponse(target, media_type=media_type(target), headers=headers)
+        if view.loaded is not None:
+            view.loaded.add(path)
+        return await asyncio.to_thread(file_response, request, target, headers)

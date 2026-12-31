@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +63,8 @@ class OpenView:
     source: PageSource
     #: The open file as the app named it. The page is never told.
     file: FileSource | None
+    #: The files the page loaded, by their address; kept for an exported conversation alone.
+    loaded: set[str] | None = field(default=None, compare=False)
 
 
 class ViewOpenings:
@@ -304,8 +306,13 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
         else await asyncio.to_thread(carried_plugins, app, request.session_id)
     )
 
-    may = await asyncio.to_thread(
-        page_capabilities, app, source.plugin, source.capabilities, request.session_id
+    saved = request.for_export
+    may = (
+        ()
+        if saved
+        else await asyncio.to_thread(
+            page_capabilities, app, source.plugin, source.capabilities, request.session_id
+        )
     )
     key = secrets.token_urlsafe(24)
     view = OpenView(
@@ -337,10 +344,12 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
                 edits=source.edits,
                 file_writable=writable,
                 carried=any((row.marketplace, row.id) == source.plugin for row in carried),
+                for_export=saved,
             ),
         ),
         source,
         file,
+        set() if saved else None,
     )
     view_openings(app).add(view)
     return view
