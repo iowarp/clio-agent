@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Protocol
 
 import httpx
 from clio_schemas.secret_storage import RevocationOutcome
@@ -20,7 +19,6 @@ __all__ = [
     "DROPBOX_REVOKE_URL",
     "GLOBUS_REVOKE_URL",
     "GOOGLE_REVOKE_URL",
-    "Revoker",
     "revoke_credential",
 ]
 
@@ -30,19 +28,6 @@ GLOBUS_REVOKE_URL = "https://auth.globus.org/v2/oauth2/token/revoke"
 GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 DROPBOX_REVOKE_URL = "https://api.dropboxapi.com/2/auth/token/revoke"
 BOX_REVOKE_URL = "https://api.box.com/oauth2/revoke"
-
-
-class Revoker(Protocol):
-    """Protocol for upstream credential revokers."""
-
-    def revoke(
-        self,
-        credential: Credential,
-        *,
-        manage_url: str | None = None,
-        timeout_s: float = DEFAULT_REVOKE_TIMEOUT_S,
-        transport: httpx.BaseTransport | None = None,
-    ) -> RevocationOutcome: ...
 
 
 def _collect_tokens(credential: Credential) -> list[tuple[str, str]]:

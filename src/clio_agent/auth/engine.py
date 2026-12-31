@@ -98,9 +98,6 @@ class AuthEngine:
     def grant_observer(self) -> GrantFileSyncObserver:
         return self._grant_observer
 
-    def add_observer(self, callback: Callable[[AuthSubjectSnapshot], None]) -> None:
-        self._extra_observers.append(callback)
-
     # -- Adapter registry -----------------------------------------------------
 
     def register(self, adapter: AuthProviderAdapter) -> None:
@@ -121,9 +118,6 @@ class AuthEngine:
                 recoverable=False,
             )
         return adapter
-
-    def registered_adapters(self) -> list[AuthProviderAdapter]:
-        return list(self._adapters.values())
 
     def find_subject_by_grant_provider(self, grant_provider_id: str) -> AuthSubjectSnapshot | None:
         for adapter in self._adapters.values():

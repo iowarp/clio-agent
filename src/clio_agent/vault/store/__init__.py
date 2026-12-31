@@ -39,7 +39,7 @@ from clio_agent.vault.store.os_keyring import (
     OSKeyringStore,
     probe_os_keyring,
 )
-from clio_agent.vault.store.scoping import HomeScope, persist_home_scope, resolve_home_scope
+from clio_agent.vault.store.scoping import HomeScope, resolve_home_scope
 from clio_agent.vault.store.windows_acl import read_private_text, write_private_text
 
 logger = logging.getLogger(__name__)
@@ -69,7 +69,6 @@ __all__ = [
     "VaultStore",
     "delete_store_preference",
     "effective_policy_mode",
-    "persist_home_scope",
     "probe_os_keyring",
     "read_store_preference",
     "resolve_home_scope",

@@ -8,7 +8,6 @@ resolved config directory path.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import sys
 from collections.abc import Mapping
@@ -20,18 +19,14 @@ from clio_agent.vault.paths_internal import (
     default_user_config_dir,
     home_vault_override,
 )
-from clio_agent.vault.store.windows_acl import write_private_text
 
 __all__ = [
     "DEFAULT_SERVICE",
-    "HOME_SCOPE_FILE",
     "HomeScope",
-    "persist_home_scope",
     "resolve_home_scope",
 ]
 
 DEFAULT_SERVICE = "ai.iowarp.clio"
-HOME_SCOPE_FILE = "home_scope.json"
 _HOME_OVERRIDES = ("CLIO_AGENT_HOME", "CLIO_USER_DIR", "CLIO_AGENT_CONFIG_DIR")
 
 
@@ -126,17 +121,3 @@ def resolve_home_scope(
         config_dir=resolved_config.expanduser().resolve(),
         is_default=False,
     )
-
-
-def persist_home_scope(secret_dir: Path, scope: HomeScope) -> Path:
-    """Persist ``<secret_dir>/home_scope.json`` with non-secret scope metadata."""
-    target = secret_dir / HOME_SCOPE_FILE
-    payload = {
-        "schema": "clio.secret_home_scope/v1",
-        "home_scope": scope.home_scope,
-        "config_dir": str(scope.config_dir),
-        "service": scope.service_name,
-        "is_default": scope.is_default,
-    }
-    write_private_text(target, json.dumps(payload, indent=2) + "\n")
-    return target

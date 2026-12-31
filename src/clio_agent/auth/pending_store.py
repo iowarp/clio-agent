@@ -165,30 +165,3 @@ class PendingFlowStore:
             except Exception:  # noqa: BLE001
                 pass
         return removed
-
-    def sweep_expired(self, now: float | None = None) -> int:
-        """Delete expired pending flow entries."""
-        cutoff = now if now is not None else time.time()
-        vault = self._vault()
-        removed = 0
-        try:
-            names = vault.list_secret_names()
-        except Exception:  # noqa: BLE001
-            return 0
-        for name in names:
-            if not (
-                name.startswith(PENDING_PREFIX) or name.startswith(LEGACY_STORAGE_PENDING_PREFIX)
-            ):
-                continue
-            try:
-                raw = vault.secret(name)
-                if not raw:
-                    continue
-                parsed = json.loads(raw)
-                exp = parsed.get("expires_at") if isinstance(parsed, dict) else None
-                if exp is not None and float(exp) <= cutoff:
-                    vault.delete_secret(name)
-                    removed += 1
-            except Exception:  # noqa: BLE001
-                pass
-        return removed

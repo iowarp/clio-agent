@@ -81,14 +81,6 @@ class EntryFileStore:
         return self._dir
 
     @property
-    def entries_dir(self) -> Path:
-        return self._entries_dir
-
-    @property
-    def named_dir(self) -> Path:
-        return self._named_dir
-
-    @property
     def backend_kind(self) -> SecretBackendKind:
         return "owner_file"
 

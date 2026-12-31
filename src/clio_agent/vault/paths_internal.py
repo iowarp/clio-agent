@@ -27,7 +27,6 @@ __all__ = [
     "default_site_vault_dir",
     "default_user_config_dir",
     "home_vault_override",
-    "local_site_vault_dir",
     "short_stage_name",
     "win_extended_path",
 ]
@@ -279,13 +278,3 @@ def default_site_vault_dir(
         return Path(cleaned).expanduser()
     base_home = home if home is not None else Path.home()
     return base_home / ".config" / "clio" / "vault"
-
-
-def local_site_vault_dir(
-    env: Mapping[str, str] | None = None,
-    home: Path | None = None,
-    *,
-    platform: Platform | None = None,
-) -> Path:
-    """Return the local site-vault directory beside ``storage-auth`` for local swarm sites."""
-    return default_user_config_dir(env=env, home=home, platform=platform) / "site-vault"
