@@ -341,7 +341,7 @@ def write(
     for relative, text in relatives.items():
         target = staging / Path(*relative.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        target.write_text(text, encoding="utf-8", newline="\n")
     for relative, content in pictures.items():
         target = staging / Path(*relative.parts)
         target.parent.mkdir(parents=True, exist_ok=True)

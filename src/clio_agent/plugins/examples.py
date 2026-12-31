@@ -95,5 +95,5 @@ def write_started(files: dict[str, str], folder: Path, name: str) -> Path:
     for path, text in files.items():
         file = target if target is single else target / path
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text, encoding="utf-8")
+        file.write_text(text, encoding="utf-8", newline="\n")
     return target

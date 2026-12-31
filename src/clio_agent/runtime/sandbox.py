@@ -30,7 +30,12 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from clio_agent import paths
-from clio_agent.runtime import landlock_exec, read_rules, sandbox_landlock
+from clio_agent.runtime import (
+    landlock_exec,
+    read_rules,
+    sandbox_landlock,
+    windows_read_access,
+)
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
 from clio_agent.runtime.fence_powershell import execution_policy_env
 from clio_agent.runtime.sandbox_codex_layers import LayerHold, layer_hold
@@ -129,6 +134,7 @@ class ConfinedSpawn:
     popen_kwargs: dict[str, Any]
     result: SandboxResult
     codex_layer: LayerHold | None = None  # the spawn's Codex ``-p`` layer, dropped on release
+    opened: windows_read_access.OpenedReads | None = None  # closed again on release (Windows)
 
     @property
     def reads_enforced(self) -> bool:
@@ -162,10 +168,12 @@ class ConfinedSpawn:
         Each active spawn opens a loopback listener and an accept thread. A one-shot child (a
         shell command, a document helper) releases them when it exits, or they pile up to the
         channel cap and every later child's egress loses its attribution. The
-        spawn's layer in the person's Codex home goes too.
+        spawn's layer in the person's Codex home goes too, and what Windows let it read.
         """
         if self.codex_layer is not None:
             self.codex_layer.release()
+        if self.opened is not None:
+            self.opened.release()
         child = str(self.result.details.get("net_child_id") or "")
         if child:
             from clio_agent.runtime.net_chokepoint import close_child_channel  # noqa: PLC0415
@@ -805,6 +813,7 @@ def wrap_confined(
     popen_kwargs: dict[str, Any] = {}
     net_child_id = ""
     codex_layer: LayerHold | None = None
+    opened: windows_read_access.OpenedReads | None = None
     # Active backend: fence prefix INNER (pdeathsig outermost below). Every active backend opens a
     # per-child egress channel. For codex this is Recipe A: the proxy overlay lands on the spawned
     # process — which IS the codex PARENT — and codex chains its managed child proxy to clio's
@@ -855,6 +864,8 @@ def wrap_confined(
         )
         if resolved_state.mechanism == MECHANISM_CODEX:
             codex_layer = layer_hold(arg_list)
+            if windows_read_access.used_by(resolved_state.details):
+                opened = windows_read_access.open_for_child(reads, roots)
 
     # pdeathsig OUTERMOST (#974.5): the argv-prefix helper folds in last (passthrough sans setpriv).
     if pdeathsig:
@@ -873,6 +884,11 @@ def wrap_confined(
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
             **read_rules.fence_detail(reads, enforced=reads_enforced),
+            **(
+                {windows_read_access.REASON_READ_NOT_OPENED: list(opened.failed)}
+                if opened is not None and opened.failed
+                else {}
+            ),
         },
     )
     return ConfinedSpawn(
@@ -882,6 +898,7 @@ def wrap_confined(
         popen_kwargs=popen_kwargs,
         result=per_call,
         codex_layer=codex_layer,
+        opened=opened,
     )
 
 

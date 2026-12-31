@@ -175,7 +175,9 @@ class Reads(NamedTuple):
 
 
 def _under(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip("/") + "/")
+    """Whether ``path`` is ``root`` or inside it, as this system compares names."""
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
 def readable_beside(top: str, denied: Sequence[str], opened: Sequence[str] = ()) -> list[str]:

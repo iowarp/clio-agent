@@ -111,11 +111,14 @@ def fence(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> st
 
 
 @pytest.fixture
-def world(fence: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
-    home = tmp_path / "person"
+def world(
+    fence: str, person_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[World]:
+    home = person_folder
     folder = home / "bench"
     folder.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    for name in ("HOME", "USERPROFILE"):  # Windows reads the second
+        monkeypatch.setenv(name, str(home))
     monkeypatch.setenv("CLIO_SECRET_STATION", "server-t0ken")
     monkeypatch.setenv("OPENAI_API_KEY", "model-k3y")
     # A server has one home; here each test has another.

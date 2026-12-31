@@ -89,7 +89,7 @@ class Talk:
 
     def write(self, powers: str) -> None:
         self.source.mkdir(exist_ok=True)
-        text = PLUGIN.replace("<outside>", str(self.outside)).replace("<powers>", powers)
+        text = PLUGIN.replace("<outside>", self.outside.as_posix()).replace("<powers>", powers)
         (self.source / "plugin.py").write_text(text, encoding="utf-8")
 
     def patch(self, what: str, body: dict[str, Any]) -> None:

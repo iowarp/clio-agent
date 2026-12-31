@@ -478,29 +478,48 @@ def model() -> Iterator[Model]:
 
 
 @pytest.fixture(scope="session")
-def workspace_for() -> Iterator[Callable[[Path], Path]]:
-    """Keep server state private, but let fenced PowerShell traverse a workspace's parents."""
+def folder_for() -> Iterator[Callable[[Path], Path]]:
+    """The folder a journey uses for a path pytest gave it, with a person's own permissions.
+
+    pytest makes its folders for their owner alone. On Windows that shuts out the account a
+    fenced command runs under, which a person's folder does not: there the journey gets an
+    ordinary folder. Never widen the access list of pytest's own.
+    """
     with ExitStack() as cleanup:
 
         @cache
-        def make(root: Path) -> Path:
+        def make(path: Path) -> Path:
             if os.name != "nt":
-                return root / "workspace"
-            # pytest's private ancestor rejects the sandbox account. Never widen its ACL.
+                return path
             folder = Path(tempfile.gettempdir()) / f"clio-e2e-{secrets.token_hex(12)}"
             folder.mkdir()
-            cleanup.callback(shutil.rmtree, folder)
+            cleanup.callback(shutil.rmtree, folder, ignore_errors=True)
             return folder
 
         yield make
 
 
+@pytest.fixture
+def tmp_path(tmp_path: Path, folder_for: Callable[[Path], Path]) -> Path:
+    """A journey's own folder: the files a person has there are read by what CLIO starts."""
+    return folder_for(tmp_path)
+
+
+@pytest.fixture(scope="session")
+def workspace_for(folder_for: Callable[[Path], Path]) -> Callable[[Path], Path]:
+    """The workspace of the server in a folder."""
+    return lambda root: folder_for(root / "workspace")
+
+
 @pytest.fixture(scope="session")
 def clio(
-    tmp_path_factory: pytest.TempPathFactory, model: Model, workspace_for: Callable[[Path], Path]
+    tmp_path_factory: pytest.TempPathFactory,
+    model: Model,
+    folder_for: Callable[[Path], Path],
+    workspace_for: Callable[[Path], Path],
 ) -> Iterator[Clio]:
     """One server for the journeys that neither restart it nor change its release."""
-    root = tmp_path_factory.mktemp("clio")
+    root = folder_for(tmp_path_factory.mktemp("clio"))
     # Chromium's own sandbox does not start for root, or where a container refuses namespaces.
     browser = {"CLIO_BROWSER_ALLOW_UNSANDBOXED": "1"}
     server = Clio(root, model, workspace=workspace_for(root), extra_env=browser)
