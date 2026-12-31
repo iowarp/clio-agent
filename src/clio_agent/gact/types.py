@@ -492,17 +492,6 @@ class ListSessionsResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class ContextFile(BaseModel):
-    """SPEC §6.9 — a file pinned into a session's context."""
-
-    path: str
-    mode: Literal["edit", "read", "pin"] = "read"
-    added_at: str
-    last_modified: str = ""
-    size: int = 0
-    language: str = ""
-
-
 class Tokens(BaseModel):
     """Per-message token counts — SPEC §4.4."""
 
@@ -620,12 +609,6 @@ class AgentDef(BaseModel):
     tier: int = 0  # 0 = untagged, 1 = orchestrator, 2 = specialist, 3 = nanoagent
     specialization: str = ""
     keywords: list[str] = Field(default_factory=list)
-
-
-class ListAgentsResponse(BaseModel):
-    """GET /v1/agents body."""
-
-    agents: list[AgentDef]
 
 
 #: A tool's server-declared functional grouping (#1350 desktop Tools view), never

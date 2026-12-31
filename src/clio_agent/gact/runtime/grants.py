@@ -876,13 +876,6 @@ def _withdraw_egress_ask(app: "FastAPI", key: tuple[str, str], prompt: dict[str,
         logger.warning("egress ask withdrawal failed permission_id=%s error=%r", prompt["pid"], exc)
 
 
-def clear_egress_denials() -> None:
-    """Forget every held egress answer (test isolation seam)."""
-    from clio_agent.gact.runtime import egress_holds  # noqa: PLC0415
-
-    egress_holds.clear()
-
-
 def _emit_egress_requested(app: "FastAPI", session_id: str, row: dict[str, Any]) -> None:
     """Publish ``permission.requested`` (semantic + bus) for a deny-mode egress prompt."""
     try:
@@ -945,7 +938,6 @@ __all__ = [
     "SCOPE_SESSION",
     "SCOPE_WORKSPACE",
     "apply_root_grant",
-    "clear_egress_denials",
     "revoke_root_grant",
     "emit_boundary_for_derived_policy",
     "emit_boundary_granted",

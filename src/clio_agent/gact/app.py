@@ -93,11 +93,6 @@ logger = logging.getLogger(__name__)
 # ``runtime.globals`` (test patch/reset sites target it there).                 #
 # --------------------------------------------------------------------------- #
 from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
-    _ACTIVE_AGENT_TOOL_ROWS,
-    _ACTIVE_GACT_APP,
-    _ACTIVE_GACT_SESSION_ID,
-    _ACTIVE_GACT_TRACE_ID,
-    _ACTIVE_GACT_TURN_ID,
     _PROCESS_ARC,
     ARC_OP_EVENT_TYPE,
     _active_semantic_trace_id,
@@ -105,7 +100,6 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _build_semantic_event,
     _cancelled_error_info,
     _coerce_error_info,
-    _CompatVar,
     _ContextFileAccessError,
     _emit_arc_op,
     _emit_expert_lifecycle_event,
@@ -117,11 +111,9 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _llm_provider_payload,
     _new_attempt_id,
     _new_context_frame_id,
-    _new_memory_event_id,
     _new_message_id,
     _new_part_id,
     _new_question_id,
-    _not_implemented,
     _resolve_tool_session,
     _semantic_trace_id,
     _session_agent_id,
@@ -132,12 +124,6 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _UnsupportedSessionAgent,
     _wire_arc_op_logger,
 )
-
-_EXECUTABLE_SESSION_AGENT_IDS = {
-    "",
-    "main",
-    "default",
-}
 
 
 def _web_dir() -> str:

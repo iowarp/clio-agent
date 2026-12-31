@@ -33,10 +33,9 @@ while ``config`` lazy-imported the funnel back from ``app``).
 
 from __future__ import annotations
 
-import contextvars
 import json
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Iterator, Optional
@@ -57,7 +56,7 @@ from clio_agent.gact.runtime.turn_cancellation_info import (
     turn_cancelled_by_shutdown as turn_cancelled_by_shutdown,
 )
 from clio_agent.gact.semantic_events import DEFAULT_DETAIL_LEVEL, SemanticEvent
-from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.gact.types import ErrorInfo
 from clio_agent.runtime import trace
 from clio_agent.tools.mcp_runtime import wire_value
 
@@ -79,41 +78,6 @@ if TYPE_CHECKING:
 # session-id str), NOT the whole RuntimeContext. They delegate to ``_ctx``.     #
 # --------------------------------------------------------------------------- #
 
-
-class _CompatVar:
-    """Back-compat proxy exposing a ``ContextVar``-shaped ``.get()/.set()/.reset()``.
-
-    The live channel is ``clio_agent.gact.context._RUNTIME``; these proxies are
-    no longer it. Each delegates to a granular ``context`` accessor (read) and
-    mutator (write) so legacy callers and getattr-importers keep working with
-    correct field types. ``reset`` forwards the ``context``-returned token.
-    """
-
-    __slots__ = ("_getter", "_setter")
-
-    def __init__(
-        self,
-        getter: "Callable[[], Any]",
-        setter: "Callable[[Any], contextvars.Token[_ctx.RuntimeContext]]",
-    ) -> None:
-        self._getter = getter
-        self._setter = setter
-
-    def get(self) -> Any:
-        return self._getter()
-
-    def set(self, value: Any) -> "contextvars.Token[_ctx.RuntimeContext]":
-        return self._setter(value)
-
-    def reset(self, token: "contextvars.Token[_ctx.RuntimeContext]") -> None:
-        _ctx.reset(token)
-
-
-_ACTIVE_GACT_APP = _CompatVar(_ctx.active_app, _ctx.set_app)
-_ACTIVE_GACT_SESSION_ID = _CompatVar(_ctx.active_session_id, _ctx.set_session_id)
-_ACTIVE_GACT_TURN_ID = _CompatVar(_ctx.active_turn_id, _ctx.set_turn_id_token)
-_ACTIVE_GACT_TRACE_ID = _CompatVar(_ctx.active_trace_id, _ctx.set_trace_id_token)
-_ACTIVE_AGENT_TOOL_ROWS = _CompatVar(_ctx.active_agent_tool_rows, _ctx.set_agent_tool_rows)
 
 # The resolve-once expert caches (declared child ids for the spawn-tool routing
 # surface; the orchestrator-identity briefing) no longer live here as process-global dicts
@@ -194,10 +158,6 @@ def _new_attempt_id() -> str:
 
 def _new_context_frame_id() -> str:
     return f"ctx_{uuid.uuid4().hex[:12]}"
-
-
-def _new_memory_event_id() -> str:
-    return f"mem_{uuid.uuid4().hex[:12]}"
 
 
 def _iso_from_epoch(ts: float) -> str:
@@ -760,23 +720,3 @@ class _TurnTimedOut(RuntimeError):
     ) -> None:
         super().__init__(f"agent turn made no progress for {timeout_s:g}s")
         self.timeout_s, self.phase, self.worker_detached = timeout_s, phase, worker_detached
-
-
-def _not_implemented(capability: str) -> ErrorEnvelope:
-    """Build the v0.2 error envelope for a 501 response."""
-
-    return ErrorEnvelope(
-        error=ErrorInfo(
-            error="config_error",
-            message=f"capability not yet implemented: {capability}",
-            details={
-                "capability": capability,
-                "note": (
-                    "This endpoint is stubbed; it will "
-                    "be wired in a follow-on iteration. See "
-                    "gact-tui/PLAN.md for the roadmap."
-                ),
-            },
-            recoverable=False,
-        )
-    )
