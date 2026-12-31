@@ -237,7 +237,7 @@ def _ask(scope: HostScope, title: str) -> None:
         scope.app,
         scope.session_id,
         "plugin_own_access",
-        {"plugin": scope.plugin},
+        {"plugin": scope.plugin, "plugin_title": title},
         card,
         scope.plugin,
         gate.script_grants.approval_mode(session),
