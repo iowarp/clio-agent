@@ -337,7 +337,7 @@ Open the conversation "Voice", tab "Voice".
 | "Sound" | A short tone after your first click in the app; it says `played` |
 | "Live connection" | `open`. If it says `ReferenceError`, WKWebView has no live connections: a finding |
 | "Hear me" | macOS asks for the microphone in CLIO's name. After yes, `hears you` when you speak. After no, `NotAllowedError`, and the app goes on. The text speaks of dictation alone: is that good enough? |
-| The camera, **last** | Expected to fail. In the debug app's console: `navigator.mediaDevices.getUserMedia({video:true})`. The app has no `NSCameraUsageDescription`, so macOS may end it. Write down exactly what happens |
+| The camera, **last** | In the debug app's console: `navigator.mediaDevices.getUserMedia({video:true})`. The app declares the camera (`NSCameraUsageDescription` in `Info.plist`, `com.apple.security.device.camera` in `entitlements/app.entitlements`), added without a Mac to try it on: macOS should ask once and the call should resolve. If the app ends or the call is refused, write down exactly what happens |
 
 If `navigator.mediaDevices` is missing in the app altogether, say so: then neither works, whatever is declared.
 

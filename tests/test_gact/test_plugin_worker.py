@@ -1,7 +1,7 @@
 """A plugin's code in its own process: what it can do, what it cannot, and how it ends.
 
 A real plugin is installed and trusted in a real server, and its process runs in each fence
-this computer has. ``docs/design/sdk/plugin-platform/briefs/worker.md`` is for the others.
+this computer has. ``docs/design/sdk/plugin-platform/briefs/README.md`` is for the others.
 """
 
 from __future__ import annotations
