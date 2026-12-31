@@ -2,15 +2,10 @@
 
 llama.cpp has no dedicated LiteLLM provider and no official Python client, so
 this is a handful of plain HTTP reads mapped onto :class:`DeploymentCapabilities`
-/ :class:`EndpointCapabilities` fields. Two server shapes exist:
-
-* **Single-model mode**: one process serves one loaded model. ``GET /props``
-  (no query) is always safe to call.
-* **Router mode**: one process fronts several model processes. ``GET /models``
-  (NOT ``/v1/models``) lists them with ``architecture.input_modalities`` and a
-  ``status.args`` array -- the exact CLI flags that model process was launched
-  with. ``GET /props?model=<id>`` is only safe to call for an ALREADY LOADED
-  model (an unloaded one would be loaded as a side effect of asking).
+/ :class:`EndpointCapabilities` fields. ``GET /props`` (no query) is always safe to
+call; on a server that fronts several model processes, ``GET /props?model=<id>`` is only
+safe for an ALREADY LOADED model (an unloaded one would be loaded as a side effect of
+asking).
 
 Every field below is dialect knowledge (which fields llama.cpp's ``/props``
 happens to expose, how its router spells a launch flag) -- never a fact about
@@ -281,9 +276,6 @@ async def fetch_props(
     except Exception:  # noqa: BLE001 - /props is best-effort; the enrich cascade fills the gap
         return None
     return payload if isinstance(payload, dict) else None
-
-
-# --------------------------------------------------------------------------- router mode (/models)
 
 
 # --------------------------------------------------------------------------- endpoint

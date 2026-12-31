@@ -1066,7 +1066,6 @@ clio_agent/gact/providers/request_normalization.py
 clio_agent/gact/providers/response_settings.py
 clio_agent/gact/providers/selection_store.py
 clio_agent/gact/providers/working_context.py
-clio_agent/gact/question_answer_message.py
 clio_agent/gact/question_events.py
 clio_agent/gact/question_surface.py
 clio_agent/gact/questions.py
@@ -1331,7 +1330,6 @@ clio_agent/gact/storage/obsidian.py
 clio_agent/gact/storage/obsidian_account.py
 clio_agent/gact/storage/obsidian_sync.py
 clio_agent/gact/storage/references.py
-clio_agent/gact/storage/review.py
 clio_agent/gact/storage/service.py
 clio_agent/gact/storage/setup_tool.py
 clio_agent/gact/storage/sftp.py

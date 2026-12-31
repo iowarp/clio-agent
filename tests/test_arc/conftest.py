@@ -1,7 +1,6 @@
 """Shared fixtures/helpers for the ARC live-context-plane acceptance tests.
 
-The acceptance contract is observed at the LM boundary: a ``PromptRecorder``
-captures the exact ``messages`` dspy sends, and the live plane is exercised
+The acceptance contract is observed at the LM boundary, and the live plane is exercised
 through the REAL expert loop (``ClioReAct`` -- not a stub) driven by a scripted
 ``DummyLM`` so the loop is deterministic.
 """
