@@ -4,7 +4,8 @@ What each may write, read and reach follows from the run of the plugin's code it
 (:class:`~clio_agent.plugin_host._scope.HostScope`):
 
 * it writes what a shell command of the conversation may, and the plugin's own two folders;
-  for a tool marked read-only and for a data function, the plugin's scratch folder alone;
+  for a tool marked read-only and for a data function, the plugin's scratch folder alone, with
+  its cache and temporary folder in it;
 * it reads anything but CLIO's folders, the stored sign-ins and the person's keys
   (:mod:`clio_agent.runtime.read_profiles`);
 * it reaches the hosts its plugin declared and the person approved. A host nobody declared is
@@ -204,6 +205,7 @@ class PluginFence:
         from clio_agent.runtime.task_process_tree import task_spawn_options  # noqa: PLC0415
 
         root, ended = self._scope.workspace, threading.Event()
+        reads_only = self._scope.access is not HostAccess.full
         try:
             with self._conversation():
                 confined = sandbox.wrap_confined(
@@ -218,6 +220,7 @@ class PluginFence:
                     read_profile=self._reads(environment, reads),
                     forward=self.near(),
                     asks=True,
+                    cache=self.own_folders()[0] / ".cache" if reads_only else None,
                 )
                 identity = shell_identity(root)
         except (sandbox.SandboxCompositionError, OSError) as exc:

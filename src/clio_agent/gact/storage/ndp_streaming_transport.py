@@ -27,11 +27,13 @@ def run_sdk(
         raise PermissionError("Connect the NDP account before opening this SDK runtime")
     source = Path(__file__).with_name("ndp_streaming_worker.py").read_text(encoding="utf-8")
     arguments = [runtime.python, "-c", source]
+    certificates = Path(__file__).parents[2] / "runtime" / "certificates.py"
     payload = json.dumps(
         {
             **request,
             "endpoint_url": connection.url,
             "profile_path": runtime.profile_path,
+            "certificates": certificates.read_text(encoding="utf-8"),
             "token": token if connection.authentication == "ndp" else None,
             "runtime_seconds": max(1, seconds - 1),
         }

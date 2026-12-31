@@ -61,7 +61,7 @@ class ProteinBank(Plugin):
     capabilities = [Capability.web]
 ```
 
-A read-only tool sends `GET` requests. A package in `requirements` that opens its own connections is held to the same hosts.
+A read-only tool sends `GET` and `HEAD` by itself; CLIO asks the person about any other method. A package in `requirements` that opens its own connections is held to the same hosts.
 
 A function a page reads has less: it reaches the hosts of the class's [`sign_ins`](/docs/plugins/settings-and-secrets/#sign-in-to-a-service). For a host in `network`, let the page fetch it.
 
@@ -79,10 +79,10 @@ A page runs where you look at CLIO, and Python runs where the agent runs. With a
 
 ## Another host
 
-When a page or your code tries a host that is not in the list, the request is blocked and CLIO asks the person: "Let Quake List connect to tiles.example.org?". In a conversation the question is a card in it. For a viewer opened outside one, it stands above the view.
+When a page or your code tries a host that is not in the list, the request is blocked and CLIO asks the person: "Let Quake List connect to tiles.example.org?". The question stands above the view that tried, and in a conversation it is a card there too. One answer is enough.
 
 - After **Allow**, the page loads again, and a request from Python goes on. The host is kept with the plugin, and the plugin's card lists it under **You allowed it**, with **Take back** beside it.
-- After **Don't allow**, the plugin is not asked about that host again in this conversation. A page's `fetch` fails, and Python gets a `HostError` with the reason `host_not_allowed`.
+- After **Don't allow**, the plugin is not asked about that host again in this conversation. A page's `fetch` fails, and Python gets a `HostError` with the reason `host_not_allowed`, or `method_not_allowed` for something it wanted to send. Its message says so in words the person understands, and a page can show it.
 
 So add the hosts you know to `network`. The person then reads them once, on the card, and is not interrupted later.
 

@@ -11,7 +11,12 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from clio.host import FOR_PAGES, Capability
-from clio_agent.gact.views.catalog import carried_plugins, plugin_title, viewer_plugins
+from clio_agent.gact.views.catalog import (
+    carried_plugins,
+    needs_conversation,
+    plugin_title,
+    viewer_plugins,
+)
 from clio_agent.gact.views.contract import ViewOpeningRefusal
 from clio_agent.gact.views.protocol import ViewPlacement
 from clio_agent.plugins.declaration import TabPart, ViewerPart
@@ -49,8 +54,8 @@ class PageSource:
     plugin_version: str
     #: Identifies the installed plugin: its marketplace and id.
     plugin: tuple[str, str]
-    #: The conversation whose agent carries the plugin; ``None`` for a viewer, which any
-    #: installed and trusted plugin brings.
+    #: The conversation whose agent carries the plugin; ``None`` for a viewer, and for a tab
+    #: before the conversation begins, which any installed and trusted plugin brings.
     session_id: str | None
     #: The installed plugin, whose files its data functions are read from.
     root: Path
@@ -107,7 +112,7 @@ def page_source(
         view: The view's id.
         placement: Where it is to show.
         session_id: The conversation it is opened in, or a left-bar page's own context. A
-            viewer needs none.
+            viewer needs none, nor does a tab of a plugin that uses nothing of a conversation.
 
     Raises:
         PageSourceError: The plugin is off, has no such view, or its page is missing.
@@ -138,6 +143,12 @@ def page_source(
     part = _find(record, name, placement)
     if part is None:
         raise missing
+    if placement is ViewPlacement.tab and session_id is None and needs_conversation(record):
+        raise PageSourceError(
+            ViewOpeningRefusal.view_needs_conversation,
+            f"{localized(part.titles, part.title)} works with the agent in a conversation. It "
+            "opens once the conversation has begun.",
+        )
     if page_file(Path(record.root), part.page) is None:
         raise PageSourceError(
             ViewOpeningRefusal.view_page_missing,

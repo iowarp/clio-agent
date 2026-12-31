@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import requests
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -22,6 +23,8 @@ from fastapi.testclient import TestClient
 
 from clio.host import HostError, HostReason
 from clio_agent.gact.app import build_app
+from clio_agent.gact.storage import ndp_streaming_worker
+from clio_agent.runtime import certificates
 from clio_agent.runtime.certificates import SETTINGS, CertificateReason
 from clio_agent.search import http, web_sources
 from clio_agent.search.fetch import web_fetch
@@ -115,7 +118,8 @@ def world(tmp_path: Path) -> Iterator[ServerWorld]:
 
 
 async def _everywhere(world: ServerWorld, url: str) -> list[str]:
-    """What the fetch tool, a plugin's host and a search source got: text, or the error."""
+    """What the fetch tool, a plugin's host, a search source and the session of the NDP SDK, which
+    runs in a Python without CLIO, got: text, or the error."""
     said = []
     page = await web_fetch(f"{url}/tides")
     said.append(page["content"] if page["ok"] else page["error"]["detail"])
@@ -129,6 +133,13 @@ async def _everywhere(world: ServerWorld, url: str) -> list[str]:
         said.append(found.results[0].title)
     except http.SourceError as exc:
         said.append(str(exc))
+    with requests.Session() as session:
+        session.trust_env = False
+        ndp_streaming_worker.trust_this_machine(session, Path(certificates.__file__).read_text())
+        try:
+            said.append(session.get(f"{url}/tides").text)
+        except requests.exceptions.ConnectionError as exc:
+            said.append(str(exc))
     await http.client().aclose()  # the next call opens one under the settings of then
     return said
 
@@ -145,7 +156,7 @@ async def test_a_private_authority_is_trusted_when_the_machine_names_it(
     assert all("CERTIFICATE_VERIFY_FAILED" in text for text in refused), refused
 
     monkeypatch.setenv("SSL_CERT_FILE", str(authority))
-    assert await _everywhere(world, url) == [PAGE, PAGE, "Tides"]
+    assert await _everywhere(world, url) == [PAGE, PAGE, "Tides", PAGE]
 
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "gone.pem"))
     broken = await _everywhere(world, url)

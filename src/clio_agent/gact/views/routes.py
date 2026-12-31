@@ -62,6 +62,7 @@ MAX_REPORT_BYTES = 64 * 1024
 _STATUS = {
     ViewOpeningRefusal.view_plugin_off: 409,
     ViewOpeningRefusal.view_not_found: 404,
+    ViewOpeningRefusal.view_needs_conversation: 409,
     ViewOpeningRefusal.view_file_not_found: 404,
     ViewOpeningRefusal.view_file_not_matched: 422,
     ViewOpeningRefusal.view_page_missing: 404,
@@ -87,17 +88,18 @@ _READ_STATUS = {
 }
 
 
-def _error(status: int, code: str, message: str) -> HTTPException:
+def _error(status: int, code: str, message: str, detail: str = "") -> HTTPException:
+    details = {"detail": detail} if detail else {}
     return HTTPException(
         status_code=status,
         detail=ErrorEnvelope(
-            error=ErrorInfo(error=code, message=message, recoverable=False)
+            error=ErrorInfo(error=code, message=message, details=details, recoverable=False)
         ).model_dump(exclude_none=True),
     )
 
 
 def _unread(exc: ViewProtocolError) -> HTTPException:
-    return _error(_READ_STATUS.get(exc.reason, 500), exc.reason.value, str(exc))
+    return _error(_READ_STATUS.get(exc.reason, 500), exc.reason.value, str(exc), exc.detail)
 
 
 def _refusal(reason: ViewOpeningRefusal, message: str) -> HTTPException:

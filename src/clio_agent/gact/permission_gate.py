@@ -487,8 +487,10 @@ def _ask_and_wait(
     }
     if title := sanitize_title((context or {}).get("permission_title")):
         row["title"] = title
-    if page := CALLING_PAGE.get():
-        row["asked_by"] = page.wire()  # the person used a plugin's page
+    if page := (context or {}).get("asked_by"):
+        row["asked_by"] = dict(page)  # the plugin's page that caused the question
+    elif used := CALLING_PAGE.get():
+        row["asked_by"] = used.wire()  # the person used a plugin's page
     if _is_external_mcp_permission_context(context):
         row["kind"] = _EXTERNAL_MCP_PERMISSION_CONTEXT_KIND
         from clio_agent.gact import surface_consent  # noqa: PLC0415

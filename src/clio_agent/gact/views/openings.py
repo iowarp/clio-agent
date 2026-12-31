@@ -38,6 +38,7 @@ from clio_agent.gact.views.contract import (
 from clio_agent.gact.views.page_source import PageSource, PageSourceError, is_on, page_source
 from clio_agent.gact.views.protocol import PageCapability
 from clio_agent.gact.views.selection import matches_file_pattern
+from clio_agent.plugin_host._caller import CallingPage
 
 __all__ = [
     "LEASE_SECONDS",
@@ -67,6 +68,16 @@ class OpenView:
     loaded: set[str] | None = field(default=None, compare=False)
     #: The app shows it, so a person can be asked above it. CLIO also opens views for itself alone.
     on_screen: bool = True
+
+    @property
+    def page(self) -> CallingPage:
+        """Which page it is, for a question it causes and the calls the person makes on it."""
+        return CallingPage(
+            view=self.opening.view,
+            title=self.opening.title,
+            plugin=self.source.plugin[1],
+            plugin_title=self.opening.plugin_title,
+        )
 
 
 class ViewOpenings:

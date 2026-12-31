@@ -678,7 +678,9 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
         world.refuses_alone()
         host = await world.host(**reads)
         there = f"http://{service.host}/items"
-        await refused(HostReason.read_only, host.web.request(there, method="POST", body="{}"))
+        await refused(
+            HostReason.method_not_allowed, host.web.request(there, method="POST", body="{}")
+        )
         await refused(HostReason.host_not_allowed, host.web.request("https://data.example.org/"))
         assert len(service.asked) == 1
         # The card names the hosts of ``network`` too, and accepting it approved them.
@@ -689,7 +691,7 @@ async def test_a_data_function_reads_from_a_sign_ins_own_hosts_and_no_further(
             await unlisted.web.request(there)
         reader = await world.host(access=HostAccess.read_only, capabilities=shelf.capabilities)
         assert (await reader.web.request(there, sign_in="reader")).ok
-        await refused(HostReason.read_only, reader.web.request(there, method="DELETE"))
+        await refused(HostReason.method_not_allowed, reader.web.request(there, method="DELETE"))
 
 
 @pytest.mark.parametrize("world", ["server"], indirect=True)

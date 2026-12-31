@@ -13,6 +13,11 @@ with Python 3.13, `ndp-ep` 0.9.0, `kafka-python` 3.0.11 and `aiokafka` 0.14.0.
 The SDK is not currently published as `scidx-streaming-v2` on PyPI. Keep its
 installation explicit rather than making all CLIO installations depend on a
 private or unpublished package. Source access must be available to the operator.
+On macOS and Windows install `truststore` in that environment too.
+
+Requests to the Endpoint trust the certificates of the runtime computer as CLIO's
+own requests do: those shipped with `certifi`, the operating system's, and what
+`SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` name there.
 
 ## Private runtime configuration
 

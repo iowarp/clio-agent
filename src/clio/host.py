@@ -97,6 +97,19 @@ FOR_PAGES = frozenset(
     }
 )
 
+#: What a tab can use only in a conversation. The tabs of a plugin whose class lists none of them
+#: open in a new conversation before its first message; the others wait for that message.
+IN_CONVERSATION = frozenset(
+    {
+        Capability.session,
+        Capability.calls,
+        Capability.tasks,
+        Capability.answer,
+        Capability.thinking,
+        Capability.send_messages,
+    }
+)
+
 #: What a data function may call, by capability. It changes nothing but its plugin's scratch
 #: folder, where it can keep what is costly to work out again.
 READ_ONLY: Mapping[Capability, frozenset[str]] = {
@@ -142,6 +155,9 @@ class HostReason(StrEnum):
     capability_not_granted = "capability_not_granted"
     #: A data function or a read-only tool asked for something that changes state.
     read_only = "read_only"
+    #: Code that only reads sent something other than ``GET`` or ``HEAD``, and the person did not
+    #: allow it.
+    method_not_allowed = "method_not_allowed"
     #: There is no conversation, as in a view opened outside one.
     no_conversation = "no_conversation"
     #: The turn, or the conversation, was stopped.
@@ -1156,12 +1172,13 @@ class Web(Protocol):
         it. CLIO's own service is never reached. A redirect is followed to an allowed host only,
         and takes the sign-in along only to a host it is for.
 
-        A tool marked read-only sends ``GET`` and ``HEAD`` only. So does a data function, and
-        only to the hosts of the class's ``sign_ins``: a page reaches those of ``network`` itself.
+        A tool marked read-only and a data function send ``GET`` and ``HEAD`` by themselves: the
+        person is asked about any other method there.
 
         Raises:
-            HostError: ``host_not_allowed``, ``sign_in_unknown``, ``sign_in_missing``,
-                ``read_only`` or ``request_failed``.
+            HostError: ``host_not_allowed``, ``method_not_allowed``, ``sign_in_unknown``,
+                ``sign_in_missing``, ``stopped`` or ``request_failed``. The message can be shown
+                to the person.
         """
 
 

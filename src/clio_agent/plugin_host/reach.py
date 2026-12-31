@@ -3,7 +3,8 @@
 A plugin reaches the hosts its card has, and code that only reads sends ``GET`` and ``HEAD``. A
 host, a method or a sign-in beyond that is a question to the person, one for the whole request:
 
-* in a conversation, a permission request (the tool :data:`TOOL`);
+* in a conversation, a permission request (the tool :data:`TOOL`), which the app also shows above
+  the view that caused it;
 * for a view opened outside one, a question above the view (:mod:`clio_agent.gact.views.hosts`);
 * where nobody is there, the setting of :mod:`clio_agent.gact.unattended_trust` answers.
 
@@ -17,9 +18,9 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason
 from clio.settings import UnattendedTrust
 from clio_agent.gact import unattended_trust
@@ -35,6 +36,8 @@ __all__ = ["READS", "TOOL", "Reach", "ask", "beyond", "beyond_kept"]
 TOOL = "plugin_view_host"
 #: What code that only reads may send without a question.
 READS = frozenset({"GET", "HEAD"})
+#: The methods whose request is a body to send, as a person would say it.
+_SENDS = frozenset({"POST", "PUT", "PATCH"})
 _ASKING_LOCK = threading.Lock()
 
 
@@ -70,14 +73,23 @@ class Reach:
             found.append((TrustAbout.sign_in, Approved.sign_in, f"{self.sign_in} {self.host}"))
         return found
 
+    def does(self, *, whose: str = "your") -> str:
+        """What the plugin would do, as a person would say it, after "let the plugin"."""
+
+        if self.sign_in:
+            return f"use {whose} {self.sign_in} sign-in at {self.host}"
+        if self.method in _SENDS:
+            return f"send data to {self.host}"
+        if self.method == "DELETE":
+            return f"delete data at {self.host}"
+        if self.method:
+            return f"send {self.method} requests to {self.host}"
+        return f"connect to {self.host}"
+
     def title(self, plugin: str) -> str:
         """The question, as the card's title."""
 
-        if self.sign_in:
-            return f"Let {plugin} use your {self.sign_in} sign-in at {self.host}"
-        if self.method:
-            return f"Let {plugin} send {self.method} to {self.host}"
-        return f"Let {plugin} connect to {self.host}"
+        return f"Let {plugin} {self.does()}"
 
     def summary(self, plugin: str) -> str:
         """The question with what a yes means."""
@@ -146,22 +158,36 @@ def _approve(app: Any, plugin: tuple[str, str], reach: Reach) -> None:
         store.approve(*plugin, kind, entry)
 
 
-def refusal(scope: HostScope, reach: Reach, message: str = "") -> HostError:
-    """The error of a request that may not be sent."""
+class _Why(StrEnum):
+    """Why a request may not be sent."""
 
-    if reach.new_host or reach.sign_in:
-        reason = HostReason.host_not_allowed
-        why = f"{scope.plugin} may not reach {reach.host}, and nobody allowed it"
-        if not reach.new_host:
-            why = (
-                f"the {reach.sign_in} sign-in may not go to {reach.host}: connect that endpoint "
-                "in CLIO, or allow it"
-            )
+    #: The person said no.
+    refused = "refused"
+    #: The question went without an answer.
+    unanswered = "unanswered"
+    #: Nobody was asked: a rule of the person's, or nobody can be.
+    unasked = "unasked"
+
+
+def _refusal(scope: HostScope, reach: Reach, why: _Why, message: str = "") -> HostError:
+    """The error of a request that may not be sent. The person reads it on the plugin's page, or
+    the model as what a tool said."""
+
+    viewed, title = scope.opened is not None, _title(scope)
+    does = reach.does(whose="your" if viewed else "the person's")
+    if why is _Why.refused:
+        said = f"{'You' if viewed else 'The person'} did not allow {title} to {does}"
+    elif why is _Why.unanswered:
+        said = f"Nobody answered whether {title} may {does}"
     else:
-        reason = HostReason.read_only
-        who = "a data function" if scope.access is HostAccess.data else "a tool marked read-only"
-        why = f"{who} sends GET and HEAD, and nobody allowed {reach.method} to {reach.host}"
-    return HostError(reason, message or why)
+        said = f"{title} is not allowed to {does}"
+    only_method = not (reach.new_host or reach.sign_in)
+    if only_method and not viewed:
+        said += ". A tool marked read-only sends GET and HEAD by itself"
+    if why is _Why.unanswered:
+        return HostError(HostReason.stopped, said)
+    reason = HostReason.method_not_allowed if only_method else HostReason.host_not_allowed
+    return HostError(reason, message or said)
 
 
 def ask(scope: HostScope, wanted: Reach, port: int, withdrawn: threading.Event) -> None:
@@ -169,8 +195,8 @@ def ask(scope: HostScope, wanted: Reach, port: int, withdrawn: threading.Event) 
     set: the process that waits for it is gone.
 
     Raises:
-        HostError: ``host_not_allowed`` or ``read_only`` after a no, ``stopped`` when the
-            question went without an answer.
+        HostError: ``host_not_allowed`` or ``method_not_allowed`` after a no, ``stopped`` when
+            the question went without an answer.
     """
 
     where = scope.session_id or scope.workspace_id
@@ -197,15 +223,17 @@ def _answered(
     keys = {(scope.marketplace, scope.plugin, entry, where) for _, _, entry in reach.parts}
     host = split_host(reach.host)[0]
     rule = _host_action_for(scope.app, workspace_id=scope.workspace_id, host=host, port=port)
-    if not scope.asks or rule == "deny" or keys & refused:
-        raise refusal(scope, reach)
+    if keys & refused:
+        raise _refusal(scope, reach, _Why.refused)
+    if not scope.asks or rule == "deny":
+        raise _refusal(scope, reach, _Why.unasked)
     alone = UnattendedTrust.ask
     for about, _kind, entry in reach.parts:
         question = TrustQuestion(about, entry, f"{reach.title(_title(scope))}?", scope.plugin)
         alone = unattended_trust.answer_alone(scope.app, scope.session_id, question)
     if alone is UnattendedTrust.refuse:
         message = unattended_trust.refused_message(f"{reach.method} {reach.host}".strip())
-        raise refusal(scope, reach, message)
+        raise _refusal(scope, reach, _Why.unasked, message)
     if alone is UnattendedTrust.accept:
         from clio_agent.gact.unattended import is_unattended  # noqa: PLC0415
 
@@ -221,12 +249,12 @@ def _answered(
             scope.app, scope.opened.view, reach, withdrawn
         )
     else:
-        raise refusal(scope, reach)
+        raise _refusal(scope, reach, _Why.unasked)
     if allowed is None:
-        raise HostError(HostReason.stopped, "the question went without the person's answer")
+        raise _refusal(scope, reach, _Why.unanswered)
     if not allowed:
         refused |= keys
-        raise refusal(scope, reach)
+        raise _refusal(scope, reach, _Why.refused)
     _approve(scope.app, (scope.marketplace, scope.plugin), reach)
 
 
@@ -249,6 +277,7 @@ def _in_conversation(scope: HostScope, reach: Reach, withdrawn: threading.Event)
             **named,
         },
         "trust_question": True,
+        **({"asked_by": scope.opened.view.page.wire()} if scope.opened is not None else {}),
     }
     view = scope.opened.view.opening.title if scope.opened is not None else ""
     place = place_of(reach.host).value

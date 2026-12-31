@@ -279,7 +279,8 @@ class ViewOpeningRequest(_Strict):
     engine: ViewEngine
     view: ViewId
     placement: ViewPlacement
-    #: The conversation it is opened in; a left-bar page's own context session.
+    #: The conversation it is opened in; a left-bar page's own context session. Without one a
+    #: viewer or a tab acts for the workspace (:attr:`ViewScope.workspace`).
     session_id: Text | None = None
     #: Exactly for a viewer.
     file: FileSource | None = None
@@ -290,8 +291,8 @@ class ViewOpeningRequest(_Strict):
     @model_validator(mode="after")
     def _fits(self) -> ViewOpeningRequest:
         _check_file(self.placement, self.file)
-        if self.placement is not ViewPlacement.viewer and self.session_id is None:
-            raise PydanticCustomError("session_missing", "a tab or page needs a session_id")
+        if self.placement is ViewPlacement.page and self.session_id is None:
+            raise PydanticCustomError("session_missing", "a page needs a session_id")
         return self
 
 
@@ -592,6 +593,8 @@ class ViewOpeningRefusal(StrEnum):
     view_plugin_off = "view_plugin_off"
     #: The plugin has no such view for this placement.
     view_not_found = "view_not_found"
+    #: The tab works in a conversation alone, and it was opened without one.
+    view_needs_conversation = "view_needs_conversation"
     view_file_not_found = "view_file_not_found"
     #: The viewer's patterns do not match the file's name.
     view_file_not_matched = "view_file_not_matched"

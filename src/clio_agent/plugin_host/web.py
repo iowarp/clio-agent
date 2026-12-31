@@ -158,7 +158,7 @@ class HostWeb:
         waits for it is gone.
 
         Raises:
-            HostError: ``host_not_allowed``, ``read_only``, ``invalid``, or ``stopped`` when the
+            HostError: ``host_not_allowed``, ``method_not_allowed``, ``invalid``, or ``stopped`` when the
                 question went without an answer.
         """
 

@@ -17,6 +17,13 @@ TUI/HTTP surface aren't tracked here.
 
 ### Added
 
+- `GET /v1/plugin-tabs?workspace_id=&agent_ref=&add=&remove=`: the tabs a new conversation will
+  have, before its first message. `POST .../views/openings` takes a tab without a `session_id`,
+  and refuses one that needs the conversation with `view_needs_conversation`.
+- A permission request a plugin's view caused has `asked_by`, the view.
+- A data function's request the person did not allow is `refused`, with a message for the person
+  and `details.detail` for the plugin's author. In Python the reason of a method nobody allowed is
+  `HostReason.method_not_allowed`.
 - `POST /v1/data-sources/table-query {uri, session_id, ...}`: the rows a plugin gives behind an
   address of its own, for charts, tables and maps. `call.view_rows` says that a call gave new ones.
 - A plugin's tab row carries `links`, the schemes of links that open it.

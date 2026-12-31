@@ -110,13 +110,13 @@ def web_method(access: HostAccess, method: str) -> str:
     """``method`` of a request, in capitals, where nobody allowed code that only reads another.
 
     Raises:
-        HostError: ``read_only`` when code of this ``access`` may only read.
+        HostError: ``method_not_allowed`` when code of this ``access`` may only read.
     """
 
     method = method.upper()
     if access is not HostAccess.full and method not in ("GET", "HEAD"):
         who = "a data function" if access is HostAccess.data else "a tool marked read-only"
-        raise HostError(HostReason.read_only, f"{who} sends GET and HEAD, not {method}")
+        raise HostError(HostReason.method_not_allowed, f"{who} sends GET and HEAD, not {method}")
     return method
 
 

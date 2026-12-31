@@ -238,6 +238,14 @@ def _mounted_tabs(
         rows = mounted_servers(app, session_id, resolution)
     except SessionAgentUnavailable:
         return
+    yield from server_tabs(rows)
+
+
+def server_tabs(
+    rows: Mapping[str, Any],
+) -> Iterator[tuple[dict[str, Any], ServerScope]]:
+    """The tabs the plugin servers ``rows`` declare, each with its server."""
+
     for namespace, row in rows.items():
         if not isinstance(row, Mapping) or not row.get("plugin"):
             continue
@@ -264,7 +272,7 @@ def _mounted_tabs(
             yield declared, scope
 
 
-def _tab_wire(declared: Mapping[str, Any], reason: str = "", detail: str = "") -> dict[str, Any]:
+def tab_wire(declared: Mapping[str, Any], reason: str = "", detail: str = "") -> dict[str, Any]:
     keys = ("id", "plugin", "icon", "server", "resource")
     row = {key: declared[key] for key in keys}
     row["title"] = request_locale.localized(declared.get("titles"), str(declared["title"]))
@@ -308,7 +316,7 @@ class PluginTabs:
         with self._lock:
             failures = dict(self._failures)
         rows = [
-            _tab_wire(tab, *failures.get((session_id, tab["plugin"], tab["tab"]), ("", "")))
+            tab_wire(tab, *failures.get((session_id, tab["plugin"], tab["tab"]), ("", "")))
             for tab in declared_tabs(self._app, session_id)
             if tab.get("placement", "tab") == "tab"
         ]
@@ -627,7 +635,7 @@ class PluginTabs:
                 state.locale = request_locale.current() or state.locale
                 state.reason, state.detail = exc.reason, str(exc)
             return {
-                "tab": _tab_wire(declared, reason=exc.reason, detail=str(exc)),
+                "tab": tab_wire(declared, reason=exc.reason, detail=str(exc)),
                 "surfaces": [],
                 "revision": state.revision,
             }
@@ -664,7 +672,7 @@ class PluginTabs:
             # round-trip to the plugin server.
             self._schedule_subscribe(key, state)
         return {
-            "tab": _tab_wire(declared, reason=reason, detail=detail),
+            "tab": tab_wire(declared, reason=reason, detail=detail),
             "surfaces": [record.to_wire() for record in state.live()],
             "revision": state.revision,
         }
