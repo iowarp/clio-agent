@@ -205,15 +205,6 @@ _ESCAPE_OR_WORD_RE = re.compile(
     r"""|\\+(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv'"])|\\+|([^\W_]+(?:\u00ad[^\W_]+)*)""",
     re.UNICODE,
 )
-_BINARY_BASE64_PREFIXES = (
-    "iVBOR",  # PNG
-    "/9j/",  # JPEG
-    "R0lGOD",  # GIF
-    "UklGR",  # WebP
-    "JVBERi",  # PDF
-    "UEsDB",  # ZIP/DOCX/XLSX/PARQUET
-    "PAR1",
-)
 
 _DOC_UNITS_CACHE: OrderedDict[tuple[str, int, int], list[tuple[str, int, str]]] = OrderedDict()
 
