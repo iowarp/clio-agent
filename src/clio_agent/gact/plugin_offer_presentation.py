@@ -4,7 +4,7 @@ One row: "Offer <plugin or connector>". Expansion shows what the plugin is (its 
 description) and the agent's reason, then what
 the person chose and what joined: for a connector its tools (the connector offer's own
 presentation, :func:`clio_agent.gact.connector_offer.present`); for a plugin its skills
-and tools (for a peer, the agent it is), or the typed refusal. With no plugin named, "List" and the rows that could be
+and tools (and the agents to hand work to), or the typed refusal. With no plugin named, "List" and the rows that could be
 added.
 """
 
@@ -175,10 +175,9 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         {"id": "outcome", "type": "text", "label": "Answer", "text": answer},
         {"id": "scope", "type": "text", "label": "Where", "text": "This conversation"},
     ]
-    if agent := str(row.get("agent") or ""):
-        blocks.append(
-            {"id": "agent", "type": "text", "label": "Agent it can hand work to", "text": agent}
-        )
+    if agents := [str(name) for name in row.get("agents") or []]:
+        label = "Agent it can hand work to" if len(agents) == 1 else "Agents it can hand work to"
+        blocks.append({"id": "agents", "type": "text", "label": label, "text": "\n".join(agents)})
     if skills := list(row.get("skills") or []):
         blocks.append(
             {

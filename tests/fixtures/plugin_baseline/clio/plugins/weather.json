@@ -24,7 +24,6 @@
  "host": {
   "title": "Weather and Climate"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": null,
  "python_pending": false,

@@ -58,6 +58,7 @@ from clio_agent.plugins.service import AgentNotFound
 from clio_agent.plugins.store import StoreError
 
 if TYPE_CHECKING:
+    from clio_agent.gact.external_agents.availability import PluginPeers
     from clio_agent.gact.routes.deps import GactDeps
 
 
@@ -119,23 +120,23 @@ async def _call(fn: Any, *args: Any, **kwargs: Any) -> Any:
         raise _translate(exc) from exc
 
 
-_UNSET: Any = object()
-
-
 def plugin_row(
     record: PluginRecord,
     *,
     trusted: bool,
     pending: bool = False,
-    unavailable: Any = _UNSET,
+    peers: PluginPeers | None = None,
 ) -> dict[str, Any]:
-    """A plugin or pack as the + menu lists it."""
-    if unavailable is _UNSET:
+    """A plugin or pack as the + menu lists it.
+
+    ``peers`` is which of its peers can be used, when that is known; else it is found here.
+    """
+    if peers is None:
         from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
-            plugin_unavailable_dict,
+            check_plugin_peers_sync,
         )
 
-        unavailable = plugin_unavailable_dict(record, trusted=trusted)
+        peers = check_plugin_peers_sync(record, trusted=trusted)
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -157,8 +158,8 @@ def plugin_row(
         "catalogs": [row.id for row in record.catalogs],
         "fragments": [row.id for row in record.fragments],
         "platforms": list(record.platforms),
-        "external_agent": dict(record.external_agent) if record.external_agent else None,
-        "unavailable": unavailable,
+        "peers": [{**peer, "unavailable": peers.of(peer["id"])} for peer in record.peers],
+        "unavailable": peers.unavailable,
         "trusted": trusted,
         "pending_trust": pending,
         # Of one of the person's plugin files that runs: the version in the file, when that is
@@ -237,11 +238,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.get("/v1/plugins")
     async def list_plugins() -> dict[str, Any]:
         from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
-            check_acp_availability_async,
             evaluate_static_availability,
-        )
-        from clio_agent.gact.external_agents.types import (  # noqa: PLC0415
-            ExternalAgentDeclaration,
+            settled,
         )
 
         service = plugin_service(app)
@@ -249,8 +247,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         def snapshot() -> tuple[
             list[tuple[PluginRecord, bool]],
             list[PluginRecord],
-            dict[int, dict[str, Any] | None],
-            list[tuple[PluginRecord, ExternalAgentDeclaration]],
+            dict[int, PluginPeers],
             dict[str, Any] | None,
         ]:
             service.ready()
@@ -259,27 +256,14 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             records = list(store.records())
             trusted_records = [(record, store.trusted(record)) for record in records]
             pending = list(store.pending())
-            unavailable_by_id: dict[int, dict[str, Any] | None] = {}
-            acp_probed: list[tuple[PluginRecord, ExternalAgentDeclaration]] = []
-            for record, is_trusted in trusted_records:
-                decided, decl = evaluate_static_availability(record, trusted=is_trusted)
-                if decided is not None:
-                    unavailable_by_id[id(record)] = decided.to_unavailable_dict()
-                elif decl is not None:
-                    acp_probed.append((record, decl))
-            for record in pending:
-                decided, decl = evaluate_static_availability(record, trusted=False)
-                if decided is not None:
-                    unavailable_by_id[id(record)] = decided.to_unavailable_dict()
-                elif decl is not None:
-                    acp_probed.append((record, decl))
-            return trusted_records, pending, unavailable_by_id, acp_probed, service.ready_error
+            found = {
+                id(record): evaluate_static_availability(record, trusted=is_trusted)
+                for record, is_trusted in (*trusted_records, *((row, False) for row in pending))
+            }
+            return trusted_records, pending, found, service.ready_error
 
-        trusted_records, pending, unavailable_by_id, acp_probed, ready_error = await _call(snapshot)
-        for record, decl in acp_probed:
-            unavailable_by_id[id(record)] = (
-                await check_acp_availability_async(record, decl)
-            ).to_unavailable_dict()
+        trusted_records, pending, found, ready_error = await _call(snapshot)
+        peers = {key: await settled(row) for key, row in found.items()}
 
         def build_rows() -> dict[str, Any]:
             trusted_map = {id(record): is_trusted for record, is_trusted in trusted_records}
@@ -291,7 +275,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
                     record,
                     trusted=trusted,
                     pending=pending,
-                    unavailable=unavailable_by_id.get(id(record), _UNSET),
+                    peers=peers.get(id(record)),
                 )
 
             plugins = connector_plugins.catalog_rows(
@@ -318,23 +302,13 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     ) -> dict[str, Any]:
         """Inspect one exact catalog reference; inspection never changes trust."""
         from clio_agent.gact.external_agents.availability import (  # noqa: PLC0415
-            check_acp_availability_async,
             evaluate_static_availability,
-        )
-        from clio_agent.gact.external_agents.types import (  # noqa: PLC0415
-            ExternalAgentAvailability,
-            ExternalAgentDeclaration,
+            settled,
         )
 
         service = plugin_service(app)
 
-        def inspect() -> tuple[
-            PluginRecord,
-            bool,
-            dict[str, Any],
-            ExternalAgentAvailability | None,
-            ExternalAgentDeclaration | None,
-        ]:
+        def inspect() -> tuple[PluginRecord, bool, dict[str, Any], PluginPeers]:
             service.ready()
             records = service.store.pending() if pending else service.store.records()
             if not pending:
@@ -356,18 +330,13 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             files = inspect_plugin_files(
                 inspected, inherited_root=Path(record.root) if skill else None
             )
-            decided, decl = evaluate_static_availability(record, trusted=is_trusted)
-            return record, is_trusted, files, decided, decl
+            peers = evaluate_static_availability(record, trusted=is_trusted)
+            return record, is_trusted, files, peers
 
-        record, is_trusted, files, decided, decl = await _call(inspect)
-        if decided is not None:
-            unavailable = decided.to_unavailable_dict()
-        else:
-            assert decl is not None
-            unavailable = (await check_acp_availability_async(record, decl)).to_unavailable_dict()
+        record, is_trusted, files, peers = await _call(inspect)
         return {
             "plugin": plugin_row(
-                record, trusted=is_trusted, pending=pending, unavailable=unavailable
+                record, trusted=is_trusted, pending=pending, peers=await settled(peers)
             ),
             "skill": skill,
             **files,

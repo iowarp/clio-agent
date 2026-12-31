@@ -25,6 +25,7 @@ from clio_agent.plugins.findings import FindingCode, ManifestError
 from clio_agent.plugins.loader import load_plugin
 from clio_agent.plugins.manifest import clio_extension, manifest_parts
 from clio_agent.plugins.records import PluginRecord
+from clio_agent.plugins.resolve import Resolution, peer_targets
 from tests.test_plugins.helpers import plugin
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
@@ -200,3 +201,20 @@ def test_a_diagnostic_stored_before_findings_still_loads() -> None:
     record = PluginRecord.from_dict(row)
     assert PluginRecord.from_dict(record.to_dict()).diagnostics == record.diagnostics
     assert (record.diagnostics[0].file, record.diagnostics[0].line) == ("", 0)
+
+
+def test_what_was_stored_while_a_plugin_brought_one_peer_still_has_it() -> None:
+    peer = {"id": "weather", "protocol": "a2a", "subagent": {"id": "sky", "description": "Rain"}}
+    record = PluginRecord.from_dict({"id": "station", "external_agent": peer, "peers": []})
+    assert record.peers == (peer,)
+    assert PluginRecord.from_dict(record.to_dict()) == record
+
+    empty = {name: [] for name in Resolution.__dataclass_fields__}
+    core = {"id": "core", "marketplace": "clio-builtin"}
+    station = {"id": "station", "marketplace": "lab", "peer": peer}
+    pinned = {**empty, "agent": {"id": "desk"}, "plugins": [core, station], "digest": "as-pinned"}
+    resolution = Resolution.from_dict(pinned)
+    assert peer_targets(resolution) == [
+        {"id": "sky", "description": "Rain", "plugin": "station", "peer_id": "weather"}
+    ]
+    assert resolution.plugins[0] == core and resolution.digest == "as-pinned"

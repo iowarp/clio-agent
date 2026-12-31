@@ -12,8 +12,10 @@ import logging
 import platform as std_platform
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from typing import Any
 
+from clio.external import PeerProtocol, PeerWorkspace
 from clio_agent.gact.external_agents import address
 from clio_agent.gact.external_agents.acp_launch import (
     check_command_availability,
@@ -48,146 +50,147 @@ def current_platform() -> str:
     return "linux"
 
 
-def declaration_from_plugin(
+def declarations_from_plugin(
     record: PluginRecord, *, trusted: bool
-) -> ExternalAgentDeclaration | None:
-    """Build an :class:`ExternalAgentDeclaration` from a plugin record, if declared."""
-    raw = record.external_agent
-    if not trusted or not record.valid or not raw or not isinstance(raw, Mapping):
-        return None
-    protocol = str(raw.get("protocol") or "").strip().lower()
-    if protocol not in ("acp", "a2a"):
-        return None
-    launcher_raw = raw.get("launcher")
-    launcher: Mapping[str, Any] = launcher_raw if isinstance(launcher_raw, Mapping) else {}
-    subagent_raw = raw.get("subagent")
-    subagent = dict(subagent_raw) if isinstance(subagent_raw, Mapping) else None
-    client_caps_raw = raw.get("client_capabilities")
-    client_capabilities = dict(client_caps_raw) if isinstance(client_caps_raw, Mapping) else {}
-    agent_id = str(raw.get("id") or record.id).strip()
-    # A workspace must not redirect a peer or receive its configured headers.
-    at = address.configured(agent_id) if protocol == "a2a" else address.Address()
+) -> list[ExternalAgentDeclaration]:
+    """An :class:`ExternalAgentDeclaration` for each peer the plugin brings; none of one that
+    is not trusted or not valid."""
+
+    if not trusted or not record.valid:
+        return []
+    return [_declaration(record, peer) for peer in record.peers]
+
+
+def _declaration(record: PluginRecord, peer: Mapping[str, Any]) -> ExternalAgentDeclaration:
+    launcher: Mapping[str, Any] = peer.get("launcher") or {}
+    subagent = dict(peer["subagent"]) if peer.get("subagent") else None
+    agent_id, protocol = str(peer["id"]), PeerProtocol(peer["protocol"])
+    at = _address(peer) if protocol is PeerProtocol.a2a else address.Address()
     return ExternalAgentDeclaration(
         id=agent_id,
         plugin_id=record.id,
         plugin_root=record.root,
         marketplace=record.marketplace,
-        protocol=protocol,  # type: ignore[arg-type]
-        title=str(raw.get("title") or record.host.get("title") or record.id).strip(),
-        description=str(raw.get("description") or record.description or "").strip(),
+        protocol=protocol.value,
+        title=str(peer.get("title") or agent_id).strip(),
+        description=str(peer.get("description") or record.description or "").strip(),
         platforms=tuple(record.platforms),
-        command=str(raw.get("command") or "").strip(),
-        args=tuple(str(a) for a in raw.get("args") or ()),
-        env=tuple(str(name) for name in raw.get("env") or ()),
+        command=str(peer.get("command") or "").strip(),
+        args=tuple(str(a) for a in peer.get("args") or ()),
+        env=tuple(str(name) for name in peer.get("env") or ()),
         url=at.url,
         headers=dict(at.headers),
-        skills=tuple(raw.get("skills") or ()),
+        skills=tuple(peer.get("skills") or ()),
         binding_error=at.problem,
-        profile=str(raw.get("profile") or "generic").strip(),
-        model_proxy=bool(raw.get("model_proxy", False)),
-        mcp_bridge=bool(raw.get("mcp_bridge", False)),
-        workspace_mode=str(raw.get("workspace_mode") or "cwd").strip(),
+        profile=str(peer.get("profile") or "generic").strip(),
+        model_proxy=bool(peer.get("model_proxy", False)),
+        mcp_bridge=bool(peer.get("mcp_bridge", False)),
+        workspace_mode=str(peer.get("workspace_mode") or PeerWorkspace.cwd).strip(),
         surfaces=tuple(
-            str(item).strip().lower() for item in (raw.get("surfaces") or ()) if str(item).strip()
+            str(item).strip().lower() for item in (peer.get("surfaces") or ()) if str(item).strip()
         ),
         launcher_module=str(launcher.get("module") or "").strip(),
         launcher_attr=str(launcher.get("attr") or "launcher").strip(),
-        client_capabilities=client_capabilities,
+        client_capabilities=dict(peer.get("client_capabilities") or {}),
         subagent=subagent,
         subagent_id=str(subagent.get("id") or "").strip() if subagent else "",
         subagent_description=str(subagent.get("description") or "").strip() if subagent else "",
-        trusted=trusted,
+        trusted=True,
     )
 
 
-def _needs_off_loop_static_eval(record: PluginRecord, *, trusted: bool) -> bool:
-    """Return True when static evaluation reads user config on disk (trusted A2A)."""
-    if not trusted or not record.valid:
-        return False
-    raw = record.external_agent
-    if not isinstance(raw, Mapping):
-        return False
-    return str(raw.get("protocol") or "").strip().lower() == "a2a"
+def _address(peer: Mapping[str, Any]) -> address.Address:
+    """Where an A2A peer is: what the person set for it, else what its plugin says.
 
-
-def evaluate_static_availability(
-    record: PluginRecord, *, trusted: bool
-) -> tuple[ExternalAgentAvailability | None, ExternalAgentDeclaration | None]:
-    """Apply shared platform, trust, service-refusal, and A2A policy.
-
-    Returns ``(availability, None)`` when decided without launching a probe, or
-    ``(None, declaration)`` when an ACP launcher/command probe is required.
+    A token the person set goes only to the address they set with it: a workspace's own
+    configuration is not read, so it cannot redirect a peer or receive its token.
     """
+
+    at = address.configured(str(peer["id"]))
+    if at.url or at.headers or at.problem or not peer.get("card"):
+        return at
+    problem = "It takes a token, and none is set. Give it in Settings" if peer.get("auth") else ""
+    return address.Address(str(peer["card"]), problem=problem)
+
+
+@dataclass(frozen=True)
+class PluginPeers:
+    """Which of a plugin's peers can be used, each by itself."""
+
+    #: Why none can, whatever each says: the platform, or trust. ``None``: ask each.
+    refused: ExternalAgentAvailability | None = None
+    #: Each peer, and whether it can be used; ``None``: its program has to be asked.
+    peers: tuple[tuple[ExternalAgentDeclaration, ExternalAgentAvailability | None], ...] = ()
+
+    def of(self, peer_id: str) -> dict[str, Any] | None:
+        """``None`` when the peer can be used, else ``{"reason", "message", "fix"?}``."""
+
+        if self.refused is not None:
+            return self.refused.to_unavailable_dict()
+        return next(
+            (
+                found.to_unavailable_dict()
+                for decl, found in self.peers
+                if found and decl.id == peer_id
+            ),
+            None,
+        )
+
+    @property
+    def unavailable(self) -> dict[str, Any] | None:
+        """Why the plugin as a whole is of no use: every peer it brings is unavailable. One
+        that can be used keeps it, and the others say for themselves why not."""
+
+        if self.refused is not None:
+            return self.refused.to_unavailable_dict()
+        rows = [(decl, self.of(decl.id)) for decl, _found in self.peers]
+        lacking = [(decl, row) for decl, row in rows if row is not None]
+        if not lacking or len(lacking) < len(rows):
+            return None
+        first = lacking[0][1]
+        if len(lacking) == 1:
+            return first
+        said = "; ".join(f"{decl.title}: {row['message']}" for decl, row in lacking)
+        return {**first, "message": said}
+
+
+def evaluate_static_availability(record: PluginRecord, *, trusted: bool) -> PluginPeers:
+    """Apply the platform, trust, service-refusal and A2A rules, without starting anything."""
+
     host_os = current_platform()
     if record.platforms and host_os not in record.platforms:
         supported = ", ".join(_PLATFORM_LABELS.get(p, p) for p in record.platforms)
-        return (
-            ExternalAgentAvailability(
-                available=False,
-                reason="platform_unsupported",
-                message=f"Only available on {supported}",
-                route="unavailable",
-            ),
-            None,
-        )
-    if record.external_agent and not trusted:
-        return (
-            ExternalAgentAvailability(
-                available=False,
-                reason="plugin_not_trusted",
-                message="Trust this plugin to enable it",
-                route="unavailable",
-            ),
-            None,
-        )
-    decl = declaration_from_plugin(record, trusted=trusted)
-    if decl is None:
-        return ExternalAgentAvailability(available=True, route="local"), None
-    if decl.protocol == "acp":
-        if refusal := service_refusal(decl):
-            return refusal, None
-        return None, decl
-    if decl.binding_error:
-        return (
-            ExternalAgentAvailability(
-                available=False,
-                reason="a2a_auth_unavailable",
-                message=decl.binding_error,
-                route="unavailable",
-            ),
-            None,
-        )
-    if not decl.url:
-        return (
-            ExternalAgentAvailability(
-                available=False,
-                reason="a2a_url_missing",
-                message=address.unset(decl.id),
-                route="unavailable",
-            ),
-            None,
-        )
-    return (
-        ExternalAgentAvailability(available=True, route="remote", details={"url": decl.url}),
-        None,
-    )
+        return PluginPeers(_refusal("platform_unsupported", f"Only available on {supported}"))
+    if record.peers and not trusted:
+        return PluginPeers(_refusal("plugin_not_trusted", "Trust this plugin to enable it"))
+    declared = declarations_from_plugin(record, trusted=trusted)
+    return PluginPeers(peers=tuple((decl, _static(decl)) for decl in declared))
 
 
-def _launcher_load_error(exc: ExternalAgentError) -> ExternalAgentAvailability:
+def _refusal(reason: str, message: str) -> ExternalAgentAvailability:
     return ExternalAgentAvailability(
-        available=False,
-        reason=exc.reason,
-        message=str(exc),
-        route="unavailable",
+        available=False, reason=reason, message=message, route="unavailable"
     )
+
+
+def _static(decl: ExternalAgentDeclaration) -> ExternalAgentAvailability | None:
+    """Whether the peer can be used, or ``None`` when its launcher or command must say."""
+
+    if decl.protocol == PeerProtocol.acp:
+        return service_refusal(decl)
+    if decl.binding_error:
+        return _refusal("a2a_auth_unavailable", decl.binding_error)
+    if not decl.url:
+        return _refusal("a2a_url_missing", address.unset(decl.id))
+    return ExternalAgentAvailability(available=True, route="remote", details={"url": decl.url})
 
 
 def _launcher_probe_error(
-    record: PluginRecord, decl: ExternalAgentDeclaration, exc: Exception
+    decl: ExternalAgentDeclaration, exc: Exception
 ) -> ExternalAgentAvailability:
     logger.warning(
         "external_agent_availability_probe_failed plugin=%s agent=%s error=%s",
-        record.id,
+        decl.plugin_id,
         decl.id,
         exc,
     )
@@ -201,67 +204,56 @@ def _launcher_probe_error(
     )
 
 
-def check_plugin_availability_sync(
-    record: PluginRecord, *, trusted: bool
-) -> ExternalAgentAvailability:
-    """Synchronously evaluate platform and external-agent launcher availability."""
-    decided, decl = evaluate_static_availability(record, trusted=trusted)
-    if decided is not None:
-        return decided
-    assert decl is not None
+def check_peer_availability_sync(decl: ExternalAgentDeclaration) -> ExternalAgentAvailability:
+    """Whether one peer can be used, asking its launcher or command when it has one."""
+
+    if (known := _static(decl)) is not None:
+        return known
     if decl.launcher_module:
         try:
             launcher = load_launcher(decl)
         except ExternalAgentError as exc:
-            return _launcher_load_error(exc)
+            return _refusal(exc.reason, str(exc))
         if launcher is not None:
             try:
                 return check_launcher_availability(decl, launcher)
             except Exception as exc:  # noqa: BLE001
-                return _launcher_probe_error(record, decl, exc)
+                return _launcher_probe_error(decl, exc)
     return check_command_availability(decl.command)
 
 
-async def check_acp_availability_async(
-    record: PluginRecord, decl: ExternalAgentDeclaration
-) -> ExternalAgentAvailability:
-    """Run an ACP launcher or command availability probe without blocking the loop."""
+async def _probe(decl: ExternalAgentDeclaration) -> ExternalAgentAvailability:
+    """Ask an ACP peer's launcher or command without blocking the loop."""
+
     if decl.launcher_module:
         try:
             launcher = await asyncio.to_thread(load_launcher, decl)
         except ExternalAgentError as exc:
-            return _launcher_load_error(exc)
+            return _refusal(exc.reason, str(exc))
         if launcher is not None:
             try:
                 return await check_launcher_availability_async(decl, launcher)
             except Exception as exc:  # noqa: BLE001
-                return _launcher_probe_error(record, decl, exc)
+                return _launcher_probe_error(decl, exc)
     return await asyncio.to_thread(check_command_availability, decl.command)
 
 
-async def check_plugin_availability(
-    record: PluginRecord, *, trusted: bool
-) -> ExternalAgentAvailability:
-    """Asynchronously evaluate platform and external-agent launcher availability."""
-    if _needs_off_loop_static_eval(record, trusted=trusted):
-        decided, decl = await asyncio.to_thread(
-            evaluate_static_availability, record, trusted=trusted
-        )
-    else:
-        decided, decl = evaluate_static_availability(record, trusted=trusted)
-    if decided is not None:
-        return decided
-    assert decl is not None
-    return await check_acp_availability_async(record, decl)
+async def settled(found: PluginPeers) -> PluginPeers:
+    """``found`` with the answer of each peer whose program had to be asked."""
+
+    return replace(
+        found,
+        peers=tuple([(decl, known or await _probe(decl)) for decl, known in found.peers]),
+    )
 
 
-async def plugin_unavailable_dict_async(
-    record: PluginRecord, *, trusted: bool
-) -> dict[str, Any] | None:
-    """Async counterpart to :func:`plugin_unavailable_dict`."""
-    return (await check_plugin_availability(record, trusted=trusted)).to_unavailable_dict()
+def check_plugin_peers_sync(record: PluginRecord, *, trusted: bool) -> PluginPeers:
+    """Which peers of a plugin can be used, for a caller that runs no event loop."""
 
-
-def plugin_unavailable_dict(record: PluginRecord, *, trusted: bool) -> dict[str, Any] | None:
-    """Return ``None`` if available, else ``{"reason", "message", "fix"?}``."""
-    return check_plugin_availability_sync(record, trusted=trusted).to_unavailable_dict()
+    found = evaluate_static_availability(record, trusted=trusted)
+    return replace(
+        found,
+        peers=tuple(
+            (decl, known or check_peer_availability_sync(decl)) for decl, known in found.peers
+        ),
+    )

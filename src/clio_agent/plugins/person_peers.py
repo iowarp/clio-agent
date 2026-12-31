@@ -169,21 +169,21 @@ def _record(peer_id: str, entry: Mapping[str, Any]) -> PluginRecord:
         format="agent-plugins",
         root="",
         marketplace=PEER_MARKETPLACE,
-        external_agent=peer,
+        peers=(peer,),
         host={"title": title},
         executable_digest=hashlib.sha256(blob).hexdigest(),
     )
 
 
 def taken_by(peer_id: str, installed: Iterable[PluginRecord]) -> str:
-    """The installed plugin with ``peer_id`` as its own id or its peer's, or ``""``."""
+    """The installed plugin with ``peer_id`` as its own id or a peer's of it, or ``""``."""
 
     return next(
         (
             f"{record.marketplace}/{record.id}"
             for record in installed
             if record.marketplace != SCRIPT_MARKETPLACE
-            and peer_id in (record.id, record.external_agent.get("id"))
+            and peer_id in (record.id, *(peer["id"] for peer in record.peers))
         ),
         "",
     )
@@ -539,9 +539,11 @@ def change(
             entry = _with_card(entry, said, read, moved=moved, refresh=refresh)
         _write(peer_id, entry, saves=saves)
         return
-    declared = _plugins_peer(peer_id, installed)
-    fields = PLUGIN_FIELDS if declared.external_agent["protocol"] == PeerProtocol.a2a else ()
+    declared, peer = _plugins_peer(peer_id, installed)
+    fields = PLUGIN_FIELDS if peer["protocol"] == PeerProtocol.a2a else ()
     _refuse_unknown(given, fields, f"a peer the plugin {declared.id} declares")
+    if given.get("token") and "card" not in given and "card" not in entry and peer.get("card"):
+        entry["card"] = peer["card"]  # a token for where the plugin says the peer is
     bound, saves = _with_address(entry, given, needed="token" in given and bool(given["token"]))
     _write(peer_id, bound or None, saves=saves)
 
@@ -554,7 +556,7 @@ def remove(peer_id: str, installed: Iterable[PluginRecord]) -> None:
     """
 
     if not is_persons(entries().get(peer_id)):
-        declared = _plugins_peer(peer_id, installed)
+        declared, _peer = _plugins_peer(peer_id, installed)
         raise PeerRefused(
             "peer_not_removable",
             f"the plugin {declared.id} declares {peer_id!r}: uninstall the plugin to remove it",
@@ -563,11 +565,16 @@ def remove(peer_id: str, installed: Iterable[PluginRecord]) -> None:
     _write(peer_id, None, saves="")
 
 
-def _plugins_peer(peer_id: str, installed: Iterable[PluginRecord]) -> PluginRecord:
-    found = next((row for row in installed if row.external_agent.get("id") == peer_id), None)
-    if found is None:
-        raise PeerRefused("external_agent_not_found", f"no peer is called {peer_id!r}", id=peer_id)
-    return found
+def _plugins_peer(
+    peer_id: str, installed: Iterable[PluginRecord]
+) -> tuple[PluginRecord, Mapping[str, Any]]:
+    """The installed plugin that declares ``peer_id``, and what it says of it."""
+
+    for record in installed:
+        for peer in record.peers:
+            if peer["id"] == peer_id:
+                return record, peer
+    raise PeerRefused("external_agent_not_found", f"no peer is called {peer_id!r}", id=peer_id)
 
 
 def shown(peer_id: str) -> dict[str, Any]:

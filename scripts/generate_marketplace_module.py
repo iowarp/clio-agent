@@ -26,6 +26,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from clio_agent.plugins.class_parts import ClassFacts
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import PluginDeclaration, SubagentPart, ToolPart
 from clio_agent.plugins.source import PluginSource
@@ -117,15 +118,9 @@ def _server_tools(root: Path) -> Iterator[str]:
             yield f"{server}_{row['name']}"
 
 
-def _peer(root: Path, plugin: str, reader: PluginClassReader) -> dict[str, Any] | None:
-    """The peer class of a plugin as source, from what its file states of it."""
+def _peer(facts: ClassFacts, plugin: str) -> dict[str, Any]:
+    """A peer class of a plugin as source, from what its file states of it."""
 
-    peers = reader.peers(PluginSource.at(root))
-    if len(peers) > 1:
-        raise SystemExit(f"{root}: expected only one peer")
-    if not peers:
-        return None
-    (facts,) = peers
     name = facts.definition.name
     imports = {facts.base}
     lines = [f"\nclass {name}({facts.base}):", f"    plugins = [{_python_name(plugin)}]"]
@@ -189,10 +184,9 @@ def _plugin_folder(root: Path, connectors: dict[str, Any]) -> tuple[str, dict[st
     # A name of this marketplace may be newer than the module this writes.
     reader = PluginClassReader(any_marketplace_name=True)
     declaration = _declaration(root, reader)
-    peer = _peer(root, plugin_id, reader)
+    peers = [_peer(facts, plugin_id) for facts in reader.peers(PluginSource.at(root))]
     subagents = {part.name for part in declaration.of(SubagentPart)}
-    if peer and peer["alias"]:
-        subagents.add(peer["alias"])
+    subagents.update(peer["alias"] for peer in peers if peer["alias"])
     if follows and follows not in connectors:
         raise SystemExit(f"plugin {plugin_id!r} follows unknown connector {follows!r}")
     return plugin_id, {
@@ -203,7 +197,7 @@ def _plugin_folder(root: Path, connectors: dict[str, Any]) -> tuple[str, dict[st
             {*(part.name for part in declaration.of(ToolPart)), *_server_tools(root)}
         ),
         "subagent_names": sorted(subagents),
-        "peer": peer,
+        "peers": peers,
         "inputs": connectors[follows].needs if follows else (),
     }
 
@@ -319,7 +313,7 @@ def render(marketplace_root: Path) -> str:
         _plugin(plugin_id, source, facts) for plugin_id, (source, facts) in sorted(plugins.items())
     )
     agents = "".join(_agent(klass, marketplace, classes) for klass in classes)
-    peers = [facts["peer"] for _, facts in plugins.values() if facts.get("peer")]
+    peers = [peer for _, facts in plugins.values() for peer in facts.get("peers", ())]
     peer_names = sorted({name for peer in peers for name in peer["imports"]})
     agents += "".join(peer["source"] for peer in peers)
     if unknown := sorted(set(ALIASES.values()) - set(plugins)):

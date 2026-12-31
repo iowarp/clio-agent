@@ -556,7 +556,7 @@ def test_every_shipped_plugin_reads_as_it_loads() -> None:
             PartKind.flow: [row.id for row in loaded.flows],
             PartKind.mcp_server: list(loaded.mcp_servers),
             PartKind.kernel_binding: [row.name for row in loaded.kernel_bindings],
-            PartKind.peer: [loaded.external_agent["id"]] if loaded.external_agent else [],
+            PartKind.peer: [peer["id"] for peer in loaded.peers],
         }
         for kind, names in rows.items():
             assert [part.name for part in read.parts if part.kind is kind] == names, (root, kind)
@@ -571,5 +571,5 @@ def test_every_shipped_plugin_reads_as_it_loads() -> None:
             (row.attr, row.description, row.shape) for row in loaded.flows
         ]
         assert [(part.title or part.name) for part in read.of(PeerPart)] == (
-            [loaded.external_agent["title"]] if loaded.external_agent else []
+            [peer["title"] for peer in loaded.peers]
         )

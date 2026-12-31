@@ -40,7 +40,7 @@ def source_fields(
         "editable": list(editable),
         "removable": own,
         "token_set": bool(said["token_set"]),
-        **_how(decl, card=said["card"], command=own),
+        **_how(decl, card=said["card"] or decl.url, command=own),
         **(_card_fields(said, live, own=own) if decl.protocol == PeerProtocol.a2a else {}),
     }
 

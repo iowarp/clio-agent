@@ -200,7 +200,7 @@ class _Rows:
             "mcp_servers": servers,
             "disclosure": self._disclosure(),
             "host": self._host(servers),
-            "external_agent": self._peer(),
+            "peers": self._peers(),
         }
         return RecordParts(fields, self.diagnostics)
 
@@ -384,37 +384,35 @@ class _Rows:
 
     # --------------------------------------------------------------------- peers
 
-    def _peer(self) -> dict[str, Any]:
-        """The record of the peer the plugin brings, as its class gives it."""
+    def _peers(self) -> tuple[dict[str, Any], ...]:
+        """The record of each peer the plugin brings, as its class gives it."""
 
         parts = self.declaration.of(PeerPart)
         if not parts:
-            return {}
-        if len(parts) > 1:
-            self._wrong(
-                Finding(
-                    code=FindingCode.plugin_not_readable,
-                    message=f"a plugin brings one external agent, found {len(parts)}",
-                    file=parts[1].file,
-                    line=parts[1].line,
-                    fix="Put each of the others in a plugin of its own.",
+            return ()
+        rows: list[dict[str, Any]] = []
+        named: dict[str, str] = {}
+        for part, facts in zip(parts, PluginClassReader().peers(self.source), strict=True):
+            try:
+                row = peer_record(facts, part.name)
+                alias = str((row.get("subagent") or {}).get("id") or "")
+                if alias and (other := named.setdefault(alias, part.name)) != part.name:
+                    raise ValueError(
+                        f"the peers {other!r} and {part.name!r} have the subagent name {alias!r}"
+                    )
+            except (AgentDefinitionError, TypeError, ValueError) as exc:
+                self._wrong(
+                    Finding(
+                        code=FindingCode.plugin_not_readable,
+                        message=str(exc),
+                        file=part.file,
+                        line=part.line,
+                        fix="Correct the class.",
+                    )
                 )
-            )
-            return {}
-        (facts,) = PluginClassReader().peers(self.source)
-        try:
-            return peer_record(facts, parts[0].name)
-        except (AgentDefinitionError, TypeError, ValueError) as exc:
-            self._wrong(
-                Finding(
-                    code=FindingCode.plugin_not_readable,
-                    message=str(exc),
-                    file=parts[0].file,
-                    line=parts[0].line,
-                    fix="Correct the class.",
-                )
-            )
-            return {}
+                continue
+            rows.append(row)
+        return tuple(rows)
 
 
 def peer_record(facts: ClassFacts, peer_id: str) -> dict[str, Any]:

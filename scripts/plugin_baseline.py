@@ -135,7 +135,6 @@ VALUES = (
     "prefers",
     "disclosure",
     "host",
-    "external_agent",
     "peers",
     "workflow_state",
     "python_pending",

@@ -21,7 +21,6 @@
  "host": {
   "title": "ORCA"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": null,
  "python_pending": false,

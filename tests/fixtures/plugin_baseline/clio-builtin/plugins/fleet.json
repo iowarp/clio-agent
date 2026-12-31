@@ -21,7 +21,6 @@
  "host": {
   "title": "Models and Usage"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": null,
  "python_pending": false,

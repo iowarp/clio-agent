@@ -173,7 +173,7 @@ def test_a_conversation_and_a_script_have_a_persons_peer_by_its_id(client: ClioC
         return dict(client._request("GET", "/v1/agents/resolve", params=params).json())
 
     plugins = {row["id"]: row for row in resolved()["plugins"]}
-    assert plugins["publisher"]["peer"]["subagent"]["description"] == "Publishes notes"
+    assert plugins["publisher"]["peers"][0]["subagent"]["description"] == "Publishes notes"
     client.peers.remove("publisher")
     client._agent_ref(bare := type("Bare", (Agent,), {"__doc__": "A desk."}))
     left = client._request(

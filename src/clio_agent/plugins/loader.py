@@ -662,13 +662,16 @@ def load_plugin(root: Path, *, marketplace: str = "", trusted: bool) -> PluginRe
     # Each record owns its tables: a record's consumers may adjust them in place.
     fields = copy.deepcopy(reading.fields)
     diagnostics = list(reading.diagnostics)
-    if marketplace == SCRIPT_MARKETPLACE and (peer := fields["external_agent"]):
+    if marketplace == SCRIPT_MARKETPLACE:
         # A peer of a script says itself where it is, and is the script's for each run.
-        try:
-            fields |= {"peers": (peer_record(peer),), "external_agent": {}}
-        except ValueError as exc:
-            message = f"peer {peer['id']!r}: {exc}"
-            diagnostics.append(Diagnostic("error", "script_peer_invalid", message, plugin))
+        complete = []
+        for peer in fields["peers"]:
+            try:
+                complete.append(peer_record(peer))
+            except ValueError as exc:
+                message = f"peer {peer['id']!r}: {exc}"
+                diagnostics.append(Diagnostic("error", "script_peer_invalid", message, plugin))
+        fields["peers"] = tuple(complete)
     pending = reading.has_python and not trusted
     if pending:
         diagnostics.append(
@@ -705,7 +708,7 @@ def _pack_problem(record: PluginRecord) -> Diagnostic | None:
             ("tools", record.tools),
             ("hooks", record.hooks),
             ("subagents", record.subagents),
-            ("peers", record.external_agent),
+            ("peers", record.peers),
             ("flows", record.flows),
         )
         if present

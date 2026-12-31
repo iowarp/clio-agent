@@ -343,8 +343,8 @@ class ExternalAgent(Agent):
     its ``id`` comes from the class name, its description from the docstring, and the name an
     agent delegates to it by, ``subagent``, is the id unless the class sets one.
 
-    A plugin declares one concrete subclass in ``ai.iowarp.clio/peers``, with an ``id``; its
-    ``subagent`` is optional.
+    A plugin declares concrete subclasses too, as many as it brings, in its class's ``peers``
+    or in ``ai.iowarp.clio/peers``, each with an ``id``; its ``subagent`` is optional.
     """
 
     without = [plugin for plugin in Agent.plugins if plugin != "core"]
