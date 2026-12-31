@@ -630,8 +630,9 @@ var Re = "1", X = {
 	failed: "failed"
 }, Z = class extends Error {
 	reason;
-	constructor(e, t) {
-		super(t), this.reason = e, this.name = "ViewRequestError";
+	detail;
+	constructor(e, t, n) {
+		super(t), this.reason = e, this.detail = n, this.name = "ViewRequestError";
 	}
 }, Q = 8388608, $ = (e) => e instanceof ArrayBuffer ? [e] : Array.isArray(e) ? e.flatMap($) : e && typeof e == "object" ? Object.values(e).flatMap($) : [], ze = (e) => e === "unknown_method" ? -32601 : e === "invalid_request" ? -32602 : -32e3;
 async function Be(t = {}) {
@@ -700,7 +701,14 @@ async function Be(t = {}) {
 		"clio/control": (e) => void t.control?.(e),
 		"clio/data/changed": ({ request: e, ...t }) => {
 			let n = a.get(e);
-			n && ("error" in t ? (a.delete(e), n.failed?.(new Z(t.error.reason, t.error.message))) : n.changed(t));
+			if (!n) return;
+			if (!("error" in t)) {
+				n.changed(t);
+				return;
+			}
+			a.delete(e);
+			let { reason: r, message: i, detail: o } = t.error;
+			n.failed?.(new Z(r, i, o));
 		},
 		"clio/answer/changed": ({ request: e, ...t }) => b.get(e)?.take(t),
 		"clio/media/data": ({ request: e, bytes: t }) => y.data(e, t),
@@ -746,7 +754,7 @@ async function Be(t = {}) {
 			return;
 		}
 		let l = i === void 0 ? void 0 : r.get(i);
-		l && (r.delete(i), c ? l.reject(new Z(c.data?.reason ?? "plugin_failed", c.message)) : l.resolve(s));
+		l && (r.delete(i), c ? l.reject(new Z(c.data?.reason ?? "plugin_failed", c.message, c.data?.detail)) : l.resolve(s));
 	}), window.addEventListener("keydown", (e) => {
 		e.key === "Escape" && !e.defaultPrevented && !e.isComposing && g("clio/leave");
 	});
