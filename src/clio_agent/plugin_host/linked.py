@@ -135,7 +135,11 @@ def linked_file(
 
 
 def _answer(
-    scope: HostScope, holder: str, found: Path, withdrawn: threading.Event, allowed: Callable[[], bool]
+    scope: HostScope,
+    holder: str,
+    found: Path,
+    withdrawn: threading.Event,
+    allowed: Callable[[], bool],
 ) -> bool | None:
     """Whether the plugin may read ``found``; ``None``: nobody said."""
 

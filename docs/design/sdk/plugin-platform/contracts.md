@@ -228,7 +228,8 @@ show first, the remembered settings, and the requests that are `off`.
 | `clio/file/propose {files: [{target, bytes}], summary}` | `{proposal}`, then `clio/file/proposal` |
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
 | `clio/controls {buttons, modes, menu, facts, exports, contents, title?}` | `{}`, then `clio/control` on a click |
-| `clio/state {lines}`, `clio/selection {selection}`, `clio/memory {value}` | `{}` |
+| `clio/state {lines}`, `clio/selection {selection}` | `{}` |
+| `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` after a reload, for this file or tab while the app runs. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
 | `clio/open {target}`, `clio/draft {text}` | `{}` |
 | `clio/link {url}` | `{opened}`, after the person's click |
 | `clio/a2ui/action {catalogId, message}` | The reply of an action on any surface |
@@ -429,21 +430,39 @@ ndp.example.org`) beside `approved_hosts`: in the rows of `GET /v1/plugins/mine`
 with `DELETE /v1/plugins/approved-hosts?ref=&host=&method=` or `&sign_in=`, which answers the three
 lists.
 
-**A plugin nothing can confine any more.** The person trusted it where a sandbox held its
-process, and there is none now. In a conversation its next start is the permission request
-`plugin_own_access`. For a view with no conversation it is an event on `GET /v1/events`:
+**What a plugin may reach on this computer.** Two things are asked about: a plugin nothing can
+confine any more (the person trusted it where a sandbox held its process, and there is none now),
+and a file outside the workspace that the open one names (below). In a conversation each is a
+permission request, `plugin_own_access` or `plugin_view_file`. For a view with no conversation it
+is an event on `GET /v1/events`, with `file` empty for the first:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.access.requested` | `{opening, plugin, plugin_title, title}` | Asks above the view, and posts `{allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when nothing is asked) |
+| `view.access.requested` | `{opening, plugin, plugin_title, title, file}` | Asks above the view, and posts `{allow, file}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
 | `view.access.settled` | `{opening}` | Takes the question away |
 
-The question says what the permission request says: this computer has no sandbox that can
+The question about its own access says what the permission request says: this computer has no sandbox that can
 confine the plugin now, and if they allow it, its code can read and change anything they can,
 their keys and CLIO's own files included, and go online anywhere. A yes is kept with the
 plugin's trust. A no holds for that plugin in that workspace while the server runs, and the page
 reads `plugin_failed`. The data function waits for the answer. The golden files are
 `access-requested.json`, `access-settled.json` and `access-answer.json`.
+
+**A file the open one names.** `host.file.linked(target, beside=, ask=)`
+(`plugin_host/linked.py`) gives a data function the path of a file that the open one, or a linked
+one (`beside`), names: an external link, or the source of a virtual dataset.
+
+| The file is | Answer |
+| --- | --- |
+| In the workspace, or in the folder of an open workspace file | Its path, with no question |
+| CLIO's own, a stored sign-in or one of the person's keys | `path_outside`, never asked |
+| Elsewhere | The person is asked, once for each file; with `ask=False`, `path_outside`. In a run with nobody there `trust.unattended` answers |
+| Not there | `file_unavailable` |
+
+An answer holds for the plugin in that conversation, or workspace, while the server runs: it is
+no lasting trust, so there is nothing to withdraw. Where `sandbox.strict_reads` applies, the
+process reads only the workspace and the open files, so nothing beyond them is asked about. The
+fence itself keeps the plugin's process out of the second row.
 
 *Whose computer.* A page runs where CLIO is shown, so its `localhost` is the person's computer.
 The plugin's worker runs where the agent runs, so its `localhost` is that machine. With a
@@ -498,8 +517,8 @@ The first that applies:
 
 1. What the person picked for the file type, while that viewer fits. A viewer CLIO made for them is
    picked by accepting its card (below).
-2. CLIO's default: a viewer flagged `default` from CLIO's own origins, then the viewer the
-   app itself has (PDF, image, table).
+2. CLIO's default: a viewer flagged `default` from CLIO's own origins (`hdf5`), then the viewer
+   the app itself has (PDF, image, table).
 3. Another viewer from CLIO's own origins, by marketplace, plugin and view id.
 4. Text.
 
@@ -524,6 +543,10 @@ A viewer of a plugin that applies only in some conversations (`applies_to: here`
 those alone: `GET .../views/viewers?session_id=` and `PUT .../views/viewers/choice?session_id=` take
 the conversation the file is opened from. Its page in the left bar, where it has one, belongs to no
 conversation and stays.
+
+A type whose viewer is a plugin of the default marketplace (`VIEWED_BY_PLUGIN` in the app) is not
+opened as text where that plugin is missing: the app says "Install HDF5 to view this file", and
+its button installs the default marketplace again.
 
 CLIO's own origins are what ships with CLIO and its pinned default marketplace. Every other
 plugin, and any plugin set to "Only when I pick it", is listed under **Open with** and opens

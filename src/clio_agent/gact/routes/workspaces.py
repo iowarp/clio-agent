@@ -41,7 +41,6 @@ from clio_agent.gact.routes.workspace_file_listing import (
 from clio_agent.gact.routes.workspace_file_read import readable_workspace_file
 from clio_agent.gact.routes.workspace_file_scope import resolve_workspace_file_scope
 from clio_agent.gact.routes.workspace_grant_delete import register_workspace_grant_delete_route
-from clio_agent.gact.routes.workspace_h5grove import register_workspace_h5grove_routes
 from clio_agent.gact.routes.workspace_root_materialization import (
     materialize_workspace_root,
     refuse_taken_root,
@@ -759,8 +758,6 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
             ),
             media_type,
         )
-
-    register_workspace_h5grove_routes(app)
 
     from clio_agent.gact.routes.references import register_reference_routes  # noqa: PLC0415
 

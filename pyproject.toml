@@ -96,9 +96,6 @@ dependencies = [
     "packaging>=26.1",
     "requests>=2.31.0",
     "h5py>=3.10.0",
-    # The workspace file viewer's HDF5 data route (gact/hdf5_view.py): metadata and
-    # bounded slices, so a large file is never read whole.
-    "h5grove>=4.0.0",
     # The in-app browser (gact/browser/): imported only when the service starts. Its
     # Chromium build is downloaded into CLIO's cache by the install step or, when a server
     # starts without it, in the background at start (gact/browser/install.py).

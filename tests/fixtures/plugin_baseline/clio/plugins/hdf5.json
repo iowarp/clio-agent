@@ -1,10 +1,10 @@
 {
  "id": "hdf5",
- "version": "1.2.3",
+ "version": "1.3.0",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
- "description": "Open and inspect HDF5 files through clio-kit's hdf5 MCP server, with the HDF5 team's `hdf5` skill: how to use the tools with bounded reads, and reference guides on layout, chunking, filters, cloud and parallel access, drivers and clio-core ingest.",
+ "description": "Open and inspect HDF5 files through clio-kit's hdf5 MCP server, with the HDF5 team's `hdf5` skill: how to use the tools with bounded reads, and reference guides on layout, chunking, filters, cloud and parallel access, drivers and clio-core ingest. A viewer opens the files for the person: the tree, tables, plots, images, slices and attributes.",
  "keywords": [
   "hdf5",
   "scientific-data"
@@ -24,6 +24,69 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "viewers": [
+  {
+   "companions": [],
+   "default": true,
+   "edits": false,
+   "files": [
+    "*.h5",
+    "*.hdf5",
+    "*.he5",
+    "*.nxs",
+    "*.nc",
+    "*.nc4"
+   ],
+   "icon": "table",
+   "id": "arrays",
+   "page": "views/arrays.html",
+   "title": "Data arrays",
+   "titles": {
+    "el": "Πίνακες δεδομένων",
+    "es": "Matrices de datos",
+    "ja": "データ配列"
+   }
+  }
+ ],
+ "data": [
+  {
+   "attr": "objects",
+   "description": "What the objects at `paths` are, in that order: groups with their children, and datasets with their types.",
+   "id": "objects",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "attributes",
+   "description": "The attributes of the objects at `paths`, by name, in that order.",
+   "id": "attributes",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "names",
+   "description": "The path of everything below the group at `path`, for the search.",
+   "id": "names",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "values",
+   "description": "The values of a dataset, or of the slice `selection` of it, from byte `start` on.",
+   "id": "values",
+   "module": "plugin.py"
+  },
+  {
+   "attr": "follow_link",
+   "description": "Follow the link at `path`, asking the person for a file elsewhere. True: it leads to an object that can be shown now.",
+   "id": "link",
+   "module": "plugin.py"
+  }
+ ],
+ "pages": [
+  "views/arrays.html"
+ ],
+ "requirements": [
+  "h5py>=3.14",
+  "h5grove>=4,<5"
+ ],
  "tools": [],
  "hooks": [],
  "fragments": [],

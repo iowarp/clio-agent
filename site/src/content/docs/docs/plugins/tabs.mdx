@@ -136,6 +136,7 @@ view.follow(
 | `view.state(['line', ...])` | What the page shows, in lines, for the agent |
 | `view.draft(text)` | Puts a text in the message box. The person sends it |
 | `view.remember(value)` | Keeps a choice, such as a sort order. It is in `view.context.memory` after a reload |
+| `view.remember(value, { everywhere: true })` | Keeps a setting, such as a color map, for every file and conversation on this device. It is in `view.context.settings` the next time the view opens |
 | `view.link(url)` | Opens an address after the person's click |
 | `view.open({kind: 'file', path})` | Opens a file in CLIO |
 

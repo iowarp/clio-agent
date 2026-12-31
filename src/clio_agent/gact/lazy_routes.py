@@ -484,7 +484,6 @@ def register_boot_health_route(app: FastAPI) -> None:
                 x_clio_message_delivery=True,
                 x_clio_pending_steers=True,
                 x_clio_queued_messages=True,
-                x_clio_hdf5_viewer=True,
                 x_clio_session_move=True,
             ),
             transports=TransportFlags(events_sse=True, events_websocket=False),

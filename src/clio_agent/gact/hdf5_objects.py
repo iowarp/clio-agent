@@ -195,6 +195,7 @@ def object_summary(target: Path, roots: Roots, locator: str) -> dict[str, Any]:
         summary["attributes"] = _short_attributes(entity.attrs)
         return summary
 
+
 #: Attributes the netCDF library and dimension scales keep for themselves.
 _BOOKKEEPING_ATTRIBUTES = frozenset(
     {"DIMENSION_LIST", "REFERENCE_LIST", "CLASS", "NAME", "_Netcdf4Dimid", "_Netcdf4Coordinates"}

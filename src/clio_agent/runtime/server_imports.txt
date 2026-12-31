@@ -1210,7 +1210,6 @@ clio_agent/gact/routes/workspace_file_listing.py
 clio_agent/gact/routes/workspace_file_policy.py
 clio_agent/gact/routes/workspace_file_read.py
 clio_agent/gact/routes/workspace_grant_delete.py
-clio_agent/gact/routes/workspace_h5grove.py
 clio_agent/gact/routes/workspace_root_materialization.py
 clio_agent/gact/routes/workspace_warmup.py
 clio_agent/gact/routes/workspaces.py

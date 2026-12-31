@@ -8,6 +8,12 @@ TUI/HTTP surface aren't tracked here.
 
 ### Added
 
+- `GET /v1/workspaces/{wid}/references?q=run.h5::/entry/da` lists the objects of a group inside
+  an HDF5 file, for a mention that is being typed.
+- A viewer's data function gets the path of a file that the open one names
+  (`host.file.linked`). One outside the workspace is asked about: the permission request
+  `plugin_view_file` in a conversation, and `view.access.requested` with a `file` above a view
+  outside one. `clio/memory` takes `everywhere`, for settings of a view on this device.
 - A plugin is accepted in the conversation. The permission request that asks about one carries
   its card in `tool_call.input` (`trust_kind`, `card`, `difference`, `answers`, ...), for a file
   the person saved or a project brought (`tool_name: plugin_file`) as for one the agent wrote.
@@ -47,6 +53,9 @@ TUI/HTTP surface aren't tracked here.
 
 ### Removed
 
+- `GET /v1/workspaces/{wid}/h5grove/*` and the capability `x_clio_hdf5_viewer`. HDF5 files open in
+  the viewer of the `hdf5` plugin of CLIO's marketplace, which reads them in its own process. An
+  app from before this change opens them as binary files. `h5grove` is no dependency any more.
 - LibreOffice. CLIO no longer downloads, bundles or runs it, and an update deletes the private
   copy an earlier version installed (commit `7f8ca1aad` removes it). A LibreOffice the person
   installed is not touched and not used. `CLIO_DOCUMENT_SOFFICE`, `CLIO_DOCUMENT_OFFICE_ROOT`,
