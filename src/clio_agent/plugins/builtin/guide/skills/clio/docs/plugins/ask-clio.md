@@ -32,6 +32,14 @@ If it is about files of yours, name one, so that CLIO can look at its format fir
 2. **You get a card, once.** It is titled "Use the plugin Notes?" and lists what the plugin can do. Nothing of the plugin has been used yet, and the conversation waits for your answer. If CLIO corrects the plugin while the card is open, the same card shows the new version and says that it changed since you opened it.
 3. **You accept or decline.** After a yes, the plugin works from your next message. If it brings a tab, the tab opens when CLIO has finished its answer. If CLIO finds a mistake before it has finished, it corrects it under the yes you gave, as long as the card says the same. Where the card would say something else, you are asked again.
 
+## Watch it happen
+
+Both films are one take each with Claude Opus 5.6 through the API, from a plain request that names no tool and no steps. CLIO wrote the plugin in the take. Nothing is cut out; waiting for the model is played faster, and the clock at the bottom shows the real time.
+
+*Recording on the site: A viewer for a file format of your own.* A person asks for a plot of their instrument's files, reads the card and CLIO's review of the code, accepts, and asks for a change. The open view takes the new version by itself. 3 minutes 20 seconds of film from 6 minutes 45 seconds.
+
+*Recording on the site: A tab that several agents write to.* A person asks for a task board kept in the workspace. CLIO writes a plugin with its own records, tools and a tab; three agents then claim files and post findings while the tab fills. 2 minutes 47 seconds of film from 6 minutes 12 seconds.
+
 To have CLIO make a plugin of work you have just done together, type [`/capture`](docs/plugins-and-connectors.md#turn-a-conversation-into-a-plugin-capture-and-optimize).
 
 ## Read the card

@@ -1,0 +1,34 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:14.000
+A person asks in plain words: show my diffractometer's .scan files as a plot I can read values from.
+
+00:00:14.000 --> 00:00:27.000
+Today the file opens as text.
+
+00:00:27.000 --> 00:00:50.000
+CLIO reads the files, writes a plugin and tries its page. Waiting is played fast; the clock shows the real time.
+
+00:00:50.000 --> 00:01:00.000
+One card says what the plugin can see and reach. "Have CLIO review it" has the model read the code and say whether it matches.
+
+00:01:00.000 --> 00:01:20.000
+"See its code" shows the files CLIO wrote.
+
+00:01:20.000 --> 00:01:30.000
+Accepted, for this conversation.
+
+00:01:30.000 --> 00:01:50.000
+The same file now opens as a plot. Pointing reads a value.
+
+00:01:50.000 --> 00:02:15.000
+A second request: mark the strongest peaks and offer a log scale. CLIO changes the plugin.
+
+00:02:15.000 --> 00:02:27.000
+The change comes as a card too, with what changed.
+
+00:02:27.000 --> 00:02:40.000
+The view that is open takes the new version by itself.
+
+00:02:40.000 --> 00:03:20.000
+The new controls are pressed: log scale, peak labels, zoom.

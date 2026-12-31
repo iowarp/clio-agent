@@ -1,0 +1,25 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:12.000
+A person asks for a task board in the workspace: agents claim a file, post what they find, mark it done.
+
+00:00:12.000 --> 00:00:40.000
+CLIO writes a plugin with records of its own, five tools and a tab, and tries it with agents racing for files. Waiting is played fast.
+
+00:00:40.000 --> 00:00:50.000
+The card lists the tools and the tab. It is to be used in this workspace.
+
+00:00:50.000 --> 00:01:10.000
+"See its code": the plugin keeps its own records in CLIO.
+
+00:01:10.000 --> 00:01:25.000
+Accepted. The Scan board tab is there, empty.
+
+00:01:25.000 --> 00:01:45.000
+The next message hands three scans to three agents.
+
+00:01:45.000 --> 00:02:10.000
+Each agent claims a file and posts its findings. The tab fills as they work.
+
+00:02:10.000 --> 00:02:47.000
+Three of three done. CLIO checks the agents' peaks against one another and sums up.

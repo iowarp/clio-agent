@@ -4,6 +4,7 @@ description: Describe what is missing in your own words. CLIO writes the plugin,
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
+import WidgetRecording from '../../../../components/WidgetRecording.astro';
 
 Say what you want CLIO to have. You do not need to name a plugin, or know which part it will be.
 
@@ -32,6 +33,22 @@ If it is about files of yours, name one, so that CLIO can look at its format fir
 3. **You accept or decline.** After a yes, the plugin works from your next message. If it brings a tab, the tab opens when CLIO has finished its answer. If CLIO finds a mistake before it has finished, it corrects it under the yes you gave, as long as the card says the same. Where the card would say something else, you are asked again.
 
 </Steps>
+
+## Watch it happen
+
+Both films are one take each with Claude Opus 5.6 through the API, from a plain request that names no tool and no steps. CLIO wrote the plugin in the take. Nothing is cut out; waiting for the model is played faster, and the clock at the bottom shows the real time.
+
+<WidgetRecording name="plugins-scan-viewer"
+  title="A viewer for a file format of your own"
+  caption="A person asks for a plot of their instrument's files, reads the card and CLIO's review of the code, accepts, and asks for a change. The open view takes the new version by itself. 3 minutes 20 seconds of film from 6 minutes 45 seconds."
+  timingNote="Waiting for the model is played 3 to 6 times faster."
+  formatLabel="One take, real model" />
+
+<WidgetRecording name="plugins-task-board"
+  title="A tab that several agents write to"
+  caption="A person asks for a task board kept in the workspace. CLIO writes a plugin with its own records, tools and a tab; three agents then claim files and post findings while the tab fills. 2 minutes 47 seconds of film from 6 minutes 12 seconds."
+  timingNote="Waiting for the model is played 3 to 6 times faster."
+  formatLabel="One take, real model" />
 
 To have CLIO make a plugin of work you have just done together, type [`/capture`](/docs/plugins-and-connectors/#turn-a-conversation-into-a-plugin-capture-and-optimize).
 
