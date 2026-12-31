@@ -34,8 +34,6 @@ Change = Literal["add", "supersede", "merge", "retire"]
 Status = Literal["pending", "accepted", "rejected"]
 CHANGES: tuple[str, ...] = ("add", "supersede", "merge", "retire")
 REJECTED_KEPT = timedelta(days=30)
-#: A source that keeps a proposal out of auto-accept.
-REVIEW_SOURCES = frozenset({"tool", "imported"})
 
 
 class ProposalError(ClioError):
