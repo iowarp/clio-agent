@@ -200,6 +200,9 @@ def adopt_prebuilt(
             previous = state["marketplaces"].get(name) or {}
             entry["installed_at"] = previous.get("installed_at") or _now()
             entry["updated_at"] = _now()
+            # What was looked up for the other plugins stays theirs, as in any update.
+            if packages := {**(previous.get("packages") or {}), **(entry.get("packages") or {})}:
+                entry["packages"] = packages
             if name == market:
                 entry["ref"] = str(previous.get("ref") or entry.get("ref") or "main")
                 entry["pinned"] = False

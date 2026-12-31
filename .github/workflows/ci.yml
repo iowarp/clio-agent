@@ -155,6 +155,8 @@ jobs:
         run: uv run python scripts/gen_env_reference.py --check
       - name: The importable default marketplace matches the pinned checkout
         run: uv run python scripts/generate_marketplace_module.py --check
+      - name: The packages a bundle carries are what the pinned plugins require
+        run: uv run python install/build_plugin_wheels.py check
       - name: The Agent Plugins schemas match the pinned marketplace's
         run: uv run python scripts/check_agent_plugins_schemas.py
       - name: The Python SDK's reference lists every public name, and its pages show code that runs

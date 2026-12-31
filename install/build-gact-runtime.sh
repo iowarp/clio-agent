@@ -275,6 +275,11 @@ echo "[build-gact-runtime] laying out the document environment and Node packages
 echo "[build-gact-runtime] installing the default marketplace"
 "$OUT/$PYBIN_REL" -I -B -m clio_agent.plugins.prebuilt build --out "$OUT/marketplace"
 
+# The Python packages of plugins people open files with, so their first use needs no network
+# (clio_agent/plugins/bundled_packages.py). It reads the marketplace installed above.
+echo "[build-gact-runtime] preparing the wheels of the plugins that work without a network"
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/build_plugin_wheels.py" build --runtime "$OUT"
+
 # --- 4. generic runtime manifest ----------------------------------------
 # `source` names the commit this runtime was built from and whether it is a
 # release tag: a CLIO built from any other commit deploys that commit to remote

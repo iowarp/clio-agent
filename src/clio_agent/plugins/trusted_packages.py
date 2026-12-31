@@ -7,7 +7,8 @@ starts. The same list of requirements keeps its packages through an update of th
 
 A plugin file's packages are kept with its version instead
 (:mod:`clio_agent.plugins.personal_packages`), and a package that brings a ``pylock.toml`` has said
-which they are. CLIO's own plugins, and those a script brings, are not trusted in that step:
+which they are. What a desktop bundle carries (:mod:`clio_agent.plugins.bundled_packages`) needs no
+looking up either. CLIO's own plugins, and those a script brings, are not trusted in that step:
 theirs are looked up at the first use, and then kept here too.
 """
 
@@ -21,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.plugins import bundled_packages
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, running_python
 from clio_agent.plugins.environments import PluginEnvironments
@@ -104,6 +106,8 @@ def find(store: PluginStore, market: str, plugins: Iterable[str] = ()) -> Found:
         if kept(entry, plugin, record.requirements) is not None:
             continue
         try:
+            if bundled_packages.lock_for(record.requirements) is not None:
+                continue
             found.locks[plugin] = PluginEnvironments().lock(record.requirements)
         except PluginPackagesError as exc:
             found.problems[plugin] = exc
@@ -132,8 +136,12 @@ def looked_up(store: PluginStore, market: str, plugin: str, requirements: tuple[
         PluginPackagesError: They cannot be had.
     """
 
+    from clio_agent.gact.agents.tool_progress import report_tool_progress  # noqa: PLC0415
+
     if (there := known(store, market, plugin, requirements)) is not None:
         return there
+    if requirements:
+        report_tool_progress(f"Looking up the Python packages of {plugin}")
     lock = PluginEnvironments().lock(requirements)
     if requirements:
         with store.changing() as state:

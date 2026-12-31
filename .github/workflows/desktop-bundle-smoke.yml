@@ -179,14 +179,14 @@ jobs:
           xvfb-run -a uv run --no-project --python 3.14 --with psutil \
             scripts/smoke_desktop_package.py /usr/bin/clio-desktop --evidence-dir "$RUNNER_TEMP/startup-evidence" \
             --boot-log "$HOME/.local/share/ai.iowarp.clio.desktop/logs/backend-boot.log" --timeout 600
-      - name: Measure subsequent Linux startup with the same managed packages
+      - name: Measure subsequent Linux startup, and open an HDF5 file, without a network
         if: runner.os == 'Linux'
         shell: bash
         run: |
           xvfb-run -a uv run --no-project --python 3.14 --with psutil \
             scripts/smoke_desktop_package.py /usr/bin/clio-desktop --evidence-dir "$RUNNER_TEMP/startup-evidence-repeat" \
             --boot-log "$HOME/.local/share/ai.iowarp.clio.desktop/logs/backend-boot.log" \
-            --agent-home "$RUNNER_TEMP/startup-evidence/agent"
+            --agent-home "$RUNNER_TEMP/startup-evidence/agent" --offline
       - name: Install NSIS and launch native Desktop with its compressed runtime
         if: runner.os == 'Windows'
         shell: pwsh
@@ -242,12 +242,12 @@ jobs:
           # The runtime exists only after the first launch, so the drift report (#1979)
           # covers what later launches write into it.
           uv run --no-project --python 3.14 scripts/ci/runtime_bytecode_audit.py snapshot --runtime $runtimeDir --out "$env:RUNNER_TEMP/runtime-audit/before.json"
-      - name: Measure subsequent Windows startup with the same managed packages
+      - name: Measure subsequent Windows startup, and open an HDF5 file, without a network
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP 'clio-installed'
-          uv run --no-project --python 3.14 --with psutil scripts/smoke_desktop_package.py "$installDir/clio-desktop.exe" --evidence-dir "$env:RUNNER_TEMP/startup-evidence-repeat" --boot-log "$env:LOCALAPPDATA/ai.iowarp.clio.desktop/logs/backend-boot.log" --agent-home "$installDir/data/clio-agent"
+          uv run --no-project --python 3.14 --with psutil scripts/smoke_desktop_package.py "$installDir/clio-desktop.exe" --evidence-dir "$env:RUNNER_TEMP/startup-evidence-repeat" --boot-log "$env:LOCALAPPDATA/ai.iowarp.clio.desktop/logs/backend-boot.log" --agent-home "$installDir/data/clio-agent" --offline
       - name: Audit installed runtime bytecode and the clio-core log (Linux)
         if: always() && runner.os == 'Linux' && env.CLIO_INSTALLED_RUNTIME != ''
         shell: bash
