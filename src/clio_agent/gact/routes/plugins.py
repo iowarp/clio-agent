@@ -136,7 +136,7 @@ def plugin_row(
             check_plugin_peers_sync,
         )
 
-        peers = check_plugin_peers_sync(record, trusted=trusted)
+        peers = check_plugin_peers_sync(record, trusted=trusted, taken={})
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -165,7 +165,7 @@ def plugin_row(
         # Of one of the person's plugin files that runs: the version in the file, when that is
         # another (``personal_state.waits``).
         "waiting": None,
-        "diagnostics": [row.to_dict() for row in record.diagnostics],
+        "diagnostics": [row.to_dict() for row in (*record.diagnostics, *peers.diagnostics)],
         # Follows a connector (CN9 *Amended*): a conversation adds it while that
         # connector is on; the listing adds ``connector`` (``gact.connector_plugins``).
         "follows": record.follows,
@@ -257,7 +257,9 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             trusted_records = [(record, store.trusted(record)) for record in records]
             pending = list(store.pending())
             found = {
-                id(record): evaluate_static_availability(record, trusted=is_trusted)
+                id(record): evaluate_static_availability(
+                    record, trusted=is_trusted, taken=store.peers_of_others(record)
+                )
                 for record, is_trusted in (*trusted_records, *((row, False) for row in pending))
             }
             return trusted_records, pending, found, service.ready_error
@@ -330,7 +332,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             files = inspect_plugin_files(
                 inspected, inherited_root=Path(record.root) if skill else None
             )
-            peers = evaluate_static_availability(record, trusted=is_trusted)
+            taken = service.store.peers_of_others(record)
+            peers = evaluate_static_availability(record, trusted=is_trusted, taken=taken)
             return record, is_trusted, files, peers
 
         record, is_trusted, files, peers = await _call(inspect)

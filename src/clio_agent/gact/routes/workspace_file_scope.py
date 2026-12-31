@@ -17,6 +17,7 @@ from typing import Any, NoReturn
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.external_agents.manager import EXTERNAL_AGENT_METADATA_KEY
+from clio_agent.gact.external_agents.script_peers import binding_key, is_script_binding
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 SESSION_SCOPE_PREFIX = "session:"
@@ -77,9 +78,9 @@ def _binding_explicitly_non_worktree(app: FastAPI, binding: Mapping[str, Any]) -
     raw_mode = str(binding.get("workspace_mode") or "").strip()
     if raw_mode == "worktree":
         return False
-    agent_id = str(binding.get("id") or "").strip()
     mgr = getattr(app.state, "external_agents", None)
-    decl = mgr.get_declaration(agent_id) if (mgr is not None and agent_id) else None
+    known = binding.get("id") and not is_script_binding(binding)
+    decl = mgr.get_declaration(binding_key("", binding)) if mgr is not None and known else None
     if decl is not None:
         return (
             str(getattr(decl, "workspace_mode", "") or "").strip() in _EXPLICIT_NON_WORKTREE_MODES

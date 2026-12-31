@@ -15,7 +15,7 @@ from typing import Any
 
 from clio_agent.gact.auth import has_valid_bearer, is_loopback_address, peer_address_from_scope
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
-from clio_agent.gact.external_agents.script_peers import is_script_binding
+from clio_agent.gact.external_agents.script_peers import binding_key, is_script_binding
 from clio_agent.gact.external_agents.types import ExternalAgentError, ExternalAgentTurnOutcome
 from clio_agent.gact.off_loop import join_cleanup, run_off_loop
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 def _owner(manager: Any, binding: Mapping[str, Any]) -> tuple[AcpExternalAgent, Any]:
-    agent = manager.get_agent(binding["id"])
+    agent = manager.get_agent(binding_key("", binding))
     if not isinstance(agent, AcpExternalAgent) or (
         not agent.declaration.trusted or binding.get("plugin_id") != agent.declaration.plugin_id
     ):

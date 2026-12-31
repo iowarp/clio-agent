@@ -344,7 +344,7 @@ class ExternalMcpBridge(LoopbackService):
         if mgr is None or not agent_id:
             return identity, identity
         try:
-            agent = mgr.get_agent(agent_id)
+            agent = mgr.session_agent(session.id, raw_binding)
         except Exception:  # noqa: BLE001
             return identity, identity
         to_fn = getattr(agent, "map_path_to_agent", None)

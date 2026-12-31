@@ -1212,6 +1212,7 @@ await load();
 | `plugin_class_missing` | The file holds no `Plugin` class. | Write one class that inherits from `Plugin`, in `plugin.py` or the one file. |
 | `plugin_class_several` | The file holds more than one `Plugin` class. | Keep one `Plugin` class. The other needs a file of its own. |
 | `plugin_id_taken` | Another plugin has this id. | Rename the class, or give it another `id`. |
+| `peer_id_taken` | Another plugin that was installed first has a peer with this id. | Give the peer another `id`, or uninstall the plugin that had it first. |
 | `plugin_import_failed` | The accepted file raised while it was imported. | Correct the line the message names: the file raised an error when it was loaded. |
 | `plugin_part_missing` | A listed function was not there after the import, or is another kind of part. | Define the function, or put the file, where the class says it is. |
 | `plugin_names_credential` | The plugin uses a file that looks like a credential, which no package holds. | Take the file out of the plugin. Use `SignIn`, or `Secret.env` for a server. |

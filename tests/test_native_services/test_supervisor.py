@@ -126,8 +126,11 @@ def test_start_status_stop_restart_uninstall_and_delete_owned_data(service: Any)
     with pytest.raises(ValueError, match="another deployment"):
         node_service.control({**request, "action": "stop", "owner": "foreign-owner"})
     assert node_service.alive(first)
+    own_tmp = platform.service_tmp(root)  # outside the root when that is too deep for sockets
+    assert own_tmp.is_dir()
     node_service.control({**request, "action": "stop"})
     assert not node_service.alive(first)
+    assert own_tmp == root / "tmp" or not own_tmp.exists()
     if sys.platform == "win32":
         assert platform.identity(first["launcher_pid"]) != first["launcher_identity"]
     assert not node_service.listeners(request["manifest"]["port"])

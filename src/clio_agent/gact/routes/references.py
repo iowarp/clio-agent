@@ -50,7 +50,8 @@ async def _worktree_references(
             mgr = ExternalAgentManager(app)
             app.state.external_agents = mgr
         try:
-            agent_inst = mgr.get_agent(scope.external_agent_id)
+            sid = scope.session_id or ""
+            agent_inst = mgr.session_agent(sid, mgr.session_binding(sid) or {})
             launcher = (
                 agent_inst._get_launcher() if isinstance(agent_inst, AcpExternalAgent) else None
             )

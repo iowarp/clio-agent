@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 #: What a session's binding says of a script's own peer.
 ORIGIN = "script"
+#: What it says of the peer of a project's plugin.
+PROJECT_ORIGIN = "project"
 #: Typed: the peer takes a token, and it is known only while a run of its script has it.
 TOKEN_WITH_RUN = "token_given_with_run"
 #: Typed: a peer whose class says nothing, and whose card could not be read either.
@@ -50,6 +52,18 @@ def is_script_binding(binding: Mapping[str, Any] | None) -> bool:
     """Whether a session is bound to a peer its script defined."""
 
     return (binding or {}).get("origin") == ORIGIN
+
+
+def binding_key(session_id: str, binding: Mapping[str, Any]) -> str:
+    """What the manager knows the peer of a session by
+    (:attr:`~.types.ExternalAgentDeclaration.key`)."""
+
+    peer_id = str(binding.get("id") or "").strip()
+    if is_script_binding(binding):
+        return f"{peer_id}@{session_id}"
+    if binding.get("origin") == PROJECT_ORIGIN:
+        return f"{peer_id}@{binding['marketplace']}"
+    return peer_id
 
 
 def find(resolution: Any, peer_id: str) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
@@ -221,13 +235,6 @@ class ScriptPeers:
         self._app = app
         self._declared: dict[str, ExternalAgentDeclaration] = {}
 
-    @staticmethod
-    def key(session_id: str, binding: Mapping[str, Any]) -> str:
-        """What the session's peer is registered under."""
-
-        peer_id = str(binding.get("id") or "").strip()
-        return f"{peer_id}@{session_id}" if is_script_binding(binding) else peer_id
-
     def declared(self) -> dict[str, ExternalAgentDeclaration]:
         """Every one in use by its key; none once the operator stops allowing them."""
 
@@ -246,7 +253,7 @@ class ScriptPeers:
                 this one.
         """
 
-        key = self.key(session_id, binding)
+        key = binding_key(session_id, binding)
         if not is_script_binding(binding):
             return key
         require_allowed("session")
@@ -324,10 +331,12 @@ def binding(app: Any, found: tuple[Mapping[str, Any], Mapping[str, Any]]) -> dic
 
 __all__ = [
     "ORIGIN",
+    "PROJECT_ORIGIN",
     "ScriptPeers",
     "TOKEN_WITH_RUN",
     "UNDESCRIBED",
     "binding",
+    "binding_key",
     "declaration",
     "described",
     "find",
