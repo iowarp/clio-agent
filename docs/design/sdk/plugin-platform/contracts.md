@@ -547,9 +547,10 @@ is kept on the device for that view, and turning one off ends what runs at once,
 
 **The answer as it is written.** The app passes on what its live stream gives, with one message for
 each frame it draws. While a page follows, the stream stays open when the window is behind another.
-Measured in `journey-voice-tab` on a machine under heavy load (load average 20 on 4 cores): the newest text
-reached the page a median of 86 ms after the server wrote it, and each delta a median of 148 ms, at most
-433 ms.
+Measured in `journey-voice-tab`,
+from the time the server gave the delta to the time the page had it: a median of 18 ms and at most 62
+ms over 348 deltas. On the same 4-core machine at a load average of 20, each delta took a median of
+148 ms, at most 433 ms.
 
 **Listening.** `clio/listen` starts the dictation of the conversation's own message box, so the words, the
 engine, its set-up and its errors are the ones the person knows. While it runs, the app shows above the
