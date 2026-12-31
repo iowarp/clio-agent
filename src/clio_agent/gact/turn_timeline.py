@@ -329,7 +329,7 @@ def _repeats(typed: Sequence[tuple[_Step, _Call]], start: float) -> list[dict[st
                         "repeats_call_id": source.id,
                         "repeats_tool": source.tool,
                         "repeats_at_s": round(source.opened - start, 1),
-                        "share": round(share, 2),
+                        "share": round(share, 3),
                         "compared_chars": len(call.text) if call.cut else call.chars,
                         "step_model_s": round(model[1] - model[0], 1),
                     }
@@ -338,14 +338,17 @@ def _repeats(typed: Sequence[tuple[_Step, _Call]], start: float) -> list[dict[st
     return found
 
 
-def _again(typed: Sequence[tuple[_Step, _Call]], start: float) -> list[dict[str, Any]]:
+def _again(
+    typed: Sequence[tuple[_Step, _Call]], start: float, reported: set[str]
+) -> list[dict[str, Any]]:
     """A tool called again at once, in a later step, with nearly the same input."""
     found: list[dict[str, Any]] = []
     last: dict[str, tuple[_Step, _Call]] = {}
     for step, call in typed:
         before = last.get(call.tool)
         last[call.tool] = (step, call)
-        if before is None or before[0] is step:
+        # A long argument written again is reported as that; one the record cut is unknown.
+        if before is None or before[0] is step or call.cut or call.id in reported:
             continue
         gap = call.opened - (before[1].ended or before[1].opened)
         if gap > AGAIN_WITHIN_S:
@@ -361,7 +364,7 @@ def _again(typed: Sequence[tuple[_Step, _Call]], start: float) -> list[dict[str,
                     "label": call.label,
                     "call_id": call.id,
                     "repeats_call_id": before[1].id,
-                    "alike": round(alike, 2),
+                    "alike": round(alike, 3),
                 }
             )
     return found
@@ -417,6 +420,7 @@ def _turn(
     }
     elapsed = round(end - start, 1)
     typed = [(step, call) for step in steps for call in step.calls]
+    repeated = _repeats(typed, start)
     largest = sorted((call for _, call in typed), key=lambda call: -call.chars)[:_LARGEST]
     return {
         "message_id": str(message.get("id") or ""),
@@ -441,8 +445,8 @@ def _turn(
                 for c in largest
                 if c.chars >= REPEAT_MIN_CHARS
             ],
-            "repeated_arguments": _repeats(typed, start),
-            "called_again": _again(typed, start),
+            "repeated_arguments": repeated,
+            "called_again": _again(typed, start, {row["call_id"] for row in repeated}),
         },
         "steps": [
             {
@@ -540,7 +544,7 @@ def _summary_lines(summary: Mapping[str, Any]) -> list[str]:
         part = row["compared_chars"]
         cut = f" (first {part:,} characters compared)" if part < row["chars"] else ""
         lines.append(
-            f"    {_clock(row['at_s']):>6}  {row['tool']}: {row['share']:.0%} of its "
+            f"    {_clock(row['at_s']):>6}  {row['tool']}: {int(row['share'] * 100)}% of its "
             f"{row['chars']:,} characters were in {row['repeats_tool']} at "
             f"{_clock(row['repeats_at_s'])}{cut}; that step took the model "
             f"{row['step_model_s']:g}s"
@@ -548,7 +552,9 @@ def _summary_lines(summary: Mapping[str, Any]) -> list[str]:
     if summary["called_again"]:
         lines.append("  Called again at once:")
     for row in summary["called_again"]:
-        same = "the same input" if row["alike"] == 1 else f"an input {row['alike']:.0%} alike"
+        same = (
+            "the same input" if row["alike"] == 1 else f"an input {int(row['alike'] * 100)}% alike"
+        )
         lines.append(
             f"    {_clock(row['at_s']):>6}  {row['tool']} with {same}, {row['after_s']:g}s later"
         )

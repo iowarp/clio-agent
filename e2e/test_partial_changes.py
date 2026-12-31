@@ -11,6 +11,7 @@ import base64
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from conftest import BUSY, Clio, wait_for
 
@@ -62,15 +63,21 @@ def test_a_fix_sends_only_the_fix_and_the_timeline_shows_it(clio: Clio) -> None:
         + [{"when": {"user": "show the scan"}, "reply": {"text": "There it is."}}]
     )
     sid = clio.post("/v1/sessions", {"title": "Scan", "approval_mode": "bypass"})["id"]
-    clio.post(
-        f"/v1/sessions/{sid}/messages",
-        {
-            "parts": [{"type": "text", "text": "Please show the scan."}],
-            "metadata": {
-                "a2uiClientCapabilities": {"v0.9": {"supportedCatalogIds": [CATALOG]}},
-            },
-        },
-    )
+    message = {
+        "parts": [{"type": "text", "text": "Please show the scan."}],
+        "metadata": {"a2uiClientCapabilities": {"v0.9": {"supportedCatalogIds": [CATALOG]}}},
+    }
+
+    def accepted() -> bool:
+        try:
+            clio.post(f"/v1/sessions/{sid}/messages", message)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 503:  # its services are still starting
+                raise
+            return False
+        return True
+
+    wait_for(accepted, 60, "the server to take the message")
 
     def answered() -> bool:
         texts = [
