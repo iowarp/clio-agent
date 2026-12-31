@@ -16,6 +16,9 @@ With ``follow`` in the body, what the function read through its host is kept, an
 ``If-None-Match``; asking keeps what is read then. So a function runs again when something it read
 has changed, and at no other time.
 
+With ``progress`` in the body, what CLIO gets ready before the function runs is told to the page
+as ``view.tool.progress`` under that id: the first use of a plugin installs its packages.
+
 When the request goes away, because the page cancelled it or was closed, the function is stopped
 where it runs.
 """
@@ -169,6 +172,7 @@ class DataRun:
         request: Mapping[str, Any],
         seconds: float,
         waits: PersonWaits | None = None,
+        told: Callable[[str], None] | None = None,
     ) -> None:
         """Make the run.
 
@@ -178,9 +182,11 @@ class DataRun:
             request: What it is asked with.
             seconds: Its time, without what starting its plugin takes.
             waits: How long a person was waited for, which does not count.
+            told: Hears what is got ready before it runs, in words for a person.
         """
         self._host, self._name, self._request = host, name, dict(request)
         self._seconds, self._waits = seconds, waits
+        self._told = told or (lambda message: None)
         self._lock = threading.Lock()
         self._stopped = False
         self._task: asyncio.Task[Any] | None = None
@@ -195,6 +201,7 @@ class DataRun:
                 task.get_loop().call_soon_threadsafe(task.cancel)
 
     async def _call(self) -> Any:
+        from clio_agent.gact.agents.tool_progress import progress_to  # noqa: PLC0415
         from clio_agent.plugin_host._scope import PersonWaits  # noqa: PLC0415
         from clio_agent.plugins.declaration import PartKind  # noqa: PLC0415
         from clio_agent.plugins.running import ready_to_run, run_part  # noqa: PLC0415
@@ -204,7 +211,8 @@ class DataRun:
             if self._stopped:
                 raise asyncio.CancelledError
         host = self._host()
-        await ready_to_run(host)
+        with progress_to(self._told):
+            await ready_to_run(host)
         work = run_part(host, PartKind.data, self._name, {"request": self._request})
         return await _within(work, self._seconds, self._waits or PersonWaits())
 
@@ -275,7 +283,7 @@ async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: st
         app: The app.
         view: The opening.
         name: The function's name.
-        body: ``{"args": {...}, "follow": true}``.
+        body: ``{"args": {...}, "follow": true, "progress": "<id>"}``.
         known: The request's ``If-None-Match``.
 
     Raises:
@@ -283,9 +291,11 @@ async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: st
             ``read_only`` (it tried to change something), ``plugin_stopped`` (its process
             ended) or ``plugin_failed``, with a message for a person.
     """
+    from clio_agent.gact.views import tool_progress  # noqa: PLC0415
     from clio_agent.plugin_host._scope import OpenedView  # noqa: PLC0415
 
-    fields = body if isinstance(body, dict) else {}
+    fields = dict(body) if isinstance(body, dict) else {}
+    token, began = fields.pop("progress", None), time.monotonic()
     asked = read_model(DataParams, "clio/data", {**fields, "name": name})
     opened = OpenedView(view)
 
@@ -293,8 +303,14 @@ async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: st
         _check_declared(view, name)
         return data_host(app, opened, name)
 
+    def told(message: str) -> None:
+        if isinstance(token, str) and token:
+            at = round(time.monotonic() - began, 1)
+            tool_progress.tell(app, view.opening.id, token, at, message=message)
+
+    run = DataRun(host, name, asked.args, DATA_SECONDS, opened.waits, told)
     try:
-        result = await DataRun(host, name, asked.args, DATA_SECONDS, opened.waits).answered()
+        result = await run.answered()
     except ViewProtocolError:
         raise
     except Exception as exc:

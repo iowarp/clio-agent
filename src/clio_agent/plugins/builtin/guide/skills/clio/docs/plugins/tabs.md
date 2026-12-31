@@ -131,10 +131,10 @@ view.follow(
 
 | Call | What it does |
 |---|---|
-| `view.data('name', args)` | The function's result, once. `value` holds data, `bytes` holds bytes |
+| `view.data('name', args, { signal, progress })` | The function's result, once. `value` holds data, `bytes` holds bytes. The first use of a plugin with `requirements` installs them, and `progress` hears `({ message })` while it does |
 | `view.follow('name', args, changed, failed)` | The result now, and again when something the function read has changed |
 | `view.callTool('name', args)` | Runs a tool of your plugin and gives its result |
-| `view.controls({...})` | The page's controls, drawn by CLIO: `modes`, `menu`, `facts` and `exports` in the frame's bar, and `buttons`. Two or more `buttons` are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and it folds into More when the bar is narrow, so give a lone button an icon that says what it does. Give the whole set each time |
+| `view.controls({...})` | The page's controls, drawn by CLIO: `modes`, `menu`, `facts` and `exports` in the frame's bar, and `buttons`. Two or more `buttons` are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and it folds into More when the bar is narrow, so give a lone button an icon that says what it does. Give the whole set each time. With `unsaved: true` CLIO says that the person's edits are not saved, and asks before the tab is closed |
 | `view.selection({label, locator, text})` | What the person picked. CLIO offers it as **Add to message** |
 | `view.state(['line', ...])` | What the page shows, in lines, for the agent |
 | `view.draft(text)` | Puts a text in the message box. The person sends it |

@@ -97,7 +97,8 @@ FOR_PAGES = frozenset(
     }
 )
 
-#: What a data function may call, by capability. It changes nothing.
+#: What a data function may call, by capability. It changes nothing but its plugin's scratch
+#: folder, where it can keep what is costly to work out again.
 READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.session: frozenset(
         {
@@ -121,6 +122,7 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
         }
     ),
     Capability.records: frozenset({"query", "tail", "get", "groups"}),
+    Capability.paths: frozenset({"scratch"}),
     Capability.calls: frozenset({"resolve", "field", "turn_calls", "query", "view_rows"}),
     Capability.tasks: frozenset({"query", "observe"}),
     Capability.artifacts: frozenset({"get", "query", "read"}),
@@ -128,10 +130,10 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.file: frozenset({"info", "companions", "read", "path", "linked"}),
     Capability.web: frozenset({"request"}),
 }
-#: Those of them a data function has without listing them: the plugin's own records, and the file
-#: its viewer was opened on. What shows it more of the conversation, or goes online, is listed on
+#: Those of them a data function has without listing them: the plugin's own records and scratch
+#: folder, and the file its viewer was opened on. What shows it more of the conversation, or goes online, is listed on
 #: the class like anywhere else, so that the card says it.
-FREE_FOR_DATA = frozenset({Capability.records, Capability.file})
+FREE_FOR_DATA = frozenset({Capability.records, Capability.file, Capability.paths})
 
 
 class HostReason(StrEnum):
@@ -1175,7 +1177,8 @@ class Paths(Protocol):
     """Two folders of the plugin's own. Both exist when they are returned."""
 
     async def scratch(self) -> Path:
-        """For files that are only needed for a while. They go with the conversation."""
+        """For files that are only needed for a while. They go with the conversation. A data
+        function of a view opened outside one has a folder of the workspace's."""
 
     async def data(self) -> Path:
         """For files that stay, for every conversation of the person."""

@@ -622,9 +622,10 @@ def observed_tool_callable(func: Callable[..., Any], tool_name: str) -> Callable
 
             args = _call_arguments(func, call_args, call_kwargs)
             try:
-                await observe_native_call(tool_name, args, "started")
+                handle = await observe_native_call(tool_name, args, "started")
                 pop_declared_structured_content()
-                result = await func(*call_args, **call_kwargs)
+                with _running_tool(tool_name, args, handle):
+                    result = await func(*call_args, **call_kwargs)
             except (Exception, asyncio.CancelledError) as exc:
                 try:
                     with refusal_reported(exc):

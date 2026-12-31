@@ -164,14 +164,19 @@ def _missing(what: str) -> PageSourceError:
 
 
 def file_facts(app: Any, view: OpenView) -> tuple[OpenedFile, list[OpenedFile]]:
-    """The open workspace file and its companions as they are now.
+    """The open file and its companions as they are now. A version of an artifact stays as it is.
 
     Raises:
         PageSourceError: The file is gone.
     """
-    assert isinstance(view.file, WorkspaceFileSource)
-    workspace = view.opening.workspace_id
-    return _workspace_file(app, workspace, view.file.path, view.source)[:2]
+    from clio_agent.gact.views.file_reads import folder_file  # noqa: PLC0415 - it needs this
+
+    assert view.opening.file is not None
+    path = folder_file(app, view)
+    if not path:
+        return view.opening.file, []
+    opened, companions, _ = _workspace_file(app, view.opening.workspace_id, path, view.source)
+    return opened if isinstance(view.file, WorkspaceFileSource) else view.opening.file, companions
 
 
 def _workspace_file(
@@ -257,15 +262,25 @@ async def opened_name(app: Any, workspace_id: str, file: ArtifactSource | Resour
 async def open_file(
     app: Any, workspace_id: str, file: FileSource, source: PageSource
 ) -> tuple[OpenedFile, list[OpenedFile], bool]:
-    """The file a view is opened on, its companions, and whether CLIO may write it.
+    """The file a view is opened on, its companions, and whether the person may save it.
+
+    A version of an artifact is saved as the next one, and an attached file as a new file of the
+    workspace. The version that is still in its file has the companions beside that.
 
     Raises:
         PageSourceError: It is gone, or the view opens no such file.
     """
+    from clio_agent.gact.views.file_reads import artifact_file  # noqa: PLC0415 - it needs this
+
     companions: list[OpenedFile] = []
-    writable = False
+    writable = True
     if isinstance(file, ArtifactSource):
         opened = await _artifact(app, workspace_id, file)
+        path = await asyncio.to_thread(artifact_file, app, workspace_id, opened.version)
+        if path and source.companions:
+            _, companions, _ = await asyncio.to_thread(
+                _workspace_file, app, workspace_id, path, source
+            )
     elif isinstance(file, ResourceSource):
         opened = _resource(app, workspace_id, file)
     else:

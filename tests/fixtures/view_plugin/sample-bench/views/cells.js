@@ -15,12 +15,13 @@ const view = await connect({
 });
 
 async function load() {
+  const bytes = await view.readAll();
+  if (changed.size) return; // edited meanwhile
   rows = new TextDecoder()
-    .decode(await view.readAll())
+    .decode(bytes)
     .trimEnd()
     .split('\n')
     .map((line) => line.split(','));
-  changed = new Set();
   table.replaceChildren(
     ...rows.map((cells, row) => {
       const line = document.createElement('tr');
@@ -53,6 +54,7 @@ const controls = () =>
       ? [{ id: 'offer', label: 'Save the table', icon: 'check', disabled: !changed.size }]
       : [],
     facts: [{ text: changed.size ? `${changed.size} changed` : 'No changes' }],
+    unsaved: changed.size > 0,
   });
 
 async function offer() {
@@ -65,7 +67,10 @@ async function offer() {
       `${count} ${count === 1 ? 'cell' : 'cells'} changed`,
     );
     said.textContent = [state, ...files.map((file) => file.name), message].join(' ').trim();
-    if (state === ProposalState.saved) await load();
+    if (state === ProposalState.saved) {
+      changed = new Set();
+      await load();
+    }
   } catch (error) {
     said.textContent = `${error.reason}: ${error.message}`;
   }

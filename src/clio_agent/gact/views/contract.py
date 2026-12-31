@@ -609,7 +609,7 @@ def requests_off(
         scope: Whose records and permissions the opening acts under.
         placement: Where the view shows.
         edits: Whether the viewer declares ``edits``.
-        file_writable: Whether the open file is the current version of a file CLIO may write.
+        file_writable: Whether CLIO may write the open file, or what it is saved as.
         carried: Whether the conversation has the plugin. A viewer opens without that, and
             the plugin's tools and behaviors are then not the conversation's.
         for_export: Whether it is shown for an exported conversation. What works only in CLIO

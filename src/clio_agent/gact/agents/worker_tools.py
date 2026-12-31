@@ -2,7 +2,8 @@
 
 What a tool takes is asked of that process, which imports the accepted plugin and reads the
 function's signature. It is asked once for each version of a plugin, and kept while the server
-runs. A call goes to the process with the ``PluginHost`` of that call
+runs. It does not wait for the plugin's packages: the first call does, and its row says so. A
+call goes to the process with the ``PluginHost`` of that call
 (:mod:`clio_agent.hooks._workers`). One that gets no value is a failed call the agent reads,
 with one of these reasons:
 
@@ -23,9 +24,10 @@ from clio._host_rules import HostAccess
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents import toolset_inventory
 from clio_agent.gact.agents.declared_arguments import declared, given
+from clio_agent.gact.agents.script_tool_reading import returned
 from clio_agent.hooks._worker import PartFailed, WorkerUnavailable
 from clio_agent.hooks._worker_messages import ErrorReason, PartKind, WireError
-from clio_agent.hooks._workers import run_in_worker, run_in_worker_now
+from clio_agent.hooks._workers import run_in_worker, takes_now
 from clio_agent.tools.result_errors import ToolFailure
 
 if TYPE_CHECKING:
@@ -50,7 +52,10 @@ def worker_tool(row: Mapping[str, Any], *, original: Any = None) -> Any:
         WorkerUnavailable: Its process is not there.
     """
 
-    from clio_agent.gact.agents.tool_instrumentation import plugin_tool  # noqa: PLC0415
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        PRESENTER_ATTR,
+        plugin_tool,
+    )
     from clio_agent.tools.declared_timeouts import limited  # noqa: PLC0415
 
     name, read_only = str(row["name"]), bool(row.get("read_only"))
@@ -72,6 +77,7 @@ def worker_tool(row: Mapping[str, Any], *, original: Any = None) -> Any:
             return _failure(name, gone)
 
     declared(call, name, str(row.get("description") or ""), takes["schema"])
+    setattr(call, PRESENTER_ATTR, returned)
     return plugin_tool(
         limited(call, name, takes["timeout"], read_only=read_only),
         name=name,
@@ -119,9 +125,7 @@ def _takes(row: Mapping[str, Any]) -> dict[str, Any]:
     with _LOCK:
         known = _TAKES.get(key)
     if known is None:
-        known = run_in_worker_now(
-            _host(row), PartKind.schema, str(row["name"]), {}, module=key[1], attr=key[2]
-        )
+        known = takes_now(_host(row), str(row["name"]), module=key[1], attr=key[2])
         with _LOCK:
             _TAKES[key] = known
     return known

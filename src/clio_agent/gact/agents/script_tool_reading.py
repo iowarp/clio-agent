@@ -1,7 +1,8 @@
-"""What a person sees of a value that a script's own tool returned.
+"""What a person sees of a value that the tool of a script or of another's plugin returned.
 
 CLIO does not know the tool, so it leaves nothing out and gives no field a meaning: text
-reads as text, records as a table, one record as its fields. The app shows the call's
+reads as text, records as a table, one record as its fields, with a list among them under its
+name. The app shows the call's
 arguments itself, and words a failure from the tool's message
 (:mod:`clio_agent.gact.presentation_observer`).
 """
@@ -33,8 +34,7 @@ def returned(_arguments: Mapping[str, Any], result: Any, _structured: Any) -> di
     if isinstance(result, str):
         body = {"type": "text", "text": result or "The function returned empty text."}
     elif isinstance(result, dict) and result:
-        rows = [f"- **{_text(key)}:** {_cell(value)}" for key, value in result.items()]
-        body = {"type": "markdown", "text": "\n".join(rows)}
+        body = {"type": "markdown", "text": _record(result)}
     elif isinstance(result, list) and result:
         body = _list(result)
     elif isinstance(result, dict | list):
@@ -43,6 +43,26 @@ def returned(_arguments: Mapping[str, Any], result: Any, _structured: Any) -> di
     else:
         body = {"type": "text", "text": json.dumps(result)}
     return {"summary": summary, "blocks": [{"id": "returned", **body}]}
+
+
+def _record(fields: Mapping[str, Any]) -> str:
+    """One record: its values, then each of its lists under its name."""
+
+    lists = {key: _list(value) for key, value in fields.items() if value and _is_list(value)}
+    parts = [
+        f"- **{_text(key)}:** {_cell(value)}" for key, value in fields.items() if key not in lists
+    ]
+    text = "\n".join(parts)
+    for key, body in lists.items():
+        shown = body["text"]
+        if body["type"] == "code":
+            shown = f"```{body['language']}\n{shown}\n```"
+        text = f"{text}\n\n**{_text(key)}**\n\n{shown}".strip()
+    return text
+
+
+def _is_list(value: Any) -> bool:
+    return isinstance(value, Sequence) and not isinstance(value, str | bytes)
 
 
 def _list(rows: Sequence[Any]) -> dict[str, Any]:

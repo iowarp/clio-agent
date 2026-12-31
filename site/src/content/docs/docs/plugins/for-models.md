@@ -297,11 +297,11 @@ view.ready();                                 // it has drawn: takes the loading
 
 | Call | Does |
 | --- | --- |
-| `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes` |
+| `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes`. `{ signal, progress }` as the third argument stops it, and hears `({ message })` while the plugin's packages are installed for the first use |
 | `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
 | `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
-| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Each button has a label: two or three plain words that say what it does ("Mark peaks"). Two or more buttons are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and folds into More when the bar is narrow, so give a lone button an icon that says what it does. A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}` |
+| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Each button has a label: two or three plain words that say what it does ("Mark peaks"). Two or more buttons are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and folds into More when the bar is narrow, so give a lone button an icon that says what it does. A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}`. `unsaved: true` while the person has edits that are not saved: CLIO says so, and asks before the tab is closed |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
 | `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload. With `{ everywhere: true }` it is for every file on this device, such as a color map, and comes back as `view.context.settings` |
@@ -324,7 +324,7 @@ async def points(request: dict, host: PluginHost):
 
 `request` is the `args` of the page. It returns plain data, `bytes`, or
 `ViewBytes(png, "image/png")` from `clio`. It reads and never changes anything, and is no tool, so
-the agent does not see it. For the agent to put something in a view, give the plugin a tool that
+the agent does not see it. It may keep files in `await host.paths.scratch()`. For the agent to put something in a view, give the plugin a tool that
 writes a record and a function that reads it.
 
 In a viewer, `await host.file.read()` is the open file, for a format that Python reads better
@@ -409,6 +409,7 @@ async function save() {
   says what changed: the person reads it beside Save, and the agent before its next step.
 - Keep the edits in the page until `saved`. `discarded` is the person's no. When `fileChanged` runs while
   there are edits, do not load the file again: `propose` then has the person choose a version.
+- Say `unsaved: true` in `view.controls` from the first edit until it is saved or undone.
 - `view.offers('clio/file/propose')` is false for a read-only file: leave the button out. A file that cannot
   be saved is thrown, with the reason as the message.
 - A file beside the open one: `{ target: { kind: 'companion', name: 'run.meta' }, bytes }`, when

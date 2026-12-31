@@ -121,6 +121,8 @@ Call it when the person is done with an edit, from a button of your page or of `
 - `bytes` is the whole file. `{ target: { kind: 'companion', name: 'run.meta' }, bytes }` saves a file that `companions` names, which may be a new one. Up to 16 files, 256 MiB together, are saved together or not at all.
 - `propose` answers when it is over. `ProposalState.saved` has the `files` with their new versions; `discarded` means that the person did not save, or that you proposed something newer; `failed` that CLIO does not have it any more. Your page still has the edits: keep them until they are saved.
 - When the file changed after your page read it, the person chooses which version to keep, or both. The handler `proposal` hears `ProposalState.conflict` at that moment. With both, `files` has the name of the new file, and the open one is as it was. A page that reads the file in a data function says which version it edited: `{ bytes, version }`, with the `version` of `view.file` at the time.
+- Set `unsaved: true` in `view.controls` from the first edit until it is saved or undone. The frame then says **Not saved**, and closing the tab asks the person first.
+- A version of an artifact is saved as its next version, and the tab goes to that one. An attached file is saved as a new file in the workspace's folder.
 - `view.offers('clio/file/propose')` is false when the file is read-only. Leave the button out then.
 - A file CLIO does not write is thrown as `refused`, with the reason as the message.
 

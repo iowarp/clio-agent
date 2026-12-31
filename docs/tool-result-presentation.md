@@ -242,6 +242,10 @@ Passing a test suite is not a claim that browser or CI qualification passed.
 
 ## Lifecycle and coverage expectations
 
+`report_tool_progress(message)` says how far a running call is, from a plain or an `async` tool: the
+row shows the newest message under itself without being opened, such as the packages a plugin's first
+use installs.
+
 Native declarations also support an optional `presentation_start(arguments)`
 callback. The instrumentation seam preserves it across wrappers and isolates its
 inputs; failure produces a technical diagnostic without invoking or retrying the
@@ -281,7 +285,7 @@ The completion gate is this entire inventory, not three illustrative tools:
 | `run_code`                                                              | Script block; "N calls, M failed"; output, value or "The script printed nothing."; a failed or interrupted status; nested calls as rows under it (`parent_call_id`); each image/PDF the script viewed as an `attached-N` `workspace_file` block with `status: "attached_to_model"` (structured `attached_media`); a background launch: "Started in the background: <label>" and a `task` link to its row | Gathered calls, a failed script, a cancelled script, a script viewing several pages, a background launch opening its task |
 | `view_image`, `view_pdf`, `capture_a2ui_surface`                        | The viewed file (`workspace_file` block, or the scratch path); in a model step, summary "Shown to the model" and `status: "attached_to_model"` with a `detail` naming the step and whether it rode this call's or the script's result; a view the model could not see is an error saying so (`<tool>_not_shown`, `<tool>_script_limit`) | Direct view, views from a foreground script (incl. `asyncio.gather`), a background script's refused view |
 | `search_tools`                                                          | Row: "Load tool"/"Load tools" (by count) then the loaded tools' display titles, two then "+N" ("View PDF, Read docx +2"); while starting, the `select:` names' titles or the keywords; a miss keeps the query. Body: the query; "Loaded N tools" with each tool's signature and description; a server's instructions; "Not found" names; "No matching tools" (degraded); "No tools are deferred" | Exact `select:`, keywords, a miss and an agent with nothing deferred            |
-| A script's own tools (`tools = [...]` on an `Agent` class)               | The function's title and argument; what it returned as text, a record's fields or a table (`gact/agents/script_tool_reading.py`); the exception's text; "script not running" when nobody answers | A run whose script answers, one that raises, one stopped, and a call after the script ended |
+| A script's own tools (`tools = [...]` on an `Agent` class), and those of a plugin with a process of its own (`cad_build`) | The function's title and argument; what it returned as text, a record's fields with its lists under them, or a table (`gact/agents/script_tool_reading.py`); the exception's text; "script not running" when nobody answers | A run whose script answers, one that raises, one stopped, and a call after the script ended |
 
 Registration tests are a coverage floor. Each row additionally needs meaningful
 result assertions and live inspection; an unavailable path stays unqualified.
