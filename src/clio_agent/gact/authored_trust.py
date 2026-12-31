@@ -201,6 +201,7 @@ async def permit_plugin(
     call: dict[str, Any],
     where: str,
     flow: dict[str, str] | None = None,
+    propose: AppliesTo | None = None,
 ) -> dict[str, Any]:
     """Ask once to use ``record`` before it reaches ``where`` (this conversation, a child).
 
@@ -212,6 +213,7 @@ async def permit_plugin(
         call: What else of its call the question shows.
         where: What it is wanted for, in the question's words.
         flow: The flow that is to run, as ``{"flow": id, "file": path}``.
+        propose: Where the card proposes a plugin file is used; the person chooses.
 
     Returns:
         ``{"trusted": True, "asked": ..., "state": ...}`` when it may be used, or a typed
@@ -249,6 +251,7 @@ async def permit_plugin(
     if row is not None:
         session = app.state.sessions.get(session_id)
         more["workspace_id"] = str(getattr(session, "workspace_id", "") or "")
+        more["propose"] = propose
     question = await asyncio.to_thread(_question, files, record, row, where, more)
     alone = await asyncio.to_thread(unattended_trust.what_now, app, session_id)
     about = _about(question, record)
@@ -306,6 +309,7 @@ async def permit_plugin(
         "state": state.value,
         "ref": f"{accepted.marketplace}/{accepted.id}",
         "applies_to": (chosen(asked, answered) or asked.applies_to).value,
+        "proposal_shown": asked.proposed is not None,
         "trust_reason": BYPASS_REASON if unasked else said_yes,
         **said,
     }

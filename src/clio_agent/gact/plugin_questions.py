@@ -567,6 +567,7 @@ def _bring(app: Any, row: dict[str, Any]) -> bool:
         record,
         workspace_id=str(getattr(session, "workspace_id", "") or ""),
         where=before.where,
+        propose=before.proposed,
         question_id=before.question_id,
         trust_kind=before.trust_kind,
         flow=before.flow,

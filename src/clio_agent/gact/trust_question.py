@@ -148,6 +148,10 @@ class PluginQuestion(_Payload):
     #: What they can choose, in order; empty: there is no choice. The answer has it as
     #: ``applies_to`` in its ``input``.
     applies_to_choices: tuple[AppliesTo, ...] = ()
+    #: The choice CLIO proposes, because the person asked for it there: the app selects it, says
+    #: so, and sends what the person chose. An answer that states no place is for
+    #: :attr:`applies_to`: nothing is used more widely than an answer says. ``None``: no proposal.
+    proposed: AppliesTo | None = None
     #: What it is wanted for, in words of CLIO's: ``this conversation``, ``a child``.
     where: str = ""
     author: str = ""
@@ -226,6 +230,7 @@ def placed_question(
     *,
     workspace_id: str,
     where: str = "",
+    propose: AppliesTo | None = None,
     **more: Any,
 ) -> PluginQuestion:
     """The question about a plugin file that waits.
@@ -236,6 +241,7 @@ def placed_question(
         record: The version that waits.
         workspace_id: The workspace of the conversation that is asked.
         where: What it is wanted for.
+        propose: Where CLIO proposes it is used. Left out where that is no choice here.
         more: Further fields of the question.
     """
 
@@ -250,6 +256,12 @@ def placed_question(
     name = authored.record_name(record.marketplace, record.id)
     since = authored.changed_since(store.root, name, trusted) if by_clio else None
     workspace = workspace_id if waiting.place is Place.project else ""
+    choices = tuple(
+        to
+        for to in waiting.choices
+        # The workspace of conversations without a folder is no project of the person's.
+        if to is not AppliesTo.workspace or workspace_id != PAGE_WORKSPACE
+    )
     query = {"ref": waiting.ref, **({"workspace_id": workspace} if workspace else {})}
     return _question(
         store,
@@ -262,12 +274,8 @@ def placed_question(
         path=str(waiting.path),
         opens=offered(files, waiting.ref),
         applies_to=waiting.applies_to,
-        applies_to_choices=tuple(
-            to
-            for to in waiting.choices
-            # The workspace of conversations without a folder is no project of the person's.
-            if to is not AppliesTo.workspace or workspace_id != PAGE_WORKSPACE
-        ),
+        applies_to_choices=choices,
+        proposed=propose if propose in choices else None,
         where=where,
         authored_by_clio=by_clio,
         author="Clio" if by_clio else (waiting.card.author if waiting.card else ""),
