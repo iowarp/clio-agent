@@ -12,7 +12,12 @@ on:
     # claude/** covers stacked campaign PRs (a PR into claude/sdk-megachange-setup
     # ran no tests at all before this).
     branches: [main, develop, "campaign/**", "codex/**", "claude/**"]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      journeys:
+        description: Run only these journeys (a pytest -k expression). Empty runs all of them.
+        type: string
+        default: ""
 
 jobs:
   document-helper:
@@ -333,6 +338,10 @@ jobs:
           (cd web && pnpm exec playwright install --with-deps chromium)
           echo "CLIO_E2E_WEB_DIR=$PWD/web/dist" >> "$GITHUB_ENV"
       - run: uv run --no-sync python -m pytest e2e -p no:cacheprovider -rs --durations=0
+        env:
+          # A run started by hand may name a few journeys, to read one system's failure in
+          # minutes instead of an hour. pytest reads this itself, so no shell quotes it.
+          PYTEST_ADDOPTS: ${{ inputs.journeys && format('-k "{0}"', inputs.journeys) || '' }}
       - if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:

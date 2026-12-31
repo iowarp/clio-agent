@@ -704,7 +704,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 
 | In the class | What it gives | On the card |
 | --- | --- | --- |
-| `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Keeps records of its own. They are the plugin's and no other's: nothing of the conversation is read. `calls`, `context`, `tasks`, `artifacts` and `session` read the conversation, which the card lists under "Can see" |
+| `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Keeps records of its own in the context engine (clio-core). They are the plugin's and no other's: nothing of the conversation is read. `calls`, `context`, `tasks`, `artifacts` and `session` read the conversation, which the card lists under "Can see" |
 | `capabilities = [Capability.live_connections]` | For a page: `RTCPeerConnection`, as a service with live video needs. The others for pages are `microphone`, `camera`, `answer`, `thinking` and `send_messages` ([Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer)). Sound and video need none | Connects to any computer; hears, sees, reads or sends |
 | `network = ["api.example.org"]` | Its pages and code may reach that host: `fetch`, a library, a map. Exact names, no `https://` or `*`; `localhost:8888` for this computer | Goes online |
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |

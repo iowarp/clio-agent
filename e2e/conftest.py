@@ -206,6 +206,15 @@ def _what_opening_reads_took(request: pytest.FixtureRequest) -> Iterator[None]:
                 row[2] += kind == b"opened"
 
 
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """In CI, print a failure when it happens: a job cancelled at its limit prints no summary."""
+
+    if report.failed and os.environ.get("CI"):
+        text = report.longreprtext[-8000:]
+        sys.__stderr__.write(f"\n--- failed: {report.nodeid} ({report.when}) ---\n{text}\n")
+        sys.__stderr__.flush()
+
+
 def pytest_terminal_summary(terminalreporter: Any) -> None:
     """Say what the fence's read grants cost, most first (nothing where the fence needs none)."""
     rows = sorted((row, name) for name, row in _READS.items() if row[2])[::-1]

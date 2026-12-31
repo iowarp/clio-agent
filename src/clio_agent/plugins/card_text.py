@@ -74,6 +74,8 @@ _CHANGES = {
     Power.check: "Can add a check to",
     Power.revise: "Can revise",
 }
+#: Where the data of these capabilities is, as the app names it too.
+_CONTEXT_ENGINE = "the context engine (clio-core)"
 #: The kinds of part whose own word would not read well here.
 _PARTS = {PartKind.data: "a function its pages read", PartKind.mcp_server: "an MCP server"}
 
@@ -234,7 +236,17 @@ def _line(line: CardLine) -> str:
         case UsesLine(capability=Capability.send_messages):
             return "Its pages can send what you say to CLIO as your message, when you stop talking"
         case UsesLine(capability=Capability.records):
-            return "Keeps records of its own"
+            return f"Keeps records of its own in {_CONTEXT_ENGINE}"
+        case UsesLine(capability=Capability.context):
+            return f"Reads and shortens what the agent has in view in {_CONTEXT_ENGINE}"
+        case UsesLine(capability=Capability.calls):
+            return f"Reads from {_CONTEXT_ENGINE} what the agent's tools did"
+        case UsesLine(capability=Capability.artifacts):
+            return (
+                f"Reads and adds files of the conversation and their entries in {_CONTEXT_ENGINE}"
+            )
+        case UsesLine(capability=Capability.tasks):
+            return f"Runs work in the background and records it in {_CONTEXT_ENGINE}"
         case UsesLine():
             return f"Uses {line.capability.value} of CLIO"
         case ViewLine():

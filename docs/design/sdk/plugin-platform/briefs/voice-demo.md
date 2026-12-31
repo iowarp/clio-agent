@@ -35,11 +35,15 @@ writes by hand.
    recording (the field is a password field; do not film a paste from a visible place).
    A free key has 30 minutes in all and one session at a time: do one rehearsal of at
    most two minutes, then the take.
-4. Voice in uses CLIO's own dictation (the microphone button of the message box, and
-   the same component when a tab asks CLIO to listen). It needs an ElevenLabs key saved
-   in CLIO: Settings > Voice. If the owner has none, say so and record the demo with
-   typed questions and the face answering aloud; do not replace CLIO's dictation by
-   something else without asking him.
+4. Voice in: no dictation key will be given for this take. CLIO's own dictation (the
+   microphone button of the message box, and the same component when a tab asks CLIO
+   to listen) needs an ElevenLabs key under Settings > Voice; it has been tested
+   elsewhere and is not part of this demo. So the questions are spoken only if the
+   plugin CLIO writes brings speech recognition of its own (the service's, or the
+   browser's). If the tab asks CLIO to listen and CLIO answers that dictation needs a
+   key, that is a result: film it, say so in what you hand back, and go on with typed
+   questions while the face answers aloud. Do not add a key and do not swap in another
+   dictation.
 5. Use Chrome or Edge for the take. The Linux desktop app cannot show the face (its
    engine has no live connections); the Windows and macOS desktop apps are untested: try
    the Web interface first, and report separately what the desktop app does.

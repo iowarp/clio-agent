@@ -47,7 +47,7 @@ class Capability(StrEnum):
     session = "session"
     #: The conversation as the model reads it.
     context = "context"
-    #: The plugin's own records.
+    #: The plugin's own records, in the context engine (clio-core).
     records = "records"
     #: The tool calls of the conversation and of its subagents.
     calls = "calls"
