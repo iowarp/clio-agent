@@ -112,6 +112,8 @@ FIXES: Mapping[str, str] = {
     "part_needs_own_module": "Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages.",
     "part_needs_installing": "Install the plugin in CLIO, or leave this part out of the script.",
     "plugin_variable_undeclared": 'Write a secret as `Secret.env("NAME")` in `env` or `headers`. For another value, list a `Setting` called `NAME`.',
+    "hook_failure_unsaid": "Write `fail_closed=True` or `fail_closed=False`: [what each does](/docs/plugins/behaviors/#when-the-behavior-fails).",
+    "hook_failure_stops_nothing": "Leave `fail_closed` out.",
     "manifest_key_unknown": "Correct the key, or update CLIO when it is from a newer version.",
     "manifest_invalid": "Correct the value the message names in `plugin.json`, `mcp.json` or `hooks/hooks.json`.",
 }  # fmt: skip

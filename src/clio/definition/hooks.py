@@ -97,7 +97,7 @@ def declare(owner: type, name: str) -> dict[str, Any]:
                 "tool_pattern": pattern,
                 "purposes": list(hook.purposes),
                 "shows": hook.shows.value if hook.shows is not None else None,
-                "fail_closed": bool(hook.fail_closed),
+                "fail_closed": hook.fail_closed,
                 "timeout_s": hook.timeout,
                 "before": list(hook.before),
                 "after": list(hook.after),

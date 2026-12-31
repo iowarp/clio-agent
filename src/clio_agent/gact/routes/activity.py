@@ -150,7 +150,7 @@ def _collect_activity(app: FastAPI) -> dict[str, Any]:
                     "session_id": sid,
                     "session_title": str(getattr(session, "title", "") or "").strip(),
                     "workspace_id": str(getattr(session, "workspace_id", "") or ""),
-                    "state": "waiting_permission" if waiting else "running",
+                    "state": _state_of(session, waiting=waiting),
                     "started_at": str(started_at) if started_at else datetime.now(UTC).isoformat(),
                     "updated_at": str(getattr(session, "updated_at", "") or ""),
                     "has_children": bool(scope),
@@ -162,6 +162,14 @@ def _collect_activity(app: FastAPI) -> dict[str, Any]:
         "live_views": live_views,
         "active_sessions": active_sessions,
     }
+
+
+def _state_of(session: Any, *, waiting: bool) -> str:
+    """What a conversation with a running turn is doing: working, or waiting for the person."""
+
+    if waiting:
+        return "waiting_permission"
+    return "waiting_user" if session.status == "waiting_user" else "running"
 
 
 def register_activity_routes(app: FastAPI) -> None:

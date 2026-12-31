@@ -32,6 +32,7 @@ from clio.hooks.words import (
     ForkKind,
     Power,
     PromptSource,
+    TurnKept,
     TurnStatus,
     Unattended,
 )
@@ -131,7 +132,9 @@ EVENTS: dict[On, ev.HookEvent] = {
     On.session_start: ev.SessionStartEvent(
         **WHERE, workspace_id="ws", agent={"id": "lab/agent"}, mode="edit"
     ),
-    On.session_fork: ev.SessionForkEvent(**WHERE, kind=ForkKind.rewind, message_id="m1"),
+    On.session_fork: ev.SessionForkEvent(
+        **WHERE, kind=ForkKind.rewind, message_id="m1", keeps=TurnKept.none
+    ),
     On.session_end: ev.SessionEndEvent(**WHERE),
     On.prompt_submit: ev.PromptSubmitEvent(
         **WHERE, prompt="?quick héllo", source=PromptSource.schedule, during_turn=True

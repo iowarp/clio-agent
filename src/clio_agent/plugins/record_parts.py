@@ -258,7 +258,7 @@ class _Rows:
             tools=part.tool_pattern or (f"(?:{named})" if named else ""),
             before=self._qualified(part.before),
             after=self._qualified(part.after),
-            fail_closed=part.fail_closed,
+            fail_closed=bool(part.fail_closed),
             title=part.title,
             may=tuple(power.value for power in part.powers) if part.declares_powers else None,
             timeout=part.timeout_s,

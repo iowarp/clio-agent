@@ -239,7 +239,8 @@ class HookPart(Part):
     purposes: tuple[str, ...] = ()
     #: Only for one that may change a reply.
     shows: Shows | None = None
-    fail_closed: bool = False
+    #: ``None``: the author did not say. It counts as ``False``.
+    fail_closed: bool | None = None
     #: The seconds it declares for one run; ``None``: no limit.
     timeout_s: float | None = None
     before: tuple[str, ...] = ()

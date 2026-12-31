@@ -148,7 +148,7 @@ The function gets the event, here `ev`. It has what the moment is about: `ev.too
 
 ## When the behavior fails
 
-Your code can raise an error, take too long, or return something its `may` does not list. The behavior has then said nothing: the work goes on, and **Plugin activity** shows the failure. Write `fail_closed=True` for one that guards something. What a failure does then depends on the moment:
+Your code can raise an error, take too long, or return something its `may` does not list. The behavior has then said nothing: the work goes on, and **Plugin activity** shows the failure. Write `fail_closed=True` for one that guards something. For one that may refuse, say which you want: with neither `True` nor `False`, `clio-agent plugin check` asks you to choose. What a failure does then depends on the moment:
 
 - What was asked about does not happen: `session_fork`, `prompt_submit`, `prompt_expansion`, `turn_start`, `before_model`, `tool_call`, `pre_compact`, `subagent_start`.
 - It has happened already, so the agent reads that the content was withheld: `after_model`, `tool_result`, `subagent_stop`.

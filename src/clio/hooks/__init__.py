@@ -59,6 +59,7 @@ from clio.hooks.words import (
     PromptSource,
     Purpose,
     Shows,
+    TurnKept,
     TurnStatus,
     Unattended,
 )
@@ -84,6 +85,7 @@ __all__ = [
     "PromptSource",
     "Purpose",
     "Shows",
+    "TurnKept",
     "TurnStatus",
     "Unattended",
     "ViewError",

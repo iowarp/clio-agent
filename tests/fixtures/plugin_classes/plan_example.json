@@ -78,7 +78,7 @@
       "tool_pattern": "",
       "purposes": [],
       "shows": null,
-      "fail_closed": false,
+      "fail_closed": null,
       "timeout_s": null,
       "before": [],
       "after": [],

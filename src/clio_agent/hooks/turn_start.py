@@ -248,9 +248,17 @@ def _deliver(
 
 
 def _answered_before(app: Any, sid: str) -> bool:
-    """Whether a request of the conversation has gone out, so that a provider may have it."""
+    """Whether a request of the conversation has gone out, so that a provider may have it.
 
-    return any(row.role == "assistant" for row in app.state.messages.get(sid, []))
+    What a command showed is a row of the agent's too, and no model gave it.
+    """
+
+    from clio_agent.gact.command_presentation import is_command_result  # noqa: PLC0415
+
+    return any(
+        row.role == "assistant" and not is_command_result(row)
+        for row in app.state.messages.get(sid, [])
+    )
 
 
 def _in_note(wanted: Shape, built: Shape) -> str:

@@ -36,17 +36,12 @@ from conftest import (
 from clio import LMStudio
 from clio.deploy import Remote, shared_client
 from clio.marketplace.default import StandardAgent
+from clio_agent.client import NotFoundError
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(900)]
 
 PORTS = REPO / "examples" / "pi-ports"
 STRONG, SMALL = "clio-strong", "clio-small"
-CONFIG = f"""\
-plugins:
-  models:
-    custom-compaction:
-      summary: {{provider_id: lm_studio, model_id: {SMALL}}}
-"""
 
 
 @pytest.fixture(scope="module")
@@ -57,9 +52,6 @@ def clio(
 
     root = tmp_path_factory.mktemp("ports")
     server = Clio(root, model, workspace=workspace_for(root))
-    config = server.home / "config" / "config.yaml"
-    config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text(CONFIG, encoding="utf-8")
     try:
         server.start()
         yield server
@@ -118,8 +110,7 @@ class Talk:
         """Wait until the agent has answered so often; all it said and did in its last turn."""
 
         def done() -> bool:
-            idle = self.clio.get(f"/v1/sessions/{self.id}")["status"] == "idle"
-            return idle and len(self.answers()) >= answers
+            return self.state() == "idle" and len(self.answers()) >= answers
 
         wait_for(done, 240, f"answer {answers}{self.clio.explain()}")
         return json.dumps(self.answers()[-1]["parts"])
@@ -149,6 +140,11 @@ class Talk:
         path = f"/v1/sessions/{self.id}/commands/{name}"
         return self.clio.post(path, {"input": after}, timeout=300)["result"]
 
+    def state(self) -> str:
+        """What the conversation is doing."""
+
+        return str(self.clio.get(f"/v1/sessions/{self.id}")["status"])
+
     def status(self) -> str:
         """The line of the plugin beside the message box."""
 
@@ -156,8 +152,8 @@ class Talk:
         return next(iter(lines.values()), "")
 
 
-def port(clio: Clio, folder: Path, name: str, **settings: Any) -> None:
-    """The person saves a port in My plugins, accepts its card and sets ``settings``."""
+def port(clio: Clio, folder: Path, name: str, **settings: Any) -> str:
+    """The person saves a port in My plugins, accepts its card and sets ``settings``: its ref."""
 
     shutil.copy(PORTS / f"{name}.py", folder)
     (row,) = clio.get("/v1/plugins/mine", timeout=120)["plugins"]
@@ -166,6 +162,7 @@ def port(clio: Clio, folder: Path, name: str, **settings: Any) -> None:
     clio.post("/v1/plugins/mine/accept", accepted, timeout=120)
     for key, value in settings.items():
         set_to(clio, row["ref"], key, value)
+    return str(row["ref"])
 
 
 def set_to(clio: Clio, ref: str, key: str, value: Any) -> None:
@@ -288,7 +285,7 @@ def test_input_transform(clio: Clio, my_plugins: Path, bodies: list[dict[str, An
 
 
 def test_plan_mode(clio: Clio, my_plugins: Path, bodies: list[dict[str, Any]]) -> None:
-    port(clio, my_plugins, "plan_mode", start_in_plan_mode=True)
+    port(clio, my_plugins, "plan_mode")
     noted = clio.workspace / "levels.md"
     plan = "Plan:\n1. Write the levels down\n2. Say which rose"
     write = {"name": "fs_write_file", "arguments": {"path": str(noted), "content": "2.4"}}
@@ -312,8 +309,11 @@ def test_plan_mode(clio: Clio, my_plugins: Path, bodies: list[dict[str, Any]]) -
         return [body for body in bodies if body.get("tools")]
 
     talk = Talk(clio)
+    # The command is the first act of the conversation: no model has answered in it yet.
+    assert "Plan mode is on" in talk.command("plan")["text"] and talk.status() == "Planning"
     talk.send("look at the levels")
     row = talk.question()
+    assert talk.state() == "waiting_user", clio.explain()
     offered = {tool["function"]["name"] for tool in asked()[0]["tools"]}
     assert "fs_read_file" in offered and not offered & {"fs_write_file", "fs_edit_file"}
     assert "[PLAN MODE ACTIVE]" in json.dumps(asked()[0]["messages"])
@@ -329,7 +329,7 @@ def test_plan_mode(clio: Clio, my_plugins: Path, bodies: list[dict[str, Any]]) -
     assert "Say which rose in metres" in row["prompt"], row
     count = len(asked())
     talk.answer(row, carry_out)
-    talk.ended(3)
+    talk.ended(4)
     carried = asked()[count:]
     assert noted.read_text(encoding="utf-8") == "2.4", clio.explain()
     assert "fs_write_file" in {tool["function"]["name"] for tool in carried[0]["tools"]}
@@ -354,7 +354,14 @@ def message_text(message: dict[str, Any]) -> str:
 
 
 def test_custom_compaction(clio: Clio, my_plugins: Path, bodies: list[dict[str, Any]]) -> None:
-    port(clio, my_plugins, "custom_compaction")
+    ref = port(clio, my_plugins, "custom_compaction")
+    with clio.client() as client:
+        (role,) = client.plugins.settings(ref).roles
+        assert (role.name, role.model) == ("summary", None)
+        with pytest.raises(NotFoundError):
+            client.plugins.set_role(ref, "summaries", f"lm_studio/{SMALL}")
+        (role,) = client.plugins.set_role(ref, "summary", f"lm_studio/{SMALL}").roles
+        assert role.model == f"lm_studio/{SMALL}"
     clio.model.play(
         [
             {"when": {"user": "<conversation>"}, "reply": {"text": "The small one's summary."}},
@@ -448,22 +455,33 @@ def test_git_checkpoint(clio: Clio, my_plugins: Path) -> None:
     for words in (["init", "-q"], ["add", "model.py"], ["commit", "-qm", "first"]):
         subprocess.run(["git", *who, *words], cwd=clio.workspace, check=True)  # noqa: S603, S607
     code.write_text("mine\n", encoding="utf-8")  # not committed when the turn starts
-    clio.model.play(replies("rewrite it", bash("echo theirs > model.py"), {"text": "Rewritten."}))
+    clio.model.play(
+        [
+            *replies("rewrite it", bash("echo theirs > model.py"), {"text": "Rewritten."}),
+            *replies("once again", bash("echo again > model.py"), {"text": "And again."}),
+        ]
+    )
     talk = Talk(clio)
     talk.say("rewrite it")
-    assert code.read_text(encoding="utf-8") == "theirs\n", clio.explain()
+    talk.say("once again")
+    assert code.read_text(encoding="utf-8") == "again\n", clio.explain()
 
-    def fork(option: int) -> str:
-        """Fork the conversation, answer with the option, and say what is in the file then."""
+    def back(action: str, option: int, **where: Any) -> str:
+        """Fork or rewind, answer with the option, and say what is in the file then."""
 
         with ThreadPoolExecutor() as beside:
-            path = f"/v1/sessions/{talk.id}/fork"
-            forked = beside.submit(lambda: clio.post(path, {}, timeout=300))
+            path = f"/v1/sessions/{talk.id}/{action}"
+            done = beside.submit(lambda: clio.post(path, where, timeout=300))
             row = talk.question()
             assert "Restore the files" in row["prompt"], row
             talk.answer(row, row["options"][option]["value"])
-            assert forked.result()["id"] != talk.id
+            done.result()
         return code.read_text(encoding="utf-8")
 
-    assert fork(1) == "theirs\n", clio.explain()
-    assert fork(0) == "mine\n", clio.explain()
+    # A fork keeps the turn it is made from, so the files are those that turn left.
+    first = talk.answers()[0]["id"]
+    assert back("fork", 1, at_message_id=first) == "again\n", clio.explain()
+    assert back("fork", 0, at_message_id=first) == "theirs\n", clio.explain()
+    # A rewind to the message takes its turn away, and what the turn did with it.
+    asked = next(m["id"] for m in talk.messages() if m["role"] == "user")
+    assert back("rewind", 0, message_id=asked, include_target=True) == "mine\n", clio.explain()

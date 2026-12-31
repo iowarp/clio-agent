@@ -167,12 +167,7 @@ class Models(Namespace):
         return self._save(role, model)
 
     def _save(self, field: str, model: str | None) -> HelperModels:
-        choice = None
-        if model is not None:
-            account, _, model_id = model.partition("/")
-            if not account or not model_id:
-                raise ValueError(f"name a model as <account>/<model>, not {model!r}")
-            choice = {"provider_id": account, "model_id": model_id}
+        choice = None if model is None else model_choice(model)
         change: dict[str, Any] = (
             {"judges": {}, field: choice}
             if field in ("fast", *_OWN_FIELD)
@@ -193,11 +188,27 @@ class Models(Namespace):
 def _helpers(body: dict[str, Any]) -> HelperModels:
     roles = {**(body.get("judges") or {}), **{name: body.get(name) for name in _OWN_FIELD}}
     return HelperModels(
-        fast=_ref(body.get("fast")), roles={name: _ref(choice) for name, choice in roles.items()}
+        fast=model_name(body.get("fast")),
+        roles={name: model_name(choice) for name, choice in roles.items()},
     )
 
 
-def _ref(choice: dict[str, Any] | None) -> str | None:
+def model_choice(model: str) -> dict[str, str]:
+    """``<account>/<model>`` as the server takes it.
+
+    Raises:
+        ValueError: It is not of that form.
+    """
+
+    account, _, model_id = model.partition("/")
+    if not account or not model_id:
+        raise ValueError(f"name a model as <account>/<model>, not {model!r}")
+    return {"provider_id": account, "model_id": model_id}
+
+
+def model_name(choice: dict[str, Any] | None) -> str | None:
+    """The ``<account>/<model>`` of a choice the server gave."""
+
     return f"{choice['provider_id']}/{choice['model_id']}" if choice else None
 
 

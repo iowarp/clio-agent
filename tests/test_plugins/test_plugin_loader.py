@@ -83,7 +83,7 @@ def count(path: str) -> int:
     return len(path)
 
 
-@hook(On.tool_call, title="Ask first", tools=[count], may=[Power.ask], after="other.first")
+@hook(On.tool_call, title="Ask first", tools=[count], may=[Power.ask, Power.deny], after="other.first")
 def ask_first(ev):
     """Asks before it counts."""
     return hook.ask("Count?")
@@ -137,6 +137,13 @@ def test_checking_and_reviewing_a_plugin_runs_none_of_it(
 
     assert report.ok, report.render()
     assert report.card is not None and "Runs without asking count" in report.render()
+    rows = [row for target in report.targets for row in target.diagnostics]
+    (unsaid,) = [row for row in rows if row.code == "hook_failure_unsaid"]
+    assert unsaid.severity == "warning" and "fail_closed=False" in unsaid.fix
+    files = [root, *root.rglob("*.py")]
+    written = next(path for path in files if path.as_posix().endswith(unsaid.file))
+    line = written.read_text("utf-8").splitlines()[unsaid.line - 1]
+    assert line.startswith("def ask_first")
     record = load_plugin(root, trusted=True)
     assert record.tool_names() == ["count"] and record.hooks[0].id == "counter.ask_first"
     if form != "file":
@@ -206,7 +213,7 @@ def test_each_form_becomes_a_record_that_is_stored_whole(tmp_path: Path, form: s
     assert (ask.event, ask.title, ask.may, ask.after) == (
         "PreToolUse",
         "Ask first",
-        ("ask",),
+        ("ask", "deny"),
         ("other.first",),
     )
     assert ask.tools == "(?:count)"

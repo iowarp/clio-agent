@@ -108,7 +108,7 @@
         "summary"
       ],
       "shows": "live",
-      "fail_closed": false,
+      "fail_closed": null,
       "timeout_s": null,
       "before": [],
       "after": [],
@@ -132,7 +132,7 @@
       "tool_pattern": "fs_.*|shell_bash",
       "purposes": [],
       "shows": null,
-      "fail_closed": false,
+      "fail_closed": null,
       "timeout_s": 2.5,
       "before": [
         "units"
@@ -157,7 +157,7 @@
       "tool_pattern": "",
       "purposes": [],
       "shows": null,
-      "fail_closed": false,
+      "fail_closed": null,
       "timeout_s": null,
       "before": [],
       "after": [],
