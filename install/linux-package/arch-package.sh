@@ -66,6 +66,7 @@ size = $size
 arch = $arch
 license = BSD-3-Clause
 depend = webkit2gtk-4.1
+depend = gst-plugins-good
 depend = gtk3
 depend = libayatana-appindicator
 depend = zstd

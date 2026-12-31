@@ -4,7 +4,7 @@ A second, shorter check is at the end: that nothing an agent starts can write wh
 
 A plugin's page is code CLIO did not write, shown inside CLIO. This proves, per engine, that
 it reaches only CLIO's message bridge and the hosts its plugin may use. It is proven on
-Chromium 158 and on the Linux desktop app (WebKitGTK 2.52.6). You run it on one more:
+Chromium 158 and on the Linux desktop app (WebKitGTK 2.50.4 and 2.52.6). You run it on one more:
 
 | Who | Engine | Named |
 | --- | --- | --- |
@@ -104,10 +104,26 @@ Proven on Chromium 158, in the browser, by `view-containment.spec.ts` and
   what they give (`clio/media`). What must work on an engine is `getUserMedia` in **the app's own
   window**, not in the page.
 
-On WebKitGTK 2.52.6, in its own MiniBrowser, the same page reached none of the four when the plugin
-listed nothing. `RTCPeerConnection` does not exist there, so live connections cannot work in the
-Linux desktop app, listed or not, until its WebKit has them. Sound was not proven: the test machine has
-no sound device.
+On the Linux desktop app, built and run on WebKitGTK 2.52.6 (Ubuntu 24.04) and 2.50.4 (Ubuntu 22.04):
+
+- Sound and video start by themselves.
+- `RTCPeerConnection` does not exist, so live connections cannot work there, listed or not, until its
+  WebKit has them. The test says so and expects it.
+- A device asked for is refused, and nothing ends.
+
+**Sound needs GStreamer's "good" plugins.** Without the element `autoaudiosink` (`gst-plugins-good`)
+WebKitGTK ends its web process the moment a page plays something, and the app's own page with it. On
+Debian and Ubuntu WebKit asks for that package itself; our deb and Arch package ask for it too, and the
+rpm recommends it. Where it is missing all the same, the app turns media off
+(`desktop/src-tauri/src/view_media.rs`): playing is refused with `NotSupportedError`, an `AudioContext`
+with `InvalidStateError`, and CLIO says above the view which package to install. The other lines that
+name a missing element, such as `fakevideosink` or a WebVTT encoder of the "bad" plugins, are harmless.
+
+**HTTPS through an HTTP proxy on Ubuntu 22.04.** Its libsoup 3.0.7 crashes WebKit's network process on
+every https address reached through an HTTP proxy. Under a test driver that ends the session ("page
+crash or hang"), which is what CI showed; it has nothing to do with media. So the listeners give
+WebKitGTK a SOCKS proxy (`socksPort`). For a person on 22.04 whose system has an HTTP proxy, a view's
+https requests fail and the app goes on. Newer libsoup has no such fault.
 
 What the desktop app needs, read from `wry` 0.57.3 and not run. Try each and say what happened:
 
