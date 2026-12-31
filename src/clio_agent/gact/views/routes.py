@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -19,9 +20,11 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.requests import ClientDisconnect
 
+from clio.host import Capability
 from clio_agent.gact.request_disconnect import while_connected
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.views.access import access_questions
+from clio_agent.gact.views.capabilities import allow_for_page, page_capabilities
 from clio_agent.gact.views.changes import watch_views
 from clio_agent.gact.views.contract import (
     ViewAccessAnswer,
@@ -44,7 +47,7 @@ from clio_agent.gact.views.policy import (
     report_address,
     service_address,
 )
-from clio_agent.gact.views.protocol import ViewErrorReason, ViewProtocolError
+from clio_agent.gact.views.protocol import PageCapability, ViewErrorReason, ViewProtocolError
 from clio_agent.gact.views.viewer_routes import register_viewer_routes
 from clio_agent.plugin_host.reach import Reach
 from clio_agent.plugins.view_pages import view_file
@@ -273,9 +276,27 @@ def register_view_routes(app: FastAPI) -> None:
     async def answer_view_access(workspace: str, opening: str, request: Request) -> Response:
         await of_workspace(workspace, opening)
         body = await _decoded(ViewAccessAnswer, request)
-        if not access_questions(app).answer(opening, allow=body.allow, file=body.file):
+        asked = access_questions(app).answer(
+            opening, allow=body.allow, file=body.file, capability=body.capability
+        )
+        if not asked:
             raise _error(404, "not_found", "Nobody is asking about this view's plugin.")
         return Response(status_code=204)
+
+    @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/capabilities/{capability}")
+    async def allow_view_capability(
+        workspace: str, opening: str, capability: PageCapability, request: Request
+    ) -> dict[str, Any]:
+        """Whether the page may use it. Answered once the person has, when they are asked."""
+        view = await of_workspace(workspace, opening)
+        withdrawn = threading.Event()
+        work = asyncio.to_thread(allow_for_page, app, view, Capability(capability.value), withdrawn)
+        try:
+            return {"allowed": await while_connected(request, work)}
+        except ClientDisconnect as exc:
+            raise _error(409, ViewErrorReason.cancelled.value, "The page went.") from exc
+        finally:
+            withdrawn.set()
 
     @app.post("/v1/views/{opening}/report", status_code=204)
     async def view_report(opening: str, request: Request) -> Response:
@@ -321,7 +342,7 @@ def register_view_routes(app: FastAPI) -> None:
         view = await current(opening)
         service = _service(request)
 
-        def read() -> tuple[Path | None, tuple[str, ...]]:
+        def read() -> tuple[Path | None, dict[str, str]]:
             hosts = reachable_hosts(
                 app,
                 *view.source.plugin,
@@ -329,14 +350,21 @@ def register_view_routes(app: FastAPI) -> None:
                 service=service,
                 session_id=view.opening.session_id or "",
             )
+            may = page_capabilities(
+                app, view.source.plugin, view.source.capabilities, view.opening.session_id
+            )
             if path.startswith(KIT_FOLDER):
-                return kit_file(path), hosts
-            return view_file(view.source.folder, path), hosts
+                target = kit_file(path)
+            else:
+                target = view_file(view.source.folder, path)
+            return target, page_headers(
+                page_address(service, opening),
+                hosts,
+                report=report_address(service, opening),
+                live=Capability.live_connections in may,
+            )
 
-        target, hosts = await asyncio.to_thread(read)
-        headers = page_headers(
-            page_address(service, opening), hosts, report=report_address(service, opening)
-        )
+        target, headers = await asyncio.to_thread(read)
         if target is None:
             return Response("Not found", status_code=404, headers=headers)
         return FileResponse(target, media_type=media_type(target), headers=headers)

@@ -146,6 +146,7 @@
   ],
   "approved_methods": [],
   "approved_sign_ins": [],
+  "approved_capabilities": [],
   "sign_ins": [],
   "sign_in_states": [],
   "can_confine": true,

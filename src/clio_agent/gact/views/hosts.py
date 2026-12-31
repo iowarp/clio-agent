@@ -22,6 +22,7 @@ from clio.settings import UnattendedTrust
 from clio_agent.gact import unattended_trust
 from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
 from clio_agent.gact.unattended_trust import TrustAbout, TrustQuestion
+from clio_agent.gact.views.capabilities import page_capabilities
 from clio_agent.gact.views.contract import (
     VIEW_HOST_REQUESTED,
     VIEW_HOST_SETTLED,
@@ -31,6 +32,7 @@ from clio_agent.gact.views.contract import (
     ViewReload,
 )
 from clio_agent.gact.views.openings import OpenView, view_openings
+from clio_agent.gact.views.protocol import PageCapability
 from clio_agent.plugin_host.reach import Reach, beyond_kept
 from clio_agent.plugins.network_hosts import HostPlace, check_host, place_of, split_host
 
@@ -45,6 +47,7 @@ __all__ = [
     "host_questions",
     "is_clio",
     "reachable_hosts",
+    "reload_views",
     "withdraw_host",
 ]
 
@@ -85,14 +88,21 @@ def withdraw_host(app: Any, marketplace: str, plugin: str, host: str) -> bool:
     """
     if not _store(app).withdraw_host(marketplace, plugin, host):
         return False
-    _reload_views(app, (marketplace, plugin))
+    reload_views(app, (marketplace, plugin))
     return True
 
 
-def _reload_views(app: Any, plugin: tuple[str, str]) -> None:
+def reload_views(app: Any, plugin: tuple[str, str]) -> None:
+    """Have the plugin's open pages load again, with what their policies allow now."""
     approved = list(approved_hosts(app, *plugin))
-    for opening in view_openings(app).of_plugin(plugin):
-        _publish(app, VIEW_RELOAD, ViewReload(opening=opening, approved=approved).encode())
+    for key in view_openings(app).of_plugin(plugin):
+        if (view := view_openings(app).get(app, key)) is None:
+            continue
+        may = page_capabilities(app, plugin, view.source.capabilities, view.opening.session_id)
+        row = ViewReload(
+            opening=key, approved=approved, allowed=[PageCapability(one) for one in may]
+        )
+        _publish(app, VIEW_RELOAD, row.encode())
 
 
 def reachable_hosts(
@@ -484,7 +494,7 @@ class HostQuestions:
         accepts = answer is UnattendedTrust.accept
         if accepts and is_unattended(app, str(question.view.opening.session_id)):
             self._forget(app, question)
-            _reload_views(app, question.view.source.plugin)
+            reload_views(app, question.view.source.plugin)
         elif accepts:
             self._settle(app, question, allow=True)
         else:
@@ -500,7 +510,7 @@ class HostQuestions:
                 self._refused.add(self._refusal(question))
         self._forget(app, question)
         if allow and question.page:
-            _reload_views(app, plugin)
+            reload_views(app, plugin)
 
     def _forget(self, app: Any, question: _Question) -> None:
         opening = question.view.opening

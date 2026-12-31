@@ -1,7 +1,7 @@
 """Nobody is there: what now? The one answer for every question of trust in a plugin.
 
 A question of trust is one a person answers about a plugin: whether it may be used, what its
-behaviors ask, a host, a method or a sign-in its card does not have, and its process where
+behaviors ask, a host, a method, a sign-in or a capability of a page its card does not have, and its process where
 nothing can confine it. In a script's run it is also whether the agent may read a path a read
 rule asks about, such as CLIO's own files.
 
@@ -78,6 +78,8 @@ class TrustAbout(StrEnum):
     method = "method"
     #: A sign-in at an endpoint the person did not connect.
     sign_in = "sign_in"
+    #: What a page wants that its plugin does not list, such as the microphone.
+    capability = "capability"
     #: A path a read rule asks about, CLIO's own files included, in a script's run.
     file = "file"
 

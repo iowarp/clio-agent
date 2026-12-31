@@ -44,6 +44,7 @@ from clio_agent.gact.project_plugins import workspace_project
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.views import made_viewers
+from clio_agent.gact.views.capabilities import withdraw_capability
 from clio_agent.gact.views.hosts import withdraw_host
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow, Waiting
@@ -298,13 +299,18 @@ def register_my_plugin_routes(app: FastAPI) -> None:
         return await change(request, act)
 
     @app.delete("/v1/plugins/approved-hosts")
-    async def withdraw(ref: str, host: str, method: str = "", sign_in: str = "") -> dict[str, Any]:
+    async def withdraw(
+        ref: str, host: str = "", method: str = "", sign_in: str = "", capability: str = ""
+    ) -> dict[str, Any]:
         """Of any plugin, whatever marketplace it is from: a host, or with ``method`` or
-        ``sign_in`` only that at the host."""
+        ``sign_in`` only that at the host; or a ``capability`` of its pages."""
 
         market, _, plugin = ref.partition("/")
         store = plugin_service(app).store
-        if method or sign_in:
+        if capability:
+            entry = capability
+            known = await _call(withdraw_capability, app, market, plugin, capability)
+        elif method or sign_in:
             kind = Approved.method if method else Approved.sign_in
             entry = f"{method or sign_in} {host}"
             known = await _call(store.withdraw, market, plugin, kind, entry)

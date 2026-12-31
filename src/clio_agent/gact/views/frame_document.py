@@ -13,7 +13,13 @@ import base64
 import hashlib
 from html import escape
 
-__all__ = ["SCRIPT_SOURCE", "STYLE_SOURCE", "frame_document"]
+__all__ = ["FRAME_ALLOWS", "SCRIPT_SOURCE", "STYLE_SOURCE", "frame_document"]
+
+#: What every page may do that a browser keeps from a document of another origin: start sound and
+#: video by itself, show its video on the whole screen, or in a small window of its own. The app's
+#: frame around this one passes on the same. The microphone and the camera are not here: a browser
+#: gives neither to a document without an origin, so CLIO opens them for a page (``clio/media``).
+FRAME_ALLOWS = "autoplay *; fullscreen *; picture-in-picture *"
 
 _STYLE = (
     "html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;"
@@ -55,12 +61,13 @@ _SCRIPT = """
     }
   });
   frame.setAttribute('sandbox', 'allow-scripts');
+  frame.allow = 'ALLOWS';
   frame.referrerPolicy = 'no-referrer';
   frame.title = title;
   frame.src = page;
   document.body.append(frame);
 })();
-"""
+""".replace("ALLOWS", FRAME_ALLOWS)
 
 
 def _source(text: str) -> str:

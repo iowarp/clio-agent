@@ -54,7 +54,8 @@
         },
         "settings": {
           "edges": true
-        }
+        },
+        "allowed": ["microphone"]
       },
       "off": [
         {
@@ -85,7 +86,8 @@
           "title": "Science log",
           "placement": "tab"
         },
-        "companions": []
+        "companions": [],
+        "allowed": []
       },
       "off": [
         {

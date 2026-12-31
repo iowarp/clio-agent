@@ -1,0 +1,62 @@
+{
+  "method": "clio/allow",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "live_connections"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "microphone"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "camera"
+      }
+    }
+  ],
+  "results": [
+    {
+      "allowed": true
+    },
+    {
+      "allowed": false
+    }
+  ],
+  "refused": [
+    {
+      "why": "what every page may do anyway",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/allow",
+        "params": {
+          "capability": "sound"
+        }
+      }
+    },
+    {
+      "why": "nothing named",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/allow",
+        "params": {}
+      }
+    }
+  ]
+}

@@ -29,6 +29,7 @@
       ],
       "network": ["api.materialsproject.org", "beamline-7", "192.168.1.20", "localhost:8888"],
       "approved": ["data.example.org:8443"],
+      "allowed": ["microphone"],
       "off": [
         {
           "request": "tools/call",
@@ -69,6 +70,7 @@
       "companions": [],
       "network": [],
       "approved": [],
+      "allowed": ["live_connections"],
       "off": [
         {
           "request": "clio/file/propose",

@@ -1,0 +1,54 @@
+{
+  "method": "clio/media",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/media",
+      "params": {
+        "kind": "microphone"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "clio/media",
+      "params": {
+        "kind": "camera"
+      }
+    }
+  ],
+  "results": [
+    {
+      "mimeType": "audio/pcm",
+      "rate": 48000
+    },
+    {
+      "mimeType": "image/jpeg",
+      "width": 640,
+      "height": 480
+    }
+  ],
+  "refused": [
+    {
+      "why": "the screen",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/media",
+        "params": {
+          "kind": "screen"
+        }
+      }
+    },
+    {
+      "why": "no kind of data",
+      "reason": "invalid_request",
+      "result": {
+        "rate": 48000
+      }
+    }
+  ]
+}

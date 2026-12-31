@@ -34,6 +34,8 @@ from clio_agent.gact.views.policy import (
 from clio_agent.gact.views.protocol import (
     VIEW_METHODS,
     VIEW_PROTOCOL_VERSION,
+    AllowParams,
+    AllowResult,
     ContentBlock,
     ControlsParams,
     DataParams,
@@ -45,6 +47,7 @@ from clio_agent.gact.views.protocol import (
     InitializeParams,
     InitializeResult,
     LinkResult,
+    MediaParams,
     Nothing,
     OffRequest,
     ProposeResult,
@@ -228,6 +231,21 @@ class TrialHost:
                     trial.said(trial.asked, _CONTROLS + ", ".join(shown))
             case UnsupportedParams():
                 trial.said(trial.errors, f"It says it cannot show this file: {params.message}")
+            case AllowParams():
+                may = params.capability in self._view.opening.allowed
+                if not may:
+                    word = params.capability.value
+                    trial.said(
+                        trial.asked,
+                        f"Needs {word}, which the person is asked about: list "
+                        f"Capability.{word} in capabilities on the class to have it on the card",
+                    )
+                return AllowResult(allowed=may)
+            case MediaParams():
+                raise ViewProtocolError(
+                    ViewErrorReason.unavailable,
+                    f"There is no {params.kind.value} while a page is tried.",
+                )
             case _ if message.method == "ui/notifications/initialized":
                 self.ready.set()
             case _ if message.method in _NOTED and params is not None:
@@ -264,6 +282,7 @@ class TrialHost:
                 ),
                 file=facts(opening.file) if opening.file else None,
                 companions=[facts(row) for row in opening.companions],
+                allowed=opening.allowed,
             ),
             off=[OffRequest(request=row.request, reason=row.reason) for row in opening.off],
         )

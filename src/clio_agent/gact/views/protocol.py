@@ -44,6 +44,8 @@ __all__ = [
     "VIEW_METHODS",
     "VIEW_PROTOCOL_VERSION",
     "FileFacts",
+    "MediaKind",
+    "PageCapability",
     "ViewError",
     "ViewErrorReason",
     "ViewMessage",
@@ -78,6 +80,8 @@ MAX_LABEL_CHARS = 80
 MAX_CONTROLS = 32
 MAX_PROPOSAL_FILES = 16
 MAX_PROPOSAL_BYTES = 256 * 1024 * 1024
+#: One picture of a camera, or one run of samples.
+MAX_MEDIA_BYTES = 4 * 1024 * 1024
 
 
 class ViewSide(StrEnum):
@@ -118,6 +122,22 @@ class ViewErrorReason(StrEnum):
     unavailable = "unavailable"
     #: The view was closed, its plugin turned off, or its lease ran out.
     view_closed = "view_closed"
+
+
+class PageCapability(StrEnum):
+    """What a page may use only when its plugin lists it or the person allowed it: the names of
+    ``clio.host.FOR_PAGES``."""
+
+    live_connections = "live_connections"
+    microphone = "microphone"
+    camera = "camera"
+
+
+class MediaKind(StrEnum):
+    """What CLIO opens for a page and passes on."""
+
+    microphone = "microphone"
+    camera = "camera"
 
 
 class ViewPlacement(StrEnum):
@@ -350,6 +370,8 @@ class ViewContext(_FromClio):
     memory: JsonSetting = None
     #: What it last gave with ``everywhere``: the person's settings of this view on this device.
     settings: JsonSetting = None
+    #: What the page may use beyond sound and video. The person may turn one off.
+    allowed: list[PageCapability] = []
 
 
 class HostInfo(_FromClio):
@@ -638,6 +660,34 @@ class LinkResult(_FromClio):
     opened: bool
 
 
+class AllowParams(_FromPage):
+    """Something the page needs. The person is asked when nobody said that it may. A yes to
+    ``live_connections`` loads the page again."""
+
+    capability: PageCapability
+
+
+class AllowResult(_FromClio):
+    allowed: bool
+
+
+class MediaParams(_FromPage):
+    """The person's microphone or camera, which CLIO opens. What it gives follows as
+    ``clio/media/data`` until the page cancels the request or ``clio/media/ended`` comes."""
+
+    kind: MediaKind
+
+
+class MediaResult(_FromClio):
+    """What the data is: single-channel samples as 32-bit floats at ``rate`` a second, or JPEG
+    pictures of this size."""
+
+    mime_type: Text
+    rate: Positive | None = None
+    width: Positive | None = None
+    height: Positive | None = None
+
+
 class A2UIActionParams(_FromPage):
     """An action of an A2UI component the page shows. One meant for the agent becomes a
     draft: a page never sends a message."""
@@ -667,6 +717,7 @@ class HostContextChangedParams(_FromClio):
     theme: Theme | None = None
     locale: Annotated[str, Field(min_length=2)] | None = None
     time_zone: Text | None = None
+    allowed: list[PageCapability] | None = None
 
 
 class ProgressParams(_FromClio):
@@ -695,6 +746,19 @@ class DataChangedParams(_DataFields):
         if not (result and self.error is None) and not (nothing and self.error is not None):
             raise PydanticCustomError("data_changed", "needs a result with a revision, or an error")
         return self
+
+
+class MediaDataParams(_FromClio):
+    """The next samples of a microphone, or the next picture of a camera."""
+
+    request: RequestId
+    bytes: Annotated[bytes, _reads_bytes(MAX_MEDIA_BYTES), PlainSerializer(_write_bytes)]
+
+
+class MediaEndedParams(_FromClio):
+    """The microphone or camera is off: the person turned it off, or it went."""
+
+    request: RequestId
 
 
 class FileChangedParams(_FromClio):
@@ -811,6 +875,8 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "clio/open": ViewMethod(_PAGE, OpenParams, Nothing),
     "clio/draft": ViewMethod(_PAGE, DraftParams, Nothing),
     "clio/link": ViewMethod(_PAGE, LinkParams, LinkResult),
+    "clio/allow": ViewMethod(_PAGE, AllowParams, AllowResult),
+    "clio/media": ViewMethod(_PAGE, MediaParams, MediaResult),
     "clio/a2ui/action": ViewMethod(_PAGE, A2UIActionParams, A2UIActionResult),
     "clio/unsupported": ViewMethod(_PAGE, UnsupportedParams, Nothing),
     # The person pressed Escape in the page: the keyboard goes back to CLIO.
@@ -818,6 +884,8 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "ui/notifications/host-context-changed": ViewMethod(_CLIO, HostContextChangedParams),
     "notifications/progress": ViewMethod(_CLIO, ProgressParams),
     "clio/data/changed": ViewMethod(_CLIO, DataChangedParams),
+    "clio/media/data": ViewMethod(_CLIO, MediaDataParams),
+    "clio/media/ended": ViewMethod(_CLIO, MediaEndedParams),
     "clio/file/changed": ViewMethod(_CLIO, FileChangedParams),
     "clio/file/proposal": ViewMethod(_CLIO, ProposalParams),
     "clio/control": ViewMethod(_CLIO, ControlParams),

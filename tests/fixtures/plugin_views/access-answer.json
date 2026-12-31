@@ -2,15 +2,23 @@
   "rows": [
     {
       "allow": true,
-      "file": ""
+      "file": "",
+      "capability": ""
     },
     {
       "allow": false,
-      "file": ""
+      "file": "",
+      "capability": ""
     },
     {
       "allow": true,
-      "file": "/data/shared/raw.h5"
+      "file": "/data/shared/raw.h5",
+      "capability": ""
+    },
+    {
+      "allow": true,
+      "file": "",
+      "capability": "live_connections"
     }
   ],
   "refused": [

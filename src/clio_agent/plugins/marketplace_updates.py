@@ -972,6 +972,7 @@ def build_marketplace_entry(
         "approved_hosts": dict(previous.get("approved_hosts") or {}),
         "approved_methods": dict(previous.get("approved_methods") or {}),
         "approved_sign_ins": dict(previous.get("approved_sign_ins") or {}),
+        "approved_capabilities": dict(previous.get("approved_capabilities") or {}),
         "unseen_cards": dict(previous.get("unseen_cards") or {}),
         "only_when_picked": dict(previous.get("only_when_picked") or {}),
         "own_access": dict(previous.get("own_access") or {}),

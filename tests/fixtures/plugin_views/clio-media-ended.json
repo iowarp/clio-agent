@@ -1,0 +1,24 @@
+{
+  "method": "clio/media/ended",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/media/ended",
+      "params": {
+        "request": 1
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no request",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/media/ended",
+        "params": {}
+      }
+    }
+  ]
+}

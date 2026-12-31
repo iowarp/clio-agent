@@ -94,7 +94,9 @@ def card_text(card: Card) -> list[str]:
         else:
             rows.append(f"  {_line(line)}")
     if card.confined and not any(
-        isinstance(line, OnlineLine | SignInLine | IdentityLine) for line in card.lines
+        isinstance(line, OnlineLine | SignInLine | IdentityLine)
+        or (isinstance(line, UsesLine) and line.capability == Capability.live_connections)
+        for line in card.lines
     ):
         if card.kind is PluginKind.plugin:
             rows.append("  Goes online nowhere")
@@ -217,6 +219,13 @@ def _line(line: CardLine) -> str:
             source = f" from {line.marketplace}" if line.marketplace else ""
             wanted = " ".join(filter(None, (line.plugin, line.range)))
             return f"{'Holds' if line.member else 'Needs'} the plugin {wanted}{source}"
+        case UsesLine(capability=Capability.live_connections):
+            return (
+                "Its pages can open live audio, video and data connections to any computer: no "
+                "browser can limit where they go, so what a page shows and hears can be sent out"
+            )
+        case UsesLine(capability=Capability.microphone | Capability.camera):
+            return f"Its pages can use your {line.capability.value}"
         case UsesLine(capability=Capability.records):
             return "Keeps records of its own"
         case UsesLine():

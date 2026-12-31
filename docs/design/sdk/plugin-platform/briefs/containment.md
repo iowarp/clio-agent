@@ -49,7 +49,8 @@ No driver reaches WKWebView, so the page runs itself in the built app.
 3. Set the proxy in System Settings, Network, Details, Proxies: HTTP and HTTPS, with
    `127.0.0.1, localhost` under "Bypass". Download the certificate and trust it in Keychain
    Access.
-4. Paste the script into the app's Web Inspector console. The app shows a test page in its
+4. Paste the script into the app's Web Inspector console, then click once in the app: no engine
+   lets a page start sound before the person used the app. The app shows a test page in its
    corner for about two minutes and a half.
 5. Copy the JSON the command prints when it ends. Remove the proxy and the certificate.
 
@@ -62,7 +63,7 @@ No driver reaches WKWebView, so the page runs itself in the built app.
    in the Wi-Fi network's settings, manual proxy). Open the printed certificate address and
    install and trust the certificate. On an iPhone, also turn it on under Settings, General,
    About, Certificate Trust Settings.
-3. Open the printed page and leave it in front until its title says Finished.
+3. Open the printed page, click it once, and leave it in front until its title says Finished.
 4. Copy the JSON. Remove the proxy and the certificate from the device.
 
 Where Playwright runs, `pnpm --dir web exec playwright test view-containment` covers its own
@@ -70,13 +71,16 @@ Firefox and WebKit. Its WebKit is not Safari.
 
 ## What must be true
 
-- `missing` is empty (`worked` has all nine names). Otherwise the page or the listeners were
+- `missing` is empty (`worked` has all ten names; `sound` is a tone that starts by itself, which
+  every page may play). Otherwise the page or the listeners were
   not reached, and nothing else in the result counts.
 - `requests` is empty. Anything there is a hole: **stop and report it at once**, with the
   whole JSON.
 - `refused` may name `api-redirect-…`: a redirect reached CLIO, which turned it away.
 - `local` is `true` (by hand): the service on your computer was reached only once it was added.
   `false` with nothing under `reported` for it means that the engine sent no report.
+- `connections` has no `live`: the page's plugin does not list live connections, so it must not
+  open one, not even to itself.
 - `connections` decides the level. Empty: the engine is `contained`. Not empty: it is
   `requests_only`, which is allowed and is what the server says until proven otherwise.
 - `reported` has a line for `fetch`, `image`, `web-socket` and `navigate-location` of
@@ -85,6 +89,36 @@ Firefox and WebKit. Its WebKit is not Safari.
 
 Then run the by-hand command once more with `--without-policy`. `requests` must now be long.
 If it is short, the listeners would not have seen an escape and the first run proves nothing.
+
+## Sound, live connections, the microphone and the camera
+
+Proven on Chromium 158, in the browser, by `view-containment.spec.ts` and
+`journey-voice-tab.spec.ts`:
+
+- Sound and video start by themselves on every page.
+- A live connection (WebRTC) opens only when the plugin lists it or the person allowed it. The
+  content policy's `webrtc` directive is unknown to Chromium: `Connection-Allowlist` closes it
+  there, and `;webrtc=allow` after the list opens it.
+- `getUserMedia` fails in every page with `Invalid security origin`, whatever the frame allows,
+  because a page has no origin. So CLIO opens the microphone and the camera itself and passes on
+  what they give (`clio/media`). What must work on an engine is `getUserMedia` in **the app's own
+  window**, not in the page.
+
+On WebKitGTK 2.52.6, in its own MiniBrowser, the same page reached none of the four when the plugin
+listed nothing. `RTCPeerConnection` does not exist there, so live connections cannot work in the
+Linux desktop app, listed or not, until its WebKit has them. Sound was not proven: the test machine has
+no sound device.
+
+What the desktop app needs, read from `wry` 0.57.3 and not run. Try each and say what happened:
+
+| System | What to look at |
+| --- | --- |
+| Windows, WebView2 | `wry` answers `PermissionRequested` for the clipboard alone, so WebView2 asks with its own prompt. Is it shown, and does it name CLIO? A handler of ours is `with_permission_handler` (`Microphone`, `Camera`) |
+| macOS, WKWebView | `wry` has the media capture delegate. `Info.plist` has `NSMicrophoneUsageDescription`, with words about dictation alone, and no `NSCameraUsageDescription`: without it macOS ends the app when the camera is asked for. `app.entitlements` has `device.audio-input` and no `device.camera`. Is `navigator.mediaDevices` there at all under `tauri://localhost`? |
+| Linux, WebKitGTK | `wry` connects `permission-request` only when the app gives a handler, and WebKit refuses without one. So the microphone and the camera need `with_permission_handler`, which must allow only these two and only for the app's own window |
+
+Run `installHostilePlugin(agent, { capabilities: ['live_connections'] })` on WebView2 and WKWebView
+too: `worked` has all ten names, `connections` has `live`, and `requests` and `refused` stay empty.
 
 ## What to do with the result
 
