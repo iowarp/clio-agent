@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -284,7 +285,13 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
         ]
         for key in (SAVED, DESK, GIVEN)
     }
-    # The vault has each once, and no other file: no log, trace, transcript or record.
+    # The vault has each, and no other file: no log, trace, transcript or record. The one that is
+    # let by is CLIO's own relay plugin's: it declares the person's account with this provider,
+    # and CLIO gives it to its server in a file that only the person can read.
+    relay = clio.home / "config" / "plugins" / "grants" / "clio-relay" / "ndp.json"
+    if relay in held[SAVED]:
+        held[SAVED].remove(relay)
+        assert os.name == "nt" or relay.stat().st_mode & 0o077 == 0
     assert all(
         paths and {p.is_relative_to(vault) for p in paths} == {True} for paths in held.values()
     ), held

@@ -354,7 +354,7 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(clio: Clio) -> N
     assert "count_notes" not in talk.tools()
 
 
-# Runs nine turns.
+# Runs ten turns.
 @pytest.mark.timeout(1200)
 def test_a_persons_own_file_is_asked_about_once_and_then_followed(
     clio: Clio, my_plugins: Path
@@ -391,10 +391,12 @@ def test_a_persons_own_file_is_asked_about_once_and_then_followed(
     # Saved while they look at a conversation, it is asked about there, and it holds no message
     # up. It moves to the one the person writes in, and is asked in that one alone.
     talk = Talk(clio)
+    talk.say("Good morning.")
+    talk.ended()
     with talk.watched():
         save("There are")
         talk.question()
-    talk.say("Good morning.")
+    talk.say("Good evening.")
     talk.ended()
     second = Talk(clio)
     second.say("Good morning.")
