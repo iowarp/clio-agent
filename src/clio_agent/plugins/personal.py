@@ -164,6 +164,8 @@ class PluginFileRow:
     #: Where it can be set to apply, from here.
     choices: tuple[AppliesTo, ...]
     keep_applying: bool
+    #: "Accept future edits too" can be set.
+    can_keep_applying: bool
     approved_hosts: tuple[str, ...]
     #: ``POST api.example.org``: what its code that only reads may send there.
     approved_methods: tuple[str, ...]
@@ -474,6 +476,7 @@ class PersonalPlugins:
             applies_to=self._applies_to(folder, plugin),
             choices=self._choices(),
             keep_applying=bool((entry.get("keep_applying") or {}).get(plugin)),
+            can_keep_applying=current is not None and self._can_keep(folder, current),
             approved_hosts=self.store.approved_hosts(market, plugin),
             approved_methods=self.store.approved(market, plugin, Approved.method),
             approved_sign_ins=self.store.approved(market, plugin, Approved.sign_in),

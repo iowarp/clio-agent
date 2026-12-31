@@ -48,6 +48,7 @@ from clio_agent.gact.agents.resolution import (
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.lm import sent_prompt
+from clio_agent.plugins import personal_state
 from clio_agent.plugins.check import check
 from clio_agent.plugins.compose_final import final_prompt_text
 from clio_agent.plugins.inspection import inspect_plugin_files
@@ -160,6 +161,9 @@ def plugin_row(
         "unavailable": unavailable,
         "trusted": trusted,
         "pending_trust": pending,
+        # Of one of the person's plugin files that runs: the version in the file, when that is
+        # another (``personal_state.waits``).
+        "waiting": None,
         "diagnostics": [row.to_dict() for row in record.diagnostics],
         # Follows a connector (CN9 *Amended*): a conversation adds it while that
         # connector is on; the listing adds ``connector`` (``gact.connector_plugins``).
@@ -213,11 +217,15 @@ def _query_delta(request: Request) -> Delta:
 def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     """Register the plugin, agent and session-agent routes."""
     from clio_agent.gact.routes.extensions import register_extension_routes  # noqa: PLC0415
+    from clio_agent.gact.routes.plugin_settings import (  # noqa: PLC0415
+        register_plugin_setting_routes,
+    )
     from clio_agent.gact.routes.plugin_sign_ins import (  # noqa: PLC0415
         register_plugin_sign_in_routes,
     )
 
     register_extension_routes(app)
+    register_plugin_setting_routes(app)
     register_plugin_sign_in_routes(app)
 
     async def installed_changed() -> None:
@@ -292,7 +300,14 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
                 row_fn,
                 lambda record: trusted_map.get(id(record), False),
             )
-            plugins.extend(row_fn(r, trusted=False, pending=True) for r in pending)
+            listed = {row["ref"]: row for row in plugins}
+            for record in pending:
+                running = listed.get(f"{record.marketplace}/{record.id}")
+                waits = personal_state.waits(service.store.view(), record)
+                if running is None or waits is None:
+                    plugins.append(row_fn(record, trusted=False, pending=True))
+                else:  # one plugin file, whose version from before runs
+                    running["waiting"] = waits
             return {"plugins": plugins, "default_marketplace_error": ready_error}
 
         return await _call(build_rows)

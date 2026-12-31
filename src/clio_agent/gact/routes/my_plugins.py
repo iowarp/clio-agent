@@ -1,8 +1,14 @@
-"""The person's plugin files over HTTP: listing them, and deciding about them.
+"""The person's plugin files over HTTP: listing them, starting and removing one, and deciding
+about them.
 
 ==============================================  ====================================================
 ``GET /v1/plugins/mine``                        Every plugin file, with its card, what waits and what
                                                 is wrong with it. ``workspace_id`` adds its project's.
+``POST /v1/plugins/mine``                       ``{name, example, file_type?, workspace_id?}``: a
+                                                new one that starts as an example; with a
+                                                workspace, in its project
+``DELETE /v1/plugins/mine``                     ``ref``, ``workspace_id``: deletes its file
+``GET /v1/plugins/examples``                    What a new one can start as
 ``GET /v1/plugins/mine/changes``                What the waiting version of ``ref`` changes, as text;
                                                 ``applied``: what the running one changed
 ``POST /v1/plugins/mine/accept``                ``{ref, version, workspace_id?, keep_applying?,
@@ -18,9 +24,9 @@
 ``DELETE /v1/plugins/approved-hosts``           ``ref`` and ``host``: take an approval back
 ==============================================  ====================================================
 
-Each change answers the plugin's new row, except the last, which answers the hosts left. A
-plugin whose file moved to or from a project has another ``ref`` in it. What the store refuses is
-a typed error.
+Each change answers the plugin's new row, except the deletes, which answer the path that was
+``removed`` and the hosts left. A plugin whose file moved to or from a project has another ``ref``
+in it. What the store refuses is a typed error.
 """
 
 from __future__ import annotations
@@ -41,6 +47,8 @@ from clio_agent.gact.views import made_viewers
 from clio_agent.gact.views.hosts import withdraw_host
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow, Waiting
+from clio_agent.plugins.personal_files import example_rows, remove, start_from_example
+from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.store import Approved, StoreError
 
 #: What a refusal of the store is over HTTP; any other is 422.
@@ -51,6 +59,8 @@ _STATUS = {
     "nothing_to_undo": 409,
     "plugin_file_taken": 409,
     "conversation_not_found": 404,
+    "plugin_place_not_there": 404,
+    "example_not_found": 404,
 }
 
 
@@ -106,6 +116,7 @@ def file_row(row: PluginFileRow) -> dict[str, Any]:
         "applies_to": row.applies_to.value,
         "applies_to_choices": [to.value for to in row.choices],
         "keep_applying": row.keep_applying,
+        "can_keep_applying": row.can_keep_applying,
         "approved_hosts": list(row.approved_hosts),
         "approved_methods": list(row.approved_methods),
         "approved_sign_ins": list(row.approved_sign_ins),
@@ -186,6 +197,35 @@ def register_my_plugin_routes(app: FastAPI) -> None:
             }
 
         return await _call(rows)
+
+    @app.get("/v1/plugins/examples")
+    async def examples() -> dict[str, Any]:
+        return {"examples": await asyncio.to_thread(example_rows)}
+
+    @app.post("/v1/plugins/mine", status_code=201)
+    async def start(request: Request) -> dict[str, Any]:
+        body = await json_body(request, route="POST /v1/plugins/mine")
+        name, example = text(body, "name"), text(body, "example")
+        file_type = text(body, "file_type", optional=True)
+        workspace = text(body, "workspace_id", optional=True)
+
+        def started() -> dict[str, Any]:
+            files = mine(workspace)
+            place = Place.project if workspace else Place.personal
+            ref = start_from_example(files, place, name, example, file_type)
+            installed_changed(app)
+            return file_row(next(row for row in files.listed() if row.ref == ref))
+
+        return await _call(started)
+
+    @app.delete("/v1/plugins/mine")
+    async def delete(ref: str, workspace_id: str = "") -> dict[str, Any]:
+        def removed() -> dict[str, Any]:
+            path = remove(mine(workspace_id), ref)
+            installed_changed(app)
+            return {"removed": path}
+
+        return await _call(removed)
 
     @app.get("/v1/plugins/mine/changes")
     async def changes(ref: str, workspace_id: str = "", applied: bool = False) -> dict[str, Any]:
