@@ -1,0 +1,1 @@
+var e,t={};function n(n){t={...t,...n,parts:{...t.parts,...n.parts}},e=t}function r(){if(!e)throw Error(`The A2UI renderer has no host: call provideA2uiHost first.`);return e}var i=()=>r().useData();export{n,i as r,r as t};

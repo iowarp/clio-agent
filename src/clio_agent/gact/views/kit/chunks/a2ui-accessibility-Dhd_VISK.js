@@ -1,0 +1,1 @@
+function e(e){return typeof e?.label==`string`?e.label:void 0}function t(e){return typeof e?.description==`string`?e.description:void 0}function n(n){return{"aria-description":t(n),"aria-label":e(n)}}export{e as n,n as r,t};

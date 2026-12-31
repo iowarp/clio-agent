@@ -131,7 +131,7 @@ view.follow(
 | `view.data('name', args)` | The function's result, once. `value` holds data, `bytes` holds bytes |
 | `view.follow('name', args, changed, failed)` | The result now, and again when something the function read has changed |
 | `view.callTool('name', args)` | Runs a tool of your plugin and gives its result |
-| `view.controls({...})` | The page's controls, drawn by CLIO: `buttons` in a row above the page, each with its label, and `modes`, `menu`, `facts` and `exports` in the frame's bar. Give the whole set each time |
+| `view.controls({...})` | The page's controls, drawn by CLIO: `modes`, `menu`, `facts` and `exports` in the frame's bar, and `buttons`. Two or more `buttons` are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and it folds into More when the bar is narrow, so give a lone button an icon that says what it does. Give the whole set each time |
 | `view.selection({label, locator, text})` | What the person picked. CLIO offers it as **Add to message** |
 | `view.state(['line', ...])` | What the page shows, in lines, for the agent |
 | `view.draft(text)` | Puts a text in the message box. The person sends it |
@@ -141,6 +141,43 @@ view.follow(
 | `view.open({kind: 'file', path})` | Opens a file in CLIO |
 
 `themeValue('--color-text-primary')`, imported beside `connect`, gives a color as text, for a canvas or a chart library. `connect({context: draw})` calls `draw` again when the theme changes.
+
+## CLIO's own parts
+
+Plain HTML is enough for most pages. For more, a page can import what CLIO draws itself with. It still needs no build step.
+
+| Script | What it gives |
+|---|---|
+| `@clio/view-kit-react.js` | React, and CLIO's buttons, menus, sliders, tabs, tooltips, tables and empty and error states |
+| `@clio/view-kit-mesh.js` | three.js, and CLIO's 3D viewport with readers for GLB, OBJ, STL, PLY, FBX, 3MF, VTK, VTP and DRC files |
+| `@clio/view-kit-a2ui.js` | `A2uiView`, which draws an [A2UI](https://a2ui.org) surface as CLIO draws one in a conversation: charts, tables, maps, diagrams and 3D views |
+
+A page links one stylesheet in place of `@clio/view-kit.css`: `@clio/view-kit-react.css` for the first two, `@clio/view-kit-a2ui.css` for a page with surfaces. What a surface does not use, such as the map, is not loaded.
+
+There is one React in a page, the kit's. With a build step, point `react`, `react/jsx-runtime`, `react-dom` and `react-dom/client` at `@clio/view-kit-react.js`, and `three` at `@clio/view-kit-mesh.js`.
+
+### An A2UI surface
+
+A data function returns the surface's messages, and the page draws them:
+
+```text
+import { connect } from './@clio/view-kit.js';
+import { A2uiView } from './@clio/view-kit-a2ui.js';
+import { ViewKitProvider, createElement, createRoot } from './@clio/view-kit-react.js';
+
+const view = await connect();
+const root = createRoot(document.getElementById('page'));
+view.follow('dives', {}, ({ value }) => {
+  const surface = createElement(A2uiView, { view, messages: value });
+  root.render(createElement(ViewKitProvider, null, surface));
+  view.ready();
+});
+```
+
+- Return the whole list of messages each time. The surface changes where they differ, and what you typed in it stays.
+- A button's action runs the plugin's tool of the same name, with the action's `context` as its arguments. An action with another name becomes a draft in the message box.
+- Give a chart or a table its rows in the message. A `dataUri` that names an artifact is read in the page: CSV, text, pictures and meshes. For Parquet, a grid or a table to group, let the data function do it.
+- The page's surfaces have no **Download**. Offer the formats with `view.controls({ exports })`.
 
 ## A button that does something
 
