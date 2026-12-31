@@ -13,7 +13,7 @@ from clio_schemas.connected_resources import SourceCapabilities
 
 from clio_agent.gact.storage.models import FileEntry
 from clio_agent.gact.storage.ndp_catalog import NDPDataset, NDPEndpoint, NDPResource
-from clio_agent.gact.storage.ndp_tls import system_tls
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_agent.gact.storage.models import SourceRecord
@@ -181,7 +181,7 @@ class NDPSource:
                 "Configure an HTTPS NDP Endpoint for authenticated Pelican or S3 reads"
             )
         client = httpx.Client(
-            timeout=httpx.Timeout(60, connect=15), follow_redirects=False, verify=system_tls()
+            timeout=httpx.Timeout(60, connect=15), follow_redirects=False, verify=tls_context()
         )
         response: httpx.Response | None = None
         try:

@@ -26,6 +26,7 @@ from clio_agent.plugins.local import (
 )
 from clio_agent.plugins.local_export import LocalExportError, export_local_marketplace
 from clio_agent.plugins.store import StoreError
+from clio_agent.runtime.certificates import tls_context
 
 
 def register_extension_routes(app: FastAPI) -> None:
@@ -174,7 +175,9 @@ def register_extension_routes(app: FastAPI) -> None:
         if len(search) > 160 or len(cursor) > 2048:
             raise HTTPException(422, "Search or page cursor is too long")
         try:
-            async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            async with httpx.AsyncClient(
+                timeout=10, follow_redirects=False, verify=tls_context()
+            ) as client:
                 async with client.stream(
                     "GET",
                     "https://registry.modelcontextprotocol.io/v0.1/servers",

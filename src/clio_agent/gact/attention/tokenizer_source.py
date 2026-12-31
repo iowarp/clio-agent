@@ -19,6 +19,7 @@ from pathlib import Path
 from clio_agent import conf
 from clio_agent.gact.attention.chat_render import ChatRenderer
 from clio_agent.gact.attention.reasons import AttentionUnavailable
+from clio_agent.runtime.certificates import requests_session
 
 _TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja")
 _lock = threading.Lock()
@@ -50,7 +51,8 @@ def served_model_root(api_base: str, served_model: str, api_key: str = "") -> st
 
     try:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        response = requests.get(f"{key[0]}/models", headers=headers, timeout=10)
+        with requests_session() as session:
+            response = session.get(f"{key[0]}/models", headers=headers, timeout=10)
         response.raise_for_status()
         rows = response.json().get("data") or []
     except (requests.RequestException, ValueError) as exc:

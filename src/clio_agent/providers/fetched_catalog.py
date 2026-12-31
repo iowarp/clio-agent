@@ -58,6 +58,7 @@ import httpx
 
 from clio_agent import paths
 from clio_agent.platform_paths import atomic_replace
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -432,7 +433,11 @@ class FetchedCatalog(Generic[T]):
         headers = {"If-None-Match": cached.etag} if cached and cached.etag else {}
         try:
             response = httpx.get(
-                self.url, timeout=self.timeout_s, headers=headers, follow_redirects=True
+                self.url,
+                timeout=self.timeout_s,
+                headers=headers,
+                follow_redirects=True,
+                verify=tls_context(),
             )
         except httpx.HTTPError as exc:
             # Lazy import: handshake.base (via the handshake package __init__)

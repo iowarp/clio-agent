@@ -34,6 +34,7 @@ from clio_agent.gact.infrastructure.models import (
     ServiceRecord,
 )
 from clio_agent.gact.infrastructure.store import InfrastructureStore
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import get_vault
 
 logger = logging.getLogger(__name__)
@@ -280,7 +281,9 @@ async def check_access(
         )
     url = _root(record.connection_url) + _GUARDED_PATH
     try:
-        async with httpx.AsyncClient(timeout=10.0, transport=http_transport) as client:
+        async with httpx.AsyncClient(
+            timeout=10.0, transport=http_transport, verify=tls_context()
+        ) as client:
             without = await client.post(url, json={})
             with_key = await client.post(url, json={}, headers=headers)
     except httpx.HTTPError as exc:

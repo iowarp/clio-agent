@@ -19,6 +19,8 @@ from typing import Any
 
 import httpx
 
+from clio_agent.runtime.certificates import tls_context
+
 _HELPERS = ("codex-command-runner", "codex-windows-sandbox-setup")
 _RECEIPT = "clio-windows-helpers.json"
 _MAX_BYTES = 64 * 1024 * 1024
@@ -161,6 +163,7 @@ def ensure_codex_windows_helpers(
                         "User-Agent": "CLIO-Codex-runtime",
                         "Accept": "application/vnd.github+json",
                     },
+                    verify=tls_context(),
                 ) as client,
                 tempfile.TemporaryDirectory(prefix=".clio-helpers-", dir=directory) as staging,
             ):

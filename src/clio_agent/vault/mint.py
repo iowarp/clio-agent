@@ -22,6 +22,8 @@ from clio_schemas.vault import (
     Upkeep,
 )
 
+from clio_agent.runtime.certificates import tls_context
+
 from .signin.loopback_pkce import ChatGPTPlanSignInFlow
 
 __all__ = [
@@ -113,7 +115,7 @@ class OpenRouterKeysMinter(Minter):
             body["expires_at"] = expires_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         now = datetime.now(UTC)
-        with httpx.Client(timeout=timeout_s, transport=transport) as client:
+        with httpx.Client(timeout=timeout_s, transport=transport, verify=tls_context()) as client:
             resp = client.post(
                 self.BASE_URL,
                 json=body,
@@ -158,7 +160,9 @@ class OpenRouterKeysMinter(Minter):
             return False
         mgmt_key = _parent_secret_text(parent)
         try:
-            with httpx.Client(timeout=timeout_s, transport=transport) as client:
+            with httpx.Client(
+                timeout=timeout_s, transport=transport, verify=tls_context()
+            ) as client:
                 resp = client.delete(
                     f"{self.BASE_URL}/{quote(ref, safe='')}",
                     headers={"Authorization": f"Bearer {mgmt_key}"},
@@ -199,7 +203,7 @@ class OpenAIServiceAccountsMinter(Minter):
 
         now = datetime.now(UTC)
         url = f"{self.BASE_URL}/{quote(project_id, safe='')}/service_accounts"
-        with httpx.Client(timeout=timeout_s, transport=transport) as client:
+        with httpx.Client(timeout=timeout_s, transport=transport, verify=tls_context()) as client:
             resp = client.post(
                 url,
                 json={"name": label or f"clio-{site_id}"},
@@ -252,7 +256,9 @@ class OpenAIServiceAccountsMinter(Minter):
             f"{self.BASE_URL}/{quote(project_id, safe='')}/service_accounts/{quote(sa_id, safe='')}"
         )
         try:
-            with httpx.Client(timeout=timeout_s, transport=transport) as client:
+            with httpx.Client(
+                timeout=timeout_s, transport=transport, verify=tls_context()
+            ) as client:
                 resp = client.delete(url, headers={"Authorization": f"Bearer {admin_key}"})
             return resp.status_code in {200, 202, 204, 404}
         except httpx.HTTPError:
@@ -390,7 +396,7 @@ class AwsFederationMinter(Minter):
             now=now,
         )
 
-        with httpx.Client(timeout=timeout_s, transport=transport) as client:
+        with httpx.Client(timeout=timeout_s, transport=transport, verify=tls_context()) as client:
             resp = client.post(f"https://{host}/", content=body, headers=headers)
             resp.raise_for_status()
             xml_text = resp.text

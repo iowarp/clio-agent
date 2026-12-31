@@ -38,6 +38,7 @@ from typing import Any
 from clio_schemas.vault import VaultError
 
 from clio_agent.gact.relay_carrier import get_relay_carrier
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, get_vault
 
 logger = logging.getLogger(__name__)
@@ -213,7 +214,7 @@ def _http_json(
     if bearer_token:
         req.add_header("Authorization", f"Bearer {bearer_token}")
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_s, context=tls_context()) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             try:
                 return int(resp.status), json.loads(raw) if raw.strip() else {}

@@ -26,6 +26,7 @@ from clio_agent.providers.capabilities.hf_repo import (
 )
 from clio_agent.providers.capabilities.model_sources import resolve_model_capabilities
 from clio_agent.providers.capabilities.tags import capability_tags
+from clio_agent.runtime.certificates import tls_context
 
 
 class ModelAcquisition(BaseModel):
@@ -252,7 +253,7 @@ async def search_models_page(
     ):
         raise ValueError("Model search accepts up to 24 picker filters of at most 180 characters")
     if client is None:
-        async with httpx.AsyncClient(timeout=20) as owned:
+        async with httpx.AsyncClient(timeout=20, verify=tls_context()) as owned:
             return await search_models_page(
                 query, cursor=cursor, filters=selected_filters, client=owned
             )

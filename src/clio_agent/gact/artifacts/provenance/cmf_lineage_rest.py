@@ -40,6 +40,7 @@ import httpx
 # keeps both lanes bounding the graph identically instead of drifting.
 from clio_agent.gact.artifacts.provenance.cmf_encoding import decode_property_value
 from clio_agent.gact.artifacts.provenance.cmf_worker import _bounded_component
+from clio_agent.runtime.certificates import tls_context
 
 #: Row cap per listing call, mirroring the plugin reader's bound.
 _ROW_LIMIT = 10_000
@@ -61,7 +62,7 @@ class CMFRestLineageReader:
         self._pipeline = pipeline_name
         self._owns_client = client is None
         self._client = client or httpx.Client(
-            base_url=server_url.strip().rstrip("/"), timeout=timeout_s
+            base_url=server_url.strip().rstrip("/"), timeout=timeout_s, verify=tls_context()
         )
 
     def lineage(

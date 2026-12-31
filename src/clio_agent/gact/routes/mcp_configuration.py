@@ -18,6 +18,7 @@ from clio_agent.connectors.materialize import CONNECTOR_KEY, in_use
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.mcp_server_specs import stdio_server_spec
 from clio_agent.gact.workspaces import default_workspace_root
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.tools import mcp_prepare
 from clio_agent.tools.mcp_config import (
     MCPTransportError,
@@ -306,7 +307,9 @@ async def _probe_user_mcp_server_result(
         # authentication; use a harmless protocol ping for that case.
         if spec.get("url"):
             try:
-                async with httpx.AsyncClient(timeout=5, follow_redirects=False) as probe:
+                async with httpx.AsyncClient(
+                    timeout=5, follow_redirects=False, verify=tls_context()
+                ) as probe:
                     headers = {
                         **dict(spec.get("headers") or {}),
                         "Accept": "application/json, text/event-stream",

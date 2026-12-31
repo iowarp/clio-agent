@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 
 from clio_agent.gact.agents.tool_instrumentation import native_tool
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.tools.result_errors import ToolFailure
 
 _GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -66,7 +67,7 @@ def fetch_weather_forecast(
         return _failure("invalid_unit", "temperature_unit must be C or F.")
 
     try:
-        with httpx.Client(timeout=12.0, follow_redirects=False) as client:
+        with httpx.Client(timeout=12.0, follow_redirects=False, verify=tls_context()) as client:
             geocode = client.get(_GEOCODE_URL, params={"name": place, "count": 1, "language": "en"})
             geocode.raise_for_status()
             matches = geocode.json().get("results") or []

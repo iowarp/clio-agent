@@ -30,6 +30,7 @@ from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host import key_question, reach
 from clio_agent.plugin_host._scope import HostScope
 from clio_agent.plugins.declaration import SignInPart
+from clio_agent.runtime.certificates import tls_context
 
 #: The most bytes of one answer.
 MAX_BYTES = 64 * 1024 * 1024
@@ -96,7 +97,9 @@ class HostWeb:
         import httpx  # noqa: PLC0415
 
         left, first = timeout, _entry(url)
-        async with httpx.AsyncClient(follow_redirects=False, timeout=None) as client:
+        async with httpx.AsyncClient(
+            follow_redirects=False, timeout=None, verify=tls_context()
+        ) as client:
             for _ in range(_MAX_HOPS + 1):
                 signed = part if part is not None and _entry(url) in part.hosts else None
                 if signed is not None and signed.connection is not None:

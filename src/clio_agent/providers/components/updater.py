@@ -54,6 +54,7 @@ from clio_agent.file_urls import file_url_path
 from clio_agent.providers.components.pypi import RELEASES, ReleaseLookup, WheelFile
 from clio_agent.providers.components.registry import ProviderComponents, components_for
 from clio_agent.runtime import package_overlay
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +159,11 @@ def download_wheel(wheel: WheelFile, directory: Path) -> Path:
                     dst.write(chunk)
         else:
             with httpx.stream(
-                "GET", wheel.url, timeout=_DOWNLOAD_TIMEOUT_S, follow_redirects=True
+                "GET",
+                wheel.url,
+                timeout=_DOWNLOAD_TIMEOUT_S,
+                follow_redirects=True,
+                verify=tls_context(),
             ) as response:
                 if response.status_code != 200:
                     raise UpdateFailed(

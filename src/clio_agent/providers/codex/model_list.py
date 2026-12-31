@@ -26,6 +26,7 @@ from clio_schemas.vault import (
 
 from clio_agent.providers.codex import constants as c
 from clio_agent.providers.codex.errors import CodexAuthError
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import get_vault
 
 logger = logging.getLogger(__name__)
@@ -178,7 +179,7 @@ def fetch_direct_models(*, client: httpx.Client | None = None) -> DirectModelLis
     """Read ``GET https://api.openai.com/v1/models`` using the vault's Codex token."""
     cred = _acquire_credential()
     owns_client = client is None
-    http = client or httpx.Client(timeout=_TIMEOUT_S, follow_redirects=False)
+    http = client or httpx.Client(timeout=_TIMEOUT_S, follow_redirects=False, verify=tls_context())
     try:
         response = _get(http, _bearer_token(cred))
         if response.status_code == 401:

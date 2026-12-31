@@ -54,6 +54,7 @@ from clio_agent.connectors.entries import Entry, Need
 from clio_agent.connectors.overlay import value_problem
 from clio_agent.gact.events import Event
 from clio_agent.runtime import trace
+from clio_agent.runtime.certificates import tls_context
 
 
 class ConnectorError(ValueError):
@@ -903,7 +904,9 @@ async def _asks_for_sign_in(url: str) -> bool:
     headers = {"Accept": "application/json, text/event-stream"}
     ping = {"jsonrpc": "2.0", "id": "clio-connector", "method": "ping"}
     try:
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+        async with httpx.AsyncClient(
+            timeout=10, follow_redirects=False, verify=tls_context()
+        ) as client:
             response = await client.post(url, headers=headers, json=ping)
             if response.status_code != 401:
                 return False

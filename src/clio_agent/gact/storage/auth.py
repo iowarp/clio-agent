@@ -55,6 +55,7 @@ from clio_agent.gact.storage.globus_consent import TRANSFER_SCOPE, collection_sc
 from clio_agent.gact.storage.models import SftpCredentials, SourceRecord
 from clio_agent.gact.storage.oauth_application import OAuthApplication, PendingSignIn, application
 from clio_agent.gact.storage.oauth_return import StorageOAuthReturn
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import (
     STORAGE_BINDINGS_FILE,
     SecretStoreBlockedError,
@@ -1400,7 +1401,7 @@ class StorageAuth:
         resource_server: str = "transfer.api.globus.org",
     ) -> dict[str, object]:
         owned = client is None
-        client = client or httpx.Client(timeout=30, follow_redirects=False)
+        client = client or httpx.Client(timeout=30, follow_redirects=False, verify=tls_context())
         try:
             response = client.post(
                 app.token_url, data=payload, headers={"Accept": "application/json"}

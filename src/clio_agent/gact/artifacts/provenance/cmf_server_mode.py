@@ -52,6 +52,7 @@ from clio_agent.gact.artifacts.provenance.cmf_document import (
 from clio_agent.gact.artifacts.provenance.cmf_encoding import has_hostile_value
 from clio_agent.gact.artifacts.provenance.cmf_reasons import CMFRefusal
 from clio_agent.gact.provenance.protocol import ProviderReceipt
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_agent.gact.artifacts.provenance.protocol import ArtifactStore
@@ -427,7 +428,7 @@ class CMFServerPublisher:
 
     def _http(self) -> httpx.Client:
         if self._client is None:
-            self._client = httpx.Client(timeout=self.config.publish_timeout_s)
+            self._client = httpx.Client(timeout=self.config.publish_timeout_s, verify=tls_context())
         return self._client
 
     def close(self) -> None:

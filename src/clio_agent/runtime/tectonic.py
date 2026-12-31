@@ -26,6 +26,7 @@ import httpcore  # noqa: F401
 import httpx
 
 from clio_agent import paths
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.runtime.release_assets import Assets, ReleaseAsset, host
 
 __all__ = [
@@ -167,7 +168,7 @@ def ensure_tectonic(*, cache_root: Path | None = None) -> Path:
         logging.getLogger(__name__).info(
             "tool_install_download tool=tectonic version=%s url=%s", VERSION, url
         )
-        with httpx.Client(follow_redirects=True, timeout=180) as client:
+        with httpx.Client(follow_redirects=True, timeout=180, verify=tls_context()) as client:
             with client.stream("GET", url) as response:
                 response.raise_for_status()
                 chunks = bytearray()

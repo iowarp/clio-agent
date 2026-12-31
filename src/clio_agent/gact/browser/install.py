@@ -50,6 +50,7 @@ from clio_agent import paths
 from clio_agent.gact.browser import driver, leftovers
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.runtime import package_preparation, release_assets, trace
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.runtime.install_lock import tool_install_lock
 from clio_agent.runtime.install_staging import installer_staging, remove_unfinished
 
@@ -213,7 +214,9 @@ def _fetch_pinned(pin: dict[str, Any], root: Path) -> Path:
     request = urllib.request.Request(url, headers={"User-Agent": "clio-agent"})
     try:
         with (
-            urllib.request.urlopen(request, timeout=_READ_TIMEOUT_S) as answer,  # noqa: S310
+            urllib.request.urlopen(
+                request, timeout=_READ_TIMEOUT_S, context=tls_context()
+            ) as answer,  # noqa: S310
             archive.open("wb") as out,
         ):
             total, done, said = int(answer.headers.get("Content-Length") or 0), 0, -1

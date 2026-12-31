@@ -24,6 +24,7 @@ import httpx
 from clio_agent.gact.storage.github_filesystem import commit_tree
 from clio_agent.plugins.local_export import LocalExportError, local_marketplace_files
 from clio_agent.plugins.marketplace import NATIVE_INDEX
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_agent.plugins.service import PluginService
@@ -196,7 +197,9 @@ def publish(
         code = "local_collection_empty" if exc.status == 404 else "local_export_refused"
         raise PublishError(exc.status, code, str(exc)) from exc
     headers = {**_HEADERS, "Authorization": f"Bearer {token}"}
-    with httpx.Client(headers=headers, timeout=30, follow_redirects=False) as client:
+    with httpx.Client(
+        headers=headers, timeout=30, follow_redirects=False, verify=tls_context()
+    ) as client:
         info = _repository(client, repository, account_url)
         if not info.get("permissions", {}).get("push"):
             raise PublishError(

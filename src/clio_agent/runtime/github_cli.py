@@ -20,6 +20,7 @@ import httpcore  # noqa: F401
 import httpx
 
 from clio_agent import paths
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.runtime.release_assets import Assets, ReleaseAsset, host
 
 VERSION = "2.102.0"
@@ -138,7 +139,7 @@ def ensure_github_cli(*, cache_root: Path | None = None) -> Path:
         logging.getLogger(__name__).info(
             "tool_install_download tool=github_cli version=%s url=%s", VERSION, url
         )
-        with httpx.Client(follow_redirects=True, timeout=120) as client:
+        with httpx.Client(follow_redirects=True, timeout=120, verify=tls_context()) as client:
             with client.stream("GET", url) as response:
                 response.raise_for_status()
                 chunks = bytearray()

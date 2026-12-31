@@ -30,7 +30,6 @@ import logging
 import os
 import re
 import shutil
-import ssl
 import subprocess
 import tarfile
 import tempfile
@@ -47,6 +46,7 @@ from typing import Any, BinaryIO
 from urllib.parse import quote
 
 from clio_agent.platform_paths import remove_tree, rename_extended, win_extended_path
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.runtime.git_executable import GitUnavailableError, run_git
 
 _GITHUB_VAULT_TOKEN: contextvars.ContextVar[str | None] = contextvars.ContextVar(
@@ -565,9 +565,6 @@ def _github_api_tarball_url(url: str, archive: str) -> str | None:
 
 
 def _open_archive(archive: str, *, github_token: str | None = None, repo_url: str = "") -> BinaryIO:
-    import truststore  # noqa: PLC0415 - a dependency; only a git-less fetch needs it
-
-    context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     target = archive
     headers = {"User-Agent": "clio-agent"}
     if github_token:
@@ -577,7 +574,7 @@ def _open_archive(archive: str, *, github_token: str | None = None, repo_url: st
             headers["Authorization"] = f"Bearer {github_token}"
             headers["Accept"] = "application/vnd.github+json"
     request = urllib.request.Request(target, headers=headers)
-    return urllib.request.urlopen(request, timeout=60, context=context)  # noqa: S310 - https
+    return urllib.request.urlopen(request, timeout=60, context=tls_context())  # noqa: S310 - https
 
 
 def _fetch_archive(archive: str, staging: Path, *, url: str, reason: str) -> str:

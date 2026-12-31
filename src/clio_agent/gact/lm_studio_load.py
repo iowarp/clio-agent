@@ -21,6 +21,8 @@ import threading
 import time
 from typing import Any
 
+from clio_agent.runtime.certificates import requests_session
+
 logger = logging.getLogger(__name__)
 
 #: Bounds for the "already loaded?" listing: each timeout retries with the next one.
@@ -58,7 +60,8 @@ def _list_models(root: str, headers: dict[str, str]) -> Any:
 
     for attempt, timeout in enumerate(LIST_TIMEOUTS_S, start=1):
         try:
-            return requests.get(f"{root}/api/v1/models", headers=headers, timeout=timeout)
+            with requests_session() as session:
+                return session.get(f"{root}/api/v1/models", headers=headers, timeout=timeout)
         except requests.Timeout:
             logger.warning(
                 "LM Studio model list slow reason=%s root=%s attempt=%d timeout_s=%g",
@@ -153,7 +156,8 @@ def _answers(root: str, headers: dict[str, str]) -> bool:
     import requests  # noqa: PLC0415
 
     try:
-        requests.get(f"{root}/api/v1/models", headers=headers, timeout=LOAD_PROBE_TIMEOUT_S)
+        with requests_session() as session:
+            session.get(f"{root}/api/v1/models", headers=headers, timeout=LOAD_PROBE_TIMEOUT_S)
     except requests.RequestException:
         return False
     return True
@@ -178,12 +182,13 @@ def load_model(root: str, headers: dict[str, str], body: dict[str, Any]) -> Any:
 
     def _post() -> None:
         try:
-            outcome["response"] = requests.post(
-                f"{root}/api/v1/models/load",
-                headers=headers,
-                json=body,
-                timeout=(LOAD_CONNECT_TIMEOUT_S, None),
-            )
+            with requests_session() as session:
+                outcome["response"] = session.post(
+                    f"{root}/api/v1/models/load",
+                    headers=headers,
+                    json=body,
+                    timeout=(LOAD_CONNECT_TIMEOUT_S, None),
+                )
         except requests.RequestException as exc:
             outcome["error"] = exc
         finally:

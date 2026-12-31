@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from clio_agent.runtime.certificates import tls_context
 from clio_coder.types import CoderError
 
 logger = logging.getLogger(__name__)
@@ -173,7 +174,9 @@ def _download(asset: FxReleaseAsset, dest: Path, transport: Any, timeout_s: floa
     digest = hashlib.sha256()
     try:
         with (
-            httpx.Client(transport=transport, follow_redirects=True, timeout=timeout_s) as client,
+            httpx.Client(
+                transport=transport, follow_redirects=True, timeout=timeout_s, verify=tls_context()
+            ) as client,
             client.stream("GET", asset.url) as resp,
         ):
             resp.raise_for_status()

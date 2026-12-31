@@ -43,6 +43,7 @@ from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import PluginSource, SourceForm, SourceProblem
 from clio_agent.plugins.store import PluginStore
+from clio_agent.runtime.certificates import tls_context
 
 PUBLIC_MARKETPLACE_REPO = "iowarp/clio-agent-marketplace"
 PUBLIC_MARKETPLACE_BASE_BRANCH = "develop"
@@ -1442,7 +1443,7 @@ def submission_status(app: FastAPI, plugin_name: str, *, refresh: bool = True) -
     if signed_in:
         try:
             token = github_vault_token(app)
-            with httpx.Client(timeout=_TIMEOUT_S) as client:
+            with httpx.Client(timeout=_TIMEOUT_S, verify=tls_context()) as client:
                 if not account_name:
                     user_resp = client.get(f"{_API}/user", headers=_headers(token))
                     if user_resp.status_code == 200:
@@ -1560,7 +1561,7 @@ def submit_to_marketplace(
         files = _files_to_send(plugin_name, prepared.packed.files)
         version = str(prepared.manifest.get("version") or "0.1.0")
 
-        with httpx.Client(timeout=_TIMEOUT_S) as client:
+        with httpx.Client(timeout=_TIMEOUT_S, verify=tls_context()) as client:
             headers = _headers(token)
             user_resp = client.get(f"{_API}/user", headers=headers)
             if user_resp.status_code != 200:

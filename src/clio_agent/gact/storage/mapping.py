@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 import httpx
 
+from clio_agent.runtime.certificates import tls_context
+
 from .globus import GlobusSource
 from .linked import linked_adapter
 from .models import SourceRecord
@@ -47,7 +49,10 @@ def mapping_options(service: StorageService, record: SourceRecord) -> dict[str, 
             fs = adapter.fs
             base = f"https://api.github.com/repos/{fs.org}/{fs.repo}"
             with httpx.Client(
-                headers={"Authorization": f"Bearer {fs.token}"}, timeout=30, follow_redirects=False
+                headers={"Authorization": f"Bearer {fs.token}"},
+                timeout=30,
+                follow_redirects=False,
+                verify=tls_context(),
             ) as client:
                 repo = client.get(base)
                 repo.raise_for_status()

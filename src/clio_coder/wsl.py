@@ -32,6 +32,7 @@ from functools import cache
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from clio_agent.runtime.certificates import tls_context
 from clio_coder import git_ops
 from clio_coder.fx_packaging import (
     FX_RELEASE_MANIFEST,
@@ -1037,7 +1038,11 @@ def _download_verified_rootfs(
     req = urllib.request.Request(asset.url, headers={"User-Agent": "clio-coder/1"})
     part = scratch_dir / "rootfs.tar.gz.part"
     dest = scratch_dir / "rootfs.tar.gz"
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp, part.open("wb") as out:  # noqa: S310
+    context = tls_context()
+    with (
+        urllib.request.urlopen(req, timeout=timeout_s, context=context) as resp,
+        part.open("wb") as out,
+    ):  # noqa: S310
         shutil.copyfileobj(resp, out, length=1024 * 1024)
     if not verify_file_sha256(part, asset.sha256):
         raise CoderError(

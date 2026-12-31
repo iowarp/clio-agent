@@ -15,6 +15,7 @@ from clio_agent import conf, paths
 from clio_agent.gact.provenance.jsonl_rotation import journal_storage_stats
 from clio_agent.gact.provenance.tiers import ProjectedMetadataEvent
 from clio_agent.provenance_config import configured_agentic_store, configured_jsonl_root
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.telemetry.config import (
     TelemetryConfig,
     build_resource_attributes,
@@ -210,6 +211,7 @@ class TelemetryService:
                 json=payload,
                 headers=headers,
                 timeout=cfg.export_timeout_s,
+                verify=tls_context(),
             )
             if 200 <= resp.status_code < 300:
                 self._last_export_ok_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

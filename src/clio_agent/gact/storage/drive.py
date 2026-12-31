@@ -15,6 +15,7 @@ from clio_schemas.connected_resources import SourceCapabilities
 
 from clio_agent.gact.storage.models import FileEntry
 from clio_agent.gact.storage.names import listed_child, portable_name
+from clio_agent.runtime.certificates import tls_context
 
 _API = "https://www.googleapis.com/drive/v3"
 _UPLOAD = "https://www.googleapis.com/upload/drive/v3"
@@ -85,7 +86,9 @@ class DriveSource:
         self.root = root
         self.writable = writable
         self._headers = {"Authorization": "Bearer " + token}
-        self._client = client or httpx.Client(timeout=60, follow_redirects=False)
+        self._client = client or httpx.Client(
+            timeout=60, follow_redirects=False, verify=tls_context()
+        )
         self._owns_client = client is None
         self._files: dict[str, dict[str, Any]] = {}
         self._folders = {"": root}

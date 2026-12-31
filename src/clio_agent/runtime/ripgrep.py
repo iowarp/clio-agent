@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from clio_agent import conf, paths
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.runtime.release_assets import Assets, ReleaseAsset, host
 
 __all__ = [
@@ -160,7 +161,7 @@ def ensure_ripgrep(*, cache_root: Path | None = None) -> Path:
             "tool_install_download tool=ripgrep version=%s url=%s", VERSION, url
         )
         chunks, limit = bytearray(), max_bytes()
-        with httpx.Client(follow_redirects=True, timeout=120) as client:
+        with httpx.Client(follow_redirects=True, timeout=120, verify=tls_context()) as client:
             with client.stream("GET", url) as response:
                 response.raise_for_status()
                 for chunk in response.iter_bytes():

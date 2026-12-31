@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import httpx
 from clio_schemas.vault import ApiKey, Bearer, Credential, ProbeStatus
 
+from clio_agent.runtime.certificates import tls_context
+
 __all__ = [
     "SIGN_IN_URLS",
     "ProbeResult",
@@ -154,7 +156,7 @@ def probe_credential(
 
     method, url, headers = target
     try:
-        with httpx.Client(timeout=timeout_s, transport=transport) as client:
+        with httpx.Client(timeout=timeout_s, transport=transport, verify=tls_context()) as client:
             resp = client.request(method, url, headers=headers)
     except (httpx.TransportError, httpx.TimeoutException) as exc:
         return ProbeResult(status="unreachable", detail=f"{type(exc).__name__}: {exc}")

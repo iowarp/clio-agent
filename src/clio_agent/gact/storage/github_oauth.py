@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from clio_agent.gact.storage.oauth_clients import GITHUB_APP_URL, GITHUB_CLIENT_ID
+from clio_agent.runtime.certificates import tls_context
 
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 
@@ -43,7 +44,7 @@ class DeviceAuthorization:
 def begin(client_id: str, client: httpx.Client | None = None) -> DeviceAuthorization:
     """Request a GitHub App device code without a client secret or broad OAuth scopes."""
     owned = client is None
-    client = client or httpx.Client(timeout=30, follow_redirects=False)
+    client = client or httpx.Client(timeout=30, follow_redirects=False, verify=tls_context())
     try:
         response = client.post(
             "https://github.com/login/device/code",
@@ -101,7 +102,7 @@ def poll(
         return None
     flow.next_poll_at = time.time() + flow.interval
     owned = client is None
-    client = client or httpx.Client(timeout=30, follow_redirects=False)
+    client = client or httpx.Client(timeout=30, follow_redirects=False, verify=tls_context())
     try:
         response = client.post(
             TOKEN_URL,

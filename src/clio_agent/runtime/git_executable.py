@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from clio_agent.runtime.certificates import LINUX_CA_BUNDLES
+
 #: Environment variable naming an explicit git executable (highest priority).
 GIT_OVERRIDE_ENV = "CLIO_GIT"
 
@@ -47,17 +49,6 @@ _MACOS_DEVELOPER_DIRS = (
     Path("/Library/Developer/CommandLineTools"),
 )
 _XCODE_SELECT_LINK = Path("/var/db/xcode_select_link")
-
-#: CA bundles a Linux distribution provides; the bundled git's statically linked curl
-#: has no reliable compiled-in default across distributions.
-_LINUX_CA_BUNDLES = (
-    "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu, Arch, Alpine
-    "/etc/pki/tls/certs/ca-bundle.crt",  # Fedora, RHEL, CentOS
-    "/etc/ssl/ca-bundle.pem",  # openSUSE
-    "/etc/pki/tls/cacert.pem",  # OpenELEC
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  # RHEL 7+
-    "/etc/ssl/cert.pem",  # Alpine, macOS
-)
 
 #: Variables a bundled git must not inherit: another git's ``GIT_EXEC_PATH`` (an IDE
 #: or a git wrapper exports one) would send it to that git's helpers instead of its own.
@@ -170,8 +161,11 @@ def real_git_on_path(
     return Path(found)
 
 
-def _linux_ca_bundle() -> str | None:
-    for candidate in _LINUX_CA_BUNDLES:
+def _linux_ca_bundle(environ: Mapping[str, str]) -> str | None:
+    # Git takes one file; its statically linked curl has no reliable compiled-in default
+    # across distributions. The one the machine names is the one its own network needs.
+    named = (environ.get(name, "") for name in ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"))
+    for candidate in (*filter(None, named), *LINUX_CA_BUNDLES):
         if Path(candidate).is_file():
             return candidate
     try:
@@ -190,7 +184,7 @@ def bundled_git_env(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     environ = os.environ if environ is None else environ
     if not sys.platform.startswith("linux") or environ.get("GIT_SSL_CAINFO"):
         return {}
-    bundle = _linux_ca_bundle()
+    bundle = _linux_ca_bundle(environ)
     return {"GIT_SSL_CAINFO": bundle} if bundle else {}
 
 

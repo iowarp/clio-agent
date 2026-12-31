@@ -95,14 +95,16 @@ def probe_secret_store() -> Any:
 
 
 def optional_rows() -> list[Any]:
-    """The compaction prompt, browser, ripgrep, fenced-ssh and secret_store rows."""
+    """The compaction prompt, certificates, browser, ripgrep, fenced-ssh and secret_store rows."""
     from clio_agent.compaction_prompt import probe_compaction_prompt  # noqa: PLC0415
     from clio_agent.gact.browser.install import probe_browser  # noqa: PLC0415
+    from clio_agent.runtime.certificates import probe_certificates  # noqa: PLC0415
     from clio_agent.runtime.fence_ssh import probe_fence_ssh  # noqa: PLC0415
     from clio_agent.runtime.ripgrep import probe_ripgrep  # noqa: PLC0415
 
     return [
         probe_compaction_prompt(),
+        probe_certificates(),
         probe_browser(),
         probe_ripgrep(),
         probe_fence_ssh(),

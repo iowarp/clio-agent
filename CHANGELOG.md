@@ -8,6 +8,9 @@ TUI/HTTP surface aren't tracked here.
 
 ### Added
 
+- `GET /v1/health` and `clio-agent doctor` have a `certificates` row: what CLIO's own HTTPS
+  requests trust. They now trust the certificates shipped with CLIO, the operating system's and
+  what `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` name, together.
 - `GET /v1/workspaces/{wid}/references?q=run.h5::/entry/da` lists the objects of a group inside
   an HDF5 file, for a mention that is being typed.
 - A viewer's data function gets the path of a file that the open one names

@@ -24,6 +24,8 @@ from clio_schemas.vault import (
     Upkeep,
 )
 
+from clio_agent.runtime.certificates import tls_context
+
 from ..renew import CODEX_OAUTH_RESOURCE, CODEX_OAUTH_TOKEN_URL
 from . import SignInFlow, SignInStep
 
@@ -345,7 +347,9 @@ class LoopbackPkceSignInFlow(SignInFlow):
         form = self._build_token_form(code=code, client_id=client_id)
         now = datetime.now(UTC)
 
-        with httpx.Client(timeout=self.timeout_s, transport=self.transport) as client:
+        with httpx.Client(
+            timeout=self.timeout_s, transport=self.transport, verify=tls_context()
+        ) as client:
             if self.client_secret is not None:
                 resp = client.post(
                     self.token_url,
