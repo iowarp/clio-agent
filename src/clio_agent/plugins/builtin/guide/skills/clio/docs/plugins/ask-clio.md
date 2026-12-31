@@ -1,12 +1,12 @@
 ---
 title: "Ask CLIO for a plugin"
-description: "Describe what is missing in your own words. CLIO writes the plugin, checks it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it."
+description: "Describe what is missing in your own words. CLIO writes the plugin, tries it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it."
 source: https://clio.iowarp.ai/docs/plugins/ask-clio/
 ---
 
 # Ask CLIO for a plugin
 
-Describe what is missing in your own words. CLIO writes the plugin, checks it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it.
+Describe what is missing in your own words. CLIO writes the plugin, tries it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it.
 
 Say what you want CLIO to have. You do not need to name a plugin, or know which part it will be.
 
@@ -28,9 +28,9 @@ Always check the units before you report a number from raw/.
 
 If it is about files of yours, name one, so that CLIO can look at its format first.
 
-1. **CLIO writes the plugin and checks it.** You see one row for this in the conversation. It corrects the mistakes the check finds by itself.
-2. **You get a card.** It is titled "Use the plugin Notes?" and lists what the plugin can do. Nothing of the plugin has run yet, and the conversation waits for your answer.
-3. **You accept or decline.** After a yes, the plugin works from your next message. If it brings a tab, the tab opens when CLIO has finished its answer.
+1. **CLIO writes the plugin, checks it and tries it.** You see a row for each step in the conversation. A tab or a viewer is shown in CLIO's own browser first, with a file of yours or with example data, and the row **Try page** has the picture. CLIO corrects by itself what is wrong, by changing the lines concerned. The page reaches no site while it is tried, and none of the plugin's Python runs.
+2. **You get a card, once.** It is titled "Use the plugin Notes?" and lists what the plugin can do. Nothing of the plugin has been used yet, and the conversation waits for your answer. If CLIO corrects the plugin while the card is open, the same card shows the new version and says that it changed since you opened it.
+3. **You accept or decline.** After a yes, the plugin works from your next message. If it brings a tab, the tab opens when CLIO has finished its answer. If CLIO finds a mistake before it has finished, it corrects it under the yes you gave, as long as the card says the same. Where the card would say something else, you are asked again.
 
 To have CLIO make a plugin of work you have just done together, type [`/capture`](docs/plugins-and-connectors.md#turn-a-conversation-into-a-plugin-capture-and-optimize).
 
@@ -87,7 +87,7 @@ A plugin CLIO makes for you applies to this conversation, unless you choose more
 
 ## Change it or take it back
 
-- **Change it** by asking: "make the labels in the Notes tab larger". CLIO writes a new version, and the card shows only what is different. The version you accepted before goes on until you answer.
+- **Change it** by asking: "make the labels in the Notes tab larger". CLIO changes the lines concerned, which makes a new version, and the card shows only what is different. The version you accepted before goes on until you answer.
 - **Undo** is on the notice "Notes changed. The new version is used from now on." The version from before runs again from your next message. **See what changed** beside it shows the text of the change.
 - **Go back later**, turn it off or remove it on the plugin's page in **Settings**. Deleting its file removes it too.
 

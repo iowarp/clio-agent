@@ -11,8 +11,8 @@ A **plugin file** is what you write: one Python file, or a small folder with `pl
 ## How to work
 
 1. Choose the part from the table below, and start from the complete plugin at the end of this page that is closest.
-2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
-3. Check it. `make_plugin` answers with findings. Outside CLIO, run `clio-agent plugin check PATH`, which prints the plugin's card and every mistake, with its line and what to write instead. Nothing of the plugin runs. Correct the file until there is no finding.
+2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`, and after that only the changes: `make_plugin(name, changes)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
+3. Check it. `make_plugin` answers with findings, and `try_plugin_page` shows a tab or a viewer with what went wrong in it. Outside CLIO, run `clio-agent plugin check PATH`, which prints the plugin's card and every mistake, with its line and what to write instead. Nothing of the plugin runs. Correct the file until there is no finding.
 4. CLIO shows the person a card of what the plugin can see, change, stop and reach, and runs none of it before they accept. Do not tell them that it runs before they have.
 
 ## Which part
@@ -249,6 +249,10 @@ the card says so: "Opens your .scan files, in place of plain text." Name the typ
 that has a viewer already (a table, a picture, a PDF, a mesh, a web page, a document, a plugin's) the
 card asks, and leaves it as it is unless they tick it. So list only the types they asked about.
 
+Load the one example closest to it whole, and change it: [the example `table-viewer`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/table-viewer) for a file,
+[the example `notes-tab`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/notes-tab) for a list the agent keeps, [the example `live-plot`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/live-plot) for a chart that grows,
+[the example `tracker-tab`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/tracker-tab) for a service with a key.
+
 ### In the class
 
 ```text
@@ -347,6 +351,56 @@ button.onclick = async () => {
 For something the agent has to think about, `view.draft('Summarize the open issues')` puts the
 request in the message box, and the person sends it. A page cannot save a file yet: say so when
 they ask for an editor.
+
+### A chart
+
+Draw it as SVG, in a viewer too; no library is needed. Take its colours from CSS, so that both looks
+work, and say the value under the pointer in a line of text beside it.
+
+```text
+const EDGE = { left: 56, right: 12, top: 10, bottom: 22 };
+const svg = (tag, attributes, text = '') => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.textContent = text;
+  return node;
+};
+const range = (values) => values.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity]);
+
+function draw(points) {                          // [[x, y], ...]; reading is an <output>, plot a <div>
+  const [width, height] = [Math.max(240, plot.clientWidth), 260];
+  const [[x0, x1], [y0, y1]] = [0, 1].map((at) => range(points.map((point) => point[at])));
+  const left = (x) => EDGE.left + ((x - x0) / (x1 - x0 || 1)) * (width - EDGE.left - EDGE.right);
+  const top = (y) => height - EDGE.bottom - ((y - y0) / (y1 - y0 || 1)) * (height - EDGE.top - EDGE.bottom);
+  const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': 'Intensity' });
+  const dot = svg('circle', { class: 'dot', r: 4 });
+  chart.append(
+    svg('text', { x: EDGE.left - 6, y: top(y1) + 4, 'text-anchor': 'end' }, y1),
+    svg('text', { x: EDGE.left - 6, y: top(y0) + 4, 'text-anchor': 'end' }, y0),
+    svg('text', { x: EDGE.left, y: height - 6 }, x0),
+    svg('text', { x: width - EDGE.right, y: height - 6, 'text-anchor': 'end' }, x1),
+    svg('polyline', { class: 'line', points: points.map(([x, y]) => `${left(x)},${top(y)}`).join(' ') }),
+    dot,
+  );
+  chart.onpointermove = ({ offsetX }) => {       // the nearest point
+    const [x, y] = points.reduce((a, b) => (Math.abs(left(b[0]) - offsetX) < Math.abs(left(a[0]) - offsetX) ? b : a));
+    dot.setAttribute('cx', left(x));
+    dot.setAttribute('cy', top(y));
+    reading.textContent = `${y} at ${x}`;
+  };
+  plot.replaceChildren(chart);
+}
+new ResizeObserver(() => draw(points)).observe(plot);
+```
+
+```text
+svg { display: block; width: 100%; }
+svg text { fill: var(--color-text-secondary); font-size: 12px; }
+.line { fill: none; stroke: #1f6fb2; stroke-width: 1.5; }      a dark one: :root[data-theme='dark'] .line
+.dot { fill: var(--color-text-primary); }
+```
+
+Name the axes with their units. A log scale, a second curve or a zoom comes on top of this.
 
 ## What a plugin reaches, and its card
 

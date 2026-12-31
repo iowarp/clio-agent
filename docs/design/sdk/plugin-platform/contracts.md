@@ -1082,7 +1082,7 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 
 | Route | Does |
 | --- | --- |
-| `POST /v1/permissions/{permission_id}` | Takes `{action, input?, answer?}`: the button's `action` and `input`, and a comment the model reads |
+| `POST /v1/permissions/{permission_id}` | Takes `{action, input?, answer?}`: the button's `action` and `input` with the `version_id` shown, and a comment the model reads. 409 `plugin_question_moved`: the card shows a newer version |
 | `GET /v1/plugins/questions/{question_id}?engine=&engine_version=` | The open question as it is now: `{permission_id, session_id, question}`. `sign_in_states` are read again, and with the app's engine (names of `EngineName`) `containment` is filled. 404 `question_closed` |
 | `POST /v1/plugins/questions/{question_id}/review` | 202 with `{question_id, review}`. Pressed again it answers the same review; a failed one starts over |
 | `POST /v1/plugins/mine/undo` | `{ref, workspace_id?}`, afterwards |
@@ -1096,7 +1096,7 @@ conversation's event `plugin.review.updated` with `{permission_id, question_id, 
 the ones while it runs are not replayed. The question stays open throughout, nothing is decided from
 the review, and the request is given up when the question is answered.
 
-**When it is asked.** `make_plugin` asks as soon as it wrote a version that waits; `offer_plugin`,
+**When it is asked.** `make_plugin` asks when it is told to (`ask`); `offer_plugin`,
 `spawn_agent_task`'s `plugins` and `run_flow` ask about any plugin that is not trusted, whoever
 wrote it. Those calls wait for the answer. A file the person saved, or that came with the
 project, is asked about in the conversation they are in, within two seconds while one is open and
@@ -1109,7 +1109,7 @@ no other has by itself, runs there with no question.
 
 The `opens` of the question is above, under "Which viewer opens a file".
 
-**What a tool's result says.** `state` is `accepted` (from the next message), `accepted_here` (on
+**What a tool's result says.** `state` is `written` (saved, and not asked about), `accepted` (from the next message), `accepted_here` (on
 bypass, for this conversation), with `applies_to`, `ref` and `opens` (the types of file its viewers open now), and with `message`, which says where it is used;
 `declined` (with the person's `comment`), `waiting` or `refused`, from the store and the answer.
 A policy refuses with `plugin_place_off` or `plugin_not_allowed`, and nobody is asked.
@@ -1247,18 +1247,51 @@ documents have none, so their line has a null size.
 
 | Module (`src/clio_agent/`) | Holds |
 | --- | --- |
-| `plugins/builtin/builder/skills/capture/examples/` | Whole plugins: what the references name, `make_plugin`'s description shows and `plugin new` starts from |
+| `plugins/builtin/builder/skills/capture/examples/` | Whole plugins: what the references name and `plugin new` starts from |
+| `plugins/authored_changes.py` | `PluginChange`, `applied`: changes to the files CLIO holds; the version a mistake kept from being saved |
+| `gact/plugin_follow_up.py` | `take`: CLIO's fix under the yes the person gave in the same turn |
+| `gact/views/trial.py`, `gact/builder/try_page.py` | `TrialHost`, `try_page`, and the tool `try_plugin_page` |
 | `plugins/examples.py` | `Example`, `example_files`, `started`, `write_started` |
 | `plugins/page_check.py` | `page_diagnostics(record)`: what keeps a page from starting |
 | `plugins/export_text.py` | `export_text(report)`: an export in English, for the command line |
 
-`make_plugin(name, files, variation_of)` takes `plugin.py` and the files it names. `name` is the
-plugin's id. The new version is checked in a folder CLIO does not watch before anything of the
+`make_plugin(name, files, changes, ask, variation_of)` takes `plugin.py` and the files it names. `name` is the
+plugin's id. After a first version it takes `changes`, made in order to the version CLIO holds: each
+has a `path`, and `old_string` with `new_string` (and `replace_all`), or `content` (a new file, or
+one written anew), or `remove: true`. One that does not fit gives `reason: "change_not_applied"`
+with `findings: [{change, file, line, problem, fix, code}]`, `code` being `old_string_not_found`,
+`old_string_not_unique`, `file_not_there` or `change_invalid`, and none is made. `files` for a
+plugin that is there still replaces it whole, and `sent_again` says how much of that was there. The new version is checked in a folder CLIO does not watch before anything of the
 person's is touched. A mistake gives `{installed: false, reason: "check_failed", error,
-findings: [{file, line, problem, fix, code}]}`, and nothing is saved. `warnings` of a saved one
+findings: [{file, line, problem, fix, code}]}`, and nothing is saved. What was sent is held for this
+conversation (`<store>/authorship/<name>.draft.json`, until a version is saved or the plugin's files
+are others), so a finding is corrected with `changes` too. `warnings` of a saved one
 has the same rows. Beside the reader's codes there are `plugin_name_differs`, and of a page
 `page_script_inline`, `page_file_missing`, `page_import_unresolved` and, as a warning,
 `page_host_not_listed`.
+
+**Asked once.** Without `ask` the person is not asked: `state` is `written`. With it, or with `name`
+and `ask` alone, they are. A version nobody was asked about when the turn ends is asked about then.
+A card that is open is brought to each newer version (`permission.updated` with `{permission_id,
+question_id, session_id, version_id}`; the question keeps its id), and `make_plugin(ask)` waits for
+its answer instead of opening a second one. The app sends the `version_id` it shows in the answer's
+`input`; one that is not on the card any more is refused with 409 `plugin_question_moved`. A review
+of the version before is dropped.
+
+**A fix in the same turn.** A version written after the person's yes, in that turn, runs under it when
+`CardDifference` is empty, its packages are the same, and either its code is confined or nothing but
+its pages and text changed. The result has `accepted_with_version`, and the version's record
+`accepted: {at, turn, session_id, content, with_version}`. Anything else asks, with the difference.
+
+`try_plugin_page(plugin, view, file, data, steps, theme, width, height)` shows a tab or a viewer of the
+version written last, accepted or not, in a Chromium of its own that reaches nothing, in the two
+frames and with the headers the app's page has. `data` answers the page's data functions and tools by
+name. A tool is never run; a data function without an answer runs only when that version was
+accepted. The result is a picture (light and dark side by side) with `ready`, `state`, `errors`
+(file and line), `failed_requests`, `asked` and `text`; a model without images gets the words.
+
+`plugin_files(plugin, file, line)` fits the room one result has, and `more` names the file and line to
+ask for next.
 
 `offer_plugin(plugin, reason, asked_for)` adds a plugin of the person's own, or of the project, to
 another conversation. With `asked_for`, for words of theirs that name it, there is no card: they

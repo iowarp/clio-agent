@@ -409,8 +409,8 @@ A **plugin file** is what you write: one Python file, or a small folder with `pl
 ## How to work
 
 1. Choose the part from the table below, and start from the complete plugin at the end of this page that is closest.
-2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
-3. Check it. `make_plugin` answers with findings. Outside CLIO, run `clio-agent plugin check PATH`, which prints the plugin's card and every mistake, with its line and what to write instead. Nothing of the plugin runs. Correct the file until there is no finding.
+2. Write the file or the folder. In CLIO, give it to the tool `make_plugin(name, files)`, and after that only the changes: `make_plugin(name, changes)`. Outside CLIO, save it in the folder `my-plugins/` of CLIO's configuration folder, or in `.clio-agent/shared/plugins/` of a project.
+3. Check it. `make_plugin` answers with findings, and `try_plugin_page` shows a tab or a viewer with what went wrong in it. Outside CLIO, run `clio-agent plugin check PATH`, which prints the plugin's card and every mistake, with its line and what to write instead. Nothing of the plugin runs. Correct the file until there is no finding.
 4. CLIO shows the person a card of what the plugin can see, change, stop and reach, and runs none of it before they accept. Do not tell them that it runs before they have.
 
 ## Which part

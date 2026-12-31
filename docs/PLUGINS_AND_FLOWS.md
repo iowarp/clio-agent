@@ -767,8 +767,9 @@ the handle cancels the flow and its subtree.
 - `run_workflow(workflow, task="", editors=None, max_added_steps=None,
   max_edit_rounds=None, allowed_targets=None, approve_edits=False, model="")`
   validates the workflow (`workflow_invalid`) and starts the `workflow` flow.
-- `make_plugin` writes a flow plugin under `<store>/authored/<name>`, installed
-  untrusted; its first run asks the person.
+- `make_plugin` writes a plugin among the person's own, takes changes to it after that, and asks the
+  person on its card when it is told to (`ask`). See `docs/design/sdk/plugin-platform/contracts.md`,
+  "Making a plugin by asking".
 
 ### The workflow flow
 
