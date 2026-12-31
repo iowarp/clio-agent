@@ -47,8 +47,8 @@ each one shows.
    yes. Whether MXC should count is a decision to take, not a thing to change while testing.
 2. **On a Mac a plugin's process can go online past CLIO's proxy.** The fence restricts files there,
    not the network. A program that ignores the proxy variables is not stopped and not recorded.
-3. **The camera on a Mac.** The app has no `NSCameraUsageDescription` and no camera entitlement, so
-   macOS is expected to end the app when a page asks for it.
+3. **The camera on a Mac.** The app declares it (`NSCameraUsageDescription`, the camera entitlement),
+   added without a Mac to try it on. `macos.md` M8 checks that macOS asks once and the page gets it.
 4. **CI's Windows setup cannot be installed from its artifact.** The setup carries a manifest only,
    and the runtime archive it needs is not uploaded. `windows.md` builds the setup instead.
 5. **`pnpm --filter @clio/desktop tauri:build:bundled:windows-pack` cannot build.** It takes the
