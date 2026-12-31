@@ -24,7 +24,6 @@ from contextlib import contextmanager
 from typing import Any, Callable, Dict, List
 
 from clio_agent import conf, paths
-from clio_agent.arc import history_mode
 from clio_agent.arc.memory import ARCMemory
 from clio_agent.arc.schema import Conversation
 from clio_agent.arc.storage import make_arc_store
@@ -83,7 +82,7 @@ class ClioAgent:
     planner loop.
 
     Attributes:
-        arc: ARC Memory instance (None in the loud History mode)
+        arc: ARC Memory instance
         _tool_definitions: preloaded tool defs from the boot listing pass
             (#932); None -> executors fall back to eager list_tools
         registry: Agent registry for discovery
@@ -149,9 +148,9 @@ class ClioAgent:
         self.verbose = verbose
 
         # ARC Memory: reuse the injected one (the gact server owns the single per-process
-        # ARC and re-injects it on every bind) or mint one; None in History mode.
+        # ARC and re-injects it on every bind) or mint one.
         data_dir = data_dir if data_dir is not None else str(paths.arc_data_dir().parent)
-        self.arc = self._arc_for_mode(arc, data_dir=data_dir)
+        self.arc = arc if arc is not None else self._new_arc(data_dir)
 
         # Initialize Agent Registry (for discovery, not routing)
         self.registry = AgentRegistry()
@@ -600,22 +599,18 @@ class ClioAgent:
         return caps.parent_id
 
     @staticmethod
-    def _arc_for_mode(arc: ARCMemory | None, *, data_dir: str) -> ARCMemory | None:
-        """The injected ARC, else a new clio-core one (typed error if it cannot come up),
-        else ``None`` in the loud History mode (no clio-core binding on the platform)."""
-        if arc is not None or history_mode.resolve().is_history:
-            return arc
+    def _new_arc(data_dir: str) -> ARCMemory:
+        """A new clio-core ARC (typed error if it cannot come up)."""
         store = make_arc_store(data_dir=f"{data_dir}/arc")
         return ARCMemory(data_dir=f"{data_dir}/arc", cache_capacity=1000, store=store)
 
     def get_arc_stats(self) -> Dict[str, Any]:
-        """Get ARC memory statistics (typed ``history_mode_unsupported`` in History mode)."""
-        return history_mode.require_arc(self.arc, "ARC statistics").get_cache_stats()
+        """Get ARC memory statistics."""
+        return self.arc.get_cache_stats()
 
     def get_session_history(self, session_id: str, limit: int = 10) -> List[Conversation]:
         """Get conversation history for session from ARC Memory."""
-        arc = history_mode.require_arc(self.arc, "ARC conversation history")
-        return arc.get_conversation_history(session_id, limit=limit)
+        return self.arc.get_conversation_history(session_id, limit=limit)
 
     def shutdown(self) -> None:
         """Close persistent MCP tool executors, stop the namespace-discovery

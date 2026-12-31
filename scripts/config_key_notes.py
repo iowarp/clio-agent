@@ -1865,7 +1865,6 @@ KEY_NOTES: dict[str, str] = {
     ),
     "transcript.file": (
         "Keep the per-session messages/<sid>.json copy of every transcript next to clio-core's "
-        "atoms; set false to make clio-core the only transcript store (not allowed in History "
-        "mode, where the file is the only durable copy)."
+        "atoms; set false to make clio-core the only transcript store."
     ),
 }

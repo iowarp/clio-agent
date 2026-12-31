@@ -440,10 +440,10 @@ live legs before any removal.
       turns is reported.
     - The web UI browser check comes with Phase 4's fix events (DoD 4).
 
-**Platform fallback (superseded 2026-10-01 by the Phase 8 History mode sub-plan; `LocalFSStore` is deleted):** the sanctioned loud
-fallback is the existing typed `LocalFSStore` degrade in `make_arc_store`. It runs the same
-projection code with clio-core search off, and is visible in the UI and in doctor. No
-separate DSPy `History` path is built, since that would be a second context system. Losing
+**No platform fallback (2026-12-31).** CLIO needs clio-core. Without its Python binding the
+server does not start: the typed reason is `clio_core_binding_absent`, with the fix, in the
+command's output, `clio doctor`, `/v1/health` and the start screens (`core_binding.py`,
+`gact/start_refusal.py`). `LocalFSStore` and the later in-memory mode are deleted. Losing
 ARC mid-turn is a typed turn failure (`ContextReadError`).
 
 ### Phase 3 progress (2026-09-29)
@@ -914,7 +914,6 @@ namespace. A data dir is a namespace, and app lifespans never stop the worker's 
 **Remaining.**
 
 - *The rest of the inventory:*
-  - the loud DSPy `History` mode (sub-plan below);
   - context rebuilt from the transcript file;
   - stale-id edits silently not applied;
   - compaction failures swallowed;
@@ -926,11 +925,9 @@ namespace. A data dir is a namespace, and app lifespans never stop the worker's 
   - a session survives a restart and a move to another machine;
   - suites, the browser UI check and the live legs again.
 
-### Found live in the History mode browser check (2026-10-01)
+### Found live in the browser check (2026-10-01)
 
 Fixed:
-- A History mode server still answered `/v1/health` 503: the `clio_core` daemon row read
-  "not listening" as down. Both clio-core rows now report the DEGRADED History row.
 - A CLIO-seeded config from before the disk-based sizing kept a fixed 50 GB tier; with
   42 GB free the agent never started. An unallocated old seed that cannot fit is resized
   in place.
@@ -1029,8 +1026,7 @@ directly each can change what the model sees; each fix lands with a failing-firs
 
    Sub-plan (replace, don't keep both):
    - In clio-core mode the atom lane is the transcript. Appends mint synchronously, off the
-     event loop, as the store requires. The file ledger is written only in History mode,
-     where it is the transcript.
+     event loop, as the store requires.
    - The repair and backfill paths are deleted, except a one-time migration of pre-atom
      sessions, which is typed and audited.
    - Malformed rows fail typed.
@@ -1048,67 +1044,6 @@ directly each can change what the model sees; each fix lands with a failing-firs
 
 Items 1–3 done: `c85ab687` (Claude Code CLI compaction), `2ac785b7` (stale ids), `dcea7e43`
 (strict fold).
-
-### History mode sub-plan (the one sanctioned fallback)
-
-This supersedes the Phase 3 note that made `LocalFSStore` the platform fallback; that store is
-deleted.
-
-**What the code does today (read 2026-10-01).**
-- A missing clio-core binding is classified `clio_core_binding_absent`, but it is treated like any
-  other init failure: `ClioAgent` cannot be built, the agent stays unready, and every turn gets a
-  503.
-- With no ARC, `_emit_semantic_event` raises "ARC-as-source violated" at about 25 unguarded call
-  sites. That covers turn start and finish, tool observation, LM calls, spawn and hooks. The live
-  highway (SSE, trace, hooks) is derived from ARC records.
-- The transcript works without ARC. The file `MessageStore` is written on every change, and
-  `materialize_ledger` serves it when ARC is absent. `StepRecorder.carry_over` already rebuilds
-  the model's prior turns from that ledger.
-- Several surfaces fail silently or misreport:
-  - compaction with no ARC reports an "empty transcript" skip;
-  - undo and rewind of the agent context are silent no-ops;
-  - the `arc` health row is `UNAVAILABLE`, so `/v1/health` returns 503 "service down".
-
-**Rules.**
-- *Trigger.* History mode is entered for one reason only: `clio_core_binding_absent`, the binding
-  cannot be imported on this platform. It is decided once, at boot, and recorded on
-  `app.state.context_mode`.
-- *Other failures stay typed.* Every other `ArcStoreUnavailableError` reason (spawn, attach,
-  durability, capacity, version) stays a typed init failure.
-- *No switching mid-session.* A session that had clio-core and loses it fails its turn, typed. A
-  session never switches modes.
-
-**Steps (each with its failing-first test, then a commit and push).**
-1. **Mode record.** `gact/history_mode.py` holds a typed `ContextMode`, plus `enter(reason)`, which
-   counts process-wide entries for the test guard. Boot asks the ARC build for its reason: on
-   `clio_core_binding_absent` it builds `ClioAgent(arc=None)` in History mode, and on any other
-   reason it fails as today. `ClioAgent` accepts `arc=None` only in History mode; its ARC stats
-   and history accessors answer typed.
-2. **Loop.** In History mode the loop's context is a DSPy `History`-backed message list for the
-   forward. It is seeded with the prior turns from the file ledger (the existing carry-over), the
-   injections and the head. It is appended with each step and its results, and read for the
-   request, `Prediction.messages` and the extract. Variant tries fork the list. With no ARC
-   outside History mode, the loop still raises `NoContextStoreError`.
-3. **Highway.** In History mode, events go straight to the semantic sink: SSE, trace and hooks
-   keep working, but nothing is durable. Each event carries `context_mode: "history"`. With no
-   ARC outside History mode, the emitter still raises.
-4. **Loud surfaces.**
-   - Health and doctor: the `arc` row becomes `DEGRADED`, with `context_mode: "history"`, the
-     reason and the remedy (install a platform build of iowarp-core). `HealthResponse` gets a
-     top-level `context_mode`. The `clio_core_attach` row says the same.
-   - The UI: a boot `context.mode` event; the web status bar shows a History-mode badge, and the
-     context panel says edits are unavailable.
-   - Context edits, compaction, undo/rewind of the agent context, and search: each answers a
-     typed `history_mode_unsupported` (409 on routes). None of them becomes a silent no-op or an
-     "empty" skip.
-5. **Test guard.** An autouse fixture fails any test that enters History mode unless the test is
-   marked `history_mode`. The marked tests cover only the basics:
-   - boot with the binding import blocked, giving a `DEGRADED` row and `context_mode: history`;
-   - a two-step tool turn;
-   - a second turn that sees the first through the ledger;
-   - the UI events arriving;
-   - edits and compaction refused, typed;
-   - every other init reason still failing, typed.
 
 ## Phase 9: BestOfN / Refine as runtime self-refinement (goal of this campaign)
 
@@ -1417,8 +1352,8 @@ written up as an integration finding.
 
    Compare with the recorded develop baselines (wall, steps, cache, quality checklist).
 3. **Browser check** of the gact-tui tip on real clio-core: thinking, concurrent tools,
-   injections, compaction shimmer → injection, fixes, steer, cancel, reload == live, History-mode
-   badge, variant tabs.
+   injections, compaction shimmer → injection, fixes, steer, cancel, reload == live, variant
+   tabs.
    - This needs you to keep the Chrome window visible during the session.
 4. **Docs:**
    - design-doc progress and results;
@@ -1762,7 +1697,6 @@ Append wall time is unchanged (about 32 ms: 3 sequential puts). Next: overlap th
 **7. Context system (11a).**
 - Long sessions stay fast: the 1k/10k benchmark (gate below), plus a real 2-hour session that keeps responsiveness.
 - An **old session from develop** (stored before the index) opens: the one-time migration runs, and its transcript and context are intact.
-- **History mode:** with clio-core unavailable, the badge shows, the doctor reports DEGRADED, and compaction or context routes return 409. Nothing silent.
 
 **8. Transcript file switch.**
 - With `transcript.file: false`, run a full session with undo, rewind, fork, compact and import, then restart: everything is intact and `messages/` is never created.
@@ -1805,7 +1739,6 @@ For OPAL, the quality checklist is: the DBL_MAX sentinel, the ghost band columns
    - fixes;
    - steer and cancel;
    - variant tabs (pick, refine, closed states);
-   - the History-mode badge;
    - reload == live.
 3. **Releases (owner):**
    - clio-schemas 0.5.2 (iowarp/clio-schemas#18), then bump the clio-agent pin;

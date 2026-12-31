@@ -362,7 +362,6 @@ asyncio_mode = "auto"  # SSE tests use async httpx
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "real_runtime_release: the test exercises release_runtime_client itself (the harness no-op is skipped)",
-    "history_mode: the test may enter the loud DSPy History mode (every other test fails if it does)",
     "integration: marks tests requiring full-stack/external runtime behavior",
     "e2e: a journey in e2e/ that drives a real `clio-agent serve` over HTTP/SSE with a scripted model",
     "marketplace: reads shipped packs from the pinned external/clio-agent-marketplace submodule; FAILS (never skips) with the fix when the checkout is missing (tests/_marketplace.py)",

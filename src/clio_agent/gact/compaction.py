@@ -52,7 +52,6 @@ from typing import Any, Literal
 
 from clio.hooks.words import CompactReason
 from clio_agent import injections
-from clio_agent.arc import history_mode
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.compaction_audit import stream_audit
 from clio_agent.gact.compaction_policy import (
@@ -496,7 +495,7 @@ def compact_session_context(
         the record's metadata also names the system prompt in force.
 
     Raises:
-        CompactionError: session not found (404), History mode (409), a manual
+        CompactionError: session not found (404), a manual
             compaction while a turn runs (409 ``session_busy``), no clio-core
             context (503), a fold-unreadable context (409), a hook that refuses a manual
             compaction (403 ``hook_denied``; any other is a typed skip), no LM agent (503), the LM
@@ -504,13 +503,6 @@ def compact_session_context(
     """
     if app.state.sessions.get(sid) is None:
         raise CompactionError(404, "not_found", f"session not found: {sid}", {"session_id": sid})
-    if history_mode.active():
-        raise CompactionError(
-            409,
-            history_mode.HistoryModeUnsupportedError.reason,
-            "compaction needs clio-core; this CLIO runs in History mode",
-            {"session_id": sid, "context_mode": "history"},
-        )
     if getattr(app.state, "arc", None) is None:
         raise CompactionError(
             503, "context_store_unavailable", "no clio-core context to compact", {"session_id": sid}
@@ -899,7 +891,7 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     continues and the agent is told (:mod:`.compaction_fallback`). With no measured
     count yet in this binding, the previous turn's durable
     per-scope usage stands in (subscription providers bind a fresh LM per turn).
-    History mode has no compaction; no active app is an audited skip. A compaction a plugin
+    No active app is an audited skip. A compaction a plugin
     asked for during the turn runs here too, whatever the threshold. When the first
     measurement after an auto compaction is still over the threshold, it becomes the
     forward's floor (:class:`AutoCompactionGuard`): the next auto compaction runs at
@@ -919,8 +911,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     )
 
     arc, session, scope = arc_scope()
-    if arc is None or history_mode.active():
-        return  # History mode has no compaction (declared on the health row and the UI)
+    if arc is None:
+        return
     app = _ctx.active_app()
     if app is None:
         stream_audit(AUDIT_AUTO_SKIPPED, reason="no_active_app", session_id=session)

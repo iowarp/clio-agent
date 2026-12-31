@@ -38,25 +38,6 @@ BOOT_FAILED_REASON = "transcript_boot_failed"
 RECOVERY_UNAVAILABLE_REASON = "transcript_recovery_unavailable"
 
 
-class TranscriptFileRequiredError(ConfigError):
-    """``transcript.file: false`` was asked for in History mode (no clio-core)."""
-
-    reason = "transcript_file_required"
-
-    def __init__(self) -> None:
-        super().__init__(
-            "History mode keeps the transcript only in a file, so it cannot run with "
-            "transcript.file: false. Set transcript.file: true (or unset "
-            "CLIO_TRANSCRIPT_FILE), or install clio-core for this platform.",
-            details={
-                "reason": self.reason,
-                "key": TRANSCRIPT_FILE_KEY,
-                "env": TRANSCRIPT_FILE_ENV,
-                "context_mode": "history",
-            },
-        )
-
-
 class TranscriptNotReadyError(ClioError):
     """A transcript read cannot be served right now; retrying it will succeed.
 
@@ -367,15 +348,6 @@ def on_process_arc_bound(app: "FastAPI") -> None:
         app.state.transcript_boot_thread_id = None
 
 
-def _refuse_history_mode(app: "FastAPI") -> None:
-    if getattr(app.state, "arc", None) is not None:
-        return
-    from clio_agent.arc import history_mode  # noqa: PLC0415
-
-    if history_mode.resolve().is_history:
-        raise TranscriptFileRequiredError()
-
-
 def install_transcript_error_handler(app: "FastAPI") -> None:
     """Serve the transcript store's typed errors as GACT envelopes.
 
@@ -494,8 +466,6 @@ def boot_transcript_store(app: "FastAPI", root: Path) -> None:
     from clio_agent.gact.transcript_projection import canonical_log_arc
 
     file_on = resolve_transcript_file()
-    if not file_on:
-        _refuse_history_mode(app)
     app.state.transcript_file = file_on
     app.state.transcript_boot_ready = threading.Event()
     install_transcript_error_handler(app)
@@ -520,7 +490,6 @@ __all__ = [
     "TRANSCRIPT_FILE_KEY",
     "RegistryTranscriptIndex",
     "TranscriptEraseError",
-    "TranscriptFileRequiredError",
     "TranscriptNotReadyError",
     "boot_transcript_store",
     "file_transcript_enabled",

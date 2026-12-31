@@ -136,10 +136,8 @@ def _run_wire(plane: Any, run: VariantRun, anchors: Mapping[str, str]) -> dict[s
 
 def variant_runs_wire(app: Any, session_id: str) -> dict[str, Any]:
     """Every run of ``session_id`` as served (oldest first); raises typed on a failure."""
-    from clio_agent.arc.history_plane import plane_for  # noqa: PLC0415
-
     runs = latest_runs(app, session_id)
-    plane = plane_for(app)
+    plane = getattr(app.state, "arc", None)
     anchors = _anchors(app.state.messages.get(session_id, []) or [])
     return {
         "session_id": session_id,

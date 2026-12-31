@@ -19,6 +19,7 @@ from clio_agent.arc.clio_core_effective_runtime import ClioCoreRuntimeHealth
 from clio_agent.conf import ConfigStore
 from clio_agent.config import _CLOUD_API_KEY_ENV as _CONFIG_CLOUD_API_KEY_ENV
 from clio_agent.config import PROVIDER_DEFAULTS, LMProviderConfig
+from clio_agent.core_binding import BINDING_ABSENT, missing_binding
 from clio_agent.runtime.certificates import requests_session
 from clio_agent.runtime.humanize import format_bytes as _format_bytes
 from clio_agent.runtime.lm_key_source import fallback_key
@@ -432,6 +433,15 @@ class RuntimeProbe:
 
         return arc_backend(self._conf, self.env)
 
+    def _binding_absent(self) -> str:
+        """Why the clio-core binding cannot be used here (``""`` when it can): a module
+        that is not installed, or the import failure this process's attach recorded."""
+        from clio_agent.arc.clio_core_attach import attach_state_snapshot  # noqa: PLC0415
+
+        attach = attach_state_snapshot()
+        failed = str(attach.error or "") if attach.reason == BINDING_ABSENT else ""
+        return missing_binding(self.module_checker) or failed
+
     def _probe_clio_core_runtime(self) -> ClioCoreRuntimeHealth:
         """Probe the production clio-core runtime: pip package + shared daemon.
 
@@ -451,7 +461,7 @@ class RuntimeProbe:
         )
         from clio_agent.arc.clio_core_liveness import runtime_socket_status  # noqa: PLC0415
 
-        installed = self.module_checker("iowarp_core")
+        installed = not self._binding_absent()
         where = resolve_effective_runtime(self._conf, env=self.env, state_dir=self.clio_runtime_dir)
         daemon_alive, probe_reason = runtime_socket_status(where.port, probe=self._port_checker)
 
@@ -459,7 +469,7 @@ class RuntimeProbe:
 
         reason: str | None = probe_reason
         if not installed:
-            reason = "iowarp_core_not_installed"
+            reason = BINDING_ABSENT
         elif not daemon_alive and reason is None:
             reason = "clio_core_daemon_not_listening"
 
@@ -508,19 +518,19 @@ class RuntimeProbe:
         )
 
     def _probe_arc_clio_core(self, source: str) -> IntegrationStatus:
-        """Probe the clio-core backend (pip runtime + shared daemon); without the binding
-        this process runs in the loud History mode, a DEGRADED row (never a 503)."""
-        from clio_agent.arc import history_mode  # noqa: PLC0415 - keep import light
+        """Probe the clio-core backend (pip runtime + shared daemon)."""
         from clio_agent.runtime.clio_core_health import (  # noqa: PLC0415
+            binding_absent_row,
             daemon_not_listening_row,
-            history_mode_row,
         )
 
         runtime = self._probe_clio_core_runtime()
         details = {"storage_mode": "cte", **runtime.to_details()}
         endpoint = f"127.0.0.1:{runtime.port}"
-        if (mode := history_mode.resolve()).is_history:
-            return history_mode_row("arc", mode, source, endpoint, details)
+        if absent := self._binding_absent():
+            return binding_absent_row(
+                "arc", absent, source=source, endpoint=endpoint, details=details
+            )
         if not runtime.daemon_alive:
             return daemon_not_listening_row(
                 "arc",
@@ -855,10 +865,9 @@ class RuntimeProbe:
         (one shared helper, no duplication). clio-core is the only store, so the row is always
         required.
         """
-        from clio_agent.arc import history_mode  # noqa: PLC0415 - keep import light
         from clio_agent.runtime.clio_core_health import (  # noqa: PLC0415
+            binding_absent_row,
             daemon_not_listening_row,
-            history_mode_row,
         )
 
         backend, backend_source = self._arc_backend()
@@ -866,8 +875,10 @@ class RuntimeProbe:
         source = f"pip:iowarp_core; {backend_source}"
         endpoint = f"127.0.0.1:{runtime.port}"
         details = {"arc_backend": backend, **runtime.to_details()}
-        if (mode := history_mode.resolve()).is_history:
-            return history_mode_row("clio_core", mode, source, endpoint, details)
+        if absent := self._binding_absent():
+            return binding_absent_row(
+                "clio_core", absent, source=source, endpoint=endpoint, details=details
+            )
 
         if not runtime.daemon_alive:
             return daemon_not_listening_row(

@@ -25,7 +25,6 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from clio_agent.arc import history_mode
 from clio_agent.errors import MCP_TASK_RECORD_STORE_ABSENT
 from clio_agent.gact import boot_timing, capabilities_snapshot, context, health_folds, shared_result
 from clio_agent.gact.composer_runtime import resource_capabilities
@@ -489,7 +488,6 @@ def register_system_routes(app: FastAPI, deps: "GactDeps") -> None:
             integrations=rows,
             # #772: a failed permission-gate install (ungated tools) is visible, not silent.
             tool_hooks_installed=getattr(app.state, "tool_hooks_installed", None),
-            context_mode=history_mode.resolve().mode,
             boot=boot_timing.snapshot(app),
             readiness=readiness,
             starting=still_starting,

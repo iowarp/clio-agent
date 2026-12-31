@@ -80,7 +80,6 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
         Whether the context was compacted (the step can be sent again).
     """
     from clio.hooks.words import CompactReason  # noqa: PLC0415
-    from clio_agent.arc import history_mode  # noqa: PLC0415
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.agents.clio_react_record import arc_scope  # noqa: PLC0415
     from clio_agent.gact.compaction import CompactionError, compact_session_context  # noqa: PLC0415
@@ -93,9 +92,6 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
     app = _ctx.active_app()
     if arc is None or app is None:
         _report(OVERFLOW_NOT_COMPACTED, session, reason="no_context_store")
-        return False
-    if history_mode.active():
-        _report(OVERFLOW_NOT_COMPACTED, session, reason="history_mode")
         return False
     try:
         with overflow_keep_policy():

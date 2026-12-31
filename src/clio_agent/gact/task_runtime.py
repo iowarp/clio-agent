@@ -124,8 +124,6 @@ async def start(app: Any, *, stopping: asyncio.Event | None = None) -> None:
     )
     arc = await process_arc_off_loop(app)
     _abort_if_stopping(stopping)
-    if arc is None:
-        raise RuntimeError("Durable tasks require clio-core; History mode cannot accept them")
     history = getattr(app.state, "task_history", None)
     if history is None:
         history = TaskHistory(arc)

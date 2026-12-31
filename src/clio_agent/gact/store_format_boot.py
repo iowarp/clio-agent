@@ -212,13 +212,12 @@ def attached_store() -> Iterator[Any]:
 
 def doctor_rows() -> list[IntegrationStatus]:
     """The row of ``clio-agent doctor``: reads the store only while no CLIO uses it."""
-    from clio_agent.arc import history_mode  # noqa: PLC0415
     from clio_agent.arc.init_degradation import ArcStoreUnavailableError  # noqa: PLC0415
     from clio_agent.gact.store_migrate_command import _other_store_clients  # noqa: PLC0415
 
     location = locate()
-    if history_mode.resolve().is_history or not location.exists:
-        return []  # no clio-core, or no store created yet: nothing an older CLIO wrote
+    if not location.exists:
+        return []  # no store created yet: nothing an older CLIO wrote
     if _other_store_clients():
         return [
             IntegrationStatus(

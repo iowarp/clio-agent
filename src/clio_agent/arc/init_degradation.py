@@ -4,9 +4,9 @@ clio-core is THE context system (agent-loop rebuild, owner principle 2026-09-28)
 the clio-core backend is not installed or fails to initialize, the store factory raises
 :class:`ArcStoreUnavailableError` carrying a typed reason from
 :data:`ARC_INIT_DEGRADE_REASONS`; nothing runs on another store. This supersedes the
-#897 loud degrade to LocalFS. The one sanctioned fallback -- the platform cannot run
-clio-core at all (``clio_core_binding_absent``) -> the loud DSPy ``History`` mode -- is
-decided by the app from that reason, never by the store factory.
+#897 loud degrade to LocalFS. A platform without the clio-core binding
+(``clio_core_binding_absent``, :mod:`clio_agent.core_binding`) is one of these reasons:
+CLIO does not start there.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from clio_agent.arc.clio_core_daemon_version import (
     CLIO_CORE_VERSION_MISMATCH,
 )
 from clio_agent.arc.runtime_ownership import FOREIGN_DAEMON_ON_PORT
+from clio_agent.core_binding import BINDING_ABSENT, absent_message, missing_binding
 from clio_agent.errors import ClioError
 
 CLIO_CORE_FILE_CAPACITY_UNAVAILABLE = "clio_core_file_capacity_unavailable"
@@ -28,7 +29,7 @@ CLIO_CORE_NATIVE_CLIENT_EXIT = "clio_core_native_client_exit"
 # Typed reason codes for a clio-core init failure. The vocabulary mirrors
 # the #892 liveness/quarantine reasons so operators read one consistent language.
 ARC_INIT_DEGRADE_REASONS = (
-    "clio_core_binding_absent",  # iowarp_core / clio_cte_core_ext not importable
+    BINDING_ABSENT,  # iowarp_core / clio_cte_core_ext not importable
     "clio_core_daemon_spawn_failed",  # launcher missing, or the daemon crashed or stalled at start
     "clio_core_daemon_start_ceiling",  # still starting at the ceiling: left running, not killed
     "clio_core_ipc_dir_unavailable",  # the IPC folder (under TEMP or CLIO_MEMFD_DIR) can't be made
@@ -66,7 +67,7 @@ def classify_init_failure(error: BaseException) -> str:
         ``"clio_core_init_error"``.
     """
     if isinstance(error, (ImportError, ModuleNotFoundError)):
-        return "clio_core_binding_absent"
+        return BINDING_ABSENT
     typed = getattr(error, "degradation_reason", None)
     if typed in ARC_INIT_DEGRADE_REASONS:
         return str(typed)
@@ -84,9 +85,14 @@ class ArcStoreUnavailableError(ClioError):
     def __init__(self, *, error: BaseException, config_path: str) -> None:
         self.reason = classify_init_failure(error)
         self.config_path = config_path
+        message = (
+            absent_message(missing_binding() or f"cannot be loaded: {error}")
+            if self.reason == BINDING_ABSENT
+            else f"clio-core is unavailable, so CLIO cannot hold the agent's context "
+            f"(reason={self.reason}; config={config_path or '<default>'}): {error}"
+        )
         super().__init__(
-            f"clio-core is unavailable, so CLIO cannot hold the agent's context "
-            f"(reason={self.reason}; config={config_path or '<default>'}): {error}",
+            message,
             error_type=self.reason,
             details={
                 "reason": self.reason,

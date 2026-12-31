@@ -908,8 +908,10 @@ def process_arc(app: "FastAPI") -> Any:
     ARC's lifecycle so that every agent build/bind reuses the SAME instance.
 
     Stored on ``app.state.arc`` via ``_set_app_arc`` so a single, fail-loud path reaches
-    it; rebuilt only if the app has none yet (first build). ``None`` in History mode
-    (:mod:`clio_agent.arc.history_mode`): the platform cannot run clio-core.
+    it; rebuilt only if the app has none yet (first build).
+
+    Raises:
+        ArcStoreUnavailableError: clio-core could not be brought up (its typed reason).
     """
     with _PROCESS_ARC_LOCK:
         arc = getattr(getattr(app, "state", None), "arc", None)
@@ -939,12 +941,6 @@ def arc_for_first_event(app: Any, event_type: str, sid: str) -> Any:
 
 
 def _construct_process_arc(app: "FastAPI") -> Any:
-    from clio_agent.arc import history_mode  # noqa: PLC0415
-
-    mode = history_mode.resolve()
-    if mode.is_history:  # the platform has no clio-core: the loud History mode, decided once
-        _record_context_mode(app, mode)
-        return None
     from clio_agent.arc.memory import ARCMemory  # noqa: PLC0415
     from clio_agent.gact.store_format_boot import checked_boot_store  # noqa: PLC0415
 
@@ -955,32 +951,10 @@ def _construct_process_arc(app: "FastAPI") -> Any:
     from clio_agent.gact.runtime.globals import _set_app_arc  # noqa: PLC0415 - import cycle
 
     _set_app_arc(app, arc)
-    _record_context_mode(app, mode)
     from clio_agent.gact.transcript_file import on_process_arc_bound  # noqa: PLC0415
 
     on_process_arc_bound(app)  # transcript.file off: reconcile + metrics seed from the atoms
     return arc
-
-
-def _record_context_mode(app: "FastAPI", mode: Any) -> None:
-    """Record which context mode this boot runs in (a trace-only boot event)."""
-    from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
-    from clio_agent.gact.trace_attribution import SYSTEM_TRACE_ID  # noqa: PLC0415
-
-    summary = (
-        f"CLIO runs in History mode ({mode.reason}): context in memory only, nothing durable."
-        if mode.is_history
-        else "CLIO runs on clio-core."
-    )
-    _emit_semantic_event(
-        app,
-        SYSTEM_TRACE_ID,
-        "context.mode",
-        status="completed",
-        summary=summary,
-        actor={"mechanism": "harness"},
-        payload=mode.as_dict(),
-    )
 
 
 async def _construct(app: "FastAPI") -> Any:
@@ -1003,8 +977,7 @@ async def process_arc_off_loop(app: "FastAPI") -> Any:
         app: The GACT FastAPI app.
 
     Returns:
-        The ``ARCMemory`` stored on ``app.state.arc``; ``None`` in the loud History mode
-        (:mod:`clio_agent.arc.history_mode`), decided once and cached like an ARC.
+        The ``ARCMemory`` stored on ``app.state.arc``.
     """
     owner: asyncio.AbstractEventLoop | None = getattr(app.state, "mcp_app_loop", None)
     if owner is not None and owner is not asyncio.get_running_loop():
@@ -1066,13 +1039,7 @@ def start(app: "FastAPI") -> None:
     host_semantics_boot.start(app)
     if not getattr(app.state, "server_boot", False):
         return
-    from clio_agent.arc import history_mode  # noqa: PLC0415
-
-    if history_mode.resolve().is_history:
-        # No clio-core: the session records stay in memory (History mode is not durable).
-        logger.error("session records reason=session_records_history_mode: not durable")
-    else:
-        app.state.sessions.expect_store()  # reads wait for the clio-core attach below
+    app.state.sessions.expect_store()  # reads wait for the clio-core attach below
     from clio_agent.gact import provider_support_boot  # noqa: PLC0415
 
     # Claim synchronously so the first provider catalog read shows support_restoring;

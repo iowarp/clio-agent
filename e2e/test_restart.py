@@ -6,13 +6,21 @@ conversation in the list with every earlier message intact, the cut turn finishe
 restart (CLIO resumes it in place, docs/design/stop-and-restart.md section 2), and a new
 question answered from the earlier turns. The last check is on the model's side: the
 follow-up rule only matches when the earlier turn reached the model's context.
+
+The second journey starts CLIO where its context engine, clio-core, is not installed: CLIO
+refuses to start and says why, with the fix, everywhere a person or a script looks.
 """
 
 from __future__ import annotations
 
+import json
+import os
 import secrets
+import subprocess
 from collections.abc import Callable
+from pathlib import Path
 
+import httpx
 import pytest
 from conftest import BUSY, Clio, wait_for
 
@@ -96,3 +104,49 @@ def test_conversation_survives_a_kill_mid_turn(own_clio: Callable[..., Clio]) ->
             f"the follow-up was answered without the earlier turns: {followup.text!r}"
             f"{clio.explain()}"
         )
+
+
+# One boot of a real server that starts nothing.
+@pytest.mark.timeout(300)
+def test_clio_without_its_context_engine_refuses_to_start(
+    own_clio: Callable[..., Clio], tmp_path: Path
+) -> None:
+    hidden = tmp_path / "no-clio-core"
+    hidden.mkdir()
+    (hidden / "sitecustomize.py").write_text(
+        "import sys\nsys.modules['iowarp_core'] = sys.modules['clio_cte_core_ext'] = None\n",
+        encoding="utf-8",
+    )
+    search = os.pathsep.join(filter(None, [str(hidden), os.environ.get("PYTHONPATH", "")]))
+    clio = own_clio(extra_env={"PYTHONPATH": search})
+    with pytest.raises(pytest.fail.Exception, match="clio_core_binding_absent"):
+        clio.start()
+
+    def ask(method: str, path: str) -> dict:
+        headers = {"Authorization": f"Bearer {clio.token}"}
+        return httpx.request(method, clio.url + path, headers=headers, json={}, timeout=30).json()
+
+    fix = "Install a build of iowarp-core for this platform, then start CLIO again."
+    health = ask("GET", "/v1/health")
+    assert health["readiness"] == "failed"
+    assert health["failure"]["reason"] == "clio_core_binding_absent"
+    assert health["failure"]["message"].endswith(fix)
+    why = health["failure"]["message"]
+    for method in ("GET", "POST"):  # neither an empty list nor a new conversation
+        assert ask(method, "/v1/sessions")["error"]["message"] == why
+    printed = f"CLIO cannot start (clio_core_binding_absent): {why}"
+    assert printed in clio.log_tail(), clio.explain()
+    assert clio.core_pid() is None, "a refused start brought clio-core up"
+
+    doctor = subprocess.run(  # noqa: S603 - fixed argv
+        [clio.python, "-m", "clio_agent.ui.cli", "doctor", "--json"],
+        env=clio.env(),
+        cwd=clio.workspace,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    ).stdout
+    rows = json.loads(doctor[doctor.index("{") :])["integrations"]
+    row = next(item for item in rows if item["name"] == "clio_core")
+    assert (row["status"], row["summary"], row["next_action"]) == ("unavailable", why, fix), row
