@@ -107,14 +107,19 @@ def show(piece: str, by: Iterable[Mapping[str, str]] = (), **variables: Any) -> 
     emit_injection("hook", said_by(hook_note(piece, **variables), by))
 
 
-def notice(source: str, text: str, *, once: str = "") -> None:
-    """Show ``text`` in the turn. With ``once``, the same again adds no second row."""
+def notice(source: str, text: str, *, once: str = "", **metadata: Any) -> None:
+    """Show ``text`` in the turn. With ``once``, the same again adds no second row.
+
+    What behaviors did also says ``by``, their names, and the ``reason`` one gave
+    (:data:`~clio_agent.gact.protocol.v3.message.BEHAVIOR_NOTICE_KEYS`): a client writes the
+    sentence from those in the person's language.
+    """
 
     if not _in_a_turn():
         return
     from clio_agent.gact.model_notices import post_repeated_model_notice  # noqa: PLC0415
 
-    post_repeated_model_notice(str(source), once, lambda _tries: text)
+    post_repeated_model_notice(str(source), once, lambda _tries: text, **metadata)
 
 
 __all__ = [

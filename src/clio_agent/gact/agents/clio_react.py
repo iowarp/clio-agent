@@ -614,7 +614,7 @@ class _Loop:
         """A behavior ends the turn after this step: the person reads its reason."""
         from clio_agent.lm.model_said import notice  # noqa: PLC0415
 
-        notice("hook_turn_finished", ended.text)
+        notice("hook_turn_finished", ended.text, by=list(ended.by), reason=ended.reason)
         answer = "\n\n".join(filter(None, (text.strip(), ended.text)))
         self.recorder.completed({"answer": answer}, self.step + 1)
         return self._prediction({"answer": answer}, "hook_finished")

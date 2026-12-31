@@ -40,6 +40,10 @@ if TYPE_CHECKING:
 # detail-less "Background Exit" row beside that return (gact-tui#342).
 UNPROJECTED_PART_TYPES = frozenset({"background_exit"})
 
+#: Of a ``hook_*`` notice: which behaviors of plugins it is about, by name, and the reason one
+#: gave (:func:`clio_agent.lm.model_said.notice`).
+BEHAVIOR_NOTICE_KEYS = ("by", "reason")
+
 # A stall notice's record as clio-schemas NoticeMetadata declares it (strict: any other
 # key is refused, so run internals such as ``actor`` and the variant try stay here).
 STALL_NOTICE_KEYS = (
@@ -340,6 +344,8 @@ def part_to_v3_block(part: Mapping[str, Any]) -> dict[str, Any]:
         attributed: dict[str, Any] = {
             k: str(metadata[k]) for k in ("hook", "revises") if metadata.get(k)
         }
+        if str(part.get("source") or "").startswith("hook_"):
+            attributed |= {k: metadata[k] for k in BEHAVIOR_NOTICE_KEYS if metadata.get(k)}
         if part.get("source") == "model_stream_stall":
             # The typed stall record (providers/stream_stall.py; clio-schemas
             # NoticeMetadata): how the call stopped, its tries and how the episode

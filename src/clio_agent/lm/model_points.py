@@ -524,7 +524,7 @@ class _Call:
         if reason:
             self.asking.reasons.append(reason)
         said = f"{by} asked the model for another reply" + (f": {reason}" if reason else ".")
-        notice("hook_model_again", said)
+        notice("hook_model_again", said, by=[by], reason=reason)
         if self.streamed:
             raise AskAgain(by, reason)
         return False

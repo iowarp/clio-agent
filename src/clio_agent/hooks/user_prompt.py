@@ -284,7 +284,7 @@ def run_user_prompt_submit(
     sessions = state.app.state.sessions
     state.injections += waiting_context(state.app, state.sid)
     if name := (state.user_msg.metadata or {}).get(FOLLOW_UP_KEY):
-        notice("hook_follow_up", f"{name} started this turn.")
+        notice("hook_follow_up", f"{name} started this turn.", by=[str(name)])
     held = _waiting.take_held(sessions, state.sid, input_id)
     typed = typed_text(state)
     judged = Judged.of(state.user_msg.metadata, typed)
@@ -353,10 +353,12 @@ def _apply(state: TurnState, judged: Judged) -> None:
             "hook_prompt_changed",
             f"{names} changed this message before it was sent. It was: {judged.typed}\n"
             f"It is now: {judged.text}",
+            by=list(judged.by),
         )
     if judged.answer is not None:
         state.hook_answer = judged.answer
-        notice("hook_prompt_answered", f"{names} answered this message. No model was asked.")
+        said = f"{names} answered this message. No model was asked."
+        notice("hook_prompt_answered", said, by=list(judged.by))
     state.injections += _waiting.as_injection(said_by(judged.context, judged.context_by))
 
 

@@ -27,14 +27,14 @@ from clio_agent.hooks._outcome import Taken
 class Ended:
     """The turn ends after this step, because a behavior says so."""
 
-    by: str
+    by: tuple[str, ...]
     reason: str
 
     @property
     def text(self) -> str:
         """For the person and for whoever waits for the answer."""
 
-        return f"{self.by} ended this turn: {self.reason}"
+        return f"{', '.join(self.by)} ended this turn: {self.reason}"
 
 
 def step_ended(
@@ -86,8 +86,8 @@ def _joined(taken: Sequence[Taken]) -> Ended | None:
     if not taken:
         return None
     reasons = [t.action.reason for t in taken if isinstance(t.action, Finish)]
-    names = dict.fromkeys(name_of(t) for t in taken)
-    return Ended(", ".join(names), " ".join(filter(None, reasons)) or "it gave no reason")
+    names = tuple(dict.fromkeys(name_of(t) for t in taken))
+    return Ended(names, " ".join(filter(None, reasons)) or "it gave no reason")
 
 
 def _size(loop: Any) -> ContextSize:
