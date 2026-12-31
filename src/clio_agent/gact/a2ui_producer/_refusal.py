@@ -241,50 +241,6 @@ _DEFAULT_HINTS: dict[str, str] = {
     ),
 }
 
-#: Every refusal reason the producer package can emit through :func:`refusal`
-#: (not through :class:`~clio_agent.gact.a2ui_capability_selection.
-#: CatalogSelection`, which is exhaustively handled by
-#: :func:`catalog_selection_refusal`). Each one needs a non-empty default
-#: hint — a new reason added without wording it here is a regression back to
-#: the un-actionable refusals issue #1374 fixed.
-KNOWN_REFUSAL_REASONS: frozenset[str] = frozenset(
-    {
-        "a2ui_session_unavailable",
-        "a2ui_session_not_found",
-        "a2ui_transcript_frozen",
-        "a2ui_catalog_unknown",
-        "a2ui_catalog_not_producible",
-        "a2ui_function_not_in_catalog",
-        "a2ui_validation_failed",
-        "a2ui_bound_file_invalid",
-        "a2ui_surface_not_found",
-        "a2ui_client_capabilities_unknown",
-        "a2ui_catalog_no_client_match",
-        "a2ui_preferred_catalog_not_selectable",
-        "a2ui_url_unresolved",
-        "a2ui_url_export_failed",
-        "a2ui_data_reference_not_found",
-        "a2ui_data_reference_unreadable",
-        "a2ui_data_reference_unsupported_format",
-        "a2ui_field_not_in_dataset",
-        "a2ui_data_reference_shape_invalid",
-        "a2ui_mesh_format_invalid",
-        "a2ui_raster_invalid",
-        "a2ui_mcp_app_tool_not_found",
-        "a2ui_mcp_app_state_key_unknown",
-        "a2ui_mcp_app_arguments_too_large",
-        "a2ui_mcp_app_arguments_too_deep",
-        "a2ui_change_invalid",
-        "a2ui_components_source_conflict",
-        "a2ui_components_source_missing",
-        "a2ui_components_path_unresolved",
-        "a2ui_components_path_invalid",
-        "a2ui_definition_artifact_failed",
-        "a2ui_chart_spec_rejected",
-        "a2ui_chart_preset_invalid",
-    }
-)
-
 
 def refusal(reason: str, *, detail: str, hint: str = "") -> ToolFailure:
     """Build a typed producer-tool refusal dict (never raised as an exception).
@@ -416,7 +372,6 @@ def component_hint(app: Any, catalog_id: str, message: str) -> str:
 
 
 __all__ = [
-    "KNOWN_REFUSAL_REASONS",
     "catalog_hint",
     "catalog_selection_refusal",
     "component_from_validation_error",

@@ -520,11 +520,6 @@ def active_surface_view(app: Any, session_id: str) -> ActiveSurfaceView:
     return ActiveSurfaceView(records, tuple(degradations))
 
 
-def existing_surface(app: Any, session_id: str, surface_id: str) -> Any:
-    """Return the active-branch surface record for ``surface_id``, or ``None``."""
-    return active_surface_view(app, session_id).existing(app, session_id, surface_id)
-
-
 def current_surface_components(existing: Any) -> "list[dict[str, Any]]":
     """Replay ``existing``'s own ``updateComponents`` message history into the
     FULL, currently-live component list (an empty list for ``None``/a
@@ -621,19 +616,6 @@ def component_tree_error(components: list[dict[str, Any]], slots: "ReferenceSlot
             f"{_attachment_ways(slots)}."
         )
     return None
-
-
-def surface_registry_fields(
-    outcome: "A2UIBatchOutcome",
-    *,
-    app: Any = None,
-    session_id: str = "",
-) -> dict[str, Any]:
-    """Return the bounded ``session_surface_ids`` result fields for one outcome."""
-
-    if app is not None and session_id:
-        return active_surface_view(app, session_id).registry_fields(outcome)
-    return ActiveSurfaceView(None).registry_fields(outcome)
 
 
 def _translate_apply_errors(
@@ -795,8 +777,6 @@ __all__ = [
     "active_app_and_session",
     "apply_messages",
     "current_surface_components",
-    "existing_surface",
     "merged_surface_components",
     "resolve_components",
-    "surface_registry_fields",
 ]

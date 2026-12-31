@@ -60,7 +60,6 @@ from pydantic import ValidationError as _PydanticValidationError
 
 from clio_agent.gact.a2ui_capability_selection import (
     CatalogSelection,
-    resolution_catalog_ids,
     select_catalog,
 )
 from clio_agent.gact.a2ui_catalogs.activation import session_producible_catalog_ids
@@ -85,25 +84,6 @@ A2UI_CLIENT_DATA_MODEL_METADATA_KEY = "a2ui_client_data_model"
 #: this module validates and normalizes them at the door.
 A2UI_CLIENT_CAPABILITIES_WIRE_KEY = "a2uiClientCapabilities"
 A2UI_CLIENT_DATA_MODEL_WIRE_KEY = "a2uiClientDataModel"
-
-#: Every metadata key :func:`strip_renderer_metadata` removes before a
-#: spawned child/expert turn ever sees a mapping derived from a parent
-#: message/session: both raw wire keys (defence in depth — a caller that
-#: forwards an un-normalized client mapping is still covered) plus BOTH
-#: accepted-message renamed keys (the ones actually stored once
-#: :func:`apply_client_metadata_guards` has run -- note
-#: ``A2UI_CLIENT_CAPABILITIES_METADATA_KEY`` doubles as the SESSION metadata
-#: key for the remembered advertisement; :func:`client_capabilities` reads
-#: ``Session.metadata`` directly and never goes through this strip, so
-#: including it here only affects a message/action metadata mapping).
-RENDERER_METADATA_KEYS: frozenset[str] = frozenset(
-    {
-        A2UI_CLIENT_CAPABILITIES_WIRE_KEY,
-        A2UI_CLIENT_CAPABILITIES_METADATA_KEY,
-        A2UI_CLIENT_DATA_MODEL_WIRE_KEY,
-        A2UI_CLIENT_DATA_MODEL_METADATA_KEY,
-    }
-)
 
 
 class A2UICapabilitiesError(ValueError):
@@ -521,27 +501,11 @@ def _official_capabilities(ids: list[str]) -> dict[str, Any]:
     return model.model_dump(mode="json", by_alias=True)
 
 
-def strip_renderer_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Return ``metadata`` with every renderer transport-metadata key removed.
-
-    The protocol's own rule for ``sendDataModel``: "sent exclusively to the
-    server that created the surface"; "orchestrators MUST strip it before
-    sub-agents." Applied at every site that hands a metadata mapping derived
-    from a parent turn/session to a spawned child/expert turn (see the module
-    docstring). A no-op (returns ``{}``) for an absent/empty mapping.
-    """
-
-    if not metadata:
-        return {}
-    return {key: value for key, value in metadata.items() if key not in RENDERER_METADATA_KEYS}
-
-
 __all__ = [
     "A2UI_CLIENT_CAPABILITIES_METADATA_KEY",
     "A2UI_CLIENT_CAPABILITIES_WIRE_KEY",
     "A2UI_CLIENT_DATA_MODEL_METADATA_KEY",
     "A2UI_CLIENT_DATA_MODEL_WIRE_KEY",
-    "RENDERER_METADATA_KEYS",
     "A2UICapabilitiesError",
     "CatalogSelection",
     "active_client_capabilities",
@@ -555,9 +519,7 @@ __all__ = [
     "parse_client_capabilities",
     "parse_client_data_model",
     "remember_client_capabilities",
-    "resolution_catalog_ids",
     "select_catalog",
     "session_requested_send_data_model",
-    "strip_renderer_metadata",
     "update_client_capabilities",
 ]

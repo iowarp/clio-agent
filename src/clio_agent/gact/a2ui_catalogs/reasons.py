@@ -425,16 +425,8 @@ def record_a2ui_catalog_reason_once(
     return record_a2ui_catalog_reason(reason, **fields)
 
 
-def recorded_a2ui_catalog_reasons() -> list[dict[str, Any]]:
-    """Return a snapshot of every recorded A2UI catalog reason (queryable audit)."""
-
-    with _A2UI_CATALOG_REASONS_LOCK:
-        return list(_A2UI_CATALOG_REASONS)
-
-
 __all__ = [
     "A2UI_CATALOG_REASON_RING_MAXLEN",
     "record_a2ui_catalog_reason",
     "record_a2ui_catalog_reason_once",
-    "recorded_a2ui_catalog_reasons",
 ]

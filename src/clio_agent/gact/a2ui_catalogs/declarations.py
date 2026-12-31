@@ -178,108 +178,6 @@ def _issue(reason: str, name: str, unit_id: str, detail: str) -> CatalogDeclarat
     return CatalogDeclarationIssue(reason=reason, name=name, unit_id=unit_id, detail=detail)
 
 
-def _parse_item(
-    item: Any, *, unit_id: str, root: Path, builtins: tuple[str, ...]
-) -> tuple[CatalogDeclaration | None, CatalogDeclarationIssue | None]:
-    """Parse one list-form entry: a builtin name, or a one-key ``{name: reldir}``."""
-
-    if isinstance(item, str):
-        name = item.strip()
-        if name in builtins:
-            return CatalogDeclaration(name=name, origin="builtin"), None
-        return None, _issue(
-            "a2ui_catalog_builtin_unknown",
-            name,
-            unit_id,
-            f"is not a builtin catalog (builtins: {', '.join(builtins)}); a pack-local "
-            "catalog is declared as `name: relative/dir`",
-        )
-    if isinstance(item, dict) and len(item) == 1:
-        ((raw_name, raw_dir),) = item.items()
-        return _directory_declaration(str(raw_name).strip(), raw_dir, unit_id=unit_id, root=root)
-    return None, _issue(
-        "a2ui_catalog_declaration_invalid",
-        "",
-        unit_id,
-        f"entry {item!r} is neither a builtin name nor a single `name: relative/dir` mapping",
-    )
-
-
-def _directory_declaration(
-    name: str, raw_dir: Any, *, unit_id: str, root: Path
-) -> tuple[CatalogDeclaration | None, CatalogDeclarationIssue | None]:
-    if not name or not isinstance(raw_dir, str) or not raw_dir.strip():
-        return None, _issue(
-            "a2ui_catalog_declaration_invalid",
-            name,
-            unit_id,
-            f"a pack-local catalog needs a non-empty relative directory, got {raw_dir!r}",
-        )
-    return CatalogDeclaration(name=name, origin="directory", directory=root / raw_dir.strip()), None
-
-
-def parse_catalog_declarations(
-    raw: Any,
-    *,
-    unit_kind: DeclaringUnitKind,
-    unit_id: str,
-    root: Path,
-    install_checksum: str = "",
-) -> CatalogDeclarationSource:
-    """Parse one unit's raw ``a2ui_catalogs`` value into a declaration source.
-
-    Args:
-        raw: The frontmatter value verbatim (``None`` when absent).
-        unit_kind: The declaring unit's kind.
-        unit_id: A stable label for the declaring unit.
-        root: The declaring unit's root directory; relative catalog
-            directories resolve against it.
-        install_checksum: The declaring unit's install checksum.
-
-    Returns:
-        The parsed source. Malformed entries become typed ``parse_errors``,
-        never silently dropped.
-    """
-
-    if raw is None:
-        return CatalogDeclarationSource(unit_kind=unit_kind, unit_id=unit_id, declared=False)
-    builtins = builtin_catalog_names()
-    declarations: list[CatalogDeclaration] = []
-    errors: list[CatalogDeclarationIssue] = []
-    if isinstance(raw, list):
-        pairs = [_parse_item(item, unit_id=unit_id, root=root, builtins=builtins) for item in raw]
-    elif isinstance(raw, dict):
-        pairs = [
-            _directory_declaration(str(name).strip(), reldir, unit_id=unit_id, root=root)
-            for name, reldir in raw.items()
-        ]
-    else:
-        pairs = [
-            (
-                None,
-                _issue(
-                    "a2ui_catalog_declaration_invalid",
-                    "",
-                    unit_id,
-                    f"a2ui_catalogs must be a list (or a legacy mapping), got {type(raw).__name__}",
-                ),
-            )
-        ]
-    for declaration, error in pairs:
-        if declaration is not None:
-            declarations.append(declaration)
-        if error is not None:
-            errors.append(error)
-    return CatalogDeclarationSource(
-        unit_kind=unit_kind,
-        unit_id=unit_id,
-        declared=True,
-        declarations=tuple(declarations),
-        install_checksum=install_checksum,
-        parse_errors=tuple(errors),
-    )
-
-
 def plugin_catalog_sources(
     catalogs: Sequence[Mapping[str, Any]], plugins: Sequence[Mapping[str, Any]]
 ) -> list[CatalogDeclarationSource]:
@@ -447,6 +345,5 @@ __all__ = [
     "ResolvedCatalogs",
     "plugin_catalog_sources",
     "builtin_catalog_names",
-    "parse_catalog_declarations",
     "resolve_agent_catalogs",
 ]
