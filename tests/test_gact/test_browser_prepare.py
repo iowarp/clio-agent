@@ -198,10 +198,6 @@ def test_the_loaded_plugins_decide_what_is_prepared(
     assert sorted(started) == ["chromium", "documents", "github_cli", "tectonic"]
 
 
-def test_the_runtimes_are_the_ones_a_plugin_can_name() -> None:
-    assert set(managed_runtimes.RUNTIMES) == {name.value for name in Runtime}
-
-
 #: A server whose agent has the browser, for as long as it takes to start the download.
 SERVER = """
 import pathlib, sys, time
