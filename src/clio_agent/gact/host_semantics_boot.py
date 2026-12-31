@@ -25,11 +25,13 @@ def install(app: Any) -> None:
     from clio_agent.gact.routes.server_resources import (  # noqa: PLC0415
         register_server_resource_routes,
     )
+    from clio_agent.gact.routes.shown_files import register_shown_file_routes  # noqa: PLC0415
 
     register_activity_routes(app)
     register_compute_routes(app)
     register_host_theme_routes(app)
     register_plugin_tab_routes(app)
+    register_shown_file_routes(app)
     register_plugin_page_routes(app)
     register_relay_routes(app)
     register_server_resource_routes(app)
