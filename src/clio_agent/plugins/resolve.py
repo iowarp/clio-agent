@@ -606,6 +606,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "callers": tool.callers,
                     "permission": tool.permission,
                     **({"replaces": tool.replaces} if tool.replaces else {}),
+                    **({"subject": tool.subject} if tool.subject else {}),
                     **(
                         {"input_schema": tool.input_schema, "timeout_s": tool.timeout_s}
                         if tool.kind == "script"

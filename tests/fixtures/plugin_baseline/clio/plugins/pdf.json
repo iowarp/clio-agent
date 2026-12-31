@@ -34,6 +34,7 @@
    "description": "Attach a workspace PDF or this session's web_fetch PDF to the next model step.\n\nUse this to read or verify a PDF natively — for a long document, read it\na page range at a time (``pages=\"1-100\"``) rather than the whole file in\none call; both the text and page images reach the model. ``pages`` accepts\n1-based page numbers/ranges (e.g. ``\"3\"``, ``\"1-5\"``, ``\"1-3,7,10-12\"``);\nempty means the whole document, bounded by the configured page ceiling.\nThe file is size-bounded, media-sniffed, hashed, and revalidated before\nits pages reach the model. Called from a run_code script, the PDF is attached\nto the script's result and you see it on your next step.\n",
    "read_only": false,
    "bookkeeping": false,
+   "subject": "",
    "defer": null,
    "callers": null,
    "permission": null,

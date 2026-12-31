@@ -64,6 +64,7 @@ def script_tool(row: Mapping[str, Any]) -> Any:
         desc=call.__doc__ or None,
         read_only=read_only,
         title=str(row.get("title") or ""),
+        subject=str(row.get("subject") or ""),
         args=properties,
     )
 

@@ -489,7 +489,7 @@ class PartMaker:
         facts: dict[str, Any] = {"file": module.file, "line": node.lineno, "attr": node.name}
         match kind:
             case "tool":
-                return self._tool(given, node.name, doc, facts)
+                return self._tool(given, node, doc, facts)
             case "hook":
                 return self._hook(given, node.name, summary(doc), facts)
             case "command":
@@ -519,7 +519,23 @@ class PartMaker:
                 return DataPart(name=name, description=summary(doc), **facts)
         return None
 
-    def _tool(self, given: _Arguments, name: str, doc: str, facts: Mapping[str, Any]) -> ToolPart:
+    def _tool(
+        self,
+        given: _Arguments,
+        node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+        doc: str,
+        facts: Mapping[str, Any],
+    ) -> ToolPart:
+        subject, names = given.text("subject"), []
+        if not isinstance(node, ast.ClassDef):
+            takes = node.args
+            names = [arg.arg for arg in (*takes.posonlyargs, *takes.args, *takes.kwonlyargs)]
+        if subject and subject not in names:
+            given.refuse(
+                "subject",
+                f"`{node.name}` has no parameter `{subject}`.",
+                "Name the parameter that says what a call is about, or leave subject out.",
+            )
         replaces = given.given.get("replaces")
         if isinstance(replaces, ToolRef):
             replaces = f"{replaces.plugin}.{replaces.name}"
@@ -533,7 +549,7 @@ class PartMaker:
         return self._named_tool(
             given,
             ToolPart(
-                name=given.text("name") or name,
+                name=given.text("name") or node.name,
                 title=given.text("title"),
                 description=given.text("description").strip() or doc,
                 read_only=given.choice("read_only"),
@@ -543,6 +559,7 @@ class PartMaker:
                 defer=given.choice("defer"),
                 timeout_s=given.seconds("timeout"),
                 replaces=replaces or "",
+                subject=subject,
                 **facts,
             ),
         )

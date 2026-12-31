@@ -118,7 +118,8 @@
       "callers": "direct",
       "defer": null,
       "timeout_s": 20.0,
-      "replaces": "workspace.fs_read_file"
+      "replaces": "workspace.fs_read_file",
+      "subject": ""
     },
     {
       "name": "bond_lengths",
@@ -136,7 +137,8 @@
       "callers": null,
       "defer": null,
       "timeout_s": null,
-      "replaces": ""
+      "replaces": "",
+      "subject": ""
     },
     {
       "name": "view_pdf",
@@ -154,7 +156,8 @@
       "callers": null,
       "defer": true,
       "timeout_s": null,
-      "replaces": ""
+      "replaces": "",
+      "subject": ""
     },
     {
       "name": "check_units",

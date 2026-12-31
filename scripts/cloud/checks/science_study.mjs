@@ -67,7 +67,8 @@ export default async function (page, shot) {
   log.push(`turn settled: ${await waitIdle(page, session.id, log, 25)}`);
   await shot("reply");
 
-  const { science_log: study = {} } = await api("GET", `/v1/sessions/${session.id}/export`);
+  const { plugins } = await api("GET", `/v1/sessions/${session.id}/export`);
+  const study = plugins?.["science-log"]?.data ?? {};
   const openCanvas = page.getByRole("button", { name: "Open workspace canvas" });
   if (await openCanvas.count()) await openCanvas.first().click();
   await page.waitForTimeout(1500);

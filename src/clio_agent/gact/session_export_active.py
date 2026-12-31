@@ -5207,10 +5207,6 @@ def filter_snapshot_for_active_branch(
         if url_sid in rewound_scopes and _is_audit_trace_snapshot_key(key):
             changed = True
             continue
-        alias = entry.get("same_as")
-        if isinstance(alias, str) and _snapshot_url_session_id(alias) in excluded_session_ids:
-            changed = True
-            continue
         payload = entry.get("json")
         if not isinstance(payload, Mapping):
             updated_responses[key] = entry

@@ -147,7 +147,7 @@ By default a study's workflow grows on its own; ask for approval in your request
 
 ## Export a study
 
-Export the conversation from the session's **⋯** menu with **Export -> Download HTML**, as described in [Save and share your work](https://clio.iowarp.ai/docs/exports/#export-the-conversation). The exported HTML opens offline in any browser and includes the study's questions, ideas, runs, targets and evidence checks with their states and outcomes, stops and decisions, and the answer's check summary.
+Export the conversation from the session's **⋯** menu with **Export -> Download HTML**, as described in [Save and share your work](https://clio.iowarp.ai/docs/exports/#export-the-conversation). The exported HTML opens offline in any browser and includes the study's questions, ideas, runs, targets and evidence checks with their states and outcomes, stops and decisions, and the answer's check summary. The study also reads without scripts, as a section of the page.
 
 - [Follow work in progress](docs/following-work.md#follow-the-session-plan): How acceptance items in an approved session plan become bound study checks.
 - [Flows and workflows](docs/flows.md): How a study's workflow runs its steps, forks and editors.

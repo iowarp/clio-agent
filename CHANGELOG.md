@@ -12,11 +12,15 @@ TUI/HTTP surface aren't tracked here.
   Studies people already have are read as before; nothing is rewritten. Removed:
   `GET /v1/sessions/{sid}/science-log`, `POST .../science-log/report`,
   `POST /v1/studies/{study}/table-query`, the events `science.entry`, `science.record` and
-  `science.view`, and the tool `write_study_report` (the plugin has `write_report`). A study is in
-  `GET /v1/sessions/{sid}/export` as `science_log`.
+  `science.view`, and the tool `write_study_report` (the plugin has `write_report`).
+- `GET /v1/sessions/{sid}/export` and `transcript.json` have `plugins`, by plugin id: the `text` and
+  `data` a plugin's data function `export` gives, or the `records` it wrote. A script that read a
+  study from `science_log` reads `plugins."science-log".data`, which has the same keys; `calls` in it
+  has each cited call's `environment` and `files`.
 
 ### Added
 
+- `clio.tool(subject="path")`: the parameter whose value follows a call's title in the conversation.
 - `GET /v1/plugin-tabs?workspace_id=&agent_ref=&add=&remove=`: the tabs a new conversation will
   have, before its first message. `POST .../views/openings` takes a tab without a `session_id`,
   and refuses one that needs the conversation with `view_needs_conversation`.

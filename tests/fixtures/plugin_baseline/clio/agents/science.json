@@ -1735,7 +1735,7 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "Log entry",
+   "title": "Record log entry",
    "kind": "python",
    "plugin": "science-log"
   },
@@ -1745,7 +1745,7 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "Link entries",
+   "title": "Link log entries",
    "kind": "python",
    "plugin": "science-log"
   },
@@ -1755,7 +1755,7 @@
    "callers": null,
    "permission": null,
    "read_only": false,
-   "title": "Set entry status",
+   "title": "Update log status",
    "kind": "python",
    "plugin": "science-log"
   },
@@ -1765,7 +1765,7 @@
    "callers": null,
    "permission": null,
    "read_only": true,
-   "title": "Query study log",
+   "title": "Query science log",
    "kind": "python",
    "plugin": "science-log"
   },

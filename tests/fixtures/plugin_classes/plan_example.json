@@ -33,7 +33,8 @@
       "callers": null,
       "defer": null,
       "timeout_s": null,
-      "replaces": ""
+      "replaces": "",
+      "subject": ""
     },
     {
       "name": "hide_patient_ids",

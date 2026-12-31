@@ -380,6 +380,7 @@ def plugin_tool(
     read_only: bool,
     bookkeeping: bool = False,
     title: str = "",
+    subject: str = "",
     args: dict[str, Any] | None = None,
 ) -> Any:
     """Construct a plugin's Python tool (``clio.tool``), instrumented by definition.
@@ -387,14 +388,20 @@ def plugin_tool(
     A plugin tool declares its name, optional plain title, description and read-only
     posture; its arguments come from the function signature unless ``args`` gives their
     schemas, it renders as a plain
-    ``row`` titled by its declared title (or its name when none is given), and it
-    carries no native domain.
+    ``row`` titled by its declared title (or its name when none is given) and followed by the
+    value of the parameter ``subject`` names, and it carries no native domain.
     """
 
     setattr(func, REPRESENTATION_ATTR, DEFAULT_REPRESENTATION)
     setattr(func, TITLE_ATTR, sanitize_tool_title(title) or sanitize_tool_title(name))
     setattr(func, READ_ONLY_ATTR, bool(read_only))
     setattr(func, BOOKKEEPING_ATTR, bool(bookkeeping))
+    if subject:
+        from clio_agent.gact.agents.script_tool_reading import about, returned  # noqa: PLC0415
+
+        shown, begun = about(subject, getattr(func, PRESENTER_ATTR, returned))
+        setattr(func, PRESENTER_ATTR, shown)
+        setattr(func, START_PRESENTER_ATTR, begun)
     return _clio_native_tool_class()(func=func, name=name, desc=desc, args=args)
 
 

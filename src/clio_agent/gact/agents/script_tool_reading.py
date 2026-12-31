@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from clio_agent.tools.result_errors import ToolFailure
@@ -43,6 +43,33 @@ def returned(_arguments: Mapping[str, Any], result: Any, _structured: Any) -> di
     else:
         body = {"type": "text", "text": json.dumps(result)}
     return {"summary": summary, "blocks": [{"id": "returned", **body}]}
+
+
+type _Presenter = Callable[[Mapping[str, Any], Any, Any], dict[str, Any]]
+
+
+def about(
+    parameter: str, presenter: _Presenter
+) -> tuple[_Presenter, Callable[[Mapping[str, Any]], dict[str, Any]]]:
+    """``presenter``, and the presentation of a call that began, both naming what the call is
+    about: the value of ``parameter``."""
+
+    def begun(arguments: Mapping[str, Any]) -> dict[str, Any]:
+        value = arguments.get(parameter)
+        if value in (None, "", [], {}):
+            return {"summary": "", "blocks": []}
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        return {
+            "subject": "subject",
+            "summary": "",
+            "blocks": [{"id": "subject", "type": "text", "text": text}],
+        }
+
+    def shown(arguments: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
+        named, view = begun(arguments), presenter(arguments, result, structured)
+        return {**named, **view, "blocks": [*named["blocks"], *view["blocks"]]}
+
+    return shown, begun
 
 
 def _record(fields: Mapping[str, Any]) -> str:

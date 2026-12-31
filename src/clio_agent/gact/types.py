@@ -655,7 +655,6 @@ ToolDomain = Literal[
     "skills",
     "messaging",
     "interaction",
-    "science",
     "browser",
     "web",
 ]

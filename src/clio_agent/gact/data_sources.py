@@ -54,9 +54,8 @@ def scheme_of(uri: str) -> str:
     return scheme if separator and rest and not scheme_problem(scheme) else ""
 
 
-def plugin_giving(app: Any, session_id: str, scheme: str) -> tuple[PluginRecord, str]:
-    """The plugin that gives the rows of ``scheme``, and its data function: one the conversation
-    has, else one that applies in the workspace."""
+def conversation_plugins(app: Any, session_id: str) -> list[PluginRecord]:
+    """The plugins the conversation has, then those that apply in its workspace: one can be both."""
 
     from clio_agent.gact.views.catalog import applied_plugins, carried_plugins  # noqa: PLC0415
 
@@ -64,7 +63,14 @@ def plugin_giving(app: Any, session_id: str, scheme: str) -> tuple[PluginRecord,
     if session is None:
         raise DataSourceError("session_not_found", f"there is no conversation {session_id}")
     applied = applied_plugins(app, str(session.workspace_id or ""), session_id)
-    for record in (*carried_plugins(app, session_id), *applied):
+    return [*carried_plugins(app, session_id), *applied]
+
+
+def plugin_giving(app: Any, session_id: str, scheme: str) -> tuple[PluginRecord, str]:
+    """The plugin that gives the rows of ``scheme``, and its data function: one the conversation
+    has, else one that applies in the workspace."""
+
+    for record in conversation_plugins(app, session_id):
         for tab in record.tabs:
             if name := tab.sources.get(scheme):
                 return record, name
@@ -244,6 +250,7 @@ def register_data_source_routes(app: "FastAPI") -> None:
 __all__ = [
     "DataSourceError",
     "DataSourceQuery",
+    "conversation_plugins",
     "data_now",
     "plugin_giving",
     "read_data",

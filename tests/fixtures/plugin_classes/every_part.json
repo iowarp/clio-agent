@@ -47,7 +47,8 @@
       "callers": "direct",
       "defer": null,
       "timeout_s": 30.0,
-      "replaces": ""
+      "replaces": "",
+      "subject": ""
     },
     {
       "name": "read_file",
@@ -65,7 +66,8 @@
       "callers": null,
       "defer": null,
       "timeout_s": null,
-      "replaces": "workspace.fs_read_file"
+      "replaces": "workspace.fs_read_file",
+      "subject": ""
     },
     {
       "name": "task_list",
@@ -83,7 +85,8 @@
       "callers": null,
       "defer": null,
       "timeout_s": null,
-      "replaces": ""
+      "replaces": "",
+      "subject": ""
     },
     {
       "name": "units",

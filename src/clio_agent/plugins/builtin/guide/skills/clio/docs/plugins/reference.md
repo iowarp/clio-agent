@@ -77,6 +77,7 @@ tool(
     permission: Action | None = None,
     timeout: float | None = None,
     replaces = "",
+    subject: str = "",
 )
 ```
 

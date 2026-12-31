@@ -105,7 +105,7 @@ def test_rewound_message_leaves_no_trace_in_reads_or_exports(clio: Clio) -> None
         def reads() -> dict[str, str]:
             tasks = clio.get(f"/v1/sessions/{sid}/tasks/query")
             root = next(row["handle"] for row in tasks["tasks"] if row["kind"] == "Session")
-            log = clio.get(f"/v1/sessions/{sid}/export")["science_log"]
+            log = clio.get(f"/v1/sessions/{sid}/export")["plugins"]["science-log"]["data"]
             one = clio.get(f"/v1/agent-tasks/{root}")
             return {
                 name: json.dumps(v) for name, v in (("tasks", tasks), ("task", one), ("log", log))

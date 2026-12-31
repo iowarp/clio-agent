@@ -198,6 +198,10 @@ open `await host.file.path()` with a library that reads parts (h5py), and return
 A file that names another (HDF5 links, a list of frames): `await host.file.linked("../raw/dark.h5")`
 is the path of the other one. CLIO asks the person first when it is outside the workspace.
 
+A function named `export` gives what an exported conversation has of the plugin without scripts:
+`{"text": markdown, "data": anything}`, either or both, or `None`. The page itself is kept with what
+it read before `view.ready()`; there and in the export `view.offers('tools/call')` is `false`.
+
 ## CLIO's own parts
 
 Plain HTML is enough for most pages. Three more scripts of the kit, still with no build step:

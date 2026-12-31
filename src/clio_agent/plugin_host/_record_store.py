@@ -151,6 +151,20 @@ def holds_records(app: Any, plugin: str, conversation: str) -> bool:
     )
 
 
+def standing_records(app: Any, conversations: Iterable[str]) -> dict[str, list[Record]]:
+    """The records each plugin wrote in ``conversations``, by plugin, without what was undone."""
+
+    found: dict[str, list[Record]] = {}
+    for name in conversations:
+        session = app.state.sessions.get(name)
+        workspace = str(getattr(session, "workspace_id", "") or "")
+        for plugin in _loaded(app).of(app, name):
+            scope = HostScope(app=app, plugin=plugin, session_id=name, workspace_id=workspace)
+            if rows := StoredRecords(scope).query().records:
+                found.setdefault(plugin, []).extend(rows)
+    return found
+
+
 class StoredRecords(RecordBook):
     """The records of one plugin on the server, seen from one run of its code."""
 
@@ -346,4 +360,4 @@ def _before(at: str, moment: str) -> bool:
         raise HostError(HostReason.invalid, f"a record or a clear has no time: {exc}") from exc
 
 
-__all__ = ["EVENT_TYPE", "StoredRecords", "holds_records", "record_of_event"]
+__all__ = ["EVENT_TYPE", "StoredRecords", "holds_records", "record_of_event", "standing_records"]
