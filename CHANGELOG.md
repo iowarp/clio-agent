@@ -68,6 +68,9 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- 3D files (STEP, STL, 3MF, OBJ, PLY, glTF) open in a viewer of the default marketplace's `cad`
+  plugin, and the agent looks at one that is not open in its own browser, as at any file of a
+  plugin's viewer. It needs no window of the app for that any more; it needs CLIO's Chromium.
 - `UserPromptSubmit` hooks run when a message is sent, before it is accepted and also while a
   turn runs, on the text as typed. A refused message is not accepted:
   `POST /v1/sessions/{sid}/messages` and the promotion of a queued message answer

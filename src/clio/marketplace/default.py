@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``f183ab25ea244981eed7cc1b2c2e16b6bad8654d``
+``40b453ffe5e8a7e9a88cec7b574f7e225dda641c``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 
@@ -173,7 +173,9 @@ cad = MarketplacePlugin(
         "Parametric CAD with CadQuery: model a part (a wing section, a duct, a body, a "
         "bracket) as a script, run it on CLIO's own uv and Python with a CadQuery release "
         "that has wheels for that Python, and export STEP and a checked, watertight STL, "
-        "for example as geometry for a simulation."
+        "for example as geometry for a simulation. A viewer opens 3D files (STEP, STL, "
+        "3MF, OBJ, PLY, glTF) for the person: the parts, measuring, sections and an "
+        "exploded view."
     ),
 )
 calculix = MarketplacePlugin(
