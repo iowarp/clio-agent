@@ -82,7 +82,7 @@ DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
 DEFAULT_MARKETPLACE_BRANCH = "main"
 # Shipped starting point and offline floor: installed when nothing is installed or the
 # installed commit is older than this pin. Users follow DEFAULT_MARKETPLACE_BRANCH from here.
-DEFAULT_MARKETPLACE_COMMIT = "c82684ce76f3a8853a2bdcece9ee816997244041"
+DEFAULT_MARKETPLACE_COMMIT = "ea688194936b3ebde9beafa1ad04170f14fb48de"
 _SUBMODULE = Path(__file__).resolve().parents[3] / "external" / "clio-agent-marketplace"
 
 

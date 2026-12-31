@@ -1,7 +1,7 @@
 """The agent looks at an open view: its pixels and its last reported context (CM1, FV-D3).
 
-The view is an MCP App view, a client-rendered file view (a 3D model the file viewer draws in
-the browser) or a plugin's tab (both :mod:`clio_agent.gact.file_views`): one tool for all.
+The view is an MCP App view, a client-rendered file view (a file in a plugin's viewer, such as a
+3D model) or a plugin's tab (both :mod:`clio_agent.gact.file_views`): one tool for all.
 
 ``look_at_view`` is a native tool. It names one of the session's live MCP App views (by
 title, server, tool or instance id; the only one when there is one) and returns an
@@ -19,8 +19,7 @@ surface says it holds a view through ``PUT .../mcp-apps/{app_id}/shown``.
 
 A look never changes what the person has open or in front of them. A page of a plugin nobody has
 on screen (a file its viewer opens, or its tab) is shown to CLIO alone
-(:mod:`clio_agent.gact.views.background_look`), and a 3D model is drawn off screen by a window of
-the conversation, which alone can draw it. An app view no surface holds is answered at once,
+(:mod:`clio_agent.gact.views.background_look`). An app view no surface holds is answered at once,
 naming how the person can show it.
 
 The image reaches the model as the call's native image part: the result is a
@@ -46,7 +45,6 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.mcp_app_held import view_held, watched
@@ -80,11 +78,6 @@ VIEW_NOT_SHOWN = "mcp_app_view_not_shown"
 VIEW_NONE = "mcp_app_view_none"
 VIEW_AMBIGUOUS = "mcp_app_view_ambiguous"
 VIEW_CLOSED = "mcp_app_view_closed"
-#: The files only the app can draw.
-MODEL_FILES = frozenset({".step", ".stp", ".stl", ".3mf", ".obj", ".ply", ".gltf", ".glb"})
-#: A window draws one within a minute, or says that it could not; none that knows how is open when
-#: nothing has come by then.
-_DRAWN_WITHIN_S = 75.0
 #: How much of a view's context the agent reads with one look or one comment.
 CONTEXT_CHARS = 4000
 
@@ -697,75 +690,10 @@ def _pictured(
     return delivered
 
 
-def _off_screen(app: Any, sid: str, file: str, workspace_id: str) -> dict[str, Any]:
-    """Look at a 3D model no tab shows: a window of the conversation draws it off screen."""
-    from clio_agent.gact.file_views import (  # noqa: PLC0415
-        file_view_looks,
-        publish_file_view_look,
-    )
-    from clio_agent.gact.mcp_app_tools import _cancelled  # noqa: PLC0415
-
-    table, name = file_view_looks(app), Path(file).name
-    view = ViewIdentity(
-        app_instance_id=f"fv_{secrets.token_hex(8)}",
-        server="",
-        tool="",
-        title=name,
-        resource_uri=file,
-        shown=False,
-        kind="file",
-        renderer="3D model",
-        workspace_id=workspace_id,
-    )
-    look = table.begin(sid, view.app_instance_id)
-    publish_file_view_look(app, look, path=file, workspace_id=workspace_id)
-    ends = time.monotonic() + _DRAWN_WITHIN_S
-    try:
-        while not look.done.wait(0.25):
-            if _cancelled(app):
-                from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
-
-                raise _turn_cancelled()
-            if time.monotonic() > ends or not watched(app, sid):
-                break
-    finally:
-        table.forget(look)
-    answer = look.answer or {}
-    error = found if isinstance(found := answer.get("error"), Mapping) else {}
-    if not answer.get("image"):
-        why = str(error.get("message") or "No window of the conversation drew it.")
-        return _refusal(
-            str(error.get("reason") or "view_not_drawn"),
-            f"{name} could not be looked at: {why}",
-            view=_identity_fields(view),
-        )
-    png, width, height = decode_snapshot_png(str(answer["image"]))
-    context = _context_for(app, sid, view, answer)
-    text = [
-        f"This image is {name} as CLIO's 3D view opens it, {width}x{height} pixels. It was drawn "
-        "off screen: the person does not see it, and nothing they have open changed.",
-        *(["The view state:", *(f"  {line}" for line in context[0])] if context[0] else []),
-    ]
-    return _pictured(
-        app,
-        sid,
-        view,
-        png,
-        (width, height),
-        look.call_id,
-        context,
-        "\n".join(text),
-        in_background=True,
-    )
-
-
 def _behind(
     app: Any, sid: str, name: str, chosen: ViewIdentity | None, file: str
 ) -> dict[str, Any] | None:
-    """Look at a page of a plugin, or a 3D model, that the person has not on screen.
-
-    ``None``: neither draws what is meant.
-    """
+    """Look at a page of a plugin that the person has not on screen; ``None``: none is meant."""
     from clio_agent.gact.views import background_look  # noqa: PLC0415
     from clio_agent.gact.views.trial_run import NotShown  # noqa: PLC0415
 
@@ -779,15 +707,7 @@ def _behind(
         name = chosen.resource_uri
     target = background_look.target_of(app, sid, name, file)
     if target is None:
-        if Path(file).suffix.lower() not in MODEL_FILES:
-            return None
-        if watched(app, sid):
-            return _off_screen(app, sid, file, workspace_id)
-        return _refusal(
-            VIEW_NOT_SHOWN,
-            f"{file} could not be looked at: CLIO's app draws a 3D model, and no window of it "
-            "shows this conversation.",
-        )
+        return None
     call_id = f"look_{secrets.token_urlsafe(12)}"
     try:
         seen = background_look.look(app, sid, target)
@@ -855,8 +775,8 @@ def look_at_view(view: str = "") -> dict[str, Any]:
     if chosen is None:
         listing = "; ".join(item.describe() for item in views)
         text = (
-            f"No plugin's viewer opens {file}, and it is no 3D model. Read it with the tool for "
-            "its kind of file: view_image, view_pdf, the document tools or a script."
+            f"No plugin's viewer opens {file}. Read it with the tool for its kind of file: "
+            "view_image, view_pdf, the document tools or a script."
             if file
             else "No app view, file view or plugin tab is open in this conversation."
             if reason == VIEW_NONE and not views

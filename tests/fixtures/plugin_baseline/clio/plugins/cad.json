@@ -1,16 +1,17 @@
 {
  "id": "cad",
- "version": "0.1.2",
+ "version": "0.2.0",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
- "description": "Parametric CAD with CadQuery: model a part (a wing section, a duct, a body, a bracket) as a script, run it on CLIO's own uv and Python with a CadQuery release that has wheels for that Python, and export STEP and a checked, watertight STL, for example as geometry for a simulation.",
+ "description": "Parametric CAD with CadQuery: model a part (a wing section, a duct, a body, a bracket) as a script, run it on CLIO's own uv and Python with a CadQuery release that has wheels for that Python, and export STEP and a checked, watertight STL, for example as geometry for a simulation. A viewer opens 3D files (STEP, STL, 3MF, OBJ, PLY, glTF) for the person: the parts, measuring, sections and an exploded view.",
  "keywords": [
   "cad",
   "cadquery",
   "step",
   "stl",
-  "geometry"
+  "geometry",
+  "3d"
  ],
  "category": "",
  "platforms": [],
@@ -27,6 +28,35 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
+ "viewers": [
+  {
+   "companions": [],
+   "default": true,
+   "edits": false,
+   "files": [
+    "*.step",
+    "*.stp",
+    "*.stl",
+    "*.3mf",
+    "*.obj",
+    "*.ply",
+    "*.glb",
+    "*.gltf"
+   ],
+   "icon": "box",
+   "id": "model",
+   "page": "views/model.html",
+   "title": "3D model",
+   "titles": {
+    "el": "Τρισδιάστατο μοντέλο",
+    "es": "Modelo 3D",
+    "ja": "3Dモデル"
+   }
+  }
+ ],
+ "pages": [
+  "views/model.html"
+ ],
  "tools": [],
  "hooks": [],
  "fragments": [],

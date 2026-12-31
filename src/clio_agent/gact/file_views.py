@@ -1,7 +1,7 @@
-"""Views the person's browser draws: a file only it can draw, and a plugin's tab.
+"""Views the person's browser draws: a file in a plugin's viewer, and a plugin's tab.
 
 A file view is a workspace file shown by a renderer that draws it in the browser, such as
-the 3D view of a STEP, STL, 3MF, OBJ, PLY or glTF file (ledger FV-D1). The server cannot
+the 3D view of the ``cad`` plugin (ledger FV-D1). The server cannot
 render those pixels, so the browser supplies them, as it does for an app view (CM1, CM3):
 
 * While the view is mounted, its surface says so with ``PUT .../file-views/{view_id}``
@@ -227,12 +227,8 @@ def file_view_looks(app: Any) -> Any:
     return table
 
 
-def publish_file_view_look(app: Any, look: Any, *, path: str = "", workspace_id: str = "") -> None:
-    """Ask the surface holding the file view for a snapshot of it.
-
-    With ``path``, a file no surface holds: a window draws it once, off screen, and answers with
-    that (``background-file-look.ts`` of gact-tui).
-    """
+def publish_file_view_look(app: Any, look: Any) -> None:
+    """Ask the surface holding the file view for a snapshot of it."""
     from clio_agent.gact.events import Event  # noqa: PLC0415
     from clio_agent.gact.mcp_app_look import LOOK_MAX_SIDE  # noqa: PLC0415
 
@@ -247,7 +243,6 @@ def publish_file_view_look(app: Any, look: Any, *, path: str = "", workspace_id:
                     "view_id": look.app_instance_id,
                     "call_id": look.call_id,
                     "max_side": LOOK_MAX_SIDE,
-                    **({"path": path, "workspace_id": workspace_id} if path else {}),
                 },
                 transient=True,
             )

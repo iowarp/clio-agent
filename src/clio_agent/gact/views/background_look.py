@@ -6,8 +6,8 @@ browser (:mod:`.trial_run`), as the app would show it, with the accepted version
 real data functions and the real file, in the look the app has now.
 
 It is another showing of the view, not the person's: what they picked, turned or typed in theirs is
-not in it, and it reaches no host. What CLIO's own viewers and an MCP server's views draw is drawn by
-the person's window alone, and is not shown here.
+not in it, and it reaches no host. What an MCP server's views draw is drawn by the person's window
+alone, and is not shown here.
 """
 
 from __future__ import annotations

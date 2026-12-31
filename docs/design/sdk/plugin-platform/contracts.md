@@ -540,7 +540,7 @@ The first that applies:
 
 1. What the person picked for the file type, while that viewer fits. A viewer CLIO made for them is
    picked by accepting its card (below).
-2. CLIO's default: a viewer flagged `default` from CLIO's own origins (`hdf5`), then the viewer
+2. CLIO's default: a viewer flagged `default` from CLIO's own origins (`hdf5`, `cad`), then the viewer
    the app itself has (PDF, image, table).
 3. Another viewer from CLIO's own origins, by marketplace, plugin and view id.
 4. Text.
@@ -568,7 +568,8 @@ the conversation the file is opened from. Its page in the left bar, where it has
 conversation and stays.
 
 A type whose viewer is a plugin of the default marketplace (`VIEWED_BY_PLUGIN` in the app) is not
-opened as text where that plugin is missing: the app says "Install HDF5 to view this file", and
+opened as text where that plugin is missing: the app says "Install HDF5 to view this file"
+(3D files: "Install Parametric CAD"), and
 its button installs the default marketplace again.
 
 CLIO's own origins are what ships with CLIO and its pinned default marketplace. Every other
@@ -1439,9 +1440,8 @@ accepted. The result is a picture (light and dark side by side) with `ready`, `s
 **What the agent looks at and opens leaves the person's screen alone.** `look_at_view` reads a view that
 is on screen from the window that has it. Of a plugin's page that is not, it shows the accepted
 version in the same Chromium, with its data functions run and the real file, in the look the app has
-now, and the result has `in_background: true` with `errors` and `failed_requests`. A 3D model no tab
-shows is drawn off screen by a window of the conversation (`file_view_look` with `path` and
-`workspace_id`). An app view of an MCP server is seen on screen only (`mcp_app_view_not_shown`).
+now, and the result has `in_background: true` with `errors` and `failed_requests`. A 3D model is
+such a page too. An app view of an MCP server is seen on screen only (`mcp_app_view_not_shown`).
 `show_in_workbench` (`workbench.reveal`) opens a tab for the person, marked as the agent's. The app
 puts it in front when the panel was closed, when it shows one of its lists and had no input for 10
 seconds, or when it shows a tab the agent put there that they have not touched since; else behind.
