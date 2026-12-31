@@ -162,24 +162,7 @@ function Get-ServerPid {
     return $null
 }
 
-# Get-CoreRefusal returns why CLIO cannot start here (clio-core, which it cannot run
-# without, is not available to this install), or $null. An install from before the check
-# has no such module and answers with another exit status.
-function Get-CoreRefusal {
-    if (-not (Test-Path $AgentPython)) { return $null }
-    $SavedPreference = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { $Out = @(& $AgentPython -I -B -m clio_agent.core_binding 2>$null) } finally { $ErrorActionPreference = $SavedPreference }
-    if ($LASTEXITCODE -ne 3) { return $null }
-    return ($Out -join ' ')
-}
-
 function Start-Server([switch]$RequireWeb) {
-    $refusal = Get-CoreRefusal
-    if ($refusal) {
-        Err $refusal
-        return $false
-    }
     $running = Test-Health
     # The web mount is wired at startup. Only probe again if we stopped a
     # headless server; a cold probe can take the full connection timeout.
@@ -228,8 +211,15 @@ function Start-Server([switch]$RequireWeb) {
     # 30-60s; only fail after a generous window so a healthy-but-slow start
     # isn't reported as a failure (the server keeps coming up in the background
     # anyway). Mirrors install/clio (bash): 180 * 0.5s = ~90s.
+    # A server that stopped is one: its last lines say why.
     for ($i = 0; $i -lt 180; $i++) {
         if (Test-Health) { Say "  healthy (pid $($proc.Id))"; return $true }
+        if ($proc.HasExited) {
+            Err "the CLIO server stopped before it was ready. Its last lines (all: $ServerErr):"
+            Get-Content -LiteralPath $ServerErr -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+            Remove-Item $PidFile -ErrorAction SilentlyContinue
+            return $false
+        }
         Start-Sleep -Milliseconds 500
     }
     Err "server did not become healthy in ~90s - check $ServerLog / $ServerErr"
@@ -319,8 +309,8 @@ function Invoke-Doctor {
     Write-Host "CLIO doctor"
     Write-Host "  prefix:       $Prefix"
     if (Test-Path $ServerBin) { Write-Host "  server bin:   ok" } else { Write-Host "  server bin:   MISSING"; $bad = 1 }
-    $refusal = Get-CoreRefusal
-    if ($refusal) { Write-Host "  clio-core:    MISSING"; Write-Host "    $refusal"; $bad = 1 } else { Write-Host "  clio-core:    ok" }
+    & cmd /d /c "`"$AgentPython`" -I -B -c `"import iowarp_core, clio_cte_core_ext`" >nul 2>nul"
+    if ($LASTEXITCODE -eq 0) { Write-Host "  clio-core:    ok" } else { Write-Host "  clio-core:    MISSING (clio-agent doctor says why)"; $bad = 1 }
     Write-Host "  frontend:     Web / Desktop (legacy TUI frozen and unsupported)"
     if (Test-Health) { Write-Host "  port ${Port}:    server healthy" } else { Write-Host "  port ${Port}:    free / no server" }
     $launcher = Join-Path $BinDir 'clio.cmd'

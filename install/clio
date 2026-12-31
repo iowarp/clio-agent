@@ -285,23 +285,8 @@ server_pid() {
 # should also stop the server it just started.
 SERVER_WAS_STARTED=0
 
-# core_missing succeeds when clio-core, which CLIO cannot run without, is not available
-# to this install; CORE_REFUSAL then holds the reason and the fix. An install from before
-# the check has no such module and answers with another exit status.
-CORE_REFUSAL=""
-core_missing() {
-  local status=0
-  [[ -x "$CLIO_VENV/bin/python" ]] || return 1
-  CORE_REFUSAL="$(cd / && "$CLIO_VENV/bin/python" -I -B -m clio_agent.core_binding 2>/dev/null)" || status=$?
-  [[ $status -eq 3 ]]
-}
-
 start_server() {
   SERVER_WAS_STARTED=0
-  if core_missing; then
-    err "$CORE_REFUSAL"
-    return 1
-  fi
   if health; then
     say "CLIO server already running on :$CLIO_PORT"
     return 0
@@ -352,9 +337,16 @@ os.execv(sys.argv[1], sys.argv[1:])')
   # First-run startup is slow (ARC/LSM init + MCP server spawn) and can take
   # 30-60s; only fail after a generous window so a healthy-but-slow start isn't
   # reported as a failure (the server keeps coming up in the background anyway).
+  # A server that stopped is one: its last lines say why.
   local i
   for i in $(seq 1 180); do
     if health; then say "  healthy (pid $(cat "$PIDFILE" 2>/dev/null || echo '?'))"; return 0; fi
+    if ! running "$(cat "$PIDFILE")"; then
+      err "the CLIO server stopped before it was ready. Its last lines (all: $SERVER_LOG):"
+      tail -n 15 "$SERVER_LOG" >&2
+      rm -f "$PIDFILE"
+      return 1
+    fi
     sleep 0.5
   done
   err "server did not become healthy in ~90s - check $SERVER_LOG"
@@ -513,7 +505,7 @@ doctor() {
   echo "CLIO doctor"
   echo "  prefix:       $CLIO_PREFIX"
   printf "  server bin:   "; if [[ -x "$SERVER_BIN" ]]; then echo "ok"; else echo "MISSING"; ok=1; fi
-  printf "  clio-core:    "; if core_missing; then echo "MISSING"; echo "    $CORE_REFUSAL"; ok=1; else echo "ok"; fi
+  printf "  clio-core:    "; if "$CLIO_VENV/bin/python" -I -B -c 'import iowarp_core, clio_cte_core_ext' 2>/dev/null; then echo "ok"; else echo "MISSING (clio-agent doctor says why)"; ok=1; fi
   echo "  frontend:     Web / Desktop (legacy TUI frozen and unsupported)"
   printf "  curl:         "; if command -v curl >/dev/null 2>&1; then echo "ok"; else echo "MISSING"; ok=1; fi
   printf "  port :%s:  " "$CLIO_PORT"; if health; then echo "server healthy"; else echo "free / no server"; fi

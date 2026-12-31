@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
-from clio_agent.core_binding import BINDING_ABSENT
 from clio_agent.runtime.health_remedies import (
     NO_ACTION,
     NO_ACTION_KEY,
@@ -66,9 +65,6 @@ def _row(
 
 
 _MEMORY_LOSS = "Conversations may stop working until it recovers."
-_CORE_ABSENT = {
-    BINDING_ABSENT: "clio-core isn't available on the computer that runs CLIO, so CLIO can't start."
-}
 
 ROWS: Mapping[str, RowWording] = MappingProxyType(
     {
@@ -113,21 +109,17 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             "Conversation memory is working.",
             f"Conversation memory isn't fully working. {_MEMORY_LOSS}",
             unavailable=f"Conversation memory is unavailable. {_MEMORY_LOSS}",
-            reasons={
-                "clio_core_starting": "Conversation memory is still starting.",
-                **_CORE_ABSENT,
-            },
+            reasons={"clio_core_starting": "Conversation memory is still starting."},
         ),
         "clio_core": _row(
             "Memory storage is running.",
             f"Memory storage isn't fully working. {_MEMORY_LOSS}",
             unavailable=f"Memory storage isn't running. {_MEMORY_LOSS}",
-            reasons={"clio_core_starting": "Memory storage is still starting.", **_CORE_ABSENT},
+            reasons={"clio_core_starting": "Memory storage is still starting."},
         ),
         "clio_core_attach": _row(
             "CLIO is connected to memory storage.",
             f"CLIO couldn't connect to memory storage. {_MEMORY_LOSS}",
-            reasons=_CORE_ABSENT,
         ),
         "clio_core_config_adoption": _row(
             "Memory storage uses this CLIO's settings.",

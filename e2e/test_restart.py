@@ -8,7 +8,7 @@ question answered from the earlier turns. The last check is on the model's side:
 follow-up rule only matches when the earlier turn reached the model's context.
 
 The second journey starts CLIO where its context engine, clio-core, is not installed: CLIO
-refuses to start and says why, with the fix, everywhere a person or a script looks.
+exits before it starts anything and says why, with the fix; the doctor says the same.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-import httpx
 import pytest
 from conftest import BUSY, Clio, wait_for
 
@@ -119,24 +118,15 @@ def test_clio_without_its_context_engine_refuses_to_start(
     )
     search = os.pathsep.join(filter(None, [str(hidden), os.environ.get("PYTHONPATH", "")]))
     clio = own_clio(extra_env={"PYTHONPATH": search})
-    with pytest.raises(pytest.fail.Exception, match="clio_core_binding_absent"):
+    with pytest.raises(pytest.fail.Exception, match="CLIO exited with 1 before it was ready"):
         clio.start()
-
-    def ask(method: str, path: str) -> dict:
-        headers = {"Authorization": f"Bearer {clio.token}"}
-        return httpx.request(method, clio.url + path, headers=headers, json={}, timeout=30).json()
-
-    fix = "Install a build of iowarp-core for this platform, then start CLIO again."
-    health = ask("GET", "/v1/health")
-    assert health["readiness"] == "failed"
-    assert health["failure"]["reason"] == "clio_core_binding_absent"
-    assert health["failure"]["message"].endswith(fix)
-    why = health["failure"]["message"]
-    for method in ("GET", "POST"):  # neither an empty list nor a new conversation
-        assert ask(method, "/v1/sessions")["error"]["message"] == why
-    printed = f"CLIO cannot start (clio_core_binding_absent): {why}"
-    assert printed in clio.log_tail(), clio.explain()
-    assert clio.core_pid() is None, "a refused start brought clio-core up"
+    said = clio.log_tail().strip().splitlines()[-1]
+    prefix, fix = (
+        "CLIO cannot start (clio_core_binding_absent): ",
+        "Install a build of iowarp-core for this platform, then start CLIO again.",
+    )
+    assert said.startswith(prefix) and said.endswith(fix), said
+    why = said.removeprefix(prefix)
 
     doctor = subprocess.run(  # noqa: S603 - fixed argv
         [clio.python, "-m", "clio_agent.ui.cli", "doctor", "--json"],
