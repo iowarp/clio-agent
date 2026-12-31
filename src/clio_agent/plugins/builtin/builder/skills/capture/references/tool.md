@@ -17,7 +17,8 @@ def beam_profile_fwhm(positions: list[float], intensities: list[float]) -> dict:
 - `async def` with `host: PluginHost` when it uses CLIO (`references/plugin-file.md`).
 - `subject="path"` names the parameter whose value follows the title in the conversation.
 - `timeout=` is the most seconds of a call. `replaces=workspace.tools.fs_read_file` has it run in
-  that tool's place; `await host.tools.original(arguments)` calls the one it replaced.
+  that tool's place, and needs `requires = [workspace]` on the class;
+  `await host.tools.original(arguments)` calls the one it replaced.
 - Name it for the field (`beam_profile`, not `plot`): two tools of one name do not fit one agent.
 
 When scripts call it inside larger ones, a script binding fits better (`kernel_bindings` in a

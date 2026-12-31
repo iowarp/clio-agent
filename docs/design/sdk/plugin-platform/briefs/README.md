@@ -9,6 +9,7 @@ been run on Windows, on a Mac, and with a phone, and what they find is settled.
 | [macos.md](macos.md) | A Claude on an Apple Silicon Mac with macOS 15 or later |
 | [phone-and-second-browser.md](phone-and-second-browser.md) | A person with a phone and a second computer, with a Claude on the first |
 | [voice-demo.md](voice-demo.md) | Something else: it records a demonstration. It proves nothing below |
+| [pi-ports-live.md](pi-ports-live.md) | Something else: a person with a real model and pi, who runs the nine ports of pi extensions beside the originals. It spends money |
 
 Each file stands alone. The cases run with a scripted model, so nothing is spent.
 

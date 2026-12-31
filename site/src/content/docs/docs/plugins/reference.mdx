@@ -173,27 +173,27 @@ Declare a function a page reads by `name`: `async def study(request: dict, host:
 
 The first argument of `@hook`. `may` lists the powers the behavior uses, and it can use no other. Every event has `session_id`, `turn_id` and `cwd`, the folder the conversation works in.
 
-| Moment | When | Powers | What `hook.change` takes | In the event, beside the rest |
-|---|---|---|---|---|
-| `On.session_start` | Once, when the conversation is created | `add` |  | `workspace_id`, `parent_session_id`, `agent`, `mode` |
-| `On.session_fork` | Before anything is copied or taken back; no turn runs | `deny`, `ask` |  | `kind`, `message_id` |
-| `On.session_end` | Once, after it was removed | It only looks |  | `workspace_id` |
-| `On.prompt_submit` | When the message is admitted, also while a turn runs, on the text as typed | `deny`, `ask`, `change`, `answer`, `add` | `text` | `source`, `during_turn` |
-| `On.prompt_expansion` | When a typed command is admitted, on the prompt it became | `deny`, `ask`, `change`, `add` | `text` | `command_name`, `command_args` |
-| `On.turn_start` | Once a turn, before its system prompt and tool list are fixed | `change`, `add` | `tools` | `message_id`, `source`, `tools` |
-| `On.before_model` | For each request, of every purpose, once its model is settled | `deny`, `change`, `answer`, `route` | `view`, `params` | `view`, `purpose`, `model`, `previous_model`, `effort`, `params` |
-| `On.after_model` | For each reply, one that a hook gave included | `change`, `again` | `text`, `calls` | `text`, `thinking`, `calls`, `purpose`, `model`, `synthetic`, `view`, `params` |
-| `On.model_failed` | For each request that gave no reply | `route`, `again` |  | `purpose`, `model`, `reason`, `message`, `attempts` |
-| `On.tool_call` | Once per call, before any check, wherever the call comes from | `deny`, `ask`, `change`, `answer` | `arguments` | `tool`, `arguments`, `call`, `read_only`, `destructive`, `open_world`, `origin`, `changeable` |
-| `On.tool_result` | Once per call that ran or was answered, before the agent reads the result | `change`, `add` | `result`, `failed` | `tool`, `arguments`, `call`, `read_only`, `destructive`, `open_world`, `origin`, `output`, `is_error`, `synthetic` |
-| `On.step_end` | After each reply and its calls | `add`, `compact`, `finish` |  | `text`, `thinking`, `calls`, `context` |
-| `On.pre_compact` | Before the summary is written; one for overflow cannot be refused | `deny`, `change`, `add` | `focus`, `keep`, `summary` | `messages`, `previous_summary`, `tokens`, `reason`, `focus`, `keep`, `summary` |
-| `On.post_compact` | Once a compaction ended | `add` |  | `reason`, `error`, `summary`, `before`, `after` |
-| `On.subagent_start` | Before the subagent is admitted | `deny`, `ask`, `change`, `add` | `task` | `subagent`, `task`, `task_id` |
-| `On.subagent_stop` | Once a subagent ended, before its answer is delivered | `deny`, `change`, `add` | `result` | `subagent`, `task`, `task_id`, `output`, `status`, `sent_back` |
-| `On.stop` | When a turn is about to end; not when the person stopped it | `deny` |  | `agent_ref`, `message`, `sent_back` |
-| `On.answer` | Once a turn, on the answer it settled on | `note`, `check`, `revise` |  | `agent_id`, `agent_ref` |
-| `On.turn_settled` | Once a turn, after everything about it is saved and shown | `follow_up` |  | `status`, `source`, `plugin_turns` |
+| Moment | When | Powers | What `hook.change` takes | With `fail_closed`, when it fails | In the event, beside the rest |
+|---|---|---|---|---|---|
+| `On.session_start` | Once, when the conversation is created | `add` |  | Nothing: it goes on | `workspace_id`, `parent_session_id`, `agent`, `mode` |
+| `On.session_fork` | Before anything is copied or taken back; no turn runs | `deny`, `ask` |  | It does not happen | `kind`, `message_id` |
+| `On.session_end` | Once, after it was removed | it only looks |  |  | `workspace_id` |
+| `On.prompt_submit` | When the message is admitted, also while a turn runs, on the text as typed | `deny`, `ask`, `change`, `answer`, `add` | `text` | It does not happen | `text`, `source`, `during_turn` |
+| `On.prompt_expansion` | When a typed command is admitted, on the prompt it became | `deny`, `ask`, `change`, `add` | `text` | It does not happen | `text`, `command_name`, `command_args` |
+| `On.turn_start` | Once a turn, before its system prompt and tool list are fixed | `change`, `add` | `tools` | It does not happen | `text`, `message_id`, `source`, `tools` |
+| `On.before_model` | For each request, of every purpose, once its model is settled | `deny`, `change`, `answer`, `route` | `view`, `params` | It does not happen | `view`, `purpose`, `model`, `previous_model`, `effort`, `params` |
+| `On.after_model` | For each reply, one that a hook gave included | `change`, `again` | `text`, `calls` | The content is withheld | `text`, `thinking`, `calls`, `purpose`, `model`, `synthetic`, `view`, `params` |
+| `On.model_failed` | For each request that gave no reply | `route`, `again` |  | Nothing: it goes on | `purpose`, `model`, `reason`, `message`, `attempts` |
+| `On.tool_call` | Once per call, before any check, wherever the call comes from | `deny`, `ask`, `change`, `answer` | `arguments` | It does not happen | `tool`, `arguments`, `call`, `read_only`, `destructive`, `open_world`, `origin`, `changeable` |
+| `On.tool_result` | Once per call that ran or was answered, before the agent reads the result | `change`, `add` | `result`, `failed` | The content is withheld | `tool`, `arguments`, `call`, `read_only`, `destructive`, `open_world`, `origin`, `output`, `is_error`, `synthetic` |
+| `On.step_end` | After each reply and its calls | `add`, `compact`, `finish` |  | Nothing: it goes on | `text`, `thinking`, `calls`, `context` |
+| `On.pre_compact` | Before the summary is written; one for overflow cannot be refused | `deny`, `change`, `add` | `focus`, `keep`, `summary` | It does not happen | `messages`, `previous_summary`, `tokens`, `reason`, `focus`, `keep`, `summary` |
+| `On.post_compact` | Once a compaction ended | `add` |  | Nothing: it goes on | `reason`, `error`, `summary`, `before`, `after` |
+| `On.subagent_start` | Before the subagent is admitted | `deny`, `ask`, `change`, `add` | `task` | It does not happen | `subagent`, `task`, `task_id` |
+| `On.subagent_stop` | Once a subagent ended, before its answer is delivered | `deny`, `change`, `add` | `result` | The content is withheld | `subagent`, `task`, `task_id`, `output`, `status`, `sent_back` |
+| `On.stop` | When a turn is about to end; not when the person stopped it | `deny` |  | Nothing: it goes on | `answer`, `agent_ref`, `message`, `sent_back` |
+| `On.answer` | Once a turn, on the answer it settled on | `note`, `check`, `revise` |  | Nothing: it goes on | `answer`, `agent_id`, `agent_ref` |
+| `On.turn_settled` | Once a turn, after everything about it is saved and shown | `follow_up` |  | Nothing: it goes on | `answer`, `status`, `source`, `plugin_turns` |
 
 ## Values of the lists
 

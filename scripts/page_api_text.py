@@ -21,7 +21,8 @@ API = REPO / "src/clio_agent/gact/views/kit/page-api.json"
 VIEW = REPO / "src/clio_agent/plugins/builtin/builder/skills/capture/references/view.md"
 
 _MARKED = re.compile(r"(?<=^<!-- kit: )([\w ]+)( -->\n).*?(?=^<!-- /kit -->$)", re.M | re.S)
-_MARKS = re.compile(r"^<!-- /?kit.*? -->\n", re.M)
+#: Those of the kit here, and those ``gen_hook_reference.py`` fills.
+_MARKS = re.compile(r"^<!-- /?(?:kit|hooks).*? -->\n", re.M)
 
 
 def _cell(text: str) -> str:

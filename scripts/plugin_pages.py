@@ -25,6 +25,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+import gen_hook_reference as hook_reference
 from page_api_text import without_marks
 from sdk_reference_groups import SAYS
 from sdk_reference_text import (
@@ -32,7 +33,6 @@ from sdk_reference_text import (
     code,
     commented,
     entry,
-    fields_of,
     plugin_attributes,
     prose,
     signature,
@@ -40,13 +40,19 @@ from sdk_reference_text import (
     table,
 )
 
+from clio_agent.hooks._points import POINTS
+
 REPO = Path(__file__).resolve().parents[1]
 PAGES = REPO / "site" / "src" / "content" / "docs" / "docs" / "plugins"
 REFERENCE = PAGES / "reference.mdx"
 FOR_MODELS = PAGES / "for-models.md"
 CAPTURE = REPO / "src/clio_agent/plugins/builtin/builder/skills/capture"
 #: Where the plugins the pages show are.
-EXAMPLES = (CAPTURE / "examples", REPO / "examples" / "plugins")
+EXAMPLES = (
+    CAPTURE / "examples",
+    REPO / "examples" / "plugins",
+    REPO / "examples" / "pi-ports",
+)
 KIT = REPO / "src/clio_agent/gact/views/kit/view-kit.js"
 SOURCE = "https://github.com/iowarp/clio-agent/blob/develop"
 
@@ -185,29 +191,20 @@ def _returned(decorator: Any, names: list[str]) -> list[str]:
 def _moments() -> list[str]:
     """The points of behaviors, from the table the engine reads."""
 
-    from clio.hooks import HookEvent, Power  # noqa: PLC0415
-    from clio_agent.hooks._points import POINTS  # noqa: PLC0415
-
-    everywhere = set(fields_of(HookEvent))
-    rows = []
-    for row in POINTS.values():
-        powers = ", ".join(f"`{word}`" for word in Power if word in row.actions)
-        given = [name for name in fields_of(row.payload) if name not in everywhere]
-        if "tool_result" in row.point or "tool_call" in row.point:
-            given = ["tool", "arguments", *given]
-        changes = ", ".join(f"`{field}`" for field in row.changes)
-        rows.append(
-            (
-                f"`On.{row.point}`",
-                f"{row.fires[0].upper()}{row.fires[1:]}",
-                powers or "It only looks",
-                changes or "",
-                ", ".join(f"`{name}`" for name in given),
-            )
+    rows = [
+        (
+            f"`On.{row.point}`",
+            f"{row.fires[0].upper()}{row.fires[1:]}",
+            hook_reference.powers(row),
+            hook_reference.changes(row),
+            hook_reference.FAILS[row.fails] if row.actions else "",
+            ", ".join(f"`{name}`" for name in hook_reference.given(row)),
         )
+        for row in POINTS.values()
+    ]
+    columns = ("Moment", "When", "Powers", "What `hook.change` takes")
     return table(
-        ("Moment", "When", "Powers", "What `hook.change` takes", "In the event, beside the rest"),
-        rows,
+        (*columns, "With `fail_closed`, when it fails", "In the event, beside the rest"), rows
     )
 
 

@@ -67,8 +67,6 @@ class HookPoint:
         changes: What ``hook.change`` takes there, and the attribute of the event it replaces.
         released: The released return forms with an effect there, and the action of each.
         fails: What ``fail_closed`` means there.
-        timeout: The most seconds a hook with no ``timeout`` of its own gets; ``None``: no
-            limit. An entry of ``hooks.json`` brings its own.
         defers: An entry of ``hooks.json`` may answer ``defer`` there.
         new: Hooks could not run there before this table.
     """
@@ -80,7 +78,6 @@ class HookPoint:
     changes: Mapping[ChangeField, str] = field(default_factory=dict)
     released: Mapping[ReleasedForm, type[Action]] = field(default_factory=dict)
     fails: WhenItFails = WhenItFails.nothing
-    timeout: float | None = None
     defers: bool = False
     new: bool = False
 
