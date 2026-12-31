@@ -213,7 +213,8 @@ A plugin's hooks, tools, commands and data functions run as this table says.
 | --- | --- |
 | CLIO's built-in plugins and its pinned default marketplace | The server process |
 | Any other plugin | A worker process |
-| A script's own `Agent` and `Plugin` classes | The script |
+| A script's own `Agent` class, and a `Plugin` class in the script's own file | The script |
+| A `Plugin` class a script imports from a file | A worker process, as once it is installed |
 | `hooks.json` and imported Claude Code plugins | A command inside the conversation's fence |
 
 A flow, a peer's launcher and an `@host_call` function run in the server whatever plugin they are from. For a plugin outside the pinned marketplace the card then says "One part runs with your own access to this computer", names it, and every change to its code asks.

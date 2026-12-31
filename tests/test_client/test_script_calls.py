@@ -255,18 +255,23 @@ def test_a_declaration_the_server_cannot_use_is_refused_with_its_reason(
 ) -> None:
     from clio.agent import _checksum
 
-    folder = "ai.iowarp.clio"
-    good = json.loads(Triage.wire()["content"]["files"][f"{folder}/tools/tickets.json"])
-    looped = {**good, "input_schema": {"type": "object", "properties": {"a": {"$ref": "#"}}}}
-    for name, body, says in (
-        ("tools/t.json", {**good, "name": "find it"}, "is not a tool name"),
-        ("tools/t.json", looped, r"no \$ref"),
-        ("tools/t.json", {**good, "module": "os"}, "unknown field"),
-        ("hooks/h.json", {"id": "h", "event": "nope", "offline": "skip"}, "is not an event"),
-        ("hooks/h.json", {"id": "h", "event": "stop"}, "offline must be one of"),
+    file = "ai.iowarp.clio/script.json"
+    good = json.loads(Triage.wire()["content"]["files"][file])
+    tool_part = next(p for p in good["declaration"]["parts"] if p["kind"] == "tool")
+    looped = {"tickets": {"type": "object", "properties": {"a": {"$ref": "#"}}}}
+
+    def with_part(part: dict[str, Any]) -> dict[str, Any]:
+        return {**good, "declaration": {**good["declaration"], "parts": [part]}}
+
+    for body, says in (
+        (with_part({**tool_part, "name": "find it"}), "is not a tool name"),
+        ({**good, "schemas": looped}, r"no \$ref"),
+        (with_part({**tool_part, "module": "os"}), "module"),
+        (with_part({"kind": "hook", "name": "h", "point": "nope"}), "point"),
+        (with_part({"kind": "hook", "name": "h", "point": "session_end"}), "not one a script"),
     ):
         record = {key: value for key, value in Triage.wire().items() if key != "checksum"}
-        record["content"]["files"][f"{folder}/{name}"] = json.dumps(body)
+        record["content"]["files"][file] = json.dumps(body)
         record["checksum"] = _checksum(record)
         answer = client._http.put("/v1/agents/script", json=record)
         assert answer.status_code == 422, answer.text

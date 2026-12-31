@@ -330,10 +330,10 @@ class ExternalAgentManager:
             return {}
 
     def _script_peer(self, agent_id: str) -> tuple[str, dict[str, Any]] | None:
-        """The peer ``agent_id`` that a script's agent brought, with that agent's id."""
+        """The peer ``agent_id`` that a script brought, with the id of the plugin it is in."""
 
         rows = listing.script_defined(self._app)
-        return next((row for row in rows if row[1]["id"] == agent_id), None)
+        return next(((plugin, peer) for _, plugin, peer in rows if peer["id"] == agent_id), None)
 
     def knows(self, agent_id: str) -> bool:
         """Whether a peer of this id is installed, a person's, or one a script defined."""

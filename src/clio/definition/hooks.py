@@ -7,12 +7,11 @@ one with the id of a parent's replaces it.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
 from clio._rules import OWN_EVENTS
-from clio.definition import BOTH, Owner, Sink, declared, owner_of, refuse
+from clio.definition import BOTH, Owner, declared, owner_of, refuse
 from clio.definition._lists import a_list, counted, function_at, wrong
 from clio.hooks import HookSpec, On, Power
 
@@ -75,38 +74,6 @@ def check(owner: type, name: str, value: Any) -> None:
                 f"{where}: tools={entry.tools!r} of {entry.id!r} is not a regular expression: "
                 f"{exc}",
             ) from exc
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Each hook as data; its function stays here."""
-
-    for position, hook in enumerate(_hooks(owner).values()):
-        # With no script to ask, a hook that fails closed refuses; any other is skipped,
-        # and the skip is recorded with the same reason.
-        fail_closed = bool(hook.fail_closed)
-        row = {
-            "id": hook.id,
-            "event": hook.event,
-            "tools": hook.tools,
-            "before": list(hook.before),
-            "after": list(hook.after),
-            "fail_closed": fail_closed,
-            "offline": "refuse" if fail_closed else "skip",
-        }
-        # What a hook says beyond that is sent when it says it, never dropped here.
-        said = {
-            "title": hook.title,
-            "may": None if hook.may is None else [power.value for power in hook.may],
-            "timeout": hook.timeout,
-            "purposes": list(hook.purposes),
-            "shows": hook.shows.value if hook.shows is not None else None,
-        }
-        row |= {key: value for key, value in said.items() if value not in (None, "", [])}
-        if hook.may == ():
-            row["may"] = []
-        # Hooks run in the order of their files' names.
-        path = f"ai.iowarp.clio/hooks/{position:03d}-{hook.id}.json"
-        sink.add(path, json.dumps(row, indent=2))
 
 
 def declare(owner: type, name: str) -> dict[str, Any]:

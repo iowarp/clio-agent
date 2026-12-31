@@ -32,7 +32,7 @@ from typing import Any, ClassVar
 
 from clio import definition
 from clio._paths import Place, place, place_of
-from clio._rules import id_from
+from clio._rules import SCRIPT_MARKETPLACE, id_from
 from clio.definition import Owner, _lists, facts
 from clio.errors import PluginDefinitionError, PluginProblem
 from clio.model import Prefers, Requires
@@ -57,6 +57,8 @@ class Plugin:
     model: ClassVar[Requires | None] = None
     prefers: ClassVar[Prefers | None] = None
     kind: ClassVar[str] = "plugin"
+    #: What an agent of a script that lists the class names it by.
+    ref: ClassVar[str] = ""
 
     __definition_owner__: ClassVar[Owner] = Owner.plugin
     #: The line of the ``class`` statement; the folder of its file is the plugin's.
@@ -93,6 +95,7 @@ class Plugin:
         known = facts.ATTRIBUTES if cls.kind == "pack" else definition.attributes(Owner.plugin)
         definition.check_names(cls, cls.__dict__, known)
         definition.check(cls)
+        cls.ref = f"{SCRIPT_MARKETPLACE}/{cls.id}" if cls.kind == "plugin" else ""
 
     def describe(self) -> dict[str, Any]:
         """The declaration as data, read by the loader."""

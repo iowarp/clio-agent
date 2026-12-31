@@ -124,8 +124,9 @@ RUN_LAYER = {
     "run_inputs",
     "run_settings",
     "running",
+    "script_content",
     "script_functions",
-    "script_plugin",
+    "script_secrets",
     "serve",
     "setup_check",
 }

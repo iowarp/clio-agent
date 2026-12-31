@@ -1,8 +1,7 @@
 """Subagents written as data: ``ai.iowarp.clio/subagents/<id>.json``.
 
 A file holds what :meth:`clio.subagent.Subagent.describe` returns, so a plugin that only
-declares subagents needs no Python and the server imports none to read them. This is the
-form the Python SDK writes for a script's own subagents.
+declares subagents needs no Python and the server imports none to read them.
 """
 
 from __future__ import annotations

@@ -5,11 +5,9 @@ A subclass has its parent's servers too; one with the name of a parent's replace
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from clio._rules import MCP_SCHEMA
-from clio.definition import BOTH, Sink, declared, refuse
+from clio.definition import BOTH, declared, refuse
 from clio.definition._lists import a_list, at, counted, folder, wrong
 from clio.mcp_server import McpServer, secret_variable
 
@@ -30,29 +28,6 @@ def check(owner: type, name: str, value: Any) -> None:
         if entry.name in seen:
             raise refuse(owner, f"{where} has two servers named {entry.name!r}")
         seen.add(entry.name)
-
-
-def content(owner: type, sink: Sink) -> None:
-    """``mcp.json``, what the manifest says of each server, and the files they ship."""
-
-    servers = _servers(owner)
-    if not servers:
-        return
-    shipped: dict[str, Any] = {}
-    for server in servers:
-        for path in server.files:
-            if shipped.setdefault(path.name, path) != path:
-                raise refuse(
-                    owner,
-                    f"{owner.__name__}'s MCP servers ship two different {path.name!r}: "
-                    f"{shipped[path.name]} and {path}. Rename one.",
-                )
-        if limits := server.limits():
-            sink.servers[server.name] = limits
-    for name, path in shipped.items():
-        sink.add_tree(path, name)
-    entries = {server.name: server.entry(sink.agent_id) for server in servers}
-    sink.add("mcp.json", json.dumps({"$schema": MCP_SCHEMA, "mcpServers": entries}, indent=2))
 
 
 def declare(owner: type, name: str) -> dict[str, Any]:

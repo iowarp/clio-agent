@@ -22,7 +22,7 @@ from fastapi import HTTPException
 
 from clio.settings import UnattendedTrust
 from clio_agent.gact import run_trust
-from clio_agent.gact.run_trust import Trusted, brought_by_script, delta_of, trust_for_run
+from clio_agent.gact.run_trust import Trusted, delta_of, trust_for_run
 from clio_agent.gact.session_inputs import Accepted, InputsRefused, accept, record
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.unattended import (
@@ -32,7 +32,6 @@ from clio_agent.gact.unattended import (
     reserved_keys,
 )
 from clio_agent.gact.unattended_trust import setting_in
-from clio_agent.plugins import script_content
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 
 if TYPE_CHECKING:
@@ -270,11 +269,11 @@ def prepare_run(
         if accepts and (market := _untrusted_market(app, requested)):
             _trust(app, market, run)
             trusted.append((market, market))
+        if not accepts:
+            run_trust.refuse_unasked(app, requested)
         trust_needed()
     elif req.from_script and requested.startswith(f"{SCRIPT_MARKETPLACE}/"):
-        script_content.trust(
-            plugin_service(app).store, requested.partition("/")[2], reason=run_trust.SCRIPT_REASON
-        )
+        run_trust.trust_brought(plugin_service(app), requested, reason=run_trust.SCRIPT_REASON)
     resolution = prepare_session_agent(
         app, metadata, requested, conversation_mode=conversation_mode, workspace_id=where
     )
@@ -312,7 +311,6 @@ def prepare_run(
     refuse_unknown_tools(app, metadata, resolution)
     if req.unattended:
         metadata[UNATTENDED_KEY] = True
-        trusted += [row for row in brought_by_script(resolution) if row not in trusted]
     if limits := req.run_limits():
         metadata[RUN_LIMITS_KEY] = limits
     return PreparedRun(resolution, trusted)

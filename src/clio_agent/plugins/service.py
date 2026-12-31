@@ -110,7 +110,8 @@ class AgentEntry:
     spec: AgentSpec
     user_agent: UserAgent | None = None
     script_variation: ScriptVariation | None = None
-    #: ``script/<id>`` when the agent's script brings a plugin with it, else empty.
+    #: ``script/<id>`` when the agent's class brings parts of its own, else empty. The plugin
+    #: classes it lists are in its spec like any plugin.
     script_plugin: str = ""
 
     @property
@@ -351,26 +352,38 @@ class PluginService:
         return Catalog(
             records=records,
             trusted=lambda record: (
-                (record.marketplace, record.id) in extra_ids
-                or (
-                    script_content.trusted(self.store.root, record)
-                    if record.marketplace == SCRIPT_MARKETPLACE
-                    else self.store.trusted(record)
-                )
+                (record.marketplace, record.id) in extra_ids or self.store.trusted(record)
             ),
             native_tools=self._native_tools
             if self._native_tools is not None
             else native_tool_names(),
             default_marketplace=DEFAULT_MARKETPLACE,
             generators={"ui_catalog": ui_catalog_text},
-            script_plugin=lambda agent_id: (
-                next(
-                    (r for r in extra if (r.marketplace, r.id) == (SCRIPT_MARKETPLACE, agent_id)),
-                    None,
-                )
-                or script_content.current(self.store.root, agent_id)
-            ),
         )
+
+    def brought(
+        self, entry: AgentEntry, extra: Iterable[PluginRecord] | None = None
+    ) -> dict[str, PluginRecord]:
+        """The plugins that the script of ``entry`` brings with it, and those of the scripts'
+        agents it is a variation of, by id.
+
+        ``extra`` are those of an agent that is not stored yet.
+        """
+
+        parent = self.lookup(entry.variation.extends) if entry.variation is not None else None
+        found = self.brought(parent) if parent is not None else {}
+        market, _, agent_id = entry.ref.partition("/")
+        if market != SCRIPT_MARKETPLACE:
+            return found
+        if extra is None:
+            return found | script_content.current(self.store.root, agent_id)
+        return found | {r.id: r for r in extra if r.marketplace == SCRIPT_MARKETPLACE}
+
+    def _agent_ids(self, entry: AgentEntry) -> set[str]:
+        """The ids of ``entry`` and of every agent it is a variation of."""
+
+        above = self._agent_ids(self.lookup(entry.variation.extends)) if entry.variation else set()
+        return above | {entry.ref.partition("/")[2].partition("@")[0]}
 
     def ensure_default_marketplace(self) -> dict[str, Any] | None:
         """Install or advance the default marketplace to the shipped floor if needed.
@@ -747,6 +760,9 @@ class PluginService:
         installed = self.store.records(project)
         applied, dropped = drop_off(Delta(own).then(user_delta).then(delta), installed)
         catalog = self.catalog(extra, project=project)
+        brought = self.brought(entry, extra)
+        catalog.script_plugin = brought.get
+        catalog.stand_ins = frozenset(brought) - self._agent_ids(entry)
         named = [*applied.add]
         if root.marketplace == SCRIPT_MARKETPLACE:  # a script's own agent, saved as it resolved
             named += [str(row.ref) for row in root.spec.plugins]
@@ -812,10 +828,13 @@ class PluginService:
         catalog = self.catalog(project=next(filter(None, projects), None))
         stored = catalog.trusted
         running = {str(row.get("root") or "") for row in parent.plugins}
-        # The parent already runs its script's plugin, trusted, in the copy it was pinned to.
-        catalog.script_plugin = lambda agent_id: script_content.of_parent(
-            self.store.root, parent, agent_id
+        # The parent already runs its script's plugins, trusted, in the copy it was pinned to.
+        catalog.script_plugin = lambda plugin_id: script_content.of_parent(
+            self.store.root, parent, plugin_id
         )
+        catalog.stand_ins = frozenset(
+            str(row["id"]) for row in parent.plugins if row["marketplace"] == SCRIPT_MARKETPLACE
+        ) - {str(parent.agent["id"])}
         catalog.trusted = lambda record: (
             (record.marketplace == SCRIPT_MARKETPLACE and record.root in running) or stored(record)
         )

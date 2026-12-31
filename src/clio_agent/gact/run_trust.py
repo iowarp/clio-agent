@@ -4,10 +4,13 @@ Nobody is there to take the trust step (:mod:`clio_agent.gact.unattended`), so a
 the run's agent that has not passed it is trusted for the run: that plugin alone, not the
 rest of its marketplace. The trust ends with the run (:mod:`clio_agent.gact.run_end`): the
 store has it while a turn of the run's session tree is running, and the run's next turn takes
-it again (:func:`open_turn`). What a script's agent brings itself
-(:mod:`clio_agent.plugins.script_content`) is trusted the same way, and every run that uses
-it says so, because the person running the script wrote it and may change it between runs;
-that trust is in the script's own plugin and stays.
+it again (:func:`open_turn`).
+
+What a script brings (:mod:`clio_agent.plugins.script_content`) is trusted for the run too, and
+every run that uses it says so, because it may change between runs. What the script itself
+defines is no question: whoever runs the script runs it. A plugin class from a file of its own
+is one, like any plugin nobody accepted yet: without ``accept`` the run is refused
+(:func:`refuse_unasked`), whatever an earlier run said.
 
 An update a person has not reviewed stays held. The exception is what the script names
 together with its marketplace (``Marketplace(...).plugin("spectra")``, or the agent
@@ -28,7 +31,7 @@ from clio.versions import PluginRef
 from clio_agent.gact.run_end import is_running, when_ended
 from clio_agent.plugins import run_holds, script_content
 from clio_agent.plugins.loader import tree_digests
-from clio_agent.plugins.records import SCRIPT_MARKETPLACE
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
 from clio_agent.plugins.store import AGENTS_DIGEST
 
 logger = logging.getLogger(__name__)
@@ -155,7 +158,7 @@ def trust_for_run(
     trusted, or is trusted only because another run is using it.
 
     ``only_script``: the run does not accept what nobody was asked about
-    (:mod:`clio_agent.gact.unattended_trust`), so only what the script itself brings is trusted.
+    (:mod:`clio_agent.gact.unattended_trust`), so only what the script itself defines is trusted.
 
     An agent that does not resolve for another reason is left to the caller's own
     resolution, which reports why.
@@ -167,7 +170,7 @@ def trust_for_run(
     from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415
 
     service = plugin_service(app)
-    trusted: list[Trusted] = []
+    trusted = trust_brought(service, ref, only_script=only_script)
     if not only_script and (market := _held_agents(service.store, ref)):
         service.store.trust(market, reason=REASON, plugins=frozenset({AGENTS_DIGEST}), run=run)
         trusted.append((market, market))
@@ -189,15 +192,13 @@ def trust_for_run(
                 (record.id, record.marketplace)
                 for record in untrusted
                 if (record.id, record.marketplace) not in trusted
-                and (not only_script or record.marketplace == SCRIPT_MARKETPLACE)
+                and not only_script
+                and record.marketplace != SCRIPT_MARKETPLACE
             ]
             if not needed and not joined:
                 break
             for plugin, market in needed:
-                if market == SCRIPT_MARKETPLACE:
-                    script_content.trust(service.store, plugin, reason=REASON)
-                else:
-                    service.store.trust(market, reason=REASON, plugins=frozenset({plugin}), run=run)
+                service.store.trust(market, reason=REASON, plugins=frozenset({plugin}), run=run)
                 trusted.append((plugin, market))
     except (AgentNotFound, ResolutionError):
         pass  # the session's own resolution raises it, typed
@@ -206,14 +207,60 @@ def trust_for_run(
     return trusted
 
 
-def brought_by_script(resolution: Any) -> list[Trusted]:
-    """The script plugins of ``resolution`` with parts that run under trust."""
+def _brought(service: Any, ref: str) -> list[PluginRecord]:
+    """What the script of the agent ``ref`` brings that runs under trust."""
 
-    brought = [row for row in resolution.plugins if row["marketplace"] == SCRIPT_MARKETPLACE]
-    running = {str(row["plugin"]) for row in resolution.mcp_servers.values()}
-    running |= {str(row["plugin"]) for row in resolution.subagents}
-    running |= {str(row["id"]) for row in brought if row.get("peers")}
-    return [(row["id"], SCRIPT_MARKETPLACE) for row in brought if row["id"] in running]
+    from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415
+
+    try:
+        records = service.brought(service.lookup(ref)).values()
+    except AgentNotFound:  # the session's own resolution raises it, typed
+        return []
+    return [record for record in records if record.has_executable_parts]
+
+
+def trust_brought(
+    service: Any, ref: str, *, reason: str = REASON, only_script: bool = False
+) -> list[Trusted]:
+    """Trust what the script of the agent ``ref`` brings, as it is now; ``only_script``: only
+    what the script itself defines."""
+
+    trusted = []
+    for record in _brought(service, ref):
+        if only_script and not script_content.runs_in_script(record):
+            continue
+        script_content.trust(service.store, record, reason=reason)
+        trusted.append((record.id, SCRIPT_MARKETPLACE))
+    return trusted
+
+
+def refuse_unasked(app: Any, ref: str) -> None:
+    """Refuse a run of ``ref`` that does not accept plugins nobody was asked about, when its
+    script brings a plugin class that needs trust.
+
+    Raises:
+        SessionAgentUnavailable: It brings one.
+    """
+
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        plugin_service,
+    )
+    from clio_agent.gact.unattended_trust import REASON_REFUSED  # noqa: PLC0415
+
+    rows = [
+        {
+            "code": "plugin_untrusted",
+            "message": f"{REASON_REFUSED}: nobody has accepted the plugin {record.id!r}, and this "
+            "run does not accept one by itself. Leave unattended_trust at "
+            "UnattendedTrust.accept to run it",
+            "plugin": record.id,
+        }
+        for record in _brought(plugin_service(app), ref)
+        if not script_content.runs_in_script(record)
+    ]
+    if rows:
+        raise SessionAgentUnavailable(ref, "agent_resolution_failed", rows)
 
 
 def _held_agents(store: Any, ref: str) -> str:
@@ -271,6 +318,8 @@ def trust_child(app: Any, parent_id: str, agent_id: str) -> None:
         return
     run = run_root(app, parent_id).id
     only = setting_of(app, parent_id) is not UnattendedTrust.accept
+    if only:
+        refuse_unasked(app, agent_id)
     for plugin, market in trust_for_run(app, agent_id, Delta(), None, run=run, only_script=only):
         record_trusted(app, parent_id, plugin, marketplace=market)
     end_with_run(app, run)
@@ -290,12 +339,13 @@ __all__ = [
     "REASON",
     "SCRIPT_REASON",
     "Trusted",
-    "brought_by_script",
     "delta_of",
     "end_with_run",
     "open_turn",
+    "refuse_unasked",
     "started",
     "starting",
+    "trust_brought",
     "trust_child",
     "trust_for_run",
 ]

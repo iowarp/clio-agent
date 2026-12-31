@@ -1131,7 +1131,7 @@ or that is unattended, has no plugin files.
 
 | Contract | Where |
 | --- | --- |
-| One module per attribute, for `Agent` and `Plugin`: `ATTRIBUTES`, `APPLIES_TO`, `HOLDS`, `check`, `declare`, `content`, `record`, `describe` | `src/clio/definition/__init__.py` |
+| One module per attribute, for `Agent` and `Plugin`: `ATTRIBUTES`, `APPLIES_TO`, `HOLDS`, `check`, `declare`, `record`, `describe` | `src/clio/definition/__init__.py` |
 | `declaration(plugin)`: what a class that is here already declares, as the JSON of `PluginDeclaration` | `src/clio/plugin.py` |
 | `Skill.text`, `Reminder`, `Role`, `Setting`, `Tab`, `Viewer`, `view_data`, `Runtime`, `Platform` | `src/clio/` |
 
@@ -1146,6 +1146,36 @@ or that is unattended, has no plugin files.
 - A mistake in a value is a `PluginDefinitionError` at the `class` statement. Its `problem` is the
   finding code, where the mistake has one. What a class cannot know while it is defined (a
   skill's folder that is missing, a decorated function in no list) is in `findings`.
+
+## What a script brings
+
+| Module | Holds |
+| --- | --- |
+| `src/clio/script_content.py` | What an agent's record carries as `content`: `record(cls)`, `plugin_classes(cls)`, `functions(cls)` |
+| `src/clio/script_secrets.py` | The secrets its servers and peers take, and what is installed before an agent is sent |
+| `plugins/script_content.py` | The server's side: parsing, the snapshot, the stored record and its trust |
+| `plugins/script_declarations.py` | `ai.iowarp.clio/script.json`: the parts whose functions stay in the script |
+
+`content` is `{"files": {...}, "plugins": {"<id>": {"files": {...}}}}`: the agent's own parts, and one
+entry for each `Plugin` class in `plugins` of the agent or of its subagents. A class is named
+`script/<id>` (`Plugin.ref`), and takes the place of the installed plugin of that id wherever it is named.
+
+- **A class in a file of its own** is read by `PluginClassReader` and packed by `packager.pack`. On the
+  server it is a package like any other, in the marketplace `script`: its code in a process of its own,
+  `host_for` and `run_part` with nothing special. It is a question of trust (`TrustAbout.plugin`):
+  recorded in `unattended_answers` when `trust.unattended` accepts, else the session is refused with
+  `plugin_untrusted`. A mistake in the file is a `PluginDefinitionError` with its line, before anything
+  is sent. A flow, a launcher, a built-in tool and a sign-in with a secret of the person's are
+  `part_needs_installing`.
+- **What the script itself defines**, that is the lists of an agent class and a `Plugin` class in the
+  script's own file (`__main__`, or inside a function), is sent as a `PluginDeclaration` with the
+  schemas of its tools. Its functions are answered by the script (`gact/script_calls.py`), so they have
+  no `PluginHost`. It is no question of trust.
+- The rows of a record come from the declaration in both (`record_parts.py`). A field added to a part
+  reaches a script's too.
+- Peers of both are the script's (`external_agents/script_peers.py`), with the token of the run.
+- What the person approves for such a plugin (hosts, its packages' lock) is kept in `state.json` under
+  `script` (`personal_state.holder_of`).
 
 ## The package of a plugin
 

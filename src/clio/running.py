@@ -28,7 +28,7 @@ from clio import peer_settings, presentation, run_inputs, run_settings, setup_ch
 from clio.banner import print_run
 from clio.external import ExternalAgent
 from clio.run_settings import Run, _session
-from clio.script_plugin import secrets_with_session, server_env
+from clio.script_secrets import secrets_with_session, server_env
 from clio.settings import Approval, SettingValue, check_settings, known_settings, resolve
 from clio_agent.client.aio import AsyncRunSession, AsyncRunStream, _finish
 from clio_agent.client.api.peers import Landing, LandStrategy

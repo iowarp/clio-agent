@@ -15,9 +15,8 @@ A class that inherits from an agent a marketplace ships is sent as that agent pl
 changes instead (:class:`ScriptVariation`: ``extends``, ``add``, ``remove``), so it follows
 the parent this server has installed, not the copy the script was written against.
 
-Either form may carry ``content``: the instructions, skills, MCP servers and subagents the
-class brings itself, which become the agent's script plugin
-(:mod:`clio_agent.plugins.script_content`).
+Either form may carry ``content``: what the class brings itself, and the plugin classes it
+lists (:mod:`clio_agent.plugins.script_content`). A plugin class is named ``script/<plugin>``.
 
 Stored as ``<store>/script-agents/<id>.json`` (the body sent, without its content) and
 addressed as ``script/<id>``. Sending the same id again replaces it: the script is the
@@ -38,7 +37,7 @@ from clio.model import Prefers, Requires
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import atomic_write_text
 from clio_agent.plugins import named_gone, script_content
-from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic, PluginRecord
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic
 from clio_agent.plugins.resolve import ResolutionError
 from clio_agent.plugins.script_content import ScriptContent
 
@@ -205,15 +204,15 @@ def _renamed(record: ScriptAgent, names: Mapping[str, str]) -> ScriptAgent:
     return ScriptVariation.from_dict({**unsigned, "checksum": _checksum(unsigned)})
 
 
-def _split_content(body: dict[str, Any]) -> tuple[dict[str, Any], ScriptContent | None]:
-    """``body`` as the definition alone, signed again, and the content it carried.
+def _split_content(body: dict[str, Any]) -> tuple[dict[str, Any], tuple[ScriptContent, ...]]:
+    """``body`` as the definition alone, signed again, and the plugins it carried.
 
     Raises:
         StoreError: The checksum does not cover the record, or the content is refused.
     """
 
     if _CONTENT_KEY not in body:
-        return body, None
+        return body, ()
     agent_id = str(body.get("id") or "")
     if _checksum(body) != body.get("checksum"):
         raise _checksum_mismatch(agent_id)
@@ -261,7 +260,7 @@ def script_entry(
     from clio_agent.plugins.service import AgentEntry  # noqa: PLC0415 - import cycle
 
     agent_id = ref.partition("/")[2]
-    brings = script_content.current(service.store.root, agent_id) is not None
+    brings = agent_id in script_content.current(service.store.root, agent_id)
     own = script_content.script_ref(agent_id) if brings else ""
     if isinstance(record, AgentSpec):
         return AgentEntry(ref, SCRIPT_MARKETPLACE, record, script_plugin=own)
@@ -270,9 +269,9 @@ def script_entry(
     return AgentEntry(ref, SCRIPT_MARKETPLACE, spec, script_variation=record, script_plugin=own)
 
 
-def parse_script_agent(body: dict[str, Any]) -> tuple[ScriptAgent, ScriptContent | None]:
+def parse_script_agent(body: dict[str, Any]) -> tuple[ScriptAgent, tuple[ScriptContent, ...]]:
     """What a client sent, checked: a valid id, a matching checksum, plugin refs, and the
-    files of the plugin the script brings, if any."""
+    files of each plugin the script brings."""
 
     if not isinstance(body, dict):
         raise AgentDefinitionError("send the agent's spec: Agent.spec().to_dict()")
@@ -343,22 +342,21 @@ def save_script_agent(
         stored = read_script_agents(service.store.root).get(ref)
         earlier = _refs(stored) if stored is not None else []
         record = _renamed(record, named_gone.as_saved(_refs(record), earlier, service.catalog()))
-        plugin: PluginRecord | None = None
-        if content is not None:
-            plugin = script_content.install(service.store, record.id, content)
+        brought = [script_content.install(service.store, plugin) for plugin in content]
+        own = any(plugin.id == record.id for plugin in brought)
         entry = replace(
             script_entry(service, ref, record),
-            script_plugin=script_content.script_ref(record.id) if plugin is not None else "",
+            script_plugin=script_content.script_ref(record.id) if own else "",
         )
         resolution = service.resolve_entry(
             entry,
             pin=False,
             untrusted=[],
-            extra=[plugin] if plugin is not None else None,
+            extra=brought,
             new=[name for name in _refs(record) if name not in earlier],
         )
         record = _renamed(record, named_gone.peers_in_full(_refs(record), resolution))
-        script_content.save(service.store, record.id, plugin)
+        script_content.save(service.store, record.id, brought)
         target = _directory(service.store.root) / f"{record.id}.json"
         target.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(target, json.dumps(record.to_dict(), indent=2))
@@ -367,7 +365,7 @@ def save_script_agent(
 
 
 def delete_script_agent(store: Any, agent_id: str) -> bool:
-    """Remove ``script/<agent_id>`` and the plugin it brought; ``False`` when there is
+    """Remove ``script/<agent_id>`` and the plugins it brought; ``False`` when there is
     none. Conversations that run it keep the copy they started with."""
 
     if not valid_plugin_id(agent_id):
@@ -377,7 +375,7 @@ def delete_script_agent(store: Any, agent_id: str) -> bool:
         if not target.is_file():
             return False
         target.unlink()
-        script_content.save(store, agent_id, None)
+        script_content.save(store, agent_id, ())
         return True
 
 

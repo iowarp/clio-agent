@@ -70,7 +70,11 @@ class RecordParts(NamedTuple):
 
 
 def record_parts(
-    source: PluginSource, declaration: PluginDeclaration, ext: Mapping[str, Any]
+    source: PluginSource,
+    declaration: PluginDeclaration,
+    ext: Mapping[str, Any],
+    *,
+    schemas: Mapping[str, Any] | None = None,
 ) -> RecordParts:
     """The rows for ``declaration``.
 
@@ -78,15 +82,22 @@ def record_parts(
         source: The plugin's files.
         declaration: What was read from them.
         ext: The ``ai.iowarp.clio`` object of its manifest; empty when it has none.
+        schemas: Of the parts a script itself defines (:mod:`.script_declarations`), what each
+            tool takes: their functions are in the script, which the server calls.
     """
 
-    return _Rows(source, declaration, ext).rows()
+    return _Rows(source, declaration, ext, schemas).rows()
 
 
 class _Rows:
     def __init__(
-        self, source: PluginSource, declaration: PluginDeclaration, ext: Mapping[str, Any]
+        self,
+        source: PluginSource,
+        declaration: PluginDeclaration,
+        ext: Mapping[str, Any],
+        schemas: Mapping[str, Any] | None,
     ) -> None:
+        self.schemas = schemas
         self.source = source
         self.declaration = declaration
         self.ext = ext
@@ -101,7 +112,11 @@ class _Rows:
         fields: dict[str, Any] = {
             "tools": tuple(map(self._tool, said.of(ToolPart))),
             # A command of ``hooks.json`` is that file's own row.
-            "hooks": tuple(self._hook(part) for part in said.of(HookPart) if part.attr),
+            "hooks": tuple(
+                self._hook(part)
+                for part in said.of(HookPart)
+                if part.attr or self.schemas is not None
+            ),
             "commands": tuple(self._command(part) for part in said.of(CommandPart) if part.attr),
             "skills": tuple(map(self._skill, said.of(SkillPart))),
             "subagents": tuple(filter(None, map(self._subagent, self._subagents()))),
@@ -182,12 +197,20 @@ class _Rows:
         path = self.source.locate(part.file)
         return path.relative_to(self.source.python_root).as_posix()
 
+    def _code(self, part: Part) -> dict[str, Any]:
+        """Where the function of a tool or hook is."""
+
+        if self.schemas is not None:
+            return {"kind": "script"}
+        return {"kind": "python", "module": self._module(part), "attr": part.attr}
+
     # ----------------------------------------------------------------- functions
 
     def _tool(self, part: ToolPart) -> ToolRecord:
         settings: dict[str, Any] = {
             "title": part.title,
-            "defer": part.defer,
+            # A script's is listed unless it says otherwise: it named the tool for this agent.
+            "defer": part.defer if self.schemas is None else bool(part.defer),
             "callers": part.callers.value if part.callers else None,
             "permission": part.permission.value if part.permission else None,
         }
@@ -195,24 +218,25 @@ class _Rows:
             return ToolRecord(name=part.name, kind="native", **settings)
         return ToolRecord(
             name=part.name,
-            kind="python",
-            module=self._module(part),
-            attr=part.attr,
             description=part.description,
             read_only=bool(part.read_only),
             timeout_s=part.timeout_s,
             replaces=part.replaces,
+            **self._code(part),
             **settings,
+            **({"input_schema": self.schemas[part.name]} if self.schemas is not None else {}),
         )
 
     def _hook(self, part: HookPart) -> HookRecord:
         named = "|".join(re.escape(name) for name in part.tools)
+        # With no script to ask, a hook that fails closed refuses, and any other is skipped,
+        # which is recorded with the same reason.
+        gone: dict[str, Any] = {"offline": "refuse" if part.fail_closed else "skip"}
         return HookRecord(
             id=f"{self.plugin}.{part.name}",
             event=HOOK_EVENTS[part.point.value],
-            kind="python",
-            module=self._module(part),
-            attr=part.attr,
+            **self._code(part),
+            **(gone if self.schemas is not None else {}),
             tools=part.tool_pattern or (f"(?:{named})" if named else ""),
             before=self._qualified(part.before),
             after=self._qualified(part.after),

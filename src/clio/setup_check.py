@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from clio import run_inputs
 from clio.data import SIGN_INS, DataSource
 from clio.external import AcpExternalAgent, ExternalAgent, is_clio_coder
-from clio.script_plugin import secret_uses
+from clio.script_secrets import secret_uses
 from clio.secret import Secret
 from clio_agent.client.connection import MissingModel, ServerSetupError
 from clio_agent.client.errors import ClioAPIError

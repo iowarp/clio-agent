@@ -342,6 +342,10 @@ class PluginStore:
     def trusted(self, record: PluginRecord) -> bool:
         if record.marketplace == BUILTIN_MARKETPLACE:
             return True
+        if record.marketplace == SCRIPT_MARKETPLACE:
+            from clio_agent.plugins import script_content  # noqa: PLC0415 - import cycle
+
+            return script_content.trusted(self.root, record)
         state = self._view().state
         market = state["marketplaces"].get(record.marketplace) or {}
         if not market.get("trusted"):
@@ -421,10 +425,9 @@ class PluginStore:
 
     @staticmethod
     def _settings(state: dict[str, Any], market: str, name: str) -> dict[str, Any]:
-        """The table to change. CLIO's own plugins have no marketplace record and cannot be
-        removed, so theirs is beside those."""
+        """The table to change."""
 
-        holder = state if market == BUILTIN_MARKETPLACE else state["marketplaces"].get(market)
+        holder = personal_state.holder_of(state, market)
         if holder is None:
             raise StoreError("plugin_not_installed", f"marketplace {market!r} is not installed")
         return holder.setdefault(name, {})

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from clio.definition import PLUGIN, Sink
+from clio.definition import PLUGIN
 from clio.definition._lists import at, counted, merged, parts_of
 from clio.reminder import Reminder
 
@@ -38,16 +38,6 @@ def declare(owner: type, name: str) -> dict[str, Any]:
             for reminder in merged(owner, name, _name)
         ]
     }
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Each reminder as the file a package has for it."""
-
-    for reminder in merged(owner, "reminders", _name):
-        sink.add(
-            f"ai.iowarp.clio/injections/{reminder.name}.md",
-            f"---\nname: {reminder.name}\nevent: {reminder.event}\n---\n{reminder.text}\n",
-        )
 
 
 def describe(owner: type) -> str:

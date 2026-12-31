@@ -14,9 +14,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from clio._rules import SCRIPT_MARKETPLACE
+
 Severity = Literal["error", "warning"]
-#: The marketplace of what scripts define: their agents, and the plugin each brings.
-SCRIPT_MARKETPLACE = "script"
 #: The names of CLIO's own marketplaces: what ships inside it, and its default marketplace. A
 #: name says whose a plugin is, so the plugin store gives the second to one source alone, the one
 #: CLIO itself installs as its default (:meth:`~.store.PluginStore.install`), and nobody can

@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from clio.definition import PLUGIN, Sink, refuse
+from clio.definition import PLUGIN, refuse
 from clio.definition._lists import a_list, class_at, counted, merged, unique, wrong
-from clio.errors import PluginProblem
 from clio.flow import Flow
 
 ATTRIBUTES = {"flows": "`Flow` classes an agent can run on"}
@@ -53,19 +52,6 @@ def declare(owner: type, name: str) -> dict[str, Any]:
             for flow in merged(owner, name, _id)
         ]
     }
-
-
-def content(owner: type, sink: Sink) -> None:
-    """Refuse one: it runs in CLIO's process."""
-
-    for flow in merged(owner, "flows", _id):
-        raise refuse(
-            owner,
-            f"{owner.__name__}.flows has {flow.__name__}, which runs in CLIO's own process, so a "
-            "script cannot bring it.",
-            problem=PluginProblem.part_needs_installing,
-            fix="Install the plugin, and name it in the agent's plugins.",
-        )
 
 
 def describe(owner: type) -> str:

@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import conf
+from clio_agent.plugins.personal_state import holder_of
 from clio_agent.plugins.records import PRODUCT_MARKETPLACES
 from clio_agent.runtime import sandbox, trace
 
@@ -124,7 +125,7 @@ def cover(entry: dict[str, Any], plugins: Iterable[str]) -> None:
 
 
 def _covered(store: Any, marketplace: str, plugin: str) -> bool:
-    entry = store.view()["marketplaces"].get(marketplace) or {}
+    entry = holder_of(store.view(), marketplace) or {}
     return plugin in (entry.get(_KEY) or {})
 
 
@@ -177,7 +178,7 @@ def allow_start(scope: HostScope) -> None:
         return  # nobody saw a card, so it is not kept: the next start is recorded too
     _ask(scope, title)
     with store.changing() as kept:
-        if (entry := kept["marketplaces"].get(scope.marketplace)) is not None:
+        if (entry := holder_of(kept, scope.marketplace)) is not None:
             entry.setdefault(_KEY, {})[scope.plugin] = True
 
 
