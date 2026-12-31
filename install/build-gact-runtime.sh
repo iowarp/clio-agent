@@ -429,7 +429,10 @@ rm -rf "$GIT_HOME"
 # the only automated proof a prune casualty or loader problem would fail.
 PORT=$((RANDOM % 20000 + 24000))
 echo "[build-gact-runtime] sanity (relocated boot): /v1/capabilities on :$PORT"
-"$RELOC/$PYBIN_REL" -I -B -m clio_agent.gact --no-agent --host 127.0.0.1 --port "$PORT" >/dev/null 2>&1 &
+# It prepares nothing in the background: the process that does goes on after the server stops
+# and unpacks its bundles into this copy, while it is being removed.
+CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1 CLIO_BROWSER_PREPARE_AT_START=0 \
+  "$RELOC/$PYBIN_REL" -I -B -m clio_agent.gact --no-agent --host 127.0.0.1 --port "$PORT" >/dev/null 2>&1 &
 SRV=$!
 BOOT_STARTED="$(date +%s)"
 BOOT_OK=""

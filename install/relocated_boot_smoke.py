@@ -128,6 +128,9 @@ def _apply_isolated_env(
     os.environ["CLIO_ARC_CTE_RAM_CAPACITY"] = "64MB"
     os.environ["CLIO_SERVE_MANAGED"] = "1"
     os.environ["CLIO_AUTH_TOKEN"] = token
+    # What is prepared in the background outlives the server and writes into the runtime.
+    os.environ["CLIO_SKIP_BACKGROUND_PACKAGE_PREP"] = "1"
+    os.environ["CLIO_BROWSER_PREPARE_AT_START"] = "0"
     return os.environ.copy()
 
 

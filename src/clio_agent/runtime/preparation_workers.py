@@ -10,7 +10,7 @@ follows that process through its record (:mod:`clio_agent.runtime.package_prepar
 which names its process, so ``/v1/health``, ``doctor`` and another server all see it. When
 the computer stops, or the process is killed, the record reads as interrupted, its file lock
 is released by the system, and the next agent that needs the runtime prepares it again. A
-worker whose home is removed ends itself (:func:`end_with_home`).
+worker whose home or bundled runtime is removed ends itself (:func:`end_with_home`).
 
 Two servers do end the workers they started, without waiting for them: CLIO Desktop's, whose
 quit must leave nothing running from the app's own files (an update or uninstall replaces
@@ -178,24 +178,33 @@ def watched_exit(code: int) -> None:
 def end_with_home(folder: Path, *, leave: Callable[[int], None] = watched_exit) -> None:
     """End this worker when ``folder`` of its home is removed, so it does not write it again.
 
-    A folder made again under the same name is another one: this worker's is gone.
+    The same goes for the bundled runtime it runs from, where it unpacks what the bundle packs:
+    CLIO was uninstalled or updated meanwhile. A folder made again under the same name is
+    another one: this worker's is gone.
     """
 
-    if sys.platform != "win32":
-        # While it is open, no new folder gets its number.
-        os.open(folder, os.O_RDONLY | os.O_CLOEXEC)
-    mine = folder.stat()
+    from clio_agent.runtime.execution_environment import bundled_root  # noqa: PLC0415
 
-    def is_there() -> bool:
+    runtime = bundled_root()
+    # The runtime's manifest goes with it, before a removal of the many files beside it ends.
+    watched = {folder: "home_removed"}
+    if runtime is not None:
+        watched[runtime / "runtime.json"] = "runtime_removed"
+    if sys.platform != "win32":
+        for path in watched:  # while it is open, no new one gets its number
+            os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    mine = {path: path.stat() for path in watched}
+
+    def is_there(path: Path) -> bool:
         try:
-            return os.path.samestat(mine, folder.stat())
+            return os.path.samestat(mine[path], path.stat())
         except (FileNotFoundError, NotADirectoryError):
             return False
 
     def watch() -> None:
-        while is_there():
+        while (gone := next((path for path in watched if not is_there(path)), None)) is None:
             time.sleep(0.25)
-        print(f"ended: {folder} was removed reason=home_removed", file=sys.stderr, flush=True)
+        print(f"ended: {gone} was removed reason={watched[gone]}", file=sys.stderr, flush=True)
         leave(0)
 
     threading.Thread(target=watch, name="clio-home-watch", daemon=True).start()
