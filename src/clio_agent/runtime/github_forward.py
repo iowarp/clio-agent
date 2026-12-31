@@ -238,13 +238,14 @@ def serve(chokepoint: Chokepoint, client: socket.socket, child_id: str) -> None:
 
     client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
     client.settimeout(_HANDSHAKE_S)
-    speaks, _, key = _until(client, b"\n").decode("ascii", "replace").strip().partition(" ")
+    word, _, key = _until(client, b"\n").strip().partition(b" ")
+    speaks = word.decode("ascii", "replace")
     child = _CHILDREN.get(child_id)
     # A second handle on the connection says whether the program still waits: TLS hides it.
     with client.dup() as watched:
         alive = _alive(watched)
         if speaks == net_github.SPEAKS_GH:
-            if child is None or not hmac.compare_digest(key, child.key):
+            if child is None or not hmac.compare_digest(key, child.key.encode("ascii")):
                 _until(client, b"\r\n\r\n")
                 _answer(client, "403 Forbidden", GitHubReason.not_for_this_program)
                 return
@@ -488,8 +489,15 @@ class _Exchange(BaseHTTPRequestHandler):
 
         from clio_agent.runtime.certificates import tls_context  # noqa: PLC0415
 
+        account = self.context.child.account(host)
+        # GitHub itself is public: where a proxy looks names up, nothing here may know it.
+        public = account is not None and account.host == github_cli_account.HOST
         upstream = self.context.chokepoint.reach(
-            self.context.child_id, host, port, alive=self.context.alive
+            self.context.child_id,
+            host,
+            port,
+            alive=self.context.alive,
+            classified=False if public else None,
         )
         try:
             upstream.settimeout(_HANDSHAKE_S)

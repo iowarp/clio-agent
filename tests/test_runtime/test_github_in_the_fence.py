@@ -59,10 +59,6 @@ def github(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Git
         monkeypatch.setenv("SSL_CERT_FILE", str(standin.certificates))
         for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
             monkeypatch.delenv(name, raising=False)
-        # It listens in this process, so CLIO would take its proxy for a door of its own.
-        monkeypatch.setattr(net_chokepoint, "_reaches_clio_listener", lambda _upstream: False)
-        # Behind a proxy the name need not resolve here, and a test asks no name server.
-        monkeypatch.setattr(net_chokepoint, "_resolve_target", lambda *_target: ([], ""))
         yield standin
     github_cli_account.drop_account()
     net_chokepoint.shutdown_chokepoint()

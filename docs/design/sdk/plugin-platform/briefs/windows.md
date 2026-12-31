@@ -158,12 +158,26 @@ can read the sign-in file that a plugin's server was given; the test allows that
 not. Say which it was. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
 its rows and this test agree on three things: a plugin's server reads and writes its own folder in
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
-process started is closed to that process; and what the page says about the GitHub token (`storage-auth\gh`):
-either no command of the agent can read it and `gh` still works, or the page states that limit. If the test
-has no such step, say that it is not covered.
+process started is closed to that process; and no command of the agent can read the GitHub token, while `gh` works.
 
 `icacls $W\home\config\storage-auth` must name only you, the system and administrators. With `elevated` a folder in its
 `plugins` also names `CodexSandboxOffline` and `CodexSandboxOnline` while CLIO runs, and must not after it stopped.
+
+**W2b. GitHub without the token (K3).** The journey above has the agent use GitHub with the token CLIO was started
+with: a stand-in GitHub on this computer, the real `gh` and `git`, and nothing of yours. Four things only Windows shows.
+Do them with `mxc` and with `elevated`, in the agent's shell of a CLIO whose GitHub link is a test account's:
+
+1. `gh api user` works. `gh` talks to a Unix socket that `src/clio_agent/runtime/net_github.py` makes through Winsock,
+   inside the container. If it says `github_forwarder_unavailable`, write down the Windows error: 10013 means the
+   container refuses such a socket, "too long" means its `TEMP` is deeper than 80 characters.
+2. `git clone`, `git push` and `gh repo clone` of a private repository of that account work, with Git for Windows as it
+   is installed, and once more after `git config --global http.sslBackend schannel` in a home folder of your own.
+3. `gh auth token`, `gh auth git-credential get`, `git credential fill` and `Get-ChildItem Env:` show no token but
+   `...ClioAddsTheTokenOutsideTheSandbox`. `Get-Content "$env:APPDATA\GitHub CLI\hosts.yml"` is refused.
+4. `git push` to a repository that only your own Git sign-in (Git Credential Manager) reaches works, and no window opens.
+
+`icacls` of `$W\home\config\storage-auth\github-tls` names you, the system and administrators, and never the
+`CodexSandbox*` accounts. Unlink the test account at the end.
 
 ## W3. A plugin's code in its own process
 
