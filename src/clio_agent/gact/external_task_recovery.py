@@ -86,12 +86,6 @@ def recovery_client(app: Any, task: TaskSnapshot) -> Client:
     return client
 
 
-ACCEPTANCE_UNKNOWN = (
-    "This tool call stopped when CLIO restarted before the server replied. "
-    "CLIO did not run it again; check whether its changes already took effect before retrying."
-)
-
-
 def plain_call_cut_off(history: Any, handle: str) -> None:
     """End a plain (task-less) call that was in flight when CLIO stopped.
 

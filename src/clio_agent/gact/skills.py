@@ -330,14 +330,6 @@ class SkillCatalog:
             out[key] = self.resolve(skill_id)
         return out
 
-    def resolve_declared_metadata(self, skill_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """The ``skill_resolution`` agent-row diagnostic for declared skills."""
-
-        return {
-            skill_id: resolution.to_metadata()
-            for skill_id, resolution in self.resolve_declared(skill_ids).items()
-        }
-
     # ---- internals -----------------------------------------------------
 
     def _tier_candidates(self, scope: SkillScope, skill_id: str) -> list[SkillRef]:
@@ -493,29 +485,6 @@ def _default_skill_id(path: Path) -> str:
     if path.name.upper() == "SKILL.MD":
         return path.parent.name
     return path.stem
-
-
-def _skill_list_field(meta: dict[str, Any], *keys: str) -> list[str]:
-    """Coerce comma-separated or frontmatter-list fields into strings."""
-
-    value: Any = None
-    for key in keys:
-        if key in meta:
-            value = meta[key]
-            break
-    if isinstance(value, list):
-        return [str(item).strip() for item in value if str(item).strip()]
-    if isinstance(value, str):
-        return [item.strip() for item in value.split(",") if item.strip()]
-    return []
-
-
-def _fallback_skill_keywords(skill_id: str) -> list[str]:
-    """Return search keywords for minimal skill files without frontmatter tags."""
-
-    return [
-        part for part in skill_id.replace("-", " ").replace("_", " ").split() if part.strip()
-    ] or [skill_id]
 
 
 def _block_scalar(style: str, rows: list[str]) -> str:

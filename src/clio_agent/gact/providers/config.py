@@ -609,24 +609,6 @@ def _active_lm_supports_vision(app: "FastAPI") -> bool:
     return bool(_effective_lm_config(app).get("supports_vision"))
 
 
-#: Typed provenance for the active LM's PDF-document answer. Unlike image input,
-#: an UNKNOWN PDF capability withholds native PDF delivery: the document still
-#: reaches the model as its structured conversion, so unknown loses nothing.
-PDF_CAPABILITY_REASONS: dict[str, str] = {
-    "live_modality_evidence": (
-        "discovery evidence for this exact provider/model states its input modalities, and "
-        "they name (or omit) PDF document input"
-    ),
-    "modality_unknown": (
-        "no evidence establishes whether this model accepts PDF input; native PDF delivery "
-        "is withheld and the document is delivered as its structured conversion instead"
-    ),
-    "no_active_model": (
-        "no provider/model is bound, so there is nothing whose capability could be evidenced"
-    ),
-}
-
-
 def _pdf_capability(app: "FastAPI", provider_id: str, model_id: str) -> tuple[bool, str]:
     """Resolve PDF-document input capability for one provider/model, with a typed reason.
 

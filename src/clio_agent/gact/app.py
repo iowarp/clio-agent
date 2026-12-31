@@ -282,16 +282,11 @@ from clio_agent.gact.turn_runner import (  # noqa: E402
 
 # gact/workflow_state/merge.py -- pure workflow_state merge/normalize helpers.
 from clio_agent.gact.workflow_state.merge import (  # noqa: E402,F401
-    _TRAJECTORY_TOOL_ARGS_KEYS,
-    _TRAJECTORY_TOOL_NAME_KEYS,
-    _TRAJECTORY_TOOL_RESULT_KEYS,
     _UNICODE_PATH_HYPHENS,
-    _merge_inferred_workflow_state,
     _merge_non_empty_mapping,
     _merge_workflow_state_mapping,
     _normalize_pathlike_text,
     _normalize_workflow_state_scalar,
-    _trajectory_key_index,
     _value_has_semantic_content,
 )
 

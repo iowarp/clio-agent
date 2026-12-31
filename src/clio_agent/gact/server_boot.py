@@ -1032,28 +1032,6 @@ async def process_arc_off_loop(app: "FastAPI") -> Any:
     return arc_result
 
 
-def start_openapi_warm(app: "FastAPI") -> None:
-    """Build the OpenAPI schema on a thread so no ``/openapi.json`` read builds it on the loop.
-
-    FastAPI builds the schema for its first reader inside the async route and keeps
-    it. For this route table that takes seconds of loop time, during which every other
-    request waits (a 5.6 s stall for all 32 flooders under a mixed flood). A read that
-    arrives before this finishes builds it as before.
-    """
-
-    async def _warm() -> None:
-        from clio_agent.gact import boot_timing  # noqa: PLC0415
-
-        # Yield the GIL during the first-chat window; a reader before this still builds on demand.
-        await asyncio.sleep(15.0)
-        try:
-            await boot_timing.timed(app, "openapi_schema", asyncio.to_thread(app.openapi))
-        except Exception as exc:  # noqa: BLE001 - the first reader builds it instead
-            logger.warning("openapi schema warm failed reason=openapi_warm_failed error=%r", exc)
-
-    app.state.openapi_warm_task = asyncio.get_running_loop().create_task(_warm())
-
-
 def start(app: "FastAPI") -> None:
     """Start the boot ARC construction, first doctor pass and support restore (real server).
 

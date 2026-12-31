@@ -207,18 +207,6 @@ def is_stale(record: dict[str, Any]) -> bool:
     return isinstance(freshness, dict) and freshness.get("source") == LAST_GOOD_CATALOG_SOURCE
 
 
-def stale_provider_ids(payload: Any) -> list[str]:
-    """Ids of the providers ``payload`` serves from a last-good list."""
-
-    if not isinstance(payload, dict):
-        return []
-    return [
-        str(provider.get("id") or "")
-        for provider in payload.get("providers") or []
-        if isinstance(provider, dict) and provider.get("id") and is_stale(provider)
-    ]
-
-
 def merge(payload: dict[str, Any], records: list[dict[str, Any]]) -> dict[str, Any]:
     """Replace the matching provider entries in ``payload`` (preset order is kept)."""
 
@@ -620,5 +608,4 @@ __all__ = [
     "publish",
     "read_catalog",
     "resolve_presets",
-    "stale_provider_ids",
 ]

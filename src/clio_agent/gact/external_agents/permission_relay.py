@@ -45,7 +45,6 @@ _READ_ONLY_KINDS = frozenset({"read", "search", "fetch"})
 _FILE_EDIT_KINDS = frozenset({"edit", "delete", "move"})
 _ALLOW_ONCE_ACTIONS = frozenset({"allow"})
 _ALLOW_PERSISTENT_ACTIONS = frozenset({"allow_session", "allow_workspace"})
-_ALLOW_ACTIONS = _ALLOW_ONCE_ACTIONS | _ALLOW_PERSISTENT_ACTIONS
 _PATH_INPUT_KEYS = (
     "path",
     "file_path",

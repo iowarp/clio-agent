@@ -19,9 +19,6 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-#: The file name this module is written under in a service directory.
-SHIPPED_NAME = "clio_process_group.py"
-
 Identity = Callable[[int], str]
 
 
