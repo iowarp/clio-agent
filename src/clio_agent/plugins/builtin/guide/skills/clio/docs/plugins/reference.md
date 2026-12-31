@@ -552,7 +552,7 @@ What a plugin uses of CLIO, for `capabilities` on its class.
 |---|---|
 | `Capability.session` | Which conversation this is, its plan, and the plugin's status line. |
 | `Capability.context` | The conversation as the model reads it. |
-| `Capability.records` | The plugin's own records. |
+| `Capability.records` | The plugin's own records, in the context engine (clio-core). |
 | `Capability.calls` | The tool calls of the conversation and of its subagents. |
 | `Capability.tools` | Calling a tool. |
 | `Capability.processes` | Running a program. |
@@ -895,7 +895,7 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `installs` | Installs | `requirements` | Installs a Python package. |
 | `downloads` | Downloads | `runtimes` | Downloads a program. |
 | `requires` | Needs, Contains | `requires`, and `members` of a pack | Needs another plugin, or holds it. |
-| `uses` | Works with CLIO to | `capabilities` | Uses a part of CLIO from its code. |
+| `uses` | Works with CLIO to | `capabilities` | Uses a part of CLIO from its code, and the context engine (clio-core) where its data is. |
 | `behavior` | What its author says it does | `title=` and the docstring of a hook | One behavior, with the author's words and every fact about it. |
 | `view` | Shows you | `tabs` and `viewers` | Adds a tab, a page or a viewer. |
 | `names` | Adds | `mentions` | Adds to what @ can name in the message box. |

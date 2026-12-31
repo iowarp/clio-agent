@@ -82,7 +82,7 @@ class LineKind(StrEnum):
     downloads = "downloads"
     #: Needs another plugin, or holds it.
     requires = "requires"
-    #: Uses a part of CLIO from its code.
+    #: Uses a part of CLIO from its code, and the context engine (clio-core) where its data is.
     uses = "uses"
     #: One behavior, with the author's words and every fact about it.
     behavior = "behavior"

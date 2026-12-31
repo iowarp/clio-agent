@@ -38,7 +38,7 @@ Both films are one take each with Claude Opus 5.6 through the API, from a plain 
 
 *Recording on the site: A viewer for a file format of your own.* A person asks for a plot of their instrument's files, reads the card and CLIO's review of the code, accepts, and asks for a change. The open view takes the new version by itself. 3 minutes 20 seconds of film from 6 minutes 45 seconds.
 
-*Recording on the site: A tab that several agents write to.* A person asks for a task board kept in the workspace. CLIO writes a plugin with its own records, tools and a tab. The records are kept in clio-core, CLIO's memory, so three agents in their own conversations claim files and post findings on one board while the tab fills. 2 minutes 47 seconds of film from 6 minutes 12 seconds.
+*Recording on the site: A tab that several agents write to.* A person asks for a task board kept in the workspace. CLIO writes a plugin with its own records, tools and a tab. The records are kept in CLIO's context engine (clio-core), so three agents in their own conversations claim files and post findings on one board while the tab fills. 2 minutes 47 seconds of film from 6 minutes 12 seconds.
 
 To have CLIO make a plugin of work you have just done together, type [`/capture`](docs/plugins-and-connectors.md#turn-a-conversation-into-a-plugin-capture-and-optimize).
 
@@ -49,7 +49,7 @@ CLIO works the lines out from the plugin's code. The author cannot write them. T
 ```text title="The card of notes-tab"
 Notes
   Runs without asking Take a note (take_note)
-  Keeps records of its own
+  Keeps records of its own in the context engine (clio-core)
   Adds a tab: Notes (notes)
   Adds a tool: Take a note (take_note)
   Adds a function its pages read: notes
@@ -68,6 +68,7 @@ What the lines mean:
 | **Runs without asking** a tool | CLIO does not ask you at each call of this tool. The line says whether the tool can only read or can change files, when the author stated it |
 | **Connects to** a host | The plugin's code or its page can send and receive data there |
 | **Uses** a key or a saved connection | CLIO adds your sign-in to the plugin's requests to the hosts on this line. The plugin's code never has it. A line that names a program is different: that program receives the key |
+| **Keeps records** in the context engine (clio-core) | What the plugin records is kept with the conversation that wrote it, in the store where CLIO keeps the conversation itself. It is not a file of your project |
 | **Installs**, **Downloads** | Python packages for this plugin alone, or a program such as the browser CLIO drives |
 | **Your own access** | Nothing on this computer keeps this code to what the card says. See [Trust and safety](docs/plugins/trust.md) |
 | **What its author says it does** | The author's words. CLIO has not checked them |
