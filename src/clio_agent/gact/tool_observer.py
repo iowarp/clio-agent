@@ -90,6 +90,7 @@ from clio_agent.gact.tool_event_identity import (
 from clio_agent.gact.tool_event_identity import (
     _tool_call_name_args_key as _tool_call_name_args_key,
 )
+from clio_agent.gact.views import tool_progress as page_progress
 
 
 def _session_turn_transcript(app: "FastAPI", sid: str) -> "Optional[TurnTranscript]":
@@ -474,6 +475,7 @@ def _make_tool_observer(app: "FastAPI"):
             sid, payload, handle = projected
             publish_presentation_delta(app, sid, payload)
             app.state.bus.publish(Event(type="tool.call.progress", session_id=sid, payload=payload))
+            page_progress.report(app, payload)
             return handle
 
         if phase == "started":
@@ -508,6 +510,7 @@ def _make_tool_observer(app: "FastAPI"):
             # Concurrent coroutines must retain their own call identity and clock.
             _OBSERVER_CALL_IDS.set(call_id)
             report_observer_call(call_id)
+            page_progress.began(app, call_id)
             started_at = time.time()
             _OBSERVER_CALL_T0.set(started_at)
             observer_handle = progress_registry.started(call_id, sid)
@@ -603,6 +606,7 @@ def _make_tool_observer(app: "FastAPI"):
         elif phase == "completed":
             call_id = _OBSERVER_CALL_IDS.get() or ""
             terminal_output = progress_registry.completed(call_id)
+            page_progress.ended(app, call_id)
             t0, completed_epoch = _OBSERVER_CALL_T0.get(), time.time()
             call_timing_fields = _wait_timing.finalize_timing_fields(call_id, t0, completed_epoch)
             _OBSERVER_CALL_T0.set(None)  # The tool returned, even if recording fails.

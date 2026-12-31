@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio.commands import CommandDraft, CommandNote, CommandPrompt
 from clio.host import host_parameter
+from clio.views import ViewBytes
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.hooks import _worker_messages as wire
 from clio_agent.hooks._worker import PartFailed, WorkerUnavailable
@@ -51,7 +52,8 @@ async def run_part(
         arguments: As above.
 
     Returns:
-        A command's ``clio.commands.CommandAnswer``; a data function's plain data or bytes.
+        A command's ``clio.commands.CommandAnswer``; a data function's plain data, bytes or
+        ``clio.ViewBytes``.
 
     Raises:
         LookupError: The plugin has no such part.
@@ -81,7 +83,7 @@ async def run_part(
             module=found.module,
             attr=found.attr,
         )
-        return _answer(value) if kind is PartKind.command else value
+        return _answer(value) if kind is PartKind.command else _read(value)
     function = found.function
     named: dict[str, Any] = {parameter: host} if (parameter := host_parameter(function)) else {}
     given = arguments[_GIVEN[kind]]
@@ -102,6 +104,11 @@ async def ready_to_run(host: ServerHost) -> None:
     needs = scope.declaration.requirements if scope.declaration is not None else ()
     if home_of(scope.marketplace, needs) is CodeHome.worker:
         await run_off_loop(worker_for, host)
+
+
+def _read(value: Mapping[str, Any]) -> Any:
+    """What a data function returned, from what its process sent."""
+    return ViewBytes(**value["part"]) if "part" in value else value["value"]
 
 
 def _answer(value: Any) -> Any:

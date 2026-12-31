@@ -290,11 +290,12 @@ view.ready();                                 // it has drawn: takes the loading
 | Call | Does |
 | --- | --- |
 | `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes` |
-| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now and each time the conversation's records, calls, tasks or artifacts change it |
+| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
+| `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
 | `view.controls({ buttons, modes, menu, facts, exports, contents })` | The controls in CLIO's frame, the whole set each time. A button is `{id, label, icon}`, with `pressed` or `disabled`; a fact `{text}`; an export `{id, label}` |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
-| `view.state(['line', ...])` | A viewer: what is on screen, for the agent when it looks |
+| `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
 | `view.remember(value)` | Comes back as `view.context.memory` after a reload |
 | `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
 | `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
@@ -312,17 +313,40 @@ async def points(request: dict, host: PluginHost):
     """What it gives, in a few words."""
 ```
 
-`request` is the `args` of the page. It returns plain data or `bytes`, reads and never changes
-anything, and is no tool, so the agent does not see it. For the agent to put something in a
-view, give the plugin a tool that writes a record and a function that reads it.
+`request` is the `args` of the page. It returns plain data, `bytes`, or
+`ViewBytes(png, "image/png")` from `clio`. It reads and never changes anything, and is no tool, so
+the agent does not see it. For the agent to put something in a view, give the plugin a tool that
+writes a record and a function that reads it.
 
 In a viewer, `await host.file.read()` is the open file, for a format that Python reads better
-than the page does.
+than the page does. A page takes 64 MiB at once. Of a large file, give the part the page asks for:
+open `await host.file.path()` with a library that reads parts (h5py), and return
+`ViewBytes(rows, "application/octet-stream", start=offset, size=total)`.
 
-A page shows; it cannot call a tool, start work, ask a model or save a file. For a button that
-does something, `view.draft('Summarize the open issues')` puts the request in the message box,
-and the agent does it with the plugin's tool once the person sends it. Say so when they ask for
-a button or an editor.
+### A button that does something
+
+A page changes nothing by itself: it calls one of the plugin's tools.
+
+```text
+button.onclick = async () => {
+  const { isError, content } = await view.callTool('take_note', { text: input.value });
+};
+```
+
+- The call goes where the agent's calls go: the same rules, the same question to the person where
+  the tool asks, and a row in the conversation that says it was made on this page. A tool with
+  `permission=Action.allow` or `read_only=True` runs with no question.
+- `structuredContent` is what a tool that returns a dict gave, `content[0].text` its text. A tool
+  that failed has `isError`. A refusal is thrown, with the reason as the message.
+- Only the plugin's own tools, by the function's name, or `<server>_<tool>` for its MCP server. A
+  tool of CLIO or of another plugin needs `Capability.tools` on the class, which its card shows.
+- Never call a tool while the page loads or from `follow`: a call is something the person does.
+- `view.offers('tools/call')` is false for a viewer outside a conversation, or in one that does not
+  have the plugin: leave the button out.
+
+For something the agent has to think about, `view.draft('Summarize the open issues')` puts the
+request in the message box, and the person sends it. A page cannot save a file yet: say so when
+they ask for an editor.
 
 ## What a plugin reaches, and its card
 
@@ -588,10 +612,16 @@ class NotesTab(Plugin):
     <style>
       main { padding: var(--space-4); }
       li { cursor: pointer; }
+      .new { display: flex; gap: var(--space-2); }
+      .new input { flex: 1; min-width: 0; }
     </style>
   </head>
   <body>
     <main>
+      <div class="new">
+        <input id="text" aria-label="A new note" placeholder="A new note" />
+        <button id="add" type="button">Add</button>
+      </div>
       <p id="status" role="status"></p>
       <ul id="notes"></ul>
     </main>
@@ -602,25 +632,42 @@ class NotesTab(Plugin):
 ```js title="notes-tab/views/notes.js"
 import { connect } from './@clio/view-kit.js';
 
-const [status, list] = ['status', 'notes'].map((id) => document.getElementById(id));
+const [status, list, text, add] = ['status', 'notes', 'text', 'add'].map((id) =>
+  document.getElementById(id),
+);
+const view = await connect();
 
-// The button starts a message, and the agent keeps the note with the plugin's tool.
-const view = await connect({ control: () => view.draft('Note down: ') });
-view.controls({ buttons: [{ id: 'write', label: 'Write a note', icon: 'pencil' }] });
+/** The button runs the plugin's tool, as the agent's calls run: CLIO may ask the person first. */
+async function keep() {
+  const note = text.value.trim();
+  if (!note) return;
+  add.disabled = true;
+  try {
+    const { isError, content } = await view.callTool('take_note', { text: note });
+    if (isError) status.textContent = content[0].text;
+    else text.value = '';
+  } catch (error) {
+    status.textContent = error.message; // such as that the person said no
+  }
+  add.disabled = false;
+}
+add.onclick = keep;
+text.onkeydown = ({ key }) => key === 'Enter' && keep();
 
-function row(text) {
-  const line = Object.assign(document.createElement('li'), { textContent: text });
-  line.onclick = () => view.selection({ label: 'Note', text }); // offered as Add to message
+function row(note) {
+  const line = Object.assign(document.createElement('li'), { textContent: note });
+  line.onclick = () => view.selection({ label: 'Note', text: note }); // offered as Add to message
   return line;
 }
 
-// The function's value now, and again each time a note is added.
+// The function's value now, and again each time a note is added, by the agent or here.
 view.follow(
   'notes',
   {},
   ({ value }) => {
     status.textContent = value.length ? '' : 'No notes yet.';
     list.replaceChildren(...value.map(row));
+    view.state([`${value.length} notes are listed`, ...value.slice(-5)]); // for the agent
     view.ready();
   },
   (error) => {

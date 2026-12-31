@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from clio_agent.hooks._worker_messages import (
+    MAX_LINE,
     READY,
     Call,
     Cancel,
@@ -51,8 +52,6 @@ if TYPE_CHECKING:
 
 #: Seconds a stopped call has to end before its process is ended.
 GRACE_S = 2.0
-#: The longest line taken from a plugin's process: an answer of 64 MB, with its bytes as base64.
-_MAX_LINE = 128 * 1024 * 1024
 #: The variable that marks a plugin's process and all it starts with the server they are of.
 MARK = "CLIO_PLUGIN_WORKER_OF"
 MAIN = Path(__file__).with_name("worker_main.py")
@@ -316,7 +315,7 @@ class PluginWorker:
         out = self._process.stdout
         assert out is not None
         try:
-            while line := out.readline(_MAX_LINE):
+            while line := out.readline(MAX_LINE):
                 self._take(decode(line))
         except WireError as exc:
             self._why = self._why or f"it sent what is no message: {exc}"[:500]

@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "call": "call-1",
+      "progress": 2.0,
+      "total": 5.0,
+      "message": "Meshing"
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "call": "call-1",
+      "progress": 0.5,
+      "total": null,
+      "message": null
+    }
+  ],
+  "refused": [
+    {
+      "why": "progress of no call",
+      "row": { "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH", "progress": 1.0 }
+    }
+  ]
+}

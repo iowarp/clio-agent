@@ -30,7 +30,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 
-from clio.hooks.words import CallOrigin
+from clio.hooks.words import CallOrigin, Power
 from clio_agent.gact.agents.tool_concurrency import call_workers
 from clio_agent.runtime import trace
 
@@ -112,6 +112,7 @@ class Dispatcher:
         direct_only: frozenset[str] = frozenset(),
         refuse: Callable[[str], str] | None = None,
         collected: list[Any] | None = None,
+        origin: CallOrigin = CallOrigin.code,
     ) -> None:
         self.tools = tools
         #: Tools the agent calls directly, never from a script (``callers="direct"``).
@@ -120,6 +121,8 @@ class Dispatcher:
         self.refuse = refuse
         #: Gets the task outcomes the replies carried; ``None``: nobody asks for them.
         self.collected = collected
+        #: Whose calls they are: a script's, or a person's on a plugin's page.
+        self.origin = origin
         #: Host calls a binding makes by a reserved name (a background task's ``task``).
         self.reserved = dict(reserved or {})
         self.context = context
@@ -263,7 +266,7 @@ class Dispatcher:
         MODEL_CALL_SLOT.set({"model_call_id": model_call} if model_call else {})
         INLINE_COLLECTION.set(self.collected)  # the script reads the reply, not the model
         RESULT_SINK.set(sink)
-        tool_hooks.CALL_ORIGIN.set(CallOrigin.code)
+        tool_hooks.CALL_ORIGIN.set(self.origin)
         # What the PostToolUse hooks put in the result's place: the call path of an MCP
         # tool says it here; a built-in's hooks run below.
         rewritten: list[tool_hooks.HookedResult] = []
@@ -292,7 +295,13 @@ class Dispatcher:
             if own_hooks and decision == "allow" and not self.stopped.is_set():
                 came = value if ok else error
                 made = tool_hooks.native_observation(
-                    tool, args, came, is_error=not ok, synthetic=decision.answered
+                    tool,
+                    args,
+                    came,
+                    is_error=not ok,
+                    synthetic=decision.answered,
+                    # A page is told nothing an agent should read.
+                    lacks=frozenset({Power.add} if self.origin is CallOrigin.view else ()),
                 )
                 if made.altered:
                     rewritten.append(made)

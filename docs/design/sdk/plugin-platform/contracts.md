@@ -223,7 +223,7 @@ show first, the remembered settings, and the requests that are `off`.
 | `ui/initialize {protocolVersion}` | `{protocolVersion, hostInfo, hostContext, off}` |
 | `ui/notifications/initialized` | None: the page has drawn |
 | `notifications/cancelled {requestId}` | None. Ends what a request began: a call, a follow, an unsaved proposal |
-| `clio/data {name, args, follow}` | `{revision, value}` or `{revision, bytes, mimeType}`, then `clio/data/changed` |
+| `clio/data {name, args, follow}` | `{revision, value}` or `{revision, bytes, mimeType, start?, size?}`, then `clio/data/changed`. `start` and `size` say which part of something larger the bytes are |
 | `clio/file/read {target, start, length, version?}` | `{bytes, size, version, mimeType}` |
 | `clio/file/propose {files: [{target, bytes}], summary}` | `{proposal}`, then `clio/file/proposal` |
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
@@ -268,13 +268,60 @@ each. Size, version and revision go in headers. JSON never carries them.
 | Route under `/v1/workspaces/{workspace}/views/openings/{opening}` | What it carries |
 | --- | --- |
 | `GET /file?kind=open`, `?kind=companion&name=`, `?kind=artifact&uri=` | A range (`Range: bytes=<first>-<last>`, required, at most 64 MiB) as a 206. `Content-Range` has the size, `ETag` the version, `X-Clio-Media-Type` the type. `If-Match` refuses another version with 412 `file_changed` |
-| `POST /data/{name}` with `{args}` | A data function's result: JSON or bytes, `X-Clio-Data: value` or `bytes` saying which. `ETag` is of the content; `If-None-Match` answers 304 when it is the same |
+| `POST /data/{name}` with `{args, follow}` | A data function's result: JSON or bytes, `X-Clio-Data: value` or `bytes` saying which, `X-Clio-Media-Type` what the bytes are, `X-Clio-Part: <start>/<size>` which part. `ETag` is of the content; `If-None-Match` answers 304 when it is the same. With `follow`, `X-Clio-Follow` is the key it is followed under. Closing the request stops the function where it runs |
+| `POST /tools/{name}` with `{arguments, progress?}` | A tool the page calls: the MCP tool result. Closing the request stops the call. `progress` is an id: `view.tool.progress {opening, call, progress, total, message}` on `GET /v1/events` has it as `call` |
+| `POST /action` with `{catalogId, message}` | An A2UI action: `{status: "delivered", destination: "server", tool, outcome, result}` when its name is a tool the page may call, which gets the action's context as arguments; else `{status: "accepted", destination: "agent", state: "drafted", text}`, and the app puts `text` in the message box |
 
-Errors are the page's own reasons (`ViewErrorReason`) as the error code. While a view is open,
-`view.changed {opening, file, companions}` on `GET /v1/events` says that something it shows may
-be another now: `file` when the file or a companion is, `null` when a conversation of the
-workspace moved. The app then reads each followed function again and passes on what differs.
+Errors are the page's own reasons (`ViewErrorReason`) as the error code. Beside the plugin's own
+failure (`plugin_failed`) a data function has `read_only` (it tried to change something),
+`plugin_stopped` (its process ended; the next request starts another), `timed_out` and
+`too_large`.
+
+**What a followed function depends on.** The server keeps each question the function asked its
+`host` and a digest of the answer (`plugin_host/_reads.py`): records, calls, tasks, artifacts,
+the values of `host.session` it used, and the versions of the open file and its companions. When
+a conversation of the workspace moves, or the file does, the same questions are asked again. When
+an answer is another, `view.changed {opening, file, companions, follows}` on `GET /v1/events`
+names the function's key once, the app reads that function again, and passes on a result that
+differs. So the function runs again when something it read has changed, and at no other time.
+What `host.web` answered is not followed. `file` is there when the file or a companion is another.
 The event is not kept for replay; an app that was away reads again when it is back.
+
+**Bytes.** A function returns `bytes`, or `clio.ViewBytes(content, media_type, start=, size=)`. One
+result and one `host.file.read` hold at most 64 MiB (`too_large`): of a larger file the page asks
+for a part, and the function reads it with `host.file.path()` and a library that reads parts.
+
+### A page's tool call
+
+| Contract | Where |
+| --- | --- |
+| `call_tool`, `deliver_action` | `gact/views/page_tools.py` |
+| `CallingPage`, `CALLING_PAGE` | `plugin_host/_caller.py` |
+
+- The call goes where the agent's calls go: behaviors (`ev.origin` is `view`), the person's rules,
+  the tool's permission, the question. The page reads a no as `refused`; the tool's own failure is
+  a result with `isError`.
+- The permission row has `asked_by: {view, title, plugin, plugin_title}`, and so has the
+  interaction's payload. The call's metadata has the same as `page`, and so has the tool in the v3
+  protocol. Its rows are a message of their own with `metadata.origin: "plugin_page"`, never in an
+  open turn, and the agent's context is not rebuilt with them. `host.calls` lists the call, with
+  `origin` `view`.
+- A page calls its plugin's own tools by name, those of its MCP servers as `<server>_<tool>` when
+  the server lets apps call them. Any other tool of the conversation needs `Capability.tools` on
+  the class, whose line is on the card: one line for the page and the plugin's code, as for
+  `network`. A tool that works only inside a turn (`spawn_agent_task`, `load_skill`) is `unavailable`.
+- A viewer in a conversation that does not have the plugin has `tools/call` off
+  (`plugin_not_in_conversation`): that conversation has neither its tools nor its behaviors.
+- Where no conversation shows the question, the app shows it above the page: for a left-bar page,
+  and for a tab on a phone.
+
+### What the agent sees of a view
+
+A tab is reported like a file the browser draws: `PUT /v1/sessions/{sid}/file-views/{view_id}` with
+`file: {workspace_id, path: "", view: "<plugin>/<view>", name: <title>, kind}`. Its `clio/state`
+lines, and what the person selected, are the `file_view_context` injection: at a turn's start and
+after a compaction, only when they changed, so the cached prompt stays. `look_at_view` pictures it
+through `clio/look`. A left-bar page has no conversation, so nothing of it is told.
 
 The desktop app carries every body as bytes (`desktop/src-tauri/src/gact_http.rs`). The command
 answers `tauri::ipc::Response`: four bytes of head length, the head as JSON
@@ -354,7 +401,7 @@ one, it is an event on `GET /v1/events`:
 | --- | --- | --- |
 | `view.host.requested` | `{opening, plugin, plugin_title, title, host, place, needs_https, method, sign_in}` | Asks, and posts `{host, method, sign_in, allow}` to `/v1/workspaces/{workspace}/views/openings/{opening}/hosts` |
 | `view.host.settled` | `{opening, host, method, sign_in}` | Takes the question away |
-| `view.changed` | `{opening, file, companions}` | See "How bytes travel" |
+| `view.changed` | `{opening, file, companions, follows}` | See "How bytes travel" |
 | `view.reload` | `{opening, approved}` | Loads the opening's frame again. Sent in every case after a yes |
 
 A yes is kept with the plugin's trust and goes when the plugin is removed. A no holds for that
@@ -433,7 +480,7 @@ person presses it.
 | Request | Conversation | Left-bar page | No conversation |
 | --- | --- | --- | --- |
 | `clio/state`, `clio/selection`, `clio/draft` | on | off | off |
-| `tools/call`, `clio/a2ui/action` | on | on, in the page's own context session | off |
+| `tools/call`, `clio/a2ui/action` | on, when it has the plugin | on, in the page's own context session | off |
 | `clio/file/propose` | a viewer with `edits`, on a file CLIO may write | off | as in a conversation |
 
 Without a conversation the agent does not look at the view and region comments are not
@@ -1216,9 +1263,6 @@ has the same rows. Beside the reader's codes there are `plugin_name_differs`, an
 `offer_plugin(plugin, reason, asked_for)` adds a plugin of the person's own, or of the project, to
 another conversation. With `asked_for`, for words of theirs that name it, there is no card: they
 trusted it before.
-
-The app answers no `tools/call`, `clio/file/propose` or `clio/a2ui/action` of a page yet, so
-`references/view.md` teaches `view.draft` for a button that does something, and no editing.
 
 ## Documents: the helper's state, and what a PDF lacks
 

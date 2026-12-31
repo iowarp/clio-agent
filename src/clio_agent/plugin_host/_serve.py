@@ -44,7 +44,11 @@ async def _answer(
     capability = Capability(capability)
     part = host.use(capability)
     if capability is Capability.session and name == _wire.VALUES:
-        return {value: getattr(part, value) for value in _wire.session_values()}
+        return host.session_values()
+    if capability is Capability.session and name == _wire.USED:
+        for value in given["names"]:  # the data function's reads are kept as they are made
+            getattr(part, value)
+        return None
     if capability is Capability.processes and "process" in given:
         return await _program(host, name, dict(given))
     if capability is Capability.tasks and name in _WORK:

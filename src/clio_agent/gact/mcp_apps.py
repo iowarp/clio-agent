@@ -746,6 +746,7 @@ async def _run_bound(
     request: Any = None,
     record: Any = None,
     join_host_start: bool = False,
+    page: bool = False,
 ) -> Any:
     """Run a blocking executor operation in the exact session context.
 
@@ -758,7 +759,8 @@ async def _run_bound(
     (:mod:`.assignment_anchor`). With no turn there is no
     Cancel, so the call is bound to ``request`` instead (:mod:`.view_call_cancel`).
     Before the session's first turn after a restart, the host is built from the
-    session's own model first, as that turn would build it.
+    session's own model first, as that turn would build it. ``page``: a person's call on a
+    plugin's page, whose rows are always a message of their own.
     """
 
     from clio_agent.gact.session_host_agent import ensure_session_host  # noqa: PLC0415
@@ -778,7 +780,15 @@ async def _run_bound(
             with (
                 _gact_app_context(app),
                 _tool_session_context(sid, residency=True),
-                view_call_transcript.collecting(app, sid),  # never inside an open turn
+                # Never inside an open turn.
+                view_call_transcript.collecting(
+                    app,
+                    sid,
+                    always_record=page,
+                    origin=view_call_transcript.PAGE_CALL_ORIGIN
+                    if page
+                    else view_call_transcript.VIEW_CALL_ORIGIN,
+                ),
                 call_origin.scope("view"),  # the server sees the view's call (FP-D7)
             ):
                 return operation(_bound_executor(app, sid, record))

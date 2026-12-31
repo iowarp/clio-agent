@@ -37,6 +37,7 @@ ROWS = {
     "host-answer": contract.ViewHostAnswer,
     "reload": contract.ViewReload,
     "view-changed": contract.ViewChanged,
+    "tool-progress": contract.ViewToolProgress,
 }
 
 
@@ -125,6 +126,7 @@ def test_what_an_opening_does_not_offer() -> None:
             protocol.ViewPlacement(case["placement"]),
             edits=case["edits"],
             file_writable=case["file_writable"],
+            carried=case.get("carried", True),
         )
         got = [[row.request, row.reason.value] for row in off]
         assert (case["why"], got) == (case["why"], case["off"])

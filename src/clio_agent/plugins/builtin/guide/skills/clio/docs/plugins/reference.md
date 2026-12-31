@@ -257,6 +257,27 @@ A page that opens files.
 | `titles` | The title in other languages, such as `{"es": "Cristal"}`. |
 | `default` | `True`: it asks to open its files before the person picks a viewer. CLIO heeds that from its own plugins; any other is under **Open with** until picked. |
 
+### `ViewBytes`
+
+```py
+ViewBytes(
+    content: bytes,
+    media_type: str = "application/octet-stream",
+    *,
+    start: int = 0,
+    size: int | None = None,
+)
+```
+
+Bytes a data function returns with their type, or a part of something larger.
+
+| Argument | Meaning |
+|---|---|
+| `content` | The bytes. |
+| `media_type` | What they are, such as `image/png`. |
+| `start` | Where they start in the whole. |
+| `size` | The size of the whole, when they are a part of it. |
+
 ### `Skill`
 
 A skill folder, or a skill written in place. A folder is read when it is used, so an edit reaches the next run.
@@ -799,6 +820,7 @@ What every failed call raises, from `clio.host`. `reason` is one of these:
 | `HostReason.context_unknown` | Context unknown. |
 | `HostReason.compaction_failed` | Compaction failed. |
 | `HostReason.file_unavailable` | File unavailable. |
+| `HostReason.too_large` | More of a file than one read gives. Read it in parts. |
 | `HostReason.host_not_allowed` | The plugin does not declare the host and the person did not add it, or it is CLIO itself. |
 | `HostReason.sign_in_unknown` | The plugin's class lists no sign-in with this name, or not for this host. |
 | `HostReason.sign_in_missing` | The person has no such connection saved, or did not give the plugin's secret. |

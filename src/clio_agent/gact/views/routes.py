@@ -17,7 +17,9 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
+from starlette.requests import ClientDisconnect
 
+from clio_agent.gact.request_disconnect import while_connected
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.views.access import access_questions
 from clio_agent.gact.views.changes import watch_views
@@ -34,6 +36,7 @@ from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable
 from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
 from clio_agent.gact.views.page_source import PageSourceError
+from clio_agent.gact.views.page_tools import call_tool, deliver_action
 from clio_agent.gact.views.policy import (
     frame_headers,
     page_address,
@@ -76,15 +79,21 @@ _STATUS = {
 }
 
 
-#: What a file or a data function answers with when it cannot give what the page asked for.
+#: What a file, a data function or a tool answers with when it cannot give what the page asked for.
 _READ_STATUS = {
     ViewErrorReason.invalid_request: 422,
     ViewErrorReason.too_large: 413,
     ViewErrorReason.not_declared: 404,
     ViewErrorReason.not_found: 404,
     ViewErrorReason.file_changed: 412,
+    ViewErrorReason.off: 403,
+    ViewErrorReason.refused: 403,
+    ViewErrorReason.read_only: 403,
+    ViewErrorReason.cancelled: 409,
     ViewErrorReason.timed_out: 504,
     ViewErrorReason.plugin_failed: 502,
+    ViewErrorReason.plugin_stopped: 502,
+    ViewErrorReason.unavailable: 503,
 }
 
 
@@ -132,6 +141,13 @@ async def _decoded[Body: (ViewOpeningRequest, ViewHostAnswer, ViewAccessAnswer)]
         return model.decode(await request.json())
     except ViewProtocolError as exc:
         raise _error(422, exc.reason.value, str(exc)) from exc
+    except ValueError as exc:
+        raise _error(422, "invalid_request", "The body is not JSON.") from exc
+
+
+async def _json(request: Request) -> Any:
+    try:
+        return await request.json()
     except ValueError as exc:
         raise _error(422, "invalid_request", "The body is not JSON.") from exc
 
@@ -192,14 +208,30 @@ def register_view_routes(app: FastAPI) -> None:
     @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/data/{name}")
     async def read_view_data(workspace: str, opening: str, name: str, request: Request) -> Response:
         view = await of_workspace(workspace, opening)
+        body = await _json(request)
+        known = request.headers.get("if-none-match", "")
         try:
-            body = await request.json()
-        except ValueError as exc:
-            raise _error(422, "invalid_request", "The body is not JSON.") from exc
+            return await while_connected(request, read_data(app, view, name, body, known=known))
+        except ViewProtocolError as exc:
+            raise _unread(exc) from exc
+        except ClientDisconnect as exc:
+            raise _error(409, ViewErrorReason.cancelled.value, f"{name} was stopped.") from exc
+
+    @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/tools/{name}")
+    async def call_view_tool(
+        workspace: str, opening: str, name: str, request: Request
+    ) -> dict[str, Any]:
+        view = await of_workspace(workspace, opening)
         try:
-            return await read_data(
-                app, view, name, body, known=request.headers.get("if-none-match", "")
-            )
+            return await call_tool(app, view, request, name, await _json(request))
+        except ViewProtocolError as exc:
+            raise _unread(exc) from exc
+
+    @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/action")
+    async def deliver_view_action(workspace: str, opening: str, request: Request) -> dict[str, Any]:
+        view = await of_workspace(workspace, opening)
+        try:
+            return await deliver_action(app, view, request, await _json(request))
         except ViewProtocolError as exc:
             raise _unread(exc) from exc
 

@@ -9,10 +9,16 @@
     <style>
       main { padding: var(--space-4); }
       li { cursor: pointer; }
+      .new { display: flex; gap: var(--space-2); }
+      .new input { flex: 1; min-width: 0; }
     </style>
   </head>
   <body>
     <main>
+      <div class="new">
+        <input id="text" aria-label="A new note" placeholder="A new note" />
+        <button id="add" type="button">Add</button>
+      </div>
       <p id="status" role="status"></p>
       <ul id="notes"></ul>
     </main>

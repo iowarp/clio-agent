@@ -2,8 +2,9 @@
 
 The model loads the skill, writes the notes tab, and gets a mistake back with its line. The
 corrected plugin is saved and shown on its card, and once the person accepts it the tab is
-there: its page is served, and its data function answers with the notes the agent kept. It is in
-that conversation alone, until the person asks for it in another or has it in all of theirs.
+there: its page is served, and its data function answers with the notes the agent kept. The
+page's button keeps a note too, and the agent reads what the tab shows with the next message. It
+is in that conversation alone, until the person asks for it in another or has it in all of theirs.
 """
 
 from __future__ import annotations
@@ -143,6 +144,38 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
     assert httpx.get(f"{page}@clio/view-kit.js").status_code == 200
     data = clio.post(f"{views}/{opening['id']}/data/notes", {"args": {}}, timeout=120)
     assert data == NOTES, f"{data}{clio.explain()}"
+
+    # The page's button runs the plugin's tool. The page has the result, and the conversation
+    # has the call, made on that page.
+    said = {"arguments": {"text": "Oil it"}}
+    kept = clio.post(f"{views}/{opening['id']}/tools/take_note", said, timeout=120)
+    assert kept["content"] == [{"type": "text", "text": "Kept."}], f"{kept}{clio.explain()}"
+    data = clio.post(f"{views}/{opening['id']}/data/notes", {"args": {}}, timeout=120)
+    assert data == [*NOTES, "Oil it"], f"{data}{clio.explain()}"
+    rows = clio.get(f"/v1/sessions/{talk.id}/messages")["messages"]
+    calls = [part for row in rows for part in row["parts"] if part["type"] == "tool_call"]
+    pages = {
+        part["input"]["text"]: part["metadata"].get("page")
+        for part in calls
+        if part["tool_name"] == "take_note"
+    }
+    assert all(pages[note] is None for note in NOTES), pages
+    assert pages["Oil it"]["title"] == "Notes" and pages["Oil it"]["plugin"] == "notes-tab"
+
+    # What the tab shows is beside the person's next message.
+    shown = {"view": "notes-tab/notes", "name": "Notes", "kind": "tab of the plugin Notes"}
+    held = {
+        "holder": "window",
+        "shown": True,
+        "file": {"workspace_id": "ws_default", "path": "", **shown},
+        "state": ["4 notes are listed", "Oil it"],
+    }
+    address = f"{clio.url}/v1/sessions/{talk.id}/file-views/tab_1"
+    httpx.put(address, json=held, headers=clio._headers(), timeout=60).raise_for_status()
+    talk.say("What do you see?")
+    talk.ended()
+    read = "\n".join(text for _role, text in clio.model.requests()[-1]["messages"])
+    assert "has the tab Notes open on screen" in read and "4 notes are listed" in read, read
 
     # The next conversation is about something else, and has none of it.
     other = Talk(clio)

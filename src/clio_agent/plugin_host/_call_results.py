@@ -103,6 +103,8 @@ class RecordedCalls:
             conversation=self.conversation,
             origin=CallOrigin.plugin
             if told.get("calling_plugin")
+            else CallOrigin.view
+            if told.get("page")
             else CallOrigin.code
             if parent_tool in _SCRIPTS
             else CallOrigin.agent,

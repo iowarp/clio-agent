@@ -247,6 +247,7 @@ def _tool_started(event: Event, payload: dict[str, Any], session: Any) -> _Proje
             if payload.get("parent_call_id")
             else {}
         ),
+        **({"page": payload["page"]} if payload.get("page") else {}),
     }
     return _Projection("tool.upserted", projected, entity_id)
 
@@ -271,6 +272,7 @@ def _tool_waiting(event: Event, payload: dict[str, Any], session: Any) -> _Proje
             if payload.get("parent_call_id")
             else {}
         ),
+        **({"page": payload["page"]} if payload.get("page") else {}),
     }
     return _Projection("tool.upserted", projected, entity_id)
 
@@ -373,6 +375,7 @@ def _tool_completed(event: Event, payload: dict[str, Any], session: Any) -> _Pro
             if payload.get("parent_call_id")
             else {}
         ),
+        **({"page": payload["page"]} if payload.get("page") else {}),
     }
     return _Projection("tool.upserted", projected, entity_id)
 

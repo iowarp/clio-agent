@@ -242,10 +242,5 @@ def test_the_app_hears_what_changed(lab: _Lab) -> None:
     assert ViewChanged.decode(json.loads(json.dumps(told.encode()))) == told
     assert watch.look() == []
 
-    session = lab.client.post("/v1/sessions", json={"workspace_id": lab.workspace}).json()["id"]
-    watch.look()
-    lab.client.patch(f"/v1/sessions/{session}", json={"title": "Another"})
-    (told,) = watch.look()
-    assert told.file is None
     lab.client.delete(opening)
     assert watch.look() == []

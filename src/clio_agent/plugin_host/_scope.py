@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from clio._host_records import CALL_PREFIX
 from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason
+from clio_agent.plugin_host._reads import Reads
 
 if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
@@ -61,10 +62,11 @@ class PersonWaits:
 @dataclass(frozen=True)
 class OpenedView:
     """The view a data function runs for: where a person is asked when there is no
-    conversation, and how long they were waited for."""
+    conversation, how long they were waited for, and what the function read."""
 
     view: OpenView
     waits: PersonWaits = field(default_factory=PersonWaits)
+    reads: Reads = field(default_factory=Reads)
 
 
 @dataclass(frozen=True)

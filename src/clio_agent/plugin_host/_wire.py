@@ -22,6 +22,8 @@ from clio.host import CAPABILITIES, Capability, HostError, HostReason
 
 #: The values of ``session`` that are attributes: they are asked for together, once.
 VALUES = "values"
+#: A data function's process says which of them it used, once the function is done.
+USED = "used"
 #: What a started program, and work beside the turn, are asked for: methods the protocols do
 #: not have, because in one process they are objects.
 PROCESS = ("write", "read_line", "wait", "stop")
@@ -116,6 +118,7 @@ __all__ = [
     "PROGRESS",
     "SETTLE",
     "STOPPED",
+    "USED",
     "VALUES",
     "arguments_of",
     "method",

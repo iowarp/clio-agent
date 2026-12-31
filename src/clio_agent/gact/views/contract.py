@@ -52,6 +52,7 @@ __all__ = [
     "ViewOpeningRefusal",
     "ViewOpeningRequest",
     "ViewReload",
+    "ViewToolProgress",
     "ViewScope",
     "ViewerList",
     "ViewerOrigin",
@@ -340,6 +341,7 @@ VIEW_ACCESS_REQUESTED = "view.access.requested"
 VIEW_ACCESS_SETTLED = "view.access.settled"
 VIEW_RELOAD = "view.reload"
 VIEW_CHANGED = "view.changed"
+VIEW_TOOL_PROGRESS = "view.tool.progress"
 
 
 class ViewHostRequested(_Row):
@@ -426,16 +428,30 @@ class ViewReload(_Row):
 
 
 class ViewChanged(_Row):
-    """What the view shows may be another now.
+    """Something the view shows is another now.
 
-    The app reads the data functions the page follows again. A hint, sent to the apps that are
-    there and not kept: one that was away reads again when it is back.
+    Sent to the apps that are there and not kept: one that was away reads what its page
+    follows again when it is back.
     """
 
     opening: Text
     #: The open file, when it or a companion changed; ``null`` when neither did.
     file: OpenedFile | None = None
     companions: list[OpenedFile] = []
+    #: The followed data functions that read something which is another now, by the key the
+    #: answer to their last read had (``X-Clio-Follow``). The app reads these again.
+    follows: list[Text] = []
+
+
+class ViewToolProgress(_Row):
+    """How far a tool a page called is. Sent to the apps that are there and not kept."""
+
+    opening: Text
+    #: The id the app gave the call.
+    call: Text
+    progress: float
+    total: float | None = None
+    message: str | None = None
 
 
 class ViewOpeningRefusal(StrEnum):
@@ -455,7 +471,12 @@ class ViewOpeningRefusal(StrEnum):
 
 
 def requests_off(
-    scope: ViewScope, placement: ViewPlacement, *, edits: bool, file_writable: bool
+    scope: ViewScope,
+    placement: ViewPlacement,
+    *,
+    edits: bool,
+    file_writable: bool,
+    carried: bool = True,
 ) -> list[OffRequest]:
     """The requests an opening does not offer, for :attr:`ViewOpening.off`.
 
@@ -469,14 +490,19 @@ def requests_off(
         placement: Where the view shows.
         edits: Whether the viewer declares ``edits``.
         file_writable: Whether the open file is the current version of a file CLIO may write.
+        carried: Whether the conversation has the plugin. A viewer opens without that, and
+            the plugin's tools and behaviors are then not the conversation's.
     """
     off: list[tuple[str, ViewOffReason]] = []
-    if scope is ViewScope.workspace:
-        off.append(("tools/call", ViewOffReason.no_conversation))
+    unowned = ViewOffReason.no_conversation if scope is ViewScope.workspace else None
+    if unowned is None and not carried:
+        unowned = ViewOffReason.plugin_not_in_conversation
+    if unowned is not None:
+        off.append(("tools/call", unowned))
     if scope is not ViewScope.conversation:
         off += [(request, ViewOffReason.no_conversation) for request in _AGENT_REQUESTS]
-    if scope is ViewScope.workspace:
-        off.append(("clio/a2ui/action", ViewOffReason.no_conversation))
+    if unowned is not None:
+        off.append(("clio/a2ui/action", unowned))
     if placement is not ViewPlacement.viewer:
         off += [(request, ViewOffReason.no_file) for request in _FILE_REQUESTS]
     elif not edits:

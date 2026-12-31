@@ -604,9 +604,13 @@ def _failure_excerpt(
     return text, sink.path
 
 
+#: What the note :func:`format_stderr_note` makes starts with. It is CLIO's, not the server's.
+STDERR_NOTE = "Server stderr ("
+
+
 def format_stderr_note(text: str, log_path: Path) -> str:
     """Format verbatim server stderr plus its log path without rewriting the server's words."""
-    return f"Server stderr ({log_path}):\n{text}"
+    return f"{STDERR_NOTE}{log_path}):\n{text}"
 
 
 def append_stderr_to_reason(

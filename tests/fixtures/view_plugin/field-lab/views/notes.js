@@ -30,6 +30,23 @@ function draw() {
   view.state([`Field notes: ${notes.length}`, ...notes.slice(-10)]);
 }
 
+/** Run a tool of the plugin, and say what came of it. */
+async function run(name, args, done) {
+  const said = document.getElementById('said');
+  said.textContent = 'Waiting';
+  try {
+    const { isError, content, structuredContent } = await view.callTool(name, args);
+    said.textContent = isError ? content[0].text : done(structuredContent);
+  } catch (error) {
+    said.textContent = `${error.reason}: ${error.message}`;
+  }
+}
+const text = document.getElementById('text');
+document.getElementById('keep').onclick = () =>
+  run('note_down', { text: text.value }, () => 'Kept');
+document.getElementById('sign').onclick = () =>
+  run('sign_off', { by: 'Ada' }, ({ signed }) => `Signed by ${signed}`);
+
 newestFirst = Boolean(view.context.memory?.newestFirst);
 // Another number each time the page loads: a frame that moved in CLIO would show a new one.
 document.getElementById('loaded').textContent = `Page ${crypto.randomUUID().slice(0, 8)}`;
