@@ -509,7 +509,7 @@ What a hook may do, for `may=`: `@hook(On.tool_call, may=[Power.ask])`.
 
 ### `Capability`
 
-What a plugin's code can use of CLIO, for `capabilities` on its class.
+What a plugin uses of CLIO, for `capabilities` on its class.
 
 | Name | Meaning |
 |---|---|
@@ -527,6 +527,12 @@ What a plugin's code can use of CLIO, for `capabilities` on its class.
 | `Capability.paths` | The plugin's own folders. |
 | `Capability.web` | Requests to the hosts the plugin declares, with the person's sign-in when it needs one. |
 | `Capability.file` | The file a viewer has open. |
+| `Capability.live_connections` | In a page: live audio, video and data connections (WebRTC). They go to any computer: no browser can hold them to `network`. |
+| `Capability.microphone` | In a page: the person's microphone. |
+| `Capability.camera` | In a page: the person's camera. |
+| `Capability.answer` | In a page: the agent's answer in the conversation, as it is written. |
+| `Capability.thinking` | In a page: the agent's visible thinking, beside its answer. |
+| `Capability.send_messages` | In a page: send what the person said to CLIO as their message, when they stop talking. |
 
 ### `Connection`
 

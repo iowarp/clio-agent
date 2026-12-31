@@ -168,6 +168,27 @@ While the tab is on screen, the agent reads the lines of `view.state` with your 
 
 A data function returns bytes with their type as `ViewBytes(png, "image/png")`, from `clio`. A page takes 64 MB at once. For more, let the page ask for a part, and return `ViewBytes(rows, "application/octet-stream", start=offset, size=total)`: the page has `bytes`, `mimeType`, `start` and `size`.
 
+## Sound, video and voice
+
+Sound and video just work. A page can start them by itself and show a video on the whole screen, and your class lists nothing for it.
+
+Your class lists the rest in `capabilities`, and the card shows it. When a page needs one that is not listed, CLIO asks the person at that moment, once.
+
+| `Capability` | What the page can do |
+|---|---|
+| `answer`, `thinking` | Read the agent's answer, or its visible thinking, as it is written, with `view.followAnswer(changed, { thinking: true })`. `changed` gets `text`, and in `added` only what is new, to speak it |
+| `send_messages` | Send what the person says to CLIO as their message. Without it, the words wait in the message box |
+| `live_connections` | Open live audio and video connections (WebRTC), such as to a service with a talking face. No browser can limit where these go, and the card says so |
+| `microphone`, `camera` | Get the person's microphone or camera from `view.media('microphone')`, or from a library that calls `getUserMedia` |
+
+To let the person talk instead of type, use `talkButton(view)`, imported beside `connect`, or `view.listen()`. CLIO listens with its own dictation, shows that it does, and puts the words in the message box. The page never hears the person, so it needs no microphone for this.
+
+`view.enlarge(true)` covers the conversation with the tab. The person goes back with the same button as always, or with Escape.
+
+Above the page, CLIO says in words that the view may use the microphone or the camera, and that it sends what is said. Each has a switch.
+
+The Linux desktop app cannot open live connections, because its browser engine has none. Open CLIO in a browser there.
+
 ## What a tab cannot do
 
 A browser's own `alert`, forms, downloads, cookies and `localStorage` do not work in a tab. Use the calls above.
