@@ -104,7 +104,9 @@ def fork_try(run_index: int, *, source: str = "", cut_id: str = "") -> list[str]
     arc, session, base = _plane()
     scope = _run_scope(base, run_index)
     _retire_live(arc, session, scope)
-    segments = list(arc.render_working_set(session, source or base))
+    from clio_agent.gact.agents.append_only import fork_context  # noqa: PLC0415
+
+    segments = fork_context(arc, session, source or base, scope)
     if cut_id:
         segments = segments[: _position(segments, cut_id, source or base)]
     return _copy(arc, session, scope, segments)

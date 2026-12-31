@@ -19,7 +19,7 @@ read and the cached prefix changes only when a skill does.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from dspy.lm15 import Message
@@ -45,6 +45,8 @@ class ContextReader:
         """
         self.arc = arc
         self.expert_id = expert_id
+        #: Show what was sent as it was sent (:mod:`clio_agent.gact.agents.append_only`).
+        self.append_only = False
         self._skill_texts: dict[str, str] = {}
         self.session = session
         self.scope = scope
@@ -99,8 +101,14 @@ class ContextReader:
             self.session,
             self.scope,
             cache=self._input_messages,
-            skill_text=self._skill_text,
+            skill_text=None if self.append_only else self.current_skill,
         )
+        if self.append_only:
+            from clio_agent.gact.agents.append_only import (  # noqa: PLC0415
+                without_folded_thoughts,
+            )
+
+            segments = without_folded_thoughts(segments)
         self.snapshot = snapshot
         if (
             snapshot.generation != self._generation
@@ -121,13 +129,37 @@ class ContextReader:
         _extend_coalesced(combined, fold_steps(segments[self._closed_upto :]))
         return combined
 
-    def _skill_text(self, skill_id: str) -> str:
+    def current_skill(self, skill_id: str) -> str:
         """What a whole-skill read of ``skill_id`` returns now, once per forward."""
         if skill_id not in self._skill_texts:
             from clio_agent.gact.agents.skill_runtime import current_skill_text  # noqa: PLC0415
 
             self._skill_texts[skill_id] = current_skill_text(self.expert_id, skill_id)
         return self._skill_texts[skill_id]
+
+
+def skill_reads(segments: Sequence[Any]) -> dict[str, str]:
+    """The text of each skill the agent has read whole, as its newest read returned it."""
+    calls: dict[str, str] = {}
+    found: dict[str, str] = {}
+    for segment in segments:
+        content = segment.content
+        if segment.kind == "tool_call":
+            calls[str(content.get("id") or "")] = _whole_skill(content)
+        elif segment.kind == "observation" and not content.get("is_error"):
+            skill_id = calls.get(str(content.get("call_id") or ""), "")
+            text = str(content.get("text") or "")
+            if skill_id and text.startswith(f"# Skill: {skill_id}\n"):
+                found[skill_id] = text
+    return found
+
+
+def _whole_skill(call: Mapping[str, Any]) -> str:
+    """The skill a call reads whole, or ``""`` for any other call."""
+    args = call.get("args") or {}
+    if call.get("name") != "load_skill" or args.get("file") or args.get("files"):
+        return ""
+    return str(args.get("skill_id") or "").strip()
 
 
 def model_context_segments(
@@ -157,16 +189,10 @@ def model_context_segments(
     )
     proofs = history.committed_observations(session, scope) if history is not None else frozenset()
     result = []
-    skill_reads: dict[str, str] = {}  # call id -> skill id, for whole-skill load_skill calls
+    loads: dict[str, str] = {}  # call id -> skill id, for whole-skill load_skill calls
     for segment in segments:
         if skill_text is not None and segment.kind == "tool_call":
-            args = segment.content.get("args") or {}
-            if segment.content.get("name") == "load_skill" and not (
-                args.get("file") or args.get("files")
-            ):
-                skill_reads[str(segment.content.get("id") or "")] = str(
-                    args.get("skill_id") or ""
-                ).strip()
+            loads[str(segment.content.get("id") or "")] = _whole_skill(segment.content)
         if segment.kind in {"recipient_input", "user"} and segment.content.get("rendered_content"):
             if history is None:
                 raise ContextReadError(
@@ -235,7 +261,7 @@ def model_context_segments(
             skill_text is not None
             and segment.kind == "observation"
             and not segment.content.get("is_error")
-            and (skill_id := skill_reads.get(str(segment.content.get("call_id") or "")))
+            and (skill_id := loads.get(str(segment.content.get("call_id") or "")))
             and str(segment.content.get("text") or "").startswith(f"# Skill: {skill_id}\n")
             and (current := skill_text(skill_id))
             and current != segment.content.get("text")
@@ -260,8 +286,7 @@ def _last_boundary(segments: Sequence[Any], start: int) -> int:
 
 def _extend_coalesced(target: list[Message], incoming: Sequence[Message]) -> None:
     """Append ``incoming`` to ``target``, merging adjacent ``developer`` messages into one."""
+    from clio_agent.gact.agents.clio_react_codec import add_coalesced  # noqa: PLC0415
+
     for msg in incoming:
-        if msg.role == "developer" and target and target[-1].role == "developer":
-            target[-1] = Message(role="developer", parts=(*target[-1].parts, *msg.parts))
-        else:
-            target.append(msg)
+        add_coalesced(target, msg)

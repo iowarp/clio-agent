@@ -26,17 +26,22 @@ def config_params(config: Any) -> dict[str, Any]:
     return found
 
 
-def with_view(request: Any, before: ModelView, after: ModelView) -> Any:
+def with_view(
+    request: Any, before: ModelView, after: ModelView, added: list[Any] | None = None
+) -> Any:
+    """``request`` as hooks changed its view. ``added`` gets the messages they put at its end."""
+
     if after == before:
         return request
     from dspy.lm15 import Message, TextPart  # noqa: PLC0415
 
-    messages = rebuilt(
-        request.messages,
-        before,
-        after,
-        lambda role, text: Message(role=role, parts=(TextPart(text=text),)),  # type: ignore[arg-type]
-    )
+    def add(role: str, text: str) -> Any:
+        made = Message(role=role, parts=(TextPart(text=text),))  # type: ignore[arg-type]
+        if added is not None:
+            added.append(made)
+        return made
+
+    messages = rebuilt(request.messages, before, after, add)
     _trace_first_change(request.messages, messages)
     return dataclasses.replace(request, messages=tuple(messages))
 

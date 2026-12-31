@@ -170,6 +170,8 @@ def create_lm(config: LMProviderConfig) -> dspy.LM:
     )
     # The Messages API caches only what a block mark covers: mark the growing history.
     lm._clio_cache_history = _resolved_litellm_prefix(config) == "anthropic"
+    # A model that takes changes appended gets a conversation that only grows.
+    lm._clio_append_only = _appends_changes(config)
     # These stateless chat requests propose local function calls; the loop
     # executes them only after receiving a complete response. SDK/native-tool
     # engines retain their own recovery policy. vLLM-served presets (local vLLM,
@@ -177,6 +179,17 @@ def create_lm(config: LMProviderConfig) -> dspy.LM:
     lm._clio_stream_recovery = _resolved_litellm_prefix(config) in _STATELESS_CHAT_PREFIXES
     lm._clio_max_request_images = _max_request_images()
     return _record_identity(lm, config)
+
+
+def _appends_changes(config: LMProviderConfig) -> bool:
+    """Whether requests of ``config``'s model are append-only; its engine is made ready."""
+    if _resolved_litellm_prefix(config) != "anthropic":
+        return False
+    from clio_agent.lm import append_only_wire  # noqa: PLC0415
+    from clio_agent.providers.anthropic_models import appends_changes  # noqa: PLC0415
+
+    append_only_wire.install()
+    return appends_changes(config.model)
 
 
 def _max_request_images() -> int | None:

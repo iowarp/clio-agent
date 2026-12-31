@@ -27,6 +27,7 @@ from clio_agent.gact.agents.context_errors import ContextFoldError
 from clio_agent.gact.agents.recorded_media import result_part
 
 __all__ = [
+    "add_coalesced",
     "fold_steps",
     "thinking_from_record",
     "thinking_to_record",
@@ -45,6 +46,7 @@ _NON_CONTEXT_KINDS = frozenset(
         "message_part",
         "state_merge",
         "recipient_input",
+        "request_head",
     }
 )
 
@@ -102,10 +104,15 @@ def user_from_record(record: Mapping[str, Any]) -> Message:
     something the person wrote.
     """
     text = _text(record.get("text"))
+    if isinstance(change := record.get("change"), Mapping):  # of the request, not of the task
+        from clio_agent.lm.append_only_wire import change_message  # noqa: PLC0415
+
+        return change_message(text, change)
     is_harness = record.get("actor") == "algorithm"
     if is_harness:  # CLIO's addition; a steer is the user's own
         recorded = len(text)
-        text = f"[clio: {_text(record.get('source'))}]\n{text}"
+        newer = ", in place of the copy before it" if record.get("newer_copy") else ""
+        text = f"[clio: {_text(record.get('source'))}{newer}]\n{text}"
         if spans := prompt_pieces.recorded(record.get("pieces")):
             # The context view finds the attributed pieces in the request by this text.
             prompt_pieces.note(text, spans, offset=len(text) - recorded)
@@ -164,28 +171,32 @@ def fold_steps(segments: Sequence[Any]) -> list[Message]:
         elif kind == "user":
             close(seg)
             msg = user_from_record(content)
-            if msg.role == "developer" and messages and messages[-1].role == "developer":
-                messages[-1] = Message(
-                    role="developer",
-                    parts=(*messages[-1].parts, *msg.parts),
-                )
-            else:
-                messages.append(msg)
+            add_coalesced(messages, msg)
         else:  # summary
             close(seg)
             text = _text(content.get("text"))
             if not text:
                 raise ContextFoldError("empty_summary", seg)
-            msg = Message.developer(f"[earlier context]\n{text}")
-            if messages and messages[-1].role == "developer":
-                messages[-1] = Message(
-                    role="developer",
-                    parts=(*messages[-1].parts, *msg.parts),
-                )
-            else:
-                messages.append(msg)
+            add_coalesced(messages, Message.developer(f"[earlier context]\n{text}"))
     close(None)
     return messages
+
+
+def add_coalesced(target: list[Message], message: Message) -> None:
+    """Append ``message``, joined to a ``developer`` message before it.
+
+    A change of the request (:func:`clio_agent.lm.append_only_wire.change_message`) stays a
+    message of its own.
+    """
+    before = target[-1] if target else None
+    if (
+        before is not None
+        and before.role == message.role == "developer"
+        and not (before.continuation or message.continuation)
+    ):
+        target[-1] = Message(role="developer", parts=(*before.parts, *message.parts))
+    else:
+        target.append(message)
 
 
 class _StepFold:

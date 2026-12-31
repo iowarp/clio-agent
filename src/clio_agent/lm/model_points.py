@@ -48,6 +48,7 @@ from clio_agent.lm.model_forms import (
     with_view,
     withheld,
 )
+from clio_agent.lm.model_notes import keep_notes, split_notes, with_notes
 from clio_agent.lm.model_routes import (
     Routed,
     Shared,
@@ -344,6 +345,9 @@ class _Call:
         self.streamed = streamed is not None
         self.asking = streamed or Asking(lm)
         self.reply: Any = None
+        #: Notes of earlier requests with their places, and the messages that are new ones.
+        self.kept: list[tuple[int, Any]] = []
+        self.new: list[Any] = []
 
     # -- before ------------------------------------------------------------- #
 
@@ -353,6 +357,9 @@ class _Call:
         asking = self.asking
         asking.target, asking.stood_in, asking.changed_by = None, False, ()
         self.request, self.rows = self.prompt, self.messages
+        self.kept, self.new = [], []
+        if self.typed:
+            self.request, self.kept = split_notes(self.request)
         if not self.streamed:  # a caller that repeats the request itself has put them in
             self._add_reasons()
         shared = self.lm._clio_shared
@@ -438,7 +445,12 @@ class _Call:
         if before.view != after.view and changes_last_reply(before.view, after.view):
             restart_kept_conversation()
         if self.typed:
-            request = with_view(self.request, before.view, after.view)
+            added: list[Any] = []
+            request = with_view(self.request, before.view, after.view, added)
+            if getattr(target, "_clio_append_only", False):
+                said = len(self.asking.reasons)  # they are the last of the request
+                self.new = [*(self.request.messages[-said:] if said else ()), *added]
+                request = with_notes(request, self.kept, self.new)
             if target is not self.lm:
                 request = for_target(request, self.lm, target)
             asked = with_params(request, params)
@@ -487,6 +499,8 @@ class _Call:
             assert isinstance(again.action, Again)
             return self._send_again(name_of(again), again.action.reason)
         assert isinstance(outcome.event, AfterModelEvent)
+        if self.event.purpose == Purpose.agent:
+            keep_notes(asking.target, self.new)
         after = outcome.event
         if after.text == text and after.calls == calls:
             return True

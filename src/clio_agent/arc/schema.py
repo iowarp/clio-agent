@@ -74,6 +74,9 @@ SegmentKind = Literal[
     "answer",  # an expert/turn final message
     "semantic_event",  # one persisted raw semantic event — ARC's ONE log (the
     # ARC-as-source highway record AND the substrate the live observer projects over)
+    "request_head",  # the system prompt and tools a scope's conversation began with, for a
+    # model that checks them on every request (gact/agents/append_only.py); in the scope
+    # beside its context, never part of it
     # Working-set-fold atoms (#737 S2). Both live on the canonical ``_events`` log
     # (the span-partitioned ``_events/w`` content lane) and are NEITHER working-set
     # kinds nor modeled by ``fold_steps`` — so they never reach a prompt and

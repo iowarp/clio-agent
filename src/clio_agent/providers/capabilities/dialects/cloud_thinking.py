@@ -1,18 +1,9 @@
-"""anthropic/openai ``ThinkingSpec`` sourcing (model-capabilities brief Part 7 follow-up).
+"""anthropic/openai ``ThinkingSpec`` sourcing: how each model is told how much to think.
 
-Both are real cloud APIs LiteLLM already translates end-to-end, so their
-per-model thinking/reasoning support is read straight out of LiteLLM's OWN
-introspection -- a pure, network-free lookup (no live probe; LiteLLM ships its
-model-cost/capability map locally). This is "dialect knowledge" in the ground
-rules' sense: a fact about what the PROVIDER's transport (as LiteLLM already
-understands it) supports, not a per-model quirk invented here.
-
-Moved out of the deleted ``providers/reasoning_levels.py``
-(``_anthropic_effort_levels``/``_openai_effort_levels``/``_litellm_info``) with
-the same logic, now feeding a real
-:class:`~clio_agent.providers.capabilities.records.ThinkingSpec` instead of a
-catalog-display level list -- the SAME source, one fewer consumer-specific
-re-derivation.
+Claude models go by their version (:mod:`clio_agent.providers.anthropic_models`): a map that
+lags behind a release would have a new model asked for a token budget, which it refuses. OpenAI
+models are read from the LiteLLM community map, a network-free lookup of its packaged or cached
+copy.
 """
 
 from __future__ import annotations
@@ -21,6 +12,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from clio_agent.providers.anthropic_models import effort_levels, thinking_off
 from clio_agent.providers.capabilities.records import Fact, ThinkingSpec, unknown
 from clio_agent.providers.thinking_levels import LEVEL_ORDER
 
@@ -59,25 +51,6 @@ def _litellm_info(model: str) -> dict[str, Any]:
     return {}
 
 
-def anthropic_effort_levels(model: str) -> tuple[str, ...] | None:
-    """Effort levels LiteLLM will send as ``output_config.effort`` for ``model``."""
-
-    try:
-        from litellm.llms.anthropic.chat.transformation import (  # noqa: PLC0415
-            AnthropicConfig,
-        )
-
-        if not AnthropicConfig._is_adaptive_thinking_model(model, "anthropic"):
-            return None
-        levels = ["low", "medium", "high", "max"]
-        if AnthropicConfig._supports_effort_level(model, "xhigh", "anthropic"):
-            levels.append("xhigh")
-    except Exception as exc:  # noqa: BLE001 - no LiteLLM evidence means budget ladder, logged
-        logger.debug("cloud_thinking: no anthropic effort evidence for %r: %s", model, exc)
-        return None
-    return _ordered(levels)
-
-
 def openai_effort_levels(model: str) -> tuple[str, ...] | None:
     info = _litellm_info(model)
     if not info.get("supports_reasoning"):
@@ -90,27 +63,26 @@ def openai_effort_levels(model: str) -> tuple[str, ...] | None:
 
 
 def build_thinking_spec_anthropic(model_id: str) -> Fact[ThinkingSpec]:
-    """The anthropic ``ThinkingSpec`` fact for one model (effort levels, else budget)."""
+    """The anthropic ``ThinkingSpec`` fact for one model (effort levels, else a token budget)."""
 
     observed_at = _now_iso()
-    effort = anthropic_effort_levels(model_id)
-    if effort:
+    levels = effort_levels(model_id)
+    if levels:
+        off = ("off",) if thinking_off(model_id) is not None else ()
         return Fact(
-            ThinkingSpec(mechanism="effort_levels", levels=effort, effort_by_level={}),
-            "litellm",
+            ThinkingSpec(mechanism="effort_levels", levels=(*off, *levels), effort_by_level={}),
+            "dialect",
             observed_at,
-            "litellm AnthropicConfig adaptive-thinking effort levels",
+            "anthropic API: adaptive thinking with effort levels, by the model's version",
         )
-    # Every Anthropic model accepts a thinking token budget (a transport-wide
-    # fact, not a per-model guess -- extended thinking is a platform feature).
-    # No model-specific ceiling is known, so budget_range stays None and the
-    # request builder falls back to CLIO's own generic level->budget ladder
-    # (providers.thinking_levels.LEVEL_BUDGET) rather than an invented range.
+    # The models before effort levels take a thinking token budget. No model-specific ceiling
+    # is known, so budget_range stays None and the request builder falls back to CLIO's own
+    # generic level->budget ladder (providers.thinking_levels.LEVEL_BUDGET).
     return Fact(
         ThinkingSpec(mechanism="budget_tokens"),
-        "litellm",
+        "dialect",
         observed_at,
-        "anthropic API: thinking token budget (no adaptive-effort evidence)",
+        "anthropic API: thinking token budget (the model has no effort levels)",
     )
 
 
@@ -145,7 +117,6 @@ def local_thinking_spec(dialect: str, model_id: str) -> Fact[ThinkingSpec]:
 
 
 __all__ = [
-    "anthropic_effort_levels",
     "build_thinking_spec_anthropic",
     "build_thinking_spec_openai",
     "local_thinking_spec",

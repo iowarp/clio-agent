@@ -55,9 +55,17 @@ def _tool_chars(row: Mapping[str, Any]) -> int:
     return len(row["name"]) + len(row["description"]) + len(json.dumps(row["parameters"]))
 
 
+def _system(request: Any) -> str:
+    """The system text on the wire: an append-only conversation sends the one it began with."""
+    from clio_agent.lm.append_only_wire import head_of  # noqa: PLC0415
+
+    head = head_of(getattr(request, "config", None))
+    return (head["system"] if head else getattr(request, "system", None)) or ""
+
+
 def shape(request: Any) -> dict[str, Any]:
     """System length and per-tool schema length of one request, for its ``lm.call``."""
-    system = getattr(request, "system", None) or ""
+    system = _system(request)
     return {
         "system_chars": len(system),
         "tools": [[row["name"], _tool_chars(row)] for row in _tool_rows(request)],
@@ -70,7 +78,7 @@ def remember(session_id: str, model: str, request: Any) -> None:
         return
     entry = {
         "model": model,
-        "system": getattr(request, "system", None) or "",
+        "system": _system(request),
         "tools": _tool_rows(request),
     }
     kept = sent_prompt_sessions()

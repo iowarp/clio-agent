@@ -67,10 +67,10 @@ from dspy.utils.exceptions import AdapterParseError, ContextWindowExceededError
 from clio_agent import injections
 from clio_agent.errors import ClioError, MCPProtocolError
 from clio_agent.flows.call_metadata import active_workflow_step
+from clio_agent.gact.agents import append_only, typed_output
 from clio_agent.gact.agents import clio_react_extract as extract
 from clio_agent.gact.agents import clio_react_record as record
 from clio_agent.gact.agents import clio_react_stream as stream
-from clio_agent.gact.agents import typed_output
 from clio_agent.gact.agents.clio_react_inputs import MEDIA_INPUTS as _MEDIA_INPUTS
 from clio_agent.gact.agents.clio_react_inputs import SYSTEM_INPUT as _SYSTEM_INPUT
 from clio_agent.gact.agents.clio_react_inputs import bind_task_inputs
@@ -335,6 +335,7 @@ class _Loop:
             self.scope,
             expert_id=str(getattr(agent, "_clio_expert_id", "") or ""),
         )
+        append_only.bind(self)
         self.step = -1
         self.span = ""
         # A ``draft_alternatives`` call of this turn: settled once its step is recorded.
@@ -518,6 +519,7 @@ class _Loop:
             flush_session(active_app(), self.recorder.session)  # last step's records first
             clock.mark("flush")
             self.recorder.commit_input(self.step, attempt=attempt)
+            append_only.record_changes(self)
             clock.mark("commit")
             attempt += 1
             built = self._next_request()
@@ -652,13 +654,14 @@ class _Loop:
 
     def _next_request(self) -> Request:
         """The request for the context as it stands (commits and records nothing)."""
-        return Request(
+        request = Request(
             model=self.lm.model,
             system=self.system or None,  # an empty prompt sends no system message
             messages=tuple(request_messages(self._context(), self.lm, self.tool_media)),
             tools=self.tools,
             config=self.config,
         )
+        return append_only.carry(self, request)
 
     def _execute(self, calls: list[ToolCallPart]) -> list[_CallOutcome]:
         """Run the step's calls concurrently on the bounded pool; in call order."""
