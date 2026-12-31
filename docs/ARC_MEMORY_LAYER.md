@@ -94,7 +94,7 @@ records are therefore **projections of the log**, not independently built copies
 
 The log is a **chunk family**, not one ever-growing scope. The reserved scope
 `EVENTS_SCOPE = "_events"` is chunk 1; chunk `N >= 2` is `_events/N`
-(`events_chunk_scope` / `events_chunk_index` / `is_events_scope` in `arc/live.py`).
+(`events_chunk_index` / `is_events_scope` in `arc/live.py`).
 The writer rolls to the next chunk once the active one reaches
 `arc.events_chunk_segments` segments (env `CLIO_ARC_EVENTS_CHUNK_SEGMENTS`,
 default 512). An append is **one raw put of the new record at the chunk's stored
@@ -289,7 +289,7 @@ never a green "everything's fine" over a missing store.
 ### Shutdown story
 
 The gact lifespan releases the shared clio-core runtime in one place,
-`release_runtime_after_drain` (`gact/desktop_lifecycle.py`). This happens after
+`stop_owned_runtime_client` (`gact/desktop_lifecycle.py`). This happens after
 the turn drain and the task runtime have settled, and after the highway writer
 has been closed (bounded, `close_app_writer`). At that point no application work
 can reacquire the runtime. The release is app-specific: an app with no CTE-backed

@@ -39,7 +39,6 @@ from clio_agent.gact.message_context_tokens import (
     TOKEN_ESTIMATE_METHOD,
     estimate_message_context_tokens,
     estimate_text_tokens,
-    message_context_text,
 )
 from clio_agent.gact.providers.config import _active_lm_model_ref
 from clio_agent.gact.resource_enrichment import enrich_with_workspace_resources
@@ -103,10 +102,6 @@ def _context_file_access_error(
 
 def _estimate_context_tokens(text: str) -> int:
     return estimate_text_tokens(text)
-
-
-def _message_text_for_frame(message: "Message") -> str:
-    return message_context_text(message)
 
 
 def _prompt_input_metadata(usage: Any, *, turn_id: str = "") -> dict[str, Any]:
@@ -452,23 +447,6 @@ def enrich_turn_context(app: "FastAPI", sid: str, user_text: str, user_msg: "Mes
         text = _enrich_with_context_files(app, sid, user_text)
         text = enrich_with_workspace_resources(app, sid, text, user_msg)
         return context_reference_delivery.enrich_with_context_references(app, sid, text, user_msg)
-
-
-# Clio-owned marker for the server-composed observe-later notification block
-# (#948 S6). The block is SERVER grounding prepended to the model's turn input —
-# never user text and never model output — so it carries this constant header (the
-# #881 marker discipline). The constant is DEFINED here and USED by the composer
-# (:func:`pending_task_notifications`) to head every injected block,
-# and is exported for the injection tests. NOTE: no presentation-model splitter
-# keys off this marker on this lineage TODAY — the split machinery that would
-# register it and keep the block out of the user-text lane is future work (see
-# CHANGELOG); the marker is a stable, greppable header now and the registration
-# hook when that machinery lands. It is NOT a machine-enforced trust boundary yet.
-PENDING_TASK_NOTIFICATION_MARKER = "## Background task results"
-# Injection is BOUNDED: at most this many task blocks per turn, each excerpt
-# size-capped; a typed note reports how many more remain pending (they surface on
-# the following turn — never dropped).
-_MAX_NOTIFY_BLOCKS = 8
 
 
 def _context_file_turn_provenance(app: "FastAPI", sid: str, *, status: str) -> dict[str, Any]:

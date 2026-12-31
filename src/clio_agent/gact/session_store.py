@@ -91,17 +91,6 @@ def pending_input_messages(history: "TaskHistory", session_id: str) -> dict[str,
     return ids
 
 
-def restore_pending_mail_messages(app: "FastAPI", history: "TaskHistory") -> None:
-    """Repair accepted pending feedback at startup without acknowledging or executing it.
-
-    Admission remains closed while this runs. Unpromoted drafts have no accepted
-    message body; withdrawals are absent from the Core pending-recipient index.
-    Reuse the transcript writer so repair survives resident-ledger eviction.
-    """
-    for sid in history.pending_sessions():
-        project_accepted_mail_messages(app, history, sid, history.pending_mail(sid))
-
-
 def project_accepted_mail_messages(
     app: "FastAPI", history: "TaskHistory", sid: str, items: tuple["MailItem", ...]
 ) -> None:
@@ -503,20 +492,6 @@ def _flush_context_files(app: "FastAPI") -> None:
     atomic_write_text(
         Path(path), json.dumps({"sessions": app.state.context_files}, indent=2, sort_keys=True)
     )
-
-
-def _inherit_session_context_files(
-    app: "FastAPI", parent_session_id: str, child_session_id: str
-) -> None:
-    """Copy a parent's immutable attachment ledger into a new child session."""
-
-    parent_files = app.state.context_files.get(parent_session_id, {}) or {}
-    if not parent_files:
-        return
-    app.state.context_files[child_session_id] = {
-        str(path): dict(row) for path, row in parent_files.items()
-    }
-    _flush_context_files(app)
 
 
 def _delete_session_context_files(app: "FastAPI", session_id: str) -> None:

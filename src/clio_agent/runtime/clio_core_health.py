@@ -28,6 +28,7 @@ from clio_agent.arc.clio_core_liveness import (
 )
 from clio_agent.arc.home_import import health_details, health_note
 from clio_agent.arc.runtime_crash import read_crash_record, summarize_crash
+from clio_agent.core_binding import BINDING_ABSENT, INSTALL_BINDING, absent_message
 from clio_agent.runtime.clio_core_log_health import probe_clio_core_log_flood
 from clio_agent.runtime.clio_core_replacement_health import probe_clio_core_daemon_replacement
 from clio_agent.runtime.cte_cold_tier import (
@@ -41,7 +42,6 @@ from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 if TYPE_CHECKING:
     from clio_agent.arc.clio_core_daemon import DaemonMemorySnapshot
-    from clio_agent.arc.history_mode import ContextMode
 
 _REMEDIATION = (
     "Set the memory budget via arc.cte.ram_capacity (or env CLIO_ARC_CTE_RAM_CAPACITY), "
@@ -254,24 +254,19 @@ def daemon_not_listening_row(
     )
 
 
-def history_mode_row(
-    name: str, mode: "ContextMode", source: str, endpoint: str, details: dict[str, object]
+def binding_absent_row(
+    name: str, detail: str, *, source: str, endpoint: str, details: dict[str, object]
 ) -> IntegrationStatus:
-    """The ``arc`` / ``clio_core`` row in the loud History mode: DEGRADED (a working
-    server, never a 503; no daemon is expected), with the mode, its reason and the remedy."""
+    """The ``arc`` / ``clio_core`` row when the clio-core binding is missing: CLIO cannot run."""
     return IntegrationStatus(
         name=name,
-        state=IntegrationState.DEGRADED,
-        summary=(
-            "clio-core is not installed on this platform, so CLIO runs in History mode: the "
-            "agent's context is held in memory only (nothing durable; context edits, "
-            "compaction and search are unavailable)."
-        ),
+        state=IntegrationState.UNAVAILABLE,
+        summary=absent_message(detail),
         config_source=source,
-        next_action="Install a build of iowarp-core for this platform, then restart CLIO.",
+        next_action=INSTALL_BINDING,
         endpoint=endpoint,
-        fallback="history",
-        details={**details, **mode.as_dict()},
+        fallback="none",
+        details={**details, "reason": BINDING_ABSENT, "error": detail},
         required=True,
     )
 
@@ -284,14 +279,13 @@ def probe_clio_core_attach(*, state: object | None = None) -> list[IntegrationSt
     is: ``starting`` (DEGRADED, never 503 by itself), ``attached`` (READY), or
     ``unavailable`` with the typed init reason (DEGRADED; the agent stays unready, typed).
     Process-local like the #892 gate registry: a separate doctor CLI reports nothing.
-    History mode attempts no attach (no row); the ``arc`` row reports it.
 
     Args:
         state: Optional injected :class:`~clio_agent.arc.clio_core_attach.ClioCoreAttachState`
             for testing; defaults to the live process record.
 
     Returns:
-        One row, or empty when no attach was attempted (idle, or History mode).
+        One row, or empty when no attach was attempted (idle).
     """
     from clio_agent.arc.clio_core_attach import (  # noqa: PLC0415 - keep import light
         ClioCoreAttachPhase,
@@ -351,7 +345,11 @@ def probe_clio_core_attach(*, state: object | None = None) -> list[IntegrationSt
     else:
         state_, required = IntegrationState.DEGRADED, True
         summary = f"clio-core unavailable (reason={snap.reason}, {where}): {snap.error}"
-        next_action = "Run clio doctor; see the clio_core_init row and the daemon log."
+        next_action = (
+            INSTALL_BINDING
+            if snap.reason == BINDING_ABSENT
+            else "Run clio doctor; see the clio_core_init row and the daemon log."
+        )
     note = health_note()
     if note:
         summary = f"{summary} ({note})"
@@ -579,7 +577,7 @@ def probe_clio_core_daemon_memory(
     * DEGRADED with ``clio_core_daemon_rss_elevated`` when RSS is >= the warn threshold
       (default 1 GiB);
     * DEGRADED with ``clio_core_daemon_rss_critical`` when RSS is >= the critical
-      threshold (default 4 GiB), naming the opt-in recycle policy in the remediation.
+      threshold (default 4 GiB).
 
     Emitted only when a daemon is actually located (a down daemon is surfaced by the #892
     liveness row instead). The typed ``ok`` | ``elevated`` | ``critical`` status rides in
@@ -657,9 +655,7 @@ def probe_clio_core_daemon_memory(
     next_action = replay_note + (
         "The shared clio-core daemon has grown daemon-internally (upstream-filed; the "
         "#890 data-tier cap does not bound it). Restart it with no live clients (clio "
-        "restart / clio-run stop), or enable the opt-in bounded recycle "
-        "(CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE=1 / arc.clio_core.daemon_recycle_enabled) to "
-        "auto-recycle it when critical AND idle."
+        "restart / clio-run stop)."
     )
     return [
         IntegrationStatus(

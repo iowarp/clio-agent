@@ -42,8 +42,6 @@ _CARD_TIMEOUT_S = 15.0
 _NAME, _DESCRIPTION, _SKILL_DESCRIPTION, _EXAMPLE, _WORD = 200, 4_000, 2_000, 500, 200
 _SKILLS, _EXAMPLES, _WORDS = 50, 10, 20
 _ADDRESS = 2_000
-#: The most an agent that may delegate to a peer is told of it.
-_DELEGATION_TEXT = 8_000
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 _SCHEMES = {

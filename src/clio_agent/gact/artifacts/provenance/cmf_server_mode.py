@@ -64,10 +64,6 @@ logger = logging.getLogger(__name__)
 _ARTIFACT_EVENTS = frozenset({"artifact.created", "artifact.version.added"})
 #: Event type that mints an execution entry.
 _TRANSFORM_EVENT = "artifact.transform.recorded"
-#: Event types that annotate an already-pushed artifact. CMF's push document has
-#: no update verb, so these carry no new entity; they are reported FILTERED
-#: rather than counted as a write that did not happen.
-_ANNOTATION_EVENTS = frozenset({"artifact.alias.moved", "artifact.enriched", "artifact.used"})
 
 #: Statuses a 200 can carry (cmf_federation.update_mlmd).
 _STATUS_WRITTEN = "success"

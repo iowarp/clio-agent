@@ -51,12 +51,6 @@ def record_stream_fallback(app: "FastAPI", sid: str, reason: str, message: str =
     )
 
 
-def peek_stream_fallback(app: "FastAPI", sid: str) -> dict[str, Any]:
-    """Read a turn's live-delivery degradation without consuming it."""
-
-    return dict(stream_fallback_reasons(app).get(sid, {}))
-
-
 def pop_stream_fallback(app: "FastAPI", sid: str) -> dict[str, Any]:
     return stream_fallback_reasons(app).pop(sid, {})
 

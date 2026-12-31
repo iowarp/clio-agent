@@ -131,7 +131,7 @@ def open_child_egress(
 
 
 def wrap_udp_proxy(
-    command: str, args: Sequence[str], net_env: Mapping[str, str]
+    command: str, args: Sequence[str], net_env: Mapping[str, str], *, udp: bool = True
 ) -> tuple[str, list[str]]:
     """Start a fenced child behind its own in-fence SOCKS5 UDP endpoint (``UDP_PROXY``).
 
@@ -142,11 +142,16 @@ def wrap_udp_proxy(
     ``CLIO_UDP_SOCKS5`` naming it. One endpoint per child, ending with it. Each ``UDP
     ASSOCIATE`` opens a tunnel through this child's own proxy, so the chokepoint gates and
     records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
+    The same helper serves the child's ``gh`` and Git (:mod:`.net_github`), and does so alone
+    for a fence that lets a child make no UDP socket (``udp`` false).
     """
-    from clio_agent.runtime import net_udp_client  # noqa: PLC0415
+    from clio_agent.runtime import net_github, net_udp_client  # noqa: PLC0415
 
     helper = net_env.get(net_udp_client.HELPER_VARIABLE)
-    if not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+    if not udp or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+        if net_env.get(net_github.ROUTE_VARIABLE):
+            script = str(Path(net_github.__file__).resolve())
+            return sys.executable, ["-I", script, "--", command, *args]
         return command, list(args)
     return sys.executable, ["-I", helper, "socks5", "--", command, *args]
 

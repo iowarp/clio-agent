@@ -6,7 +6,7 @@ the person may edit or remove like any other rule:
 
 * ``read-anywhere``: Allow, path ``*``. Tools read anywhere on the computer.
 * ``read-stored-secrets``: Block, path :data:`STORED_SECRETS`. Sign-in tokens and API keys
-  (CLIO's secret store ``storage-auth``, the Globus and Obsidian sign-ins) are never read.
+  (CLIO's secret store ``storage-auth``, the Globus and Obsidian sign-ins, the person's own ``gh``) are never read.
 * ``read-clio-folders``: Ask, path :data:`CLIO_FOLDERS`. The person is asked before a tool
   reads CLIO's own settings, trust records, conversations or logs (:mod:`.protected_folders`).
 
@@ -44,6 +44,7 @@ A child that must read less than an ordinary tool gets a :class:`ReadProfile`
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import os
@@ -350,9 +351,12 @@ def secret_roots() -> tuple[Path, ...]:
     )
     from clio_agent.providers.argonne_auth import token_paths  # noqa: PLC0415
     from clio_agent.runtime.clear_secrets import outside_the_store  # noqa: PLC0415
+    from clio_agent.runtime.github_cli_account import own_config_folder  # noqa: PLC0415
 
     roots.extend(Path(token).parent for token in token_paths())
     roots.extend(outside_the_store())
+    with contextlib.suppress(RuntimeError):  # an account with no home folder
+        roots.append(own_config_folder())  # CLIO adds it to what gh sends, outside
     return tuple(dict.fromkeys(_resolve(root) for root in roots))
 
 

@@ -27,7 +27,6 @@ from typing import Any
 
 #: Where a surface lives, as the question words it.
 PLACE_PAGE = "page"
-PLACE_TAB = "tab"
 PLACE_CONVERSATION = "conversation"
 
 
@@ -154,7 +153,6 @@ def granted_tools(row: Mapping[str, Any]) -> tuple[str, ...]:
 __all__ = [
     "PLACE_CONVERSATION",
     "PLACE_PAGE",
-    "PLACE_TAB",
     "REASON_PAGE_CLICK",
     "SurfaceConsent",
     "covering",

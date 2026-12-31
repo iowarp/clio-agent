@@ -99,7 +99,7 @@ LIST_CHANGED_TOOL_NAME = "mutate_and_notify_list_changed"
 #: The url ``url_guarded_input`` elicits (C1-S4, #1284 mrtr-url avenue): a
 #: plain https origin a live-verification run declares trusted via
 #: ``CLIO_MCP_ELICITATION_URL_TRUSTED_ORIGINS`` before it can ever mint a
-#: question -- see ``check_url_trust`` (an undeclared trust list always
+#: question -- see ``classify_url_trust`` (an undeclared trust list always
 #: declines, so this constant and that config value must stay in lockstep).
 URL_GUARDED_INPUT_URL = "https://mcp-clio.example.com/authorize"
 

@@ -57,6 +57,8 @@ _IOCTL_RECV = 0xC0502100
 _IOCTL_SEND = 0xC0182101
 _NOTIF_SIZE = 80
 _PR_SET_PDEATHSIG = 1
+#: Tells the program which process CLIO started for it: that one may lead its process group.
+LEADER_VARIABLE = "CLIO_FENCE_LEADER"
 _PR_SET_CHILD_SUBREAPER = 36
 _PR_SET_NO_NEW_PRIVS = 38
 _NR_PIDFD_OPEN = 434
@@ -428,6 +430,9 @@ def _start_program(libc: ctypes.CDLL, policy: Policy, report: int, run: Callable
             print(f"landlock_exec reason=landlock_net_failed detail={exc}", file=_stderr())
         finally:
             os._exit(code)
+    # Whether any of the command's processes still runs is asked of its process group. This one
+    # is none of them: it leaves the group, and ends when none is left (:func:`_serve`).
+    os.setpgid(0, 0)
     theirs.close()
     os.write(report, struct.pack("=i", program))
     _word, handed, _flags, _from = socket.recv_fds(ours, 1, 1)
@@ -466,6 +471,7 @@ def run_held(policy: Policy, run: Callable[[], int]) -> int:
     """
     libc = _libc()
     result, report = os.pipe()
+    os.environ[LEADER_VARIABLE] = str(os.getpid())
     helper = os.fork()
     if helper == 0:
         try:

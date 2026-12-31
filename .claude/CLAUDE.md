@@ -438,8 +438,8 @@ compiled = context_compiler.compile(
 
 **Graceful Degradation Chain** (every step must emit a structured reason — see
 the no-silent-fallback ground rule above):
-- clio-core CTE unavailable -> file-based ARC storage
-- ARC unavailable -> continue without memory (warn user)
+- clio-core unavailable at start -> CLIO refuses to start with a typed reason
+  (`clio_core_binding_absent`) and the remedy; there is no mode without it
 - MCP server down -> pure reasoning mode (no tool calls)
 - Optimizer fails -> keep current variant (no rollback)
 - LM timeout -> retry once, then return partial answer

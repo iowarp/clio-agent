@@ -13,7 +13,7 @@ import contextlib
 import hmac
 import logging
 import secrets
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -218,8 +218,9 @@ def _map_payload_paths(value: Any, mapper: Any) -> Any:
 
 def _memory_search(app: Any, session: Any, query: str, category: str, limit: int) -> dict[str, Any]:
     from clio_agent.arc import memory_document as md  # noqa: PLC0415
+    from clio_agent.arc.init_degradation import ArcStoreUnavailableError  # noqa: PLC0415
     from clio_agent.gact.memory.policy import session_policy  # noqa: PLC0415
-    from clio_agent.gact.memory.runtime import MemoryUnavailable, memory_service  # noqa: PLC0415
+    from clio_agent.gact.memory.runtime import memory_service  # noqa: PLC0415
 
     policy = session_policy(app, session)
     if not policy.enabled:
@@ -237,7 +238,7 @@ def _memory_search(app: Any, session: Any, query: str, category: str, limit: int
             category=category or None,
             limit=max(1, min(limit, _MAX_MEMORY_HITS)),
         )
-    except MemoryUnavailable as exc:
+    except ArcStoreUnavailableError as exc:
         return {"available": False, "reason": exc.reason}
     return {
         "available": True,
@@ -541,30 +542,3 @@ class ExternalMcpBridge(LoopbackService):
     async def aclose(self) -> None:
         self._tokens.clear()
         await self.stop_service()
-
-
-async def ensure_mcp_bridge(app: Any) -> ExternalMcpBridge:
-    """Return the app's shared :class:`ExternalMcpBridge`."""
-    bridge: ExternalMcpBridge | None = getattr(app.state, "external_mcp_bridge", None)
-    if bridge is None:
-        bridge = ExternalMcpBridge(app)
-        app.state.external_mcp_bridge = bridge
-    return bridge
-
-
-def release_mcp_bridge(app: Any, session_id: str) -> None:
-    bridge: ExternalMcpBridge | None = getattr(app.state, "external_mcp_bridge", None)
-    if bridge is not None:
-        bridge.release(session_id)
-
-
-async def close_mcp_bridge(app: Any) -> None:
-    bridge: ExternalMcpBridge | None = getattr(app.state, "external_mcp_bridge", None)
-    if bridge is not None:
-        await bridge.aclose()
-
-
-def format_mcp_entries_for_acp(
-    entries: Sequence[Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    return [dict(item) for item in entries if isinstance(item, Mapping)]

@@ -188,16 +188,6 @@ def _range(path: Path, data: Any, select: dict[str, Any] | None) -> tuple[float,
     return low, high
 
 
-def tile_bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
-    """(west, south, east, north) of an XYZ tile in degrees."""
-    n = 2**z
-    west = x / n * 360.0 - 180.0
-    east = (x + 1) / n * 360.0 - 180.0
-    north = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / n))))
-    south = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + 1) / n))))
-    return west, south, east, north
-
-
 def _pixel_centres(z: int, x: int, y: int) -> tuple[np.ndarray, np.ndarray]:
     n = 2**z
     px = (x + (np.arange(TILE_SIZE) + 0.5) / TILE_SIZE) / n

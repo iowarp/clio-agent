@@ -137,11 +137,6 @@ def shell_environment(
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
 
     environment.update(fence_ssh_environment(environment))
-    from clio_agent.runtime.github_cli_account import linked_config_dir  # noqa: PLC0415
-
-    # GitHub linked in CLIO: the agent's gh reads that one link from CLIO's gh config.
-    if (gh_config := linked_config_dir()) is not None:
-        environment["GH_CONFIG_DIR"] = str(gh_config)
     environment.update(_session_bus(environment))
     path = environment.get("PATH", os.environ.get("PATH", ""))
     if shutil.which("gh", path=path):
@@ -184,18 +179,6 @@ def _bundled_git(environment: dict[str, str]) -> None:
     environment["CLIO_EXECUTION_PATH"] = os.pathsep.join(
         part for part in (directory, prefix) if part
     )
-
-
-#: The variables naming CLIO's own interpreter, uv, and host theme file in every shell and kernel.
-CLIO_TOOL_VARIABLES = (
-    "CLIO_PYTHON",
-    "CLIO_UV",
-    "CLIO_THEME_FILE",
-    "UV_CACHE_DIR",
-    "UV_PYTHON_INSTALL_DIR",
-    "UV_PYTHON_INSTALL_BIN",
-    "UV_PYTHON_INSTALL_REGISTRY",
-)
 
 
 def _clio_tools(

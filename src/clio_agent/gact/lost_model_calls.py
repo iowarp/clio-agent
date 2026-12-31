@@ -55,12 +55,11 @@ def restore_lost_calls(
         ContextReadError: The scope could not be read.
         ContextWriteError: A restored call could not be recorded.
     """
-    from clio_agent.arc.history_plane import plane_for
     from clio_agent.gact.agents.context_errors import ContextReadError, ContextWriteError
     from clio_agent.gact.interrupted_tool_calls import _turn_calls
     from clio_agent.gact.transcript_projection import canonical_log_arc
 
-    log, plane = canonical_log_arc(app), plane_for(app)
+    log, plane = canonical_log_arc(app), getattr(app.state, "arc", None)
     if not turn_id or not scope or log is None or plane is None:
         return []
     try:

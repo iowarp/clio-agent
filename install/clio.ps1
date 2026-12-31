@@ -174,7 +174,24 @@ function Get-ServerPid {
     return $null
 }
 
+# Get-CoreRefusal returns why CLIO cannot start here (clio-core, which it cannot run
+# without, is not available to this install), or $null. An install from before the check
+# has no such module and answers with another exit status.
+function Get-CoreRefusal {
+    if (-not (Test-Path $AgentPython)) { return $null }
+    $SavedPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $Out = @(& $AgentPython -I -B -m clio_agent.core_binding 2>$null) } finally { $ErrorActionPreference = $SavedPreference }
+    if ($LASTEXITCODE -ne 3) { return $null }
+    return ($Out -join ' ')
+}
+
 function Start-Server([switch]$RequireWeb) {
+    $refusal = Get-CoreRefusal
+    if ($refusal) {
+        Err $refusal
+        return $false
+    }
     $running = Test-Health
     # The web mount is wired at startup. Only probe again if we stopped a
     # headless server; a cold probe can take the full connection timeout.
@@ -314,6 +331,8 @@ function Invoke-Doctor {
     Write-Host "CLIO doctor"
     Write-Host "  prefix:       $Prefix"
     if (Test-Path $ServerBin) { Write-Host "  server bin:   ok" } else { Write-Host "  server bin:   MISSING"; $bad = 1 }
+    $refusal = Get-CoreRefusal
+    if ($refusal) { Write-Host "  clio-core:    MISSING"; Write-Host "    $refusal"; $bad = 1 } else { Write-Host "  clio-core:    ok" }
     Write-Host "  frontend:     Web / Desktop (legacy TUI frozen and unsupported)"
     if (Test-Health) { Write-Host "  port ${Port}:    server healthy" } else { Write-Host "  port ${Port}:    free / no server" }
     $launcher = Join-Path $BinDir 'clio.cmd'

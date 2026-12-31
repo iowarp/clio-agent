@@ -17,7 +17,7 @@ that owns the concern below — do **not** add it back to `app.py`.
 | `app.py` | **Thin assembly + re-export shim.** Builds the FastAPI app (`build_app`), wires routers/middleware, exposes `main`, and re-exports the stable symbol surface (public + private test seams) so importers keep working as code moves out. No business logic. |
 | `context.py` | `TurnContext` / `ExpertContext` dataclasses and the **single runtime contextvar** that carries the active context object through a turn. |
 | `runtime/` | The turn engine and its collaborators: turn orchestration/lifecycle, delegation, streaming, context frames, and cost accounting. |
-| `agents/` | Building and running the session's agent from its pinned plugin resolution: `resolution.py` (which agent a session runs, its `AgentDef` and server set), `builders.py` (the agent's DSPy module and tools), `clio_react.py` (the ReAct loop the `react` flow runs), `composition.py`, `skill_runtime.py`, `signatures.py`. |
+| `agents/` | Building and running the session's agent from its pinned plugin resolution: `resolution.py` (which agent a session runs, its `AgentDef` and server set), `builders.py` (the agent's DSPy module and tools), `clio_react.py` (the ReAct loop the `react` flow runs), `composition.py`, `skill_runtime.py`. |
 | `emit/` | Semantic event emitters — the code that publishes onto the ARC event stream / semantic-event highway. |
 | `routes/` | HTTP routing: **one `APIRouter` per resource**. Routers are imported and mounted by `app.py`; they contain no engine logic. |
 | `permissions.py` | Permission gates and policy evaluation. |

@@ -126,31 +126,6 @@ def session_producible_catalog_ids(app: "FastAPI", session_id: str) -> list[str]
     return list(resolve_session_catalogs(app, session_id).catalog_ids)
 
 
-def session_a2ui_producers_enabled(app: Any, session_id: str) -> bool:
-    """Whether a ROOT agent in ``session_id`` gets the A2UI producer tools.
-
-    True only when the agent resolves at least one catalog. Otherwise the
-    typed reason (``a2ui_no_catalogs_declared`` when nothing is declared,
-    ``a2ui_no_catalogs_resolved`` when declarations resolve to nothing) is
-    recorded on the session ledger and the trace -- never a silent omission.
-    Without an app or session there is nothing to resolve against, which is
-    traced the same way.
-    """
-
-    from clio_agent.runtime import trace  # noqa: PLC0415
-
-    registry = getattr(getattr(app, "state", None), "a2ui_catalogs", None)
-    if registry is None or not session_id:
-        trace.event("A2UI", "producer tools withheld: no app/session catalog context")
-        return False
-    reason = resolve_session_catalogs(app, session_id).empty_reason()
-    if reason is None:
-        return True
-    if registry.record_session_reason_once(session_id, reason):
-        trace.event("A2UI", "producer tools withheld for %s: %s", session_id, reason)
-    return False
-
-
 @dataclass(frozen=True)
 class _SessionCatalogResolver:
     """The app-level registry, layered with the session's own resolved catalogs.
@@ -186,7 +161,6 @@ def session_catalog_resolver(app: "FastAPI", session_id: str) -> "CatalogResolve
 
 __all__ = [
     "resolve_session_catalogs",
-    "session_a2ui_producers_enabled",
     "session_catalog_resolver",
     "session_declaration_sources",
     "session_producible_catalog_ids",

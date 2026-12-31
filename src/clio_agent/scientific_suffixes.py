@@ -42,9 +42,6 @@ SCIENTIFIC_SUFFIXES: tuple[str, ...] = (
     "mzml",
 )
 
-# Dotted, lowercase form for ``Path(...).suffix.lower() in ...`` checks.
-SCIENTIFIC_FILE_SUFFIXES: frozenset[str] = frozenset(f".{name}" for name in SCIENTIFIC_SUFFIXES)
-
 
 def scientific_suffix_alternation(extra: Iterable[str] = ()) -> str:
     """Non-capturing regex alternation over the vocabulary, longest-first.

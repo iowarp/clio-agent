@@ -19,14 +19,11 @@ Usage:
 """
 
 import threading
-import time
 from contextlib import contextmanager
-from typing import Any, Callable, Dict, List
+from typing import Any, Dict
 
-from clio_agent import conf, paths
-from clio_agent.arc import history_mode
+from clio_agent import paths
 from clio_agent.arc.memory import ARCMemory
-from clio_agent.arc.schema import Conversation
 from clio_agent.arc.storage import make_arc_store
 from clio_agent.config import (
     LMProviderConfig,
@@ -83,7 +80,7 @@ class ClioAgent:
     planner loop.
 
     Attributes:
-        arc: ARC Memory instance (None in the loud History mode)
+        arc: ARC Memory instance
         _tool_definitions: preloaded tool defs from the boot listing pass
             (#932); None -> executors fall back to eager list_tools
         registry: Agent registry for discovery
@@ -149,9 +146,9 @@ class ClioAgent:
         self.verbose = verbose
 
         # ARC Memory: reuse the injected one (the gact server owns the single per-process
-        # ARC and re-injects it on every bind) or mint one; None in History mode.
+        # ARC and re-injects it on every bind) or mint one.
         data_dir = data_dir if data_dir is not None else str(paths.arc_data_dir().parent)
-        self.arc = self._arc_for_mode(arc, data_dir=data_dir)
+        self.arc = arc if arc is not None else self._new_arc(data_dir)
 
         # Initialize Agent Registry (for discovery, not routing)
         self.registry = AgentRegistry()
@@ -465,92 +462,6 @@ class ClioAgent:
 
         return restart_every_fleet_at(self, reaper, root)  # CV-D3: one fleet per value set
 
-    def _call_with_transient_provider_retries(
-        self,
-        label: str,
-        call: Callable[[], Any],
-    ) -> Any:
-        """Call a provider-backed function with bounded transient-error backoff."""
-        delays = self._transient_provider_retry_delays()
-        attempt = 0
-        while True:
-            try:
-                return call()
-            except CancellationError:
-                raise
-            except Exception as exc:
-                if not self._is_transient_provider_error(exc) or attempt >= len(delays):
-                    raise
-                delay_s = delays[attempt]
-                attempt += 1
-                if self.verbose:
-                    print(
-                        f"[Provider] {label} transient failure; "
-                        f"retry {attempt}/{len(delays)} after {delay_s:g}s: {exc}"
-                    )
-                if delay_s > 0:
-                    time.sleep(delay_s)
-
-    @staticmethod
-    def _is_transient_provider_error(exc: Exception) -> bool:
-        """Return whether an exception looks like a retryable provider throttle/outage."""
-        text = str(exc).lower()
-        return any(
-            marker in text
-            for marker in (
-                "ratelimit",
-                "rate limit",
-                "tokens/minute",
-                "429",
-                "too many requests",
-                "temporarily unavailable",
-                "service unavailable",
-            )
-        )
-
-    @staticmethod
-    def _transient_provider_retry_delays() -> tuple[float, ...]:
-        """Return configured transient provider retry delays in seconds."""
-        items: list[str] | None = conf.resolve(
-            "limits.transient_provider_retry_delays",
-            env="CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS",
-            default=None,
-            cast=conf.as_csv,
-        )
-        if items is None:
-            # conf treats a set-but-empty env var as "unset" (it falls through
-            # to the default), but this knob's documented disable contract is
-            # that CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS="" (set, empty) turns
-            # retries OFF. Preserve it: only a truly absent variable falls back
-            # to the 5s/15s default. A file-layer value still wins when present
-            # (resolve returned it above before we ever got here).
-            import os  # noqa: PLC0415 - only needed on this fallthrough
-
-            raw_env = os.environ.get("CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS")
-            if raw_env is not None and raw_env.strip() == "":
-                return ()
-            items = ["5", "15"]
-        # Explicit disable sentinel (a lone false/off/none/disabled token) -> no
-        # retries.
-        if len(items) == 1 and str(items[0]).strip().lower() in {
-            "false",
-            "off",
-            "none",
-            "disabled",
-        }:
-            return ()
-        delays: list[float] = []
-        for item in items:
-            token = str(item).strip()
-            if not token:
-                continue
-            try:
-                delay = float(token)
-            except ValueError:
-                continue
-            delays.append(max(0.0, min(delay, 60.0)))
-        return tuple(delays)
-
     @staticmethod
     def _raise_if_cancelled(stage: str) -> None:
         """Raise a structured cancellation if the active turn was cancelled."""
@@ -600,22 +511,14 @@ class ClioAgent:
         return caps.parent_id
 
     @staticmethod
-    def _arc_for_mode(arc: ARCMemory | None, *, data_dir: str) -> ARCMemory | None:
-        """The injected ARC, else a new clio-core one (typed error if it cannot come up),
-        else ``None`` in the loud History mode (no clio-core binding on the platform)."""
-        if arc is not None or history_mode.resolve().is_history:
-            return arc
+    def _new_arc(data_dir: str) -> ARCMemory:
+        """A new clio-core ARC (typed error if it cannot come up)."""
         store = make_arc_store(data_dir=f"{data_dir}/arc")
         return ARCMemory(data_dir=f"{data_dir}/arc", cache_capacity=1000, store=store)
 
     def get_arc_stats(self) -> Dict[str, Any]:
-        """Get ARC memory statistics (typed ``history_mode_unsupported`` in History mode)."""
-        return history_mode.require_arc(self.arc, "ARC statistics").get_cache_stats()
-
-    def get_session_history(self, session_id: str, limit: int = 10) -> List[Conversation]:
-        """Get conversation history for session from ARC Memory."""
-        arc = history_mode.require_arc(self.arc, "ARC conversation history")
-        return arc.get_conversation_history(session_id, limit=limit)
+        """Get ARC memory statistics."""
+        return self.arc.get_cache_stats()
 
     def shutdown(self) -> None:
         """Close persistent MCP tool executors, stop the namespace-discovery

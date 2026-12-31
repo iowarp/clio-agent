@@ -33,7 +33,7 @@ THREADING CONTRACT (PR2)
   into the turn's async ``_emit_chunk`` adapter — the bridge is explicit,
   never a direct cross-thread ledger call.
 - The tool observer and the delegation settle paths append from EXECUTOR
-  THREADS (MCPToolBridge worker threads / ``run_in_executor``).
+  THREADS (tool-call worker threads / ``run_in_executor``).
 - One re-entrant lock serializes all of it; events publish while the lock is
   held, so ledger order == bus order. This requires ``bus.publish`` to be
   non-blocking (it is: ``queue.put_nowait`` behind ``call_soon_threadsafe``;
@@ -78,11 +78,6 @@ PartSink = Callable[[str, dict[str, Any], int, str], None]
 logger = logging.getLogger(__name__)
 
 _PROVIDER_THINKING_PREFIX = "provider_thinking:"
-
-# Part types whose open->delta->close lifecycle the transcript owns. Everything
-# else (tool_call/tool_result/expert_handoff/routing_decision/file_diff) is an
-# atomic append.
-_STREAMED_TEXT_TYPES = {"text", "thinking"}
 
 
 def _transcript_text_field(field_name: str) -> str:
@@ -854,23 +849,6 @@ class TurnTranscript:
 
         with self._lock:
             return self._current_stream_part_id
-
-    def was_closed_live(self, part_id: str) -> bool:
-        """True when ``part_id`` is a streamed part already closed live THIS turn.
-
-        Includes empty-after-clean drops. Since PR3 deleted the finalize
-        re-publish loop this is a diagnostic query only (closing is a ledger
-        state transition; finalize publishes nothing).
-        """
-
-        with self._lock:
-            return part_id in self._closed_live_part_ids
-
-    def open_text_part(self) -> Optional[Part]:
-        """The currently open streamed part, or ``None``."""
-
-        with self._lock:
-            return self._open_part
 
     def snapshot(self) -> list[Part]:
         """Read-only arrival-order copy of the ledger."""

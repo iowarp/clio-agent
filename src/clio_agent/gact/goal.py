@@ -31,26 +31,7 @@ logger = logging.getLogger(__name__)
 #: ``session.metadata`` key holding the goal record (no fifth store).
 GOAL_METADATA_KEY = "goal"
 
-#: Typed goal-outcome reasons (the ``stream_fallback`` catalog convention): every goal
-#: settlement / re-drive records exactly one so audit + trace branch on a code, never on
-#: prose.
-GOAL_OUTCOME_REASONS = (
-    "goal_met",  # the bounded LLM judge confirmed satisfaction -> settle + auto-clear
-    "goal_max_iters",  # the max_goal_iters backstop tripped -> settle done
-    "goal_budget",  # the wall-clock / token budget was exhausted -> settle done
-    "goal_abandoned",  # cleared without satisfaction (user /goal clear or session end)
-    "goal_redrive",  # unmet -> re-drive one more turn (the continue reason, not a stop)
-    "goal_judge_unavailable",
-    "goal_judge_interrupted",
-    "goal_loop_stopped",
-    "goal_server_interrupted",
-    "goal_recovered",
-    "goal_needs_input",
-    "goal_repeated_output",
-)
 
-#: Zero means unlimited; explicit human limits remain authoritative.
-DEFAULT_MAX_GOAL_ITERS = 0
 DEFAULT_JUDGE_TIMEOUT_S = 60.0
 _GOAL_MUTEX = threading.RLock()
 
@@ -340,7 +321,7 @@ class GoalDecision:
 
     ``outcome`` is action-bearing: ``"met"`` settles + auto-clears, ``"capped"`` settles DONE
     on a tripped bound, ``"redrive"`` re-drives one more turn carrying ``guidance``. ``reason``
-    is a :data:`GOAL_OUTCOME_REASONS` code; ``new_state`` is the goal snapshot to persist."""
+    is a typed outcome code; ``new_state`` is the goal snapshot to persist."""
 
     outcome: Literal["met", "redrive", "capped", "waiting"]
     reason: str

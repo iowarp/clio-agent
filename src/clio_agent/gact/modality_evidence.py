@@ -237,26 +237,8 @@ def live_model_modalities(app: Any, model: ModelRef) -> ModalityEvidence:
     return _catalog_modalities(app, model)
 
 
-#: Typed provenance for an image-input answer. Each arm says WHY the gate answered
-#: as it did, so a refusal is explainable and a permission is auditable.
-IMAGE_INPUT_REASONS: dict[str, str] = {
-    "live_modality_evidence": (
-        "discovery evidence for this exact provider/model states its input modalities, and "
-        "they name (or omit) image input"
-    ),
-    "modality_unknown": (
-        "no evidence establishes whether this model accepts image input (its discovery "
-        "row states no modalities, or it has not been discovered yet); unknown is not "
-        "refused -- the image is sent and the upstream endpoint decides"
-    ),
-    "no_active_model": (
-        "no provider/model is bound, so there is nothing whose capability could be evidenced"
-    ),
-}
-
-
 def image_input_capability(app: Any, model: ModelRef) -> tuple[bool, str]:
-    """Whether ``model`` may receive image parts, with an :data:`IMAGE_INPUT_REASONS` key.
+    """Whether ``model`` may receive image parts, with a typed reason.
 
     Only KNOWN modalities that omit image refuse. Unknown -- the model's row states
     no modalities, or no row exists yet -- is permitted with the typed
@@ -276,7 +258,6 @@ def image_input_capability(app: Any, model: ModelRef) -> tuple[bool, str]:
 __all__ = [
     "DOCUMENTED_MODALITY_REASONS",
     "EVIDENCED_MODALITY_SOURCES",
-    "IMAGE_INPUT_REASONS",
     "ModalityEvidence",
     "catalog_model_rows",
     "image_input_capability",

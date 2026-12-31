@@ -8,8 +8,8 @@ under a long call — proven live, run-4 traces). The correct model is neither
 extreme: every subagent keeps its OWN provider connection for its whole life
 (concurrency = live agents, parallel by default — the process-wide
 concurrency cap in :mod:`clio_agent.providers.claude_code_stream_bounds`
-survives only as a resource BACKSTOP, a computed runaway guard like
-``MAX_SPAWN_DEPTH``, never a correctness rule).
+survives only as a resource BACKSTOP, a computed runaway guard,
+never a correctness rule).
 
 **This module is the ABNORMAL-termination backstop, not the primary release
 (#1305 review round, the structural finding).** A CLEAN react-forward exit

@@ -8,7 +8,7 @@ it. ``reset-store`` moves the store aside, unchanged, so CLIO starts with an emp
 store migrations, ask, and run ``reset-store --yes``; ``clio reset-store`` runs it by hand.
 
 Exit status of ``store-check``: 0 nothing to do (this version's format, no conversation
-yet, no store, or no clio-core), 3 CLIO is running (``store_in_use``: nothing was read),
+yet, or no store), 3 CLIO is running (``store_in_use``: nothing was read),
 4 the store could not be opened (``store_unavailable``), 5 written by CLIO 0.9.5.1 or
 older (``arc_store_format_old``), 6 cannot tell (``arc_store_format_unknown``).
 
@@ -62,15 +62,8 @@ def _in_use(emit: Emit, verb: str) -> tuple[int, dict[str, Any]] | None:
     return EXIT_IN_USE, {"status": "refused", "reason": "store_in_use", "pids": others}
 
 
-def _no_store(location: StoreLocation | None, emit: Emit) -> tuple[int, dict[str, Any]] | None:
-    """Nothing to check or move: no clio-core on this platform, or no store created yet."""
-    from clio_agent.arc import history_mode  # noqa: PLC0415
-
-    mode = history_mode.resolve()
-    if mode.is_history:
-        emit("This CLIO runs without clio-core (History mode): it keeps no store to check.")
-        return EXIT_OK, {"status": "skipped", "reason": "history_mode"}
-    assert location is not None
+def _no_store(location: StoreLocation, emit: Emit) -> tuple[int, dict[str, Any]] | None:
+    """Nothing to check or move: no store was created yet."""
     if not location.exists:
         emit(f"No CLIO data in {location.store_dir} yet: nothing to do.")
         return EXIT_OK, {"status": "skipped", "reason": "no_store"}

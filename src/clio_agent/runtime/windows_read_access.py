@@ -38,7 +38,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -85,16 +85,13 @@ def same_for_all(reads: FenceReadSpec) -> FenceReadSpec:
     keeps a sign-in of its own is not denied either: its server would lose it.
     """
 
-    from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415 - import cycle
-        plugin_data_root,
-        plugin_sign_in_folders,
-    )
+    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.protected_folders import clio_closed, clio_folders  # noqa: PLC0415
 
     closed = {folder.resolve() for folder in clio_closed()[0]}
     needed = {folder for folder in clio_folders() if folder not in closed}
-    if plugin_data_root().resolve() in reads.denied:
-        needed |= {folder.resolve() for folder in plugin_sign_in_folders()}
+    if (data := plugin_data_root().resolve()) in reads.denied:
+        needed |= {path for path in reads.denied if data in path.parents}
     inside = [folder for folder in closed if folder.exists()]
     denied = [path for path in reads.denied if path not in needed]
     if len(denied) < len(reads.denied):  # a folder closed whole: close its private parts
@@ -108,7 +105,10 @@ def paths_to_open(
     write_roots: Sequence[Path] | Sequence[str],
     runs_from: Sequence[Path] = (),
 ) -> tuple[Path, ...]:
-    """The paths a child reads, and may not write, inside a folder that is closed to it.
+    """The paths a child reads inside a folder that is closed to it.
+
+    Those it writes are among them: Codex lets it write there and leaves the reads closed, so a
+    program could make a file in its own folder and not open it again.
 
     ``runs_from`` are the folders its program is in, a plugin's own for its server. They are
     opened wherever they are: one that was moved into place may still be its owner's alone.
@@ -122,10 +122,37 @@ def paths_to_open(
     listed = [part for root in reads.reopened for part in _parts(Path(root).resolve(), reads)]
     return tuple(
         path
-        for path in dict.fromkeys((*listed, *own))
-        if path not in writes
-        and (path in own or nearest(path, writes) < nearest(path, reads.denied))
+        for path in dict.fromkeys((*listed, *own, *writes))
+        if (path in own and path not in writes)
+        or (path in writes and nearest(path, reads.denied))
+        or nearest(path, writes) < nearest(path, reads.denied)
     )
+
+
+#: What children like the last ones are opened: they come many times with the same rules, and
+#: working it out looks at a hundred paths.
+_PLANS: dict[Hashable, tuple[tuple[Path, ...], list[Path]]] = {}
+
+
+def _plan(
+    reads: FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], runs_from: Sequence[Path]
+) -> tuple[tuple[Path, ...], list[Path]]:
+    """:func:`paths_to_open` and :func:`_on_the_way`, kept while the folders have the same entries."""
+
+    def changed(path: str) -> int:
+        try:
+            return os.stat(path).st_mtime_ns
+        except OSError:
+            return 0
+
+    marks = tuple(changed(path) for path in reads.reopened)
+    key = (reads, tuple(map(str, write_roots)), tuple(runs_from), marks)
+    if key not in _PLANS:
+        if len(_PLANS) >= 64:
+            _PLANS.clear()
+        wanted = paths_to_open(reads, write_roots, runs_from)
+        _PLANS[key] = (wanted, _on_the_way(reads, wanted, write_roots))
+    return _PLANS[key]
 
 
 def _on_the_way(
@@ -216,13 +243,14 @@ def open_for_child(
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
 
     started, entries = time.perf_counter(), 0
+    writes = {Path(root).resolve() for root in write_roots}
     execute = run or _run_icacls
     held: list[Path] = []
     failed: list[Path] = []
     shared: list[Path] = []
     with _LOCK:
-        wanted = paths_to_open(reads, write_roots, runs_from)
-        for folder in _on_the_way(reads, wanted, write_roots):
+        wanted, way = _plan(reads, write_roots, runs_from)
+        for folder in way:
             stat = folder.stat() if folder.is_dir() else None
             if stat is None or _LISTED.get(folder) == (stat.st_dev, stat.st_ino):
                 continue
@@ -238,14 +266,16 @@ def open_for_child(
                 continue  # it is gone; there is nothing to read
             identity = (stat.st_dev, stat.st_ino)
             handed = any(path.is_relative_to(folder) for folder in reads.handed)
-            private = handed or is_clio_private(path)
+            written = path in writes
+            private = handed or written or is_clio_private(path)
             if _KEPT.get(path) == identity and not private:
                 continue
             if _REFUSED.get(path) == identity:
                 failed.append(path)
                 continue
-            if not private and _open_from_above(path, reads):
-                _KEPT[path] = identity
+            if (written or not private) and _open_from_above(path, reads):
+                if not private:
+                    _KEPT[path] = identity
                 continue
             if not _is_open(path, execute):
                 entries += 1

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
@@ -29,29 +29,6 @@ class WorkspaceSession(Protocol):
     @property
     def updated_at(self) -> str: ...
 
-
-ContextReferenceKind = Literal[
-    "workspace_file",
-    "artifact",
-    "session",
-    "agent_run",
-    "evidence_source",
-    "context_frame",
-    "diff",
-    "plan",
-    "plugin_item",
-]
-ReferenceSearchKind = Literal[
-    "workspace_file",
-    "resource",
-    "artifact",
-    "session",
-    "agent_run",
-    "evidence_source",
-    "context_frame",
-    "diff",
-    "plan",
-]
 
 CONTEXT_REFERENCE_KINDS: frozenset[str] = frozenset(
     {

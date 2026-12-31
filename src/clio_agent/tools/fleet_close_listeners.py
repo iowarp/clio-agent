@@ -13,7 +13,7 @@ The other way round, a retained connection can still carry work the server accep
 (an MCP task it is running, or a call waiting on its reply) after every turn ended. The
 fleet is then in use even though no call runs through it, and closing it would kill the
 process doing that work. The application says so with :func:`hold`, and the reaper asks
-:func:`fleet_held` before it treats a fleet as idle.
+:func:`fleet_hold` before it treats a fleet as idle.
 
 An open view whose live service a fleet's server runs (MA23: a ParaView front feeding
 the picture the person watches) holds the fleet too, on screen or not. Closing the
@@ -101,12 +101,6 @@ def hold_views(probe: ViewProbe) -> Callable[[], None]:
                 _VIEW_PROBES.remove(probe)
 
     return remove
-
-
-def fleet_held(executor: Any) -> bool:
-    """Whether accepted work or an open live view still holds a fleet."""
-
-    return bool(fleet_hold(executor))
 
 
 def held_views(executor: Any) -> list[str]:

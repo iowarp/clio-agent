@@ -47,7 +47,7 @@ Responsibilities:
 * :func:`_direct_permission_denied` / :func:`_guard_direct_destructive_action`
   -- policy/audit semantics for explicit direct (route-initiated) destructive
   actions.
-* :func:`_make_permission_gate` -- build the ``MCPToolBridge.permission_gate``
+* :func:`_make_permission_gate` -- build the executors' permission gate
   closure (the interactive blocking gate).
 * :func:`_make_cancellation_checker` -- build the tool-executor cancellation
   checker for the active session.
@@ -318,7 +318,7 @@ def _resolve_permission(
     the in-process ai-review reviewer (``grantor=GRANTOR_REVIEWER``) share ONE
     resolution path. Flips the row to ``resolved``, derives + flushes any sticky policy
     (emitting a domain ``boundary.granted`` where applicable), pops+sets the request's
-    ``threading.Event`` so a waiting :class:`MCPToolBridge` thread unblocks, and emits
+    ``threading.Event`` so a waiting tool-call thread unblocks, and emits
     ``permission.resolved`` on both the semantic highway and the bus.
 
     The ``grantor`` is stamped on the audit row and included in both
@@ -385,7 +385,7 @@ def _resolve_permission(
         )
 
         emit_boundary_for_derived_policy(app, row, policy)
-    # iowarp/clio-agent#7: wake any MCPToolBridge thread waiting on this permission.
+    # iowarp/clio-agent#7: wake any tool-call thread waiting on this permission.
     # A parked PreToolUse defer (P2.6) waits on this SAME event, so approving/denying
     # it out-of-band wakes the parked call, which reads ``row["action"]`` and returns
     # allow (runs the tool / applies the approval's modify/synthesize) or a typed deny.
@@ -653,7 +653,7 @@ def _judged(
 
 
 def _make_permission_gate(app: "FastAPI") -> Callable[..., GateDecision]:
-    """Build a callable suitable for MCPToolBridge.permission_gate.
+    """Build the permission gate the executors call.
 
     The gate runs the call's hooks, then judges the call they left: every check below reads
     those final arguments, and the :class:`GateDecision` carries them to the caller.

@@ -56,7 +56,6 @@ from clio_agent.providers.codex.file_inputs import (
     is_file_preparation_refusal,
     report_file_recovery,
 )
-from clio_agent.providers.codex.request_options import PreparedRequest, prepare_request
 from clio_agent.providers.codex.sse_wire import CodexSSEWire
 from clio_agent.providers.codex.stream_errors import CallOutcome, RetryLog
 from clio_agent.providers.codex.stream_tool_calls import ToolCallAssembler
@@ -75,10 +74,7 @@ from clio_agent.vault import get_vault
 __all__ = [
     "AsyncCodexDirectEngine",
     "CodexDirectEngine",
-    "PreparedRequest",
     "close_all",
-    "default_wire",
-    "prepare_request",
 ]
 
 _END = object()
@@ -136,12 +132,6 @@ def _bearer_token(cred: Credential) -> str:
 
 def _is_401(exc: AuthError) -> bool:
     return getattr(exc, "status", None) == 401 or getattr(exc, "status_code", None) == 401
-
-
-def default_wire() -> CodexSSEWire:
-    """Construct a ``CodexSSEWire`` carrying a live bearer token from the token vault."""
-    cred = _acquire_credential()
-    return CodexSSEWire(api_key=_bearer_token(cred), base_url=c.OPENAI_API_BASE)
 
 
 def close_all() -> int:

@@ -38,7 +38,7 @@ BACKEND = "declarative"
 
 
 class Dispatcher:
-    """Fires points for conversations. It is a :class:`~clio_agent.hooks.HookDispatcher`."""
+    """Fires points for conversations."""
 
     def __init__(
         self,

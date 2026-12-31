@@ -419,19 +419,6 @@ def _is_live_view(app: Any, sid: str, app_id: str) -> bool:
     return registry.peek(sid, app_id) is not None
 
 
-def _extract_data_paths(mapping: Any, out: list[str]) -> None:
-    primary: list[str] = []
-    supporting: list[dict[str, str]] = []
-    details: dict[str, str] = {}
-    _extract_view_inputs(
-        mapping,
-        primary_out=primary,
-        supporting_out=supporting,
-        details_out=details,
-    )
-    out.extend(primary or [item["path"] for item in supporting])
-
-
 def _collect_view_provenance(
     app: Any, record: Any
 ) -> tuple[str, str | None, str | None, list[str], list[dict[str, str]], dict[str, str], str]:

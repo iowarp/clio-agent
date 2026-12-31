@@ -54,7 +54,6 @@ __all__ = [
     "ALLOW_SCRIPT",
     "REASON_SCRIPT_GRANT",
     "ScriptGrant",
-    "active_grant",
     "allow_once",
     "allowed_once",
     "approval_mode",
@@ -223,11 +222,6 @@ def approval_mode(current: Any) -> str:
     if grant is not None and grant.approval_mode:
         return grant.approval_mode
     return str(getattr(current, "approval_mode", "ask") or "ask") if current is not None else "ask"
-
-
-def active_grant() -> ScriptGrant | None:
-    """The grant of the script whose nested call is running here, if any."""
-    return _ACTIVE.get()
 
 
 def grant_in(context: Context) -> ScriptGrant | None:

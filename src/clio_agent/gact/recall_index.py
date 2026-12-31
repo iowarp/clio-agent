@@ -580,11 +580,6 @@ class RecallIndex:
         with self._lock:
             return session_id in self._dirty
 
-    def is_marked(self, session_id: str) -> bool:
-        """Whether this process holds ``session_id``'s durable marker as stored."""
-        with self._lock:
-            return session_id in self._marked
-
     def read(
         self, session_ids: Sequence[str], stamps: Optional[Mapping[str, str]] = None
     ) -> Iterator[tuple[str, TranscriptDigest | str]]:

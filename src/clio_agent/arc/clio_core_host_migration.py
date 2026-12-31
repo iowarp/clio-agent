@@ -115,10 +115,6 @@ def _other_hosts(host_dir: Path) -> list[str]:
     )
 
 
-def _already_populated(host_dir: Path) -> bool:
-    return host_dir.is_dir() and any(host_dir.iterdir())
-
-
 def _move_all(entries: list[Path], destination: Path) -> None:
     """Rename every entry into ``destination``; on a failure put the moved ones back."""
 

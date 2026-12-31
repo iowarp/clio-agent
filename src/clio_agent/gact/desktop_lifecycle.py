@@ -17,7 +17,8 @@ rather than a bare terminal is driving uvicorn's lifetime:
   discovery, and schedules uvicorn's exit) -- it never releases the shared
   clio-core runtime itself. Releasing from the request/response cycle risked
   releasing it while an in-flight turn could still reacquire it.
-* :func:`release_runtime_after_drain` -- the ONE deterministic place the shared
+* :func:`prepare_runtime_release_after_drain` and
+  :func:`stop_owned_runtime_client` -- the ONE deterministic place the shared
   clio-core runtime is released from the gact lifespan, right after the turn
   drain has settled and before any later executor join can block on a
   provider/tool worker. ``atexit`` (``arc/storage.py``) remains a crash/legacy
@@ -122,7 +123,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
     immediately reacquire (respawn) the runtime it had just released. The
     single release now happens later, in the app lifespan, once the turn
     drain has made that reacquisition impossible (see
-    :func:`release_runtime_after_drain`).
+    :func:`prepare_runtime_release_after_drain`).
 
     Args:
         app: The FastAPI app instance driving this owner-managed process.
@@ -152,7 +153,7 @@ def request_managed_shutdown(app: "FastAPI", owner: ShutdownOwner) -> ShutdownRe
         deferred_routes.signal_shutdown()
     # This synchronous flag write closes late-reacquisition races immediately;
     # the potentially slower last-client daemon stop stays off the event loop
-    # (it happens later, in release_runtime_after_drain).
+    # (it happens later, in stop_owned_runtime_client).
     storage.prepare_runtime_shutdown()
     request_discovery_shutdown()
     cancelled_handshakes = request_handshake_shutdown()
@@ -352,7 +353,7 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     runs BEFORE the ASGI lifespan shutdown to :data:`_DESKTOP_GRACEFUL_TIMEOUT_S`
     -- left at uvicorn's default of "wait forever", the desktop WebView's
     always-open SSE stream would keep that wait from ever ending, so the
-    lifespan teardown (turn drain, ``release_runtime_after_drain``, atexit)
+    lifespan teardown (turn drain, the runtime release, atexit)
     would never run before the desktop supervisor force-kills the process.
 
     Args:
@@ -540,61 +541,6 @@ async def stop_owned_runtime_client(app: "FastAPI") -> Literal["released", "not_
         getattr(app.state, "managed_shutdown_owner", None),
     )
     return "released"
-
-
-async def release_runtime_after_drain(
-    app: "FastAPI",
-) -> Literal["released", "not_owned"]:
-    """Release the shared clio-core runtime once the app turn drain has settled.
-
-    Desktop Quit must release the shared runtime before any later executor join can
-    block on a provider/tool worker. The turn drain the caller runs beforehand is the
-    safety boundary: cooperative cancellation has been signalled and every asyncio
-    turn task has settled or been hard-cancelled, so application work can no longer
-    reacquire the runtime. Releasing from the HTTP route itself was too early (an
-    active turn could immediately spawn clio-core again); releasing at the very end
-    was too late (a stuck executor join let the desktop supervisor kill Python first,
-    skipping this cleanup and leaking clio-core).
-
-    A normal ``clio stop`` sends SIGTERM rather than calling the desktop-only
-    shutdown route. Gating this release on an owner-requested shutdown left
-    that ordinary path's clio-core daemon and client marker behind. The lifespan
-    has the same safe boundary for both paths: requests have stopped and the turn
-    drain immediately before this call has settled all work that could reacquire
-    ARC.
-
-    Ownership is app-specific, not merely process-global. Test processes and
-    embedders can host multiple FastAPI apps while another owner has attached the
-    process to clio-core. An app with no CTE-backed ARC must not deregister that
-    unrelated client and stop its daemon. A real desktop or CLI agent publishes
-    its CTE-backed ARC on ``app.state.arc``, so both production shutdown paths
-    still release deterministically here.
-
-    Args:
-        app: The FastAPI app completing its lifespan shutdown.
-
-    Returns:
-        ``"released"`` after the idempotent runtime-client release has run, or
-        ``"not_owned"`` when this app never acquired a CTE-backed ARC.
-    """
-    prep = await prepare_runtime_release_after_drain(app)
-    outcome: Literal["released", "not_owned"] = "not_owned"
-    stop_error: BaseException | None = None
-    if prep.owns_runtime:
-        try:
-            outcome = await stop_owned_runtime_client(app)
-        except asyncio.CancelledError:
-            raise
-        except BaseException as exc:
-            stop_error = exc
-    errors = list(prep.errors)
-    if stop_error is not None:
-        errors.append(stop_error)
-    if errors:
-        if len(errors) == 1:
-            raise errors[0]
-        raise BaseExceptionGroup("Runtime release failed", errors)
-    return outcome
 
 
 async def join_draining_preflights_for_shutdown(app: "FastAPI") -> BaseException | None:

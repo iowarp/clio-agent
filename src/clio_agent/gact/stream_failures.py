@@ -39,24 +39,11 @@ from clio_agent.providers.terminal_signal_catalog import TERMINAL_PROVIDER_SIGNA
 #: sign-in (#1454): the client offers that provider's sign-in action.
 PROVIDER_AUTH_REQUIRED_REASON = "provider_auth_required"
 
-#: ``details.reason`` of a ``provider_error`` caused by a revoked remote
-#: capability grant: the user's workstation sign-in is intact, so the client
-#: MUST NOT offer a provider sign-in action.
-GRANT_REVOKED_REASON = "grant_revoked"
 
 #: ``details.reason`` of a ``provider_error`` whose provider SDK/support package
 #: is not installed on the connected agent (V1): the client directs the user to
 #: install support from Models rather than guessing a network/install failure.
 PROVIDER_NOT_INSTALLED_REASON = "provider_not_installed"
-
-#: ``details.reason`` values a caller can see from
-#: :data:`clio_agent.providers.terminal_signal_catalog.TERMINAL_PROVIDER_SIGNALS`
-#: (kept here too, as stable public re-exports for callers that only need the
-#: string, not the table) -- unconditional on the turn's configured provider,
-#: see :func:`turn_failure_message`.
-CLAUDE_CODE_PLAN_LIMIT_REASON = "claude_code_plan_limit"
-CODEX_PLAN_LIMIT_REASON = "codex_plan_limit"
-PROVIDER_SAFETY_REFUSAL_REASON = "provider_safety_refusal"
 
 
 def _is_copilot_not_installed(exc: BaseException) -> bool:
@@ -259,7 +246,6 @@ def grant_error_info(
     )
 
 
-vault_error_info = grant_error_info
 _grant_error_info = grant_error_info
 
 
@@ -642,10 +628,6 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
 
 
 __all__ = [
-    "CLAUDE_CODE_PLAN_LIMIT_REASON",
-    "CODEX_PLAN_LIMIT_REASON",
-    "GRANT_REVOKED_REASON",
-    "PROVIDER_SAFETY_REFUSAL_REASON",
     "PROVIDER_AUTH_REQUIRED_REASON",
     "provider_auth_failure",
     "cli_provider_stream_failure",

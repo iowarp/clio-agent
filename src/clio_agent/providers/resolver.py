@@ -16,8 +16,7 @@ freshness* refinement (design §3.3):
   :meth:`LMProviderConfig.__post_init__` does today but **without reading
   ``os.environ`` for the credential**, then fold a per-``(provider, model,
   api_base)`` handshake through the existing TTL cache
-  (:func:`clio_agent.providers.handshake.run_handshake_sync`, which routes
-  through :func:`handshake.cache.cached_or_run`). Safe to compute once at module
+  (:func:`clio_agent.providers.handshake.run_handshake_sync`). Safe to compute once at module
   ``__init__``. Returns a :class:`ResolvedLMSpec` holding a **key-less** config
   skeleton. On a failed / absent / model-unresolved handshake it falls back to
   the static ``PROVIDER_DEFAULTS`` caps **with a structured reason** attached to
@@ -306,7 +305,7 @@ def _fold_handshake(
     """Fold a cached handshake into ``config`` in place; return a fallback reason or None.
 
     Runs the per-``(provider, model, api_base)`` handshake through the existing
-    TTL cache (``run_handshake_sync`` → ``handshake.cache.cached_or_run``) with a
+    TTL cache (``run_handshake_sync``) with a
     passive, key-less context (the credential is not yet resolved on this half).
     On a usable report the discovered fields (``context_window``, context-aware
     ``max_tokens``, reasoning + tool flags) are folded via

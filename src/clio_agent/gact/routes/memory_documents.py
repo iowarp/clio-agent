@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
 from clio_agent.arc import memory_document as md
+from clio_agent.arc.init_degradation import ArcStoreUnavailableError
 from clio_agent.errors import ClioError
 from clio_agent.gact.memory.scope import USER_SCOPE, parse_record_name, project_scope, record_name
 from clio_agent.gact.memory.service import Author, MemoryService, stored_to_wire
@@ -27,7 +28,6 @@ _STATUS = {
     "memory_conflict": 409,
     "memory_not_found": 404,
     "memory_document_invalid": 422,
-    "memory_unavailable": 503,
     "memory_proposal_not_pending": 409,
     "memory_proposal_stale": 409,
     "search_unavailable": 503,
@@ -38,7 +38,7 @@ _STATUS = {
 def memory_http_error(error: ClioError) -> HTTPException:
     """The typed envelope of a memory error."""
     code = str(getattr(error, "error_type", "") or "memory_error")
-    status = _STATUS.get(code, 422)
+    status = 503 if isinstance(error, ArcStoreUnavailableError) else _STATUS.get(code, 422)
     return HTTPException(
         status_code=status,
         detail=ErrorEnvelope(

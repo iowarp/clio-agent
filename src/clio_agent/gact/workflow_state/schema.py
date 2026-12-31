@@ -165,26 +165,5 @@ class WorkflowStateSchema(BaseModel):
         rule = self.sections.get(section)
         return rule.sticky_true_fields if rule is not None else ()
 
-    def apply_failure_rules(
-        self, state: dict[str, Any], *, child_agent_id: str, error: str, message: str
-    ) -> None:
-        """Byte-identical port of delegation.py:769-785 driven by the declaration."""
-        for rule in self.failure_rules:
-            section = state.get(rule.section)
-            if not isinstance(section, dict):
-                continue
-            if rule.when == "readiness_not_true":
-                section_rule = self.sections.get(rule.section)
-                readiness = section_rule.readiness if section_rule is not None else None
-                if readiness is None or section.get(readiness.field) is True:
-                    continue
-                if rule.set_readiness_false:
-                    section[readiness.field] = False
-            section["status"] = rule.set_status
-            for field_name, template in rule.set_fields.items():
-                section[field_name] = template.format(
-                    child=child_agent_id, error=error, message=message
-                )
-
 
 GENERIC_WORKFLOW_STATE_SCHEMA = WorkflowStateSchema()  # domain-free: everything ranks 0

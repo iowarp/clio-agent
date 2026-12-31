@@ -35,12 +35,6 @@ def is_stopping() -> bool:
     return _STOP_EVENT.is_set()
 
 
-def wait_stopping(timeout: float) -> bool:
-    """Wait up to ``timeout`` seconds for shutdown; returns ``True`` when stopping."""
-
-    return _STOP_EVENT.wait(timeout)
-
-
 def start(command: list[str], **options: Any) -> subprocess.Popen[Any]:
     """Start ``command`` as a download of this server; ``options`` are ``Popen``'s.
 
@@ -220,5 +214,4 @@ __all__ = [
     "is_stopping",
     "run",
     "start",
-    "wait_stopping",
 ]

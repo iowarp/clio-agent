@@ -280,14 +280,6 @@ def start_login(*, method: str = "browser", force: bool = False) -> LoginMethods
     return methods
 
 
-def _set_current_flow_for_tests(flow: CodexLoginFlow) -> None:
-    """Register a manually-constructed flow as the current one (tests only)."""
-    global _current, _current_created_at  # noqa: PLW0603
-    with _flows_lock:
-        _current = flow
-        _current_created_at = time.monotonic()
-
-
 def get_login_flow(flow_id: str) -> CodexLoginFlow | None:
     with _flows_lock:
         if _current is not None and _current.flow_id == flow_id.strip():
@@ -300,10 +292,3 @@ def drop_login_flow(flow_id: str) -> None:
     with _flows_lock:
         if _current is not None and _current.flow_id == flow_id.strip():
             _current = None
-
-
-def _reset_login_flows_for_tests() -> None:
-    global _current, _current_created_at  # noqa: PLW0603
-    with _flows_lock:
-        _current = None
-        _current_created_at = 0.0

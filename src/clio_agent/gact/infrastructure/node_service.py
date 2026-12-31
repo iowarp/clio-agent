@@ -25,8 +25,6 @@ from typing import Any, Iterator
 from urllib.parse import urlsplit
 
 MARKER = "CLIO_SERVICE_OBSERVATION "
-#: Earlier runs' logs kept beside the current one; ``server.log.1`` is the previous run.
-LOG_GENERATIONS = 3
 #: Files a service definition may never write over.
 PROTECTED_FILES = frozenset(
     {

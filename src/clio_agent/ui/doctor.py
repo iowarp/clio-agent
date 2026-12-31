@@ -25,6 +25,8 @@ def run_doctor(json_output: bool = False) -> int:
     hosts at ``/v1/health`` directly, via
     :func:`clio_agent.runtime.status.collect_runtime_status`.
     """
+    from clio_agent import core_binding  # noqa: PLC0415
+    from clio_agent.arc import clio_core_attach  # noqa: PLC0415
     from clio_agent.gact.routes.provider_probe_env import (  # noqa: PLC0415
         runtime_provider_probe_env,
     )
@@ -34,6 +36,9 @@ def run_doctor(json_output: bool = False) -> int:
         collect_runtime_status,  # noqa: PLC0415
     )
 
+    absent = core_binding.import_failure()
+    if absent:  # this process cannot use clio-core: the arc and clio_core rows say why
+        clio_core_attach.mark_unavailable(core_binding.BINDING_ABSENT, absent, "", None)
     # The provider the agent would be built from (config.yaml -> env -> default).
     report = collect_runtime_status(env=runtime_provider_probe_env(None))
     # Data written by CLIO 0.9.5.1 or older: read from the store while no CLIO uses it.

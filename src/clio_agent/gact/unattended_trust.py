@@ -51,7 +51,6 @@ logger = logging.getLogger(__name__)
 
 #: The setting, of a conversation and of the server.
 TRUST_KEY = "trust.unattended"
-TRUST_ENV = "CLIO_TRUST_UNATTENDED"
 #: Why nobody was asked in a conversation whose approval mode accepts everything.
 REASON_BYPASS = "approval_mode_bypass"
 #: The typed reason of what the setting refused.
@@ -309,7 +308,6 @@ __all__ = [
     "EVENT_TYPE",
     "REASON_BYPASS",
     "REASON_REFUSED",
-    "TRUST_ENV",
     "TRUST_KEY",
     "TrustAbout",
     "TrustQuestion",

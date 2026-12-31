@@ -26,8 +26,6 @@ from typing import Any
 #: The private ``_meta`` key a server declares its view's service under.
 SERVICE_META_KEY = "ai.iowarp.clio/service"
 
-#: The ``hostContext`` key the view reads the service URL from.
-SERVICE_HOST_CONTEXT_KEY = SERVICE_META_KEY
 
 _MAX_TOKEN_CHARS = 4096
 
@@ -213,7 +211,6 @@ def is_loopback_source(source: str) -> bool:
 
 
 __all__ = [
-    "SERVICE_HOST_CONTEXT_KEY",
     "SERVICE_META_KEY",
     "SERVICE_PATH",
     "ServiceRefusal",

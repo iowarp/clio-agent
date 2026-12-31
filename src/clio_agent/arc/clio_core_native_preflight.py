@@ -409,12 +409,6 @@ def removed_embedded_runtime_env() -> dict[str, str]:
         return dict(_removed)
 
 
-def reset_removed_embedded_runtime_env() -> None:
-    """Forget the removal record (test seam; production never resets)."""
-    with _removed_lock:
-        _removed.clear()
-
-
 def preflight_window_s(attach_window_s: float) -> float:
     """The preflight child's no-progress window: the attach window, never below the default.
 

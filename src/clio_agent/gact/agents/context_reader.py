@@ -37,8 +37,7 @@ class ContextReader:
         """Bind the reader to a context plane and scope.
 
         Args:
-            arc: The plane (``ARCMemory`` or the History-mode ``HistoryPlane``); it must
-                answer ``context_view(session, scope)``.
+            arc: The context plane (``ARCMemory``).
             session: The session id.
             scope: The run-keyed agent scope.
             expert_id: The agent whose skill surface current skill text comes from.

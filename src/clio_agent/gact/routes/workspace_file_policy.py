@@ -4,25 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from clio_agent.gact.resource_mime import (
-    SNIFF_PREFIX_BYTES,
-    detect_media_type,
-    is_text_media_type,
-)
 from clio_agent.runtime.sandbox import CHILD_CACHE_DIRNAME
 from clio_agent.runtime.sandbox_stubs import SANDBOX_MOUNT_STUB_NAMES, is_sandbox_mount_stub
-
-TEXTUAL_WORKSPACE_MIME_TYPES = frozenset(
-    {
-        "application/json",
-        "application/xml",
-        "application/javascript",
-        "application/x-yaml",
-        "application/yaml",
-        "application/x-sh",
-        "application/toml",
-    }
-)
 
 FILE_PICKER_SKIP_DIRS = {
     ".git",
@@ -127,13 +110,6 @@ def workspace_read_redaction_reason(relative_path: Path) -> str | None:
     return None
 
 
-def is_textual_workspace_file(name: str, raw: bytes) -> bool:
-    """Return whether a workspace file should be served as decoded text."""
-
-    media_type, _source = detect_media_type(name, raw[:SNIFF_PREFIX_BYTES])
-    return is_text_media_type(media_type) or media_type in TEXTUAL_WORKSPACE_MIME_TYPES
-
-
 __all__ = [
     "DOCUMENT_MACHINERY_RELATIVE_PARTS",
     "SANDBOX_MOUNT_STUB_NAMES",
@@ -141,7 +117,6 @@ __all__ = [
     "is_document_machinery_path",
     "is_internal_workspace_file_directory",
     "is_sandbox_mount_stub",
-    "is_textual_workspace_file",
     "skip_workspace_file_directory",
     "workspace_read_redaction_reason",
 ]

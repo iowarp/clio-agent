@@ -51,9 +51,6 @@ _TODO_STATUSES: tuple[str, ...] = ("pending", "in_progress", "completed")
 #: Injection source of the recited checklist, and its reminder ``clio.reminder.todos``.
 TODOS_SOURCE = "todos"
 
-#: The heading the built-in ``todos`` reminder opens with (stable + greppable; #881 marker
-#: discipline). The wording is the template's: a person's edit of it changes the heading.
-TODO_RECITATION_MARKER = "## Todo checklist (your current task list — reconcile before finishing)"
 
 #: Compact status glyphs for the recited checklist.
 _STATUS_GLYPH: dict[str, str] = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}

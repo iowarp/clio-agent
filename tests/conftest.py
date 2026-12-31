@@ -614,8 +614,7 @@ def _reset_runtime_context():
     """Isolate each test from the single GACT runtime contextvar (#714).
 
     Several tests establish runtime state via tokenless bare sets
-    (``set_turn_identity`` / ``set_turn_id`` / ``set_trace_id`` /
-    ``install_trajectory_cell`` / ``set_react_context_window``), mirroring the
+    (``set_turn_identity`` / ``install_trajectory_cell``), mirroring the
     turn-scoped leaks of the original contextvars. Snapshot-and-reset the one
     ``_RUNTIME`` var around every test (token-balanced) so those tokenless sets
     cannot bleed into the next test -- the hygiene the original tests achieved
@@ -785,15 +784,6 @@ def _test_arc_namespace(request: pytest.FixtureRequest) -> str:
 
     digest = hashlib.sha1(f"{os.getpid()}:{request.node.nodeid}".encode()).hexdigest()[:12]
     return f"t-{digest}"
-
-
-@pytest.fixture(autouse=True)
-def no_history_mode_unless_marked(request):
-    """Fail any test that enters the loud History mode unless marked ``history_mode``."""
-    from tests._history_mode_guard import guard
-
-    with guard(request.node):
-        yield
 
 
 @pytest.fixture(autouse=True)

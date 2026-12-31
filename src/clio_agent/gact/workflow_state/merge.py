@@ -7,23 +7,11 @@ only each other; they read no contextvars and no module-level app state.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from clio_agent.gact.workflow_state.schema import WorkflowStateSchema
-
-
-def _merge_inferred_workflow_state(
-    target: dict[str, Any],
-    incoming: Mapping[str, Any],
-) -> None:
-    for key, value in incoming.items():
-        if isinstance(value, Mapping) and isinstance(target.get(key), dict):
-            _merge_non_empty_mapping(target[key], {str(k): v for k, v in value.items()})
-        else:
-            target[str(key)] = value
 
 
 def _value_has_semantic_content(value: Any) -> bool:
@@ -122,29 +110,3 @@ def _merge_workflow_state_mapping(
                 target[key] = incoming_value
         else:
             target[key] = raw_value
-
-
-_TRAJECTORY_TOOL_NAME_KEYS = ("tool_name", "tool", "name")
-_TRAJECTORY_TOOL_ARGS_KEYS = ("tool_args", "args", "arguments", "params")
-_TRAJECTORY_TOOL_RESULT_KEYS = (
-    "observation",
-    "result",
-    "output",
-    "response",
-    "tool_result",
-    "tool_output",
-)
-
-
-def _trajectory_key_index(key: str, prefixes: tuple[str, ...]) -> str | None:
-    normalized = key.strip().lower()
-    for prefix in prefixes:
-        if normalized == prefix:
-            return ""
-        match = re.fullmatch(rf"(?:step_)?(?P<idx>\d+)_{re.escape(prefix)}", normalized)
-        if match:
-            return str(match.group("idx"))
-        match = re.fullmatch(rf"{re.escape(prefix)}_(?P<idx>\d+)", normalized)
-        if match:
-            return str(match.group("idx"))
-    return None

@@ -26,8 +26,6 @@ from clio_agent.gact.fleet.child_model import accepted_model
 from clio_agent.gact.session_text_file import SessionFileError, read_session_text
 from clio_agent.gact.spawn_invocation import spawn_invocation_id
 
-WORKFLOW_EDITOR_TOOLS = ("workflow_add_step", "workflow_cancel_step")
-
 _STEP_INPUT = (
     "Text or an object. $task is the workflow's task. $<step> in text is that finished "
     "step's whole response and workflow_state; a value that is only $<step> is its final "

@@ -125,9 +125,7 @@ def repair_unanswered_calls(arc: Any, session: str, scope: str, *, turn_id: str 
     if not _calls_identified(segments):
         return []  # a call without an id is malformed: the fold refuses it, typed
     missing = unanswered_calls(segments)
-    insert = getattr(arc, "insert_segment", None)
-    if not missing or insert is None:
-        # A plane that cannot insert (the History mode) leaves the fold's typed refusal.
+    if not missing:
         return []
     from clio_agent.gact.agents.clio_react_record import _token_estimate
     from clio_agent.gact.spawn_invocation import started_tasks
@@ -140,7 +138,7 @@ def repair_unanswered_calls(arc: Any, session: str, scope: str, *, turn_id: str 
         started = started_tasks(history, session, call_id) if history is not None else []
         observation = interrupted_observation(call_id, started)
         write = partial(
-            insert,
+            arc.insert_segment,
             session,
             scope,
             position + offset,

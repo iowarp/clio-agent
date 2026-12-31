@@ -34,12 +34,6 @@ def register_context_default_lookup(owner: str, lookup: ContextDefaultLookup) ->
     _lookups[owner] = lookup
 
 
-def unregister_context_default_lookup(owner: str) -> None:
-    """Remove ``owner``'s lookup."""
-
-    _lookups.pop(owner, None)
-
-
 def context_default(api_base: str) -> Fact[int] | None:
     """The default context the server at ``api_base`` applies to models it loads, if known."""
 
@@ -55,5 +49,4 @@ __all__ = [
     "ContextDefaultLookup",
     "context_default",
     "register_context_default_lookup",
-    "unregister_context_default_lookup",
 ]

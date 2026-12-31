@@ -50,13 +50,16 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Mapping
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 if __package__:
     from clio_agent.runtime import net_connect as _connect
 else:  # a script in isolated mode: its folder is not on the path
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import net_connect as _connect  # type: ignore[no-redef]
+
+if TYPE_CHECKING:
+    from clio_agent.runtime import net_github as _github_module
 
 #: Set by CLIO in a fenced child's environment when its proxy carries UDP (the authority).
 UDP_VARIABLE = "CLIO_UDP_EGRESS"
@@ -478,30 +481,33 @@ def socks5_main(args: list[str]) -> int:
 def _run_program(program: list[str], listener: socket.socket | None, env: dict[str, str]) -> int:
     """Run ``program`` with ``env`` added while ``listener`` serves SOCKS5, then end with it.
 
-    POSIX: a forked process serves the listener (its standard streams on the null device, so
-    it never holds the program's pipes open) and ends with the program, which replaces this
-    process (same pid, same streams and signals), as the TCP forwarder does. Windows has no
+    A child that may use a GitHub account gets its endpoint here too (:mod:`net_github`).
+
+    POSIX: a forked process serves (its standard streams on the null device, so it never
+    holds the program's pipes open) and ends with the program, which replaces this process
+    (same pid, same streams and signals), as the TCP forwarder does. Windows has no
     ``exec``: the program is a child here, in a kill-on-close Job that this process holds, so
     stopping this process stops the program, and this process exits with its code.
     """
+    if __package__:
+        from clio_agent.runtime import net_github as _github
+    else:
+        import net_github as _github  # type: ignore[no-redef]
+
+    os.environ.update(env)
+    github = _github.prepare()
     if sys.platform != "win32":
-        if listener is not None:
+        if listener is not None or github is not None:
             parent = os.getpid()
             if os.fork() == 0:
                 try:
-                    _connect._die_with_parent(parent)
-                    null = os.open(os.devnull, os.O_RDWR)
-                    for fd in (0, 1, 2):
-                        os.dup2(null, fd)
-                    threading.Thread(
-                        target=_quietly, args=(lambda: _serve_socks(listener),), daemon=True
-                    ).start()
-                    while os.getppid() == parent:
-                        threading.Event().wait(0.5)
+                    _serve_beside(parent, listener, github)
                 finally:
                     os._exit(0)
-            listener.close()
-        os.environ.update(env)
+            if listener is not None:
+                listener.close()
+            if github is not None:
+                github.close()
         try:
             os.execvp(program[0], program)
         except OSError as exc:
@@ -513,13 +519,60 @@ def _run_program(program: list[str], listener: socket.socket | None, env: dict[s
         threading.Thread(
             target=_quietly, args=(lambda: _serve_socks(listener),), daemon=True
         ).start()
+    if github is not None:
+        github.serve()
     try:
-        return subprocess.call(program, env=dict(os.environ, **env))
+        return subprocess.call(program)
     except OSError as exc:
         _connect._say(f"could not run {program[0]}: {exc}")
         return 127
     except KeyboardInterrupt:
         return 130
+    finally:
+        if github is not None:
+            github.remove()
+
+
+def _serve_beside(
+    parent: int, listener: socket.socket | None, github: _github_module.Endpoint | None
+) -> None:
+    """Serve a program's endpoints from a forked process, until the program has ended.
+
+    With a GitHub endpoint that is until nothing of the program's process group runs any
+    more: a push it left running still needs its sign-in. This process then leaves the group,
+    so that it does not count as something left running.
+    """
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(null, fd)
+    group = os.getpgrp()
+    # Behind the Landlock rung's helper the group is led by the process CLIO started.
+    leader = os.environ.pop("CLIO_FENCE_LEADER", "")
+    alone = github is not None and str(group) in (str(parent), leader)
+    if alone:
+        os.setpgid(0, 0)
+    elif github is None:
+        _connect._die_with_parent(parent)
+    if listener is not None:
+        threading.Thread(
+            target=_quietly, args=(lambda: _serve_socks(listener),), daemon=True
+        ).start()
+    if github is not None:
+        github.serve()
+    while _group_lives(group) if alone else os.getppid() == parent:
+        threading.Event().wait(0.5)
+    if github is not None:
+        github.remove()
+
+
+def _group_lives(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except PermissionError:
+        return True
+    except ProcessLookupError:
+        return False
+    return True
 
 
 # --------------------------------------------------------------------------- #

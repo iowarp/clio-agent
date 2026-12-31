@@ -21,7 +21,6 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_API_BASE` | `runtime.api_base` | str | _(unset)_ | `src/clio_agent/runtime/status.py` |
 | `CLIO_ARC_CACHE_CAPACITY` | `arc.cache_capacity` | int | `1000` | `src/clio_agent/arc/memory.py` |
 | `CLIO_ARC_CLIO_CORE_BLOB_CALLS` | `arc.clio_core.blob_calls` | str | `async` | `src/clio_agent/arc/clio_core_sync_calls.py` |
-| `CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE` | `arc.clio_core.daemon_recycle_enabled` | bool | `false` | `src/clio_agent/arc/clio_core_daemon.py` |
 | `CLIO_ARC_CLIO_CORE_DAEMON_RSS_CRITICAL` | `arc.clio_core.daemon_rss_critical_bytes` | int | `4294967296` | `src/clio_agent/arc/clio_core_daemon.py` |
 | `CLIO_ARC_CLIO_CORE_DAEMON_RSS_WARN` | `arc.clio_core.daemon_rss_warn_bytes` | int | `1073741824` | `src/clio_agent/arc/clio_core_daemon.py` |
 | `CLIO_ARC_CLIO_CORE_LIVENESS_TTL_S` | `arc.clio_core.liveness_ttl_s` | float | `3.0` | `src/clio_agent/arc/clio_core_liveness.py` |
@@ -452,7 +451,6 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TOOL_STRUCTURED_BYTES` | `limits.tool_structured_bytes` | int | `32768` | `src/clio_agent/gact/structured_wire_bound.py` |
 | `CLIO_TRANSCRIPT_FILE` | `transcript.file` | bool | `true` | `src/clio_agent/gact/transcript_file.py` |
 | `CLIO_TRANSCRIPT_PAGE_CHARS` | `limits.transcript_page_chars` | int | `1048576` | `src/clio_agent/gact/protocol/v3/tool_reference.py` |
-| `CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS` | `limits.transient_provider_retry_delays` | list | _(unset)_ | `src/clio_agent/agent.py` |
 | `CLIO_TRUST_UNATTENDED` | `trust.unattended` | str | `accept` | `src/clio_agent/gact/unattended_trust.py` |
 | `CLIO_UNKNOWN_WINDOW_RESULT_TOKENS` | `tools.unknown_window_result_tokens` | int | `25000` | `src/clio_agent/tools/result_room.py` |
 | `CLIO_VARIANTS_MAX_N` | `variants.max_n` | int | `8` | `src/clio_agent/gact/agents/variant_drafts.py` |
@@ -546,7 +544,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_TELEMETRY_AUTH_TOKEN` | unmigrated | `src/clio_agent/telemetry/config.py` |
 | `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
 | `CLIO_USER_DIR` | bootstrap | `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
-| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/gact/routes/auth_delegations.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/clear_secrets.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
+| `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/gact/routes/auth_delegations.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_VAULT_PASSPHRASE` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_PASSPHRASE_FD` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_STORE` | bootstrap | `src/clio_agent/vault/store/__init__.py` |

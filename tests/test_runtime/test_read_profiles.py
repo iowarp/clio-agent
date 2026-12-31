@@ -32,6 +32,7 @@ from clio_agent.runtime import (
     sandbox_landlock,
     windows_read_access,
 )
+from clio_agent.runtime.clear_secrets import github_authority_folder
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
 
@@ -257,8 +258,9 @@ def test_a_yes_opens_what_it_was_given_for_and_no_more(
 def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
     fence: sandbox.SandboxResult, home: Home
 ) -> None:
-    """A plugin's server, ``gh`` and a database read theirs from a plain file, which no tool
-    of the agent's and no other child does."""
+    """A plugin's server and a database read theirs from a plain file, which no tool of the
+    agent's and no other child does. Nobody is given the person's ``gh`` sign-in, nor the key
+    with which CLIO answers for GitHub."""
     token = [{"access_token": "a-token"}]
     grant = write_grant("mine", "ndp", token)
     others = write_grant("other", "ndp", token)
@@ -267,13 +269,13 @@ def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
     another = plugin_store_root() / "data" / "other" / "config" / "credentials.json"
     service = paths.user_data_dir() / "services" / "host" / "flowcept" / "credentials.json"
     server = credential_record_path(4321)
-    github_cli_account.write_account("ghu_" + "a" * 20)
-    account = github_cli_account.account_config_dir() / github_cli_account.HOSTS_FILE
-    for file in (kept, another, service):
+    account = github_cli_account.own_config_folder() / github_cli_account.HOSTS_FILE
+    authority = github_authority_folder() / "authority.pem"
+    for file in (kept, another, service, account, authority):
         file.parent.mkdir(parents=True)
         file.write_text("a password")
     publish_server_credentials(4321, "a-token")
-    files = [grant, others, kept, another, service, server, account]
+    files = [grant, others, kept, another, service, server, account, authority]
     assert {read_rules.read_decision(file).action for file in files} == {"block"}
     if os.name != "nt":
         assert {oct(p.stat().st_mode & 0o777) for p in (grant, grant.parent)} == {"0o600", "0o700"}
@@ -284,7 +286,6 @@ def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
     # Each in turn, as its server and a shell are started.
     assert not _readable(fence, files, writes, None)
     assert _readable(fence, files, [*writes, data], None, [data, grant.parent]) == {grant, kept}
-    assert _readable(fence, files, writes, None, github_cli_account.handed_folders()) == {account}
 
 
 def test_what_a_command_reads_in_clio_folders_it_cannot_change(
@@ -406,7 +407,11 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
     assert plugin_store_root().resolve() not in worker.denied
     runs_from = [home.plugin.parent, home.environment.parent]
     writes = [*_writes(home), home.root]  # CLIO's home may be in a folder a child writes
-    windows_read_access.open_for_child(worker, writes, runs_from=runs_from, run=icacls)
+    child = windows_read_access.open_for_child(worker, writes, runs_from=runs_from, run=icacls)
+    # What it writes in a closed folder it can also read, while it runs.
+    assert "(OI)(CI)(RX)" in listed[str(home.data.parent)]
+    child.release()
+    assert str(home.data.parent) not in listed
     # Git looks at every folder on the way to a file: those can be listed, and pass nothing on.
     way = {name: listed.pop(name) for name in set(listed) - of_worker}
     assert str(plugin_store_root()) in way and str(plugin_store_root() / "data") not in way

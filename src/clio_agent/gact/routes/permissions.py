@@ -7,7 +7,7 @@ surfaces the gact-tui attention lane polls, plus the policy CRUD behind them:
   permission requests. ``GET /v1/permissions`` lists/filters them;
   ``POST /v1/permissions/{pid}`` resolves a pending one
   (``allow`` | ``deny`` | ``allow_session`` | ``allow_workspace``), wakes any
-  ``MCPToolBridge`` thread blocked on the request's event, and -- for the
+  tool-call thread blocked on the request's event, and -- for the
   ``allow_session``/``allow_workspace`` actions -- derives a sticky policy.
 * **Questions** -- ``GET /v1/questions`` is the ask-user half of the same
   attention lane: the pending ``UserQuestion`` rows across EVERY session, in the

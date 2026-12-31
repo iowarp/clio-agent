@@ -11,7 +11,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from clio_agent import conf
-from clio_agent.arc import history_mode
 from clio_agent.gact.agent_task_limits import (
     DEFAULT_MAX_CONCURRENT_AGENT_TASKS,
     DEFAULT_MAX_SPAWN_DEPTH,
@@ -485,8 +484,6 @@ def _snapshot(document: dict[str, Any]) -> RuntimeSettings:
             reason = "Set by the connected service's workspace configuration."
         else:
             reason = None
-        if definition.key == "transcript.file" and history_mode.active():
-            reason = "Transcript files are required while this service uses in-memory conversation history."
         rows.append(
             RuntimeSetting(
                 key=definition.key,

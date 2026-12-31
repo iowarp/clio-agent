@@ -646,49 +646,6 @@ def _session_workspace_id(app: "FastAPI", sid: str) -> str:
     return str(getattr(session, "workspace_id", "") or "") if session is not None else ""
 
 
-def observe_tool_completion(
-    app: "FastAPI",
-    sid: str,
-    *,
-    tool_name: str,
-    effective_args: dict[str, Any],
-    call_id: str,
-    call_started_at: float | None = None,
-) -> None:
-    """Seam (a) entry point: mint tool-declared outputs for a completed call.
-
-    Fully self-contained + guarded so the gact tool observer calls it in one line:
-    resolves the workspace id + turn/trace ids, mints, and swallows any failure
-    with a typed reason. A live artifact mint must never break a turn.
-    The observer's tool-start epoch (its ``_OBSERVER_CALL_T0`` thread-local — seam
-    (a) runs in the same observer worker thread) lets seam (a) skip a pre-existing
-    untouched designated file (finding [8]); ``call_started_at`` overrides it.
-    """
-    try:
-        from clio_agent.gact import context as _ctx  # noqa: PLC0415
-
-        mint_tool_declared_outputs(
-            app,
-            sid,
-            tool_name=tool_name,
-            effective_args=effective_args,
-            call_id=call_id,
-            workspace_id=_session_workspace_id(app, sid),
-            turn_id=_ctx.active_turn_id(),
-            trace_id=_ctx.active_trace_id(),
-            call_started_at=call_started_at
-            if call_started_at is not None
-            else _observer_call_started_at(),
-        )
-    except Exception:  # noqa: BLE001 — a live artifact mint must never break a turn
-        logger.warning(
-            "artifact mint skipped reason=observer_mint_failed session=%s tool=%s call_id=%s",
-            sid,
-            tool_name,
-            call_id,
-        )
-
-
 def mint_harness_write(
     app: "FastAPI", session: Any, target: str, write_result: dict[str, Any], *, tool: str
 ) -> None:
@@ -771,5 +728,4 @@ __all__ = [
     "mint_harness_write",
     "mint_pack_declared_paths",
     "mint_tool_declared_outputs",
-    "observe_tool_completion",
 ]

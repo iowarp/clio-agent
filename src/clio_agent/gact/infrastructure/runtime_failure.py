@@ -18,9 +18,6 @@ from __future__ import annotations
 
 from clio_agent.gact.infrastructure.models import RuntimeFailure, RuntimeName
 
-#: Exit status GNU ``timeout`` uses when it killed the command (remote probe).
-TIMEOUT_EXIT_STATUS = 124
-
 # Fragments each runtime prints when its engine/daemon/VM is not reachable.
 # Docker CLI (Linux socket, Docker Desktop named pipe on Windows, macOS
 # socket); Podman remote clients (Windows/macOS podman machine).
@@ -79,4 +76,4 @@ def classify_runtime_failure(
     return "unknown"
 
 
-__all__ = ["TIMEOUT_EXIT_STATUS", "classify_runtime_failure"]
+__all__ = ["classify_runtime_failure"]

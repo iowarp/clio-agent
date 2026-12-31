@@ -85,9 +85,6 @@ from clio_agent.gact.agents.variant_resume import (
 from clio_agent.gact.agents.variant_resume import (
     resume_question as resume_question,
 )
-from clio_agent.gact.agents.variant_resume import (
-    variant_answer_problem as variant_answer_problem,
-)
 
 __all__ = [
     "DRAFT_TOOL",
@@ -99,7 +96,6 @@ __all__ = [
     "max_n",
     "new_variants_id",
     "resume_pending",
-    "variant_answer_problem",
 ]
 
 DRAFT_TOOL = "draft_alternatives"

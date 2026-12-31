@@ -20,7 +20,6 @@ import importlib.util
 from typing import Any
 
 from clio_agent.gact.off_loop import run_off_loop
-from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
 from clio_agent.gact.types import LMProviderPreset
 
 __all__ = [
@@ -119,13 +118,6 @@ def install_copilot_token_source(service: Any) -> None:
 
     auth.set_token_source(token)
     service.github.on_client_dropped(_github_grant_changed)
-
-
-def _refresh_copilot(app: Any, service: Any, presets: list[LMProviderPreset]) -> None:
-    """A new GitHub grant: drop clients holding the old one, re-check the Copilot rows."""
-    service.github.clear()
-    for preset in (p for p in presets if p.provider == "copilot"):
-        invalidate_provider(app, preset.id)
 
 
 def copilot_vault_connected(app: Any) -> bool:

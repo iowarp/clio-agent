@@ -30,9 +30,6 @@ from clio_agent.gact.routes.interaction_surface_projection import (
     _latest_action_record as _latest_action_record,
 )
 from clio_agent.gact.routes.interaction_surface_projection import (
-    _question_correlation as _question_correlation,
-)
-from clio_agent.gact.routes.interaction_surface_projection import (
     _surface_actions as _surface_actions,
 )
 from clio_agent.gact.routes.interaction_surface_projection import (

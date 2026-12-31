@@ -26,18 +26,12 @@ TASKS_EXTENSION_ID = "io.modelcontextprotocol/tasks"
 #: A2UI client ad (HS1a). A2UI publishes no official MCP extension id yet; if it
 #: does, advertise both.
 A2UI_EXTENSION_ID = "org.a2ui/a2ui"
-#: The mime type of an A2UI message batch in a tool result or a resource (HS1).
-A2UI_MIME_TYPE = "application/a2ui+json"
 
 __all__ = [
     "A2UI_EXTENSION_ID",
-    "A2UI_MIME_TYPE",
     "AGENT_ELICITATION_EXTENSION_ID",
-    "ENTERPRISE_MANAGED_AUTH_EXTENSION_ID",
-    "KNOWN_EXTENSIONS",
     "MCP_APPS_PROTOCOL_REVISION",
     "MCP_APP_MIME_TYPE",
-    "OAUTH_CLIENT_CREDENTIALS_EXTENSION_ID",
     "RELAY_ASK_EXTENSION_ID",
     "RELAY_CHOICE_EXTENSION_ID",
     "RELAY_JOB_META",
@@ -45,9 +39,7 @@ __all__ = [
     "UI_EXTENSION_ID",
     "ExtensionsDeclaration",
     "MCPExtensionDeclaration",
-    "MCPKnownExtension",
     "extensions_declaration",
-    "known_extension",
 ]
 
 #: ``gact/mcp_apps.py``'s Apps HOST revision (SEP-1865, built 2026-01-26). The
@@ -57,13 +49,6 @@ __all__ = [
 #: a future revision bump touches one line instead of two.
 MCP_APPS_PROTOCOL_REVISION = "2026-01-26"
 
-#: Obligations doc row J1: M2M auth for headless/CI. Catalog-only (#1283
-#: point 3) -- no ClientExtension is built for it in this slice.
-OAUTH_CLIENT_CREDENTIALS_EXTENSION_ID = "io.modelcontextprotocol/oauth-client-credentials"
-
-#: Obligations doc row J2: ID-JAG token exchange + org config. Catalog-only
-#: (#1283 point 3) -- no ClientExtension is built for it in this slice.
-ENTERPRISE_MANAGED_AUTH_EXTENSION_ID = "io.modelcontextprotocol/enterprise-managed-auth"
 
 #: CLIO's OWN vendor extension (#1325 negotiation): declaring it tells a server
 #: "this client drives the modern-era MRTR ``InputRequiredResult`` loop and honors
@@ -266,94 +251,3 @@ def extensions_declaration(
     # log lines per suppression).
     built = tuple(entry.extension for entry in outcomes if entry.extension is not None)
     return ExtensionsDeclaration(extensions=built, entries=outcomes)
-
-
-@dataclass(frozen=True)
-class MCPKnownExtension:
-    """One entry in the STATIC catalog of MCP extensions clio_agent knows about.
-
-    Distinct from :data:`_ACTIVE_ENTRIES` (what a client construction actually
-    folds into its ``extensions=`` kwarg): every entry here is DATA (an
-    identifier, the spec reference it tracks, and whether clio_agent actively
-    declares it), so ``actively_declared=False`` entries are documentation of
-    a known gap, never live behavior (#1283 point 3).
-    """
-
-    identifier: str
-    spec_reference: str
-    actively_declared: bool
-    note: str
-
-
-KNOWN_EXTENSIONS: tuple[MCPKnownExtension, ...] = (
-    MCPKnownExtension(
-        identifier=TASKS_EXTENSION_ID,
-        spec_reference="SEP-2663",
-        actively_declared=True,
-        note="native FastMCP/fastmcp-tasks client extension; no CLIO execution driver",
-    ),
-    MCPKnownExtension(
-        identifier=UI_EXTENSION_ID,
-        spec_reference="SEP-1865 (MCP Apps)",
-        actively_declared=True,
-        note=(
-            "registry entry #2, declared ad-only and unconditionally; the Apps HOST "
-            f"(gact/mcp_apps.py, revision {MCP_APPS_PROTOCOL_REVISION}) is unchanged/regression-locked"
-        ),
-    ),
-    MCPKnownExtension(
-        identifier=AGENT_ELICITATION_EXTENSION_ID,
-        spec_reference="#1325 (agent-driven-elicitation negotiation signal)",
-        actively_declared=True,
-        note=(
-            "registry entry #3, declared ad-only and unconditionally; a size-guard "
-            "server reads it via ctx.client_supports_extension to prefer the agent "
-            "over dumping a fat result (absent -> return everything)"
-        ),
-    ),
-    MCPKnownExtension(
-        identifier=A2UI_EXTENSION_ID,
-        spec_reference="A2UI v0.9 (host semantics HS1a)",
-        actively_declared=True,
-        note=(
-            "declared only for a server whose plugin ships A2UI catalogs; settings name "
-            "the versions and the plugin's catalog ids"
-        ),
-    ),
-    MCPKnownExtension(
-        identifier=RELAY_ASK_EXTENSION_ID,
-        spec_reference="clio-relay docs/mcp-tasks.md (what a question says)",
-        actively_declared=True,
-        note=(
-            "declared ad-only and unconditionally; relay then sends the question sentence "
-            "alone and its detail and evidence typed in _meta, which the question card shows"
-        ),
-    ),
-    MCPKnownExtension(
-        identifier=RELAY_CHOICE_EXTENSION_ID,
-        spec_reference="clio-relay docs/mcp-tasks.md (what a question says)",
-        actively_declared=True,
-        note="declared ad-only and unconditionally; the question card draws relay's typed choices",
-    ),
-    MCPKnownExtension(
-        identifier=OAUTH_CLIENT_CREDENTIALS_EXTENSION_ID,
-        spec_reference="obligations doc row J1 (M2M auth for headless/CI)",
-        actively_declared=False,
-        note="enumerated per #1283 point 3; declaration path unverified, no ClientExtension built yet",
-    ),
-    MCPKnownExtension(
-        identifier=ENTERPRISE_MANAGED_AUTH_EXTENSION_ID,
-        spec_reference="obligations doc row J2 (ID-JAG token exchange + org config)",
-        actively_declared=False,
-        note="enumerated per #1283 point 3; not in fastmcp, only relevant if enterprise demands it",
-    ),
-)
-
-
-def known_extension(identifier: str) -> MCPKnownExtension | None:
-    """Return the :data:`KNOWN_EXTENSIONS` catalog entry for ``identifier``, if any."""
-
-    for entry in KNOWN_EXTENSIONS:
-        if entry.identifier == identifier:
-            return entry
-    return None

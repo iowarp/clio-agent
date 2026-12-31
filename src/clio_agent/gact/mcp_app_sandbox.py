@@ -45,19 +45,6 @@ def _host_origin(request: Request) -> str:
     return origin
 
 
-def _request_origin(value: str) -> str:
-    """Return the serialized origin for an Origin/Referer value."""
-
-    if value == "null":
-        return value
-    parsed = urlparse(value)
-    if not parsed.scheme:
-        return ""
-    if parsed.scheme in {"tauri", "asset"}:
-        return f"{parsed.scheme}://{parsed.netloc}"
-    return f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else ""
-
-
 def _sandbox_url(request: Request, path: str, *, namespace: str | None) -> str:
     """Advertise an absolute sandbox URL on the app's own sandbox host.
 
@@ -282,7 +269,6 @@ __all__ = [
     "_SANDBOX_DOCUMENT",
     "_csp_header",
     "_host_origin",
-    "_request_origin",
     "_safe_sources",
     "_sandbox_url",
 ]

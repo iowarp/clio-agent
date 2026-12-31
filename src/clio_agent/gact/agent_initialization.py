@@ -16,12 +16,6 @@ logger = logging.getLogger(__name__)
 #: Typed reason stamped on every input refused while the agent is absent.
 AGENT_INIT_FAILED_REASON = "agent_init_failed"
 
-#: The ONE door that re-runs construction and re-drives these inboxes:
-#: ``PUT /v1/providers/lm`` builds a fresh agent and calls
-#: :func:`mark_agent_ready`. Named on the refusal so the client is told what
-#: actually recovers the retained work, rather than "restart the server".
-AGENT_INIT_RECOVERY_ACTIONS = ["rebind_lm_provider"]
-
 
 def agent_not_available_error(app: Any, sid: str) -> ErrorEnvelope:
     """Return a typed error when no executable CLIO agent is ready for a turn."""

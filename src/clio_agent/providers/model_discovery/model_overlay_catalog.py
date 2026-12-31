@@ -134,15 +134,6 @@ def load_model_overlay_catalog() -> ModelOverlayCatalog:
         raise _raise_unavailable(exc) from exc
 
 
-def refresh_model_overlay_catalog() -> ModelOverlayCatalog:
-    """Force a live re-fetch (bypassing TTL freshness), keeping last-good on failure."""
-
-    try:
-        return _CATALOG.get(force_refresh=True).data
-    except FetchedCatalogUnavailable as exc:
-        raise _raise_unavailable(exc) from exc
-
-
 def cached_model_overlay_entries() -> tuple[list[dict[str, Any]] | None, str]:
     """Return the last known-good overlay entries without touching the network.
 
@@ -163,5 +154,4 @@ __all__ = [
     "ModelOverlayCatalogError",
     "cached_model_overlay_entries",
     "load_model_overlay_catalog",
-    "refresh_model_overlay_catalog",
 ]

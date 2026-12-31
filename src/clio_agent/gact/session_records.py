@@ -27,7 +27,7 @@ every other record lives in (ARC kind ``session_records``; no other store):
   RPC must never block the loop, ``arc.loop_guard``): its write lands with the
   writer's next batch, readers in this process see it at once, and a failed batch
   is retried with a typed audit (:data:`WRITE_FAILED_REASON`).
-* **before clio-core is bound** (unit tests, History mode, the seconds before a
+* **before clio-core is bound** (unit tests, the seconds before a
   server's clio-core attach) the records live in memory. A server announces that
   a store is coming (:meth:`SessionRecords.expect_store`): until it is bound, a
   read off the loop waits for it and a read on the loop is a typed retryable

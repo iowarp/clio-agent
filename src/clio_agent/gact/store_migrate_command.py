@@ -11,7 +11,7 @@ Each migration prints one typed line as it starts and one as it ends; ``--json``
 the whole result as one object instead. A second run is a no-op (every line reads
 ``already_done``).
 
-Exit status: 0 when nothing is owed afterwards (or the platform runs without clio-core),
+Exit status: 0 when nothing is owed afterwards,
 1 when a migration failed, 3 when the store is in use by a running CLIO
 (``store_in_use``: stop it, or start it and its boot runs the owed migrations once),
 4 when clio-core could not be opened (``store_unavailable``), 5 when the store was
@@ -185,13 +185,7 @@ def _is_fresh_empty_home() -> bool:
 
 def run_migrations(emit: Callable[[str], None] = print) -> tuple[int, dict[str, Any]]:
     """Run every owed migration in order; return the exit status and the typed result."""
-    from clio_agent.arc import history_mode  # noqa: PLC0415
-
     started = time.monotonic()
-    mode = history_mode.resolve()
-    if mode.is_history:
-        emit(f"migrate status=skipped reason=history_mode detail={mode.reason}")
-        return EXIT_OK, {"status": "skipped", "reason": "history_mode", "migrations": []}
     if _is_fresh_empty_home():
         emit("migrate status=skipped reason=fresh_empty_home")
         return EXIT_OK, {

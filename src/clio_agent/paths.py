@@ -259,41 +259,6 @@ def secret_store_dir() -> Path:
     return _private_store_dir(secret_store_path(), "secret_dir_acl_failed")
 
 
-def secret_file(name: str) -> Path:
-    """Return the secret file ``name`` in :func:`secret_store_dir`, moving it there in place
-    from the config root, where releases before the read rules kept it."""
-    target = secret_store_dir() / name
-    legacy = secret_store_dir().parent / name
-    if not target.exists() and legacy.is_file():
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if os.name != "nt":
-                target.parent.chmod(0o700)
-            else:
-                from clio_agent.vault.store.windows_acl import (  # noqa: PLC0415
-                    restrict_to_current_user,
-                )
-
-                restrict_to_current_user(target.parent)
-            os.replace(legacy, target)
-        except OSError as exc:
-            # Another process moved it first, or the folder is unwritable. Keep using the
-            # legacy file rather than reading a missing one, and say why.
-            if not target.exists() and legacy.is_file():
-                logger.warning(
-                    "reason=secret_file_not_moved name=%s error=%s", name, type(exc).__name__
-                )
-                return legacy
-    if os.name == "nt" and target.is_file():
-        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
-
-        try:
-            restrict_to_current_user(target)
-        except OSError as exc:
-            logger.warning("reason=secret_file_acl_failed path=%s error=%s", target, exc)
-    return target
-
-
 def user_data_dir(env: Mapping[str, str] | None = None) -> Path:
     """Return the durable Agent data root."""
     return _root("data", env=env)
@@ -307,18 +272,6 @@ def kit_data_dir(env: Mapping[str, str] | None = None) -> Path:
 def user_state_dir() -> Path:
     """Return the generated Agent state root."""
     return _root("state")
-
-
-def _dir_writable(path: Path) -> bool:
-    """Return True if ``path`` exists or can be created and written to."""
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-        probe = path / f".write-probe-{os.getpid()}"
-        probe.write_text("", encoding="utf-8")
-        probe.unlink(missing_ok=True)
-        return True
-    except OSError:
-        return False
 
 
 def host_state_dir(env: Mapping[str, str] | None = None) -> Path:
@@ -584,28 +537,6 @@ def workspace_config_path(root: str | Path, name: str) -> Path:
         )
         return legacy
     return current
-
-
-def initialize_workspace(root: Path) -> Path:
-    """Explicitly initialize a project, installing self-ignore before any payload."""
-    if not root.is_dir():
-        raise ValueError("workspace must already exist")
-    project = root / ".clio-agent"
-    local = project / "local"
-    if project.is_symlink() or local.is_symlink():
-        raise ValueError("workspace initialization refuses symlinks")
-    local.mkdir(parents=True, exist_ok=True)
-    marker = local / ".gitignore"
-    try:
-        with marker.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write("*\n")
-    except FileExistsError:
-        if marker.is_symlink() or marker.read_text(encoding="utf-8") != "*\n":
-            raise ValueError(
-                "existing local/.gitignore must contain exactly '*' and a newline"
-            ) from None
-    (project / "shared").mkdir(exist_ok=True)
-    return project
 
 
 def workspace_clio(cwd: str | Path | None = None) -> Path:

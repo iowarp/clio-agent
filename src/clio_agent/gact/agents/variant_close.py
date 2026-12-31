@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "PENDING_META",
-    "close_after_question",
     "close_for_question",
     "close_run",
 ]
@@ -121,18 +120,5 @@ def close_for_question(app: Any, question: TaskSnapshot) -> VariantRun | None:
         question_id=question.handle,
         superseded_by=str(metadata.get("superseded_by_message_id") or ""),
     )
-
-
-def close_after_question(app: Any, question: TaskSnapshot) -> None:
-    """:func:`close_for_question`, off the server loop when called on it (a route).
-
-    The close writes clio-core; a loop thread never waits on it. A failure is audited
-    and logged (typed), and the session's next turn completes the close.
-    """
-    if question.kind != "Question":
-        return
-    from clio_agent.gact.off_loop import schedule_off_loop  # noqa: PLC0415
-
-    schedule_off_loop(lambda: close_for_question(app, question), label="variant.close")
 
     # answered: the answer resumes the run at the agent's forward.

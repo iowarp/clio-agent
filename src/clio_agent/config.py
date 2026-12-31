@@ -29,9 +29,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
-from ipaddress import ip_address
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Optional, cast
-from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -630,7 +628,7 @@ def has_explicit_model_override(env: Mapping[str, str] | None = None) -> bool:
 # ============================================================================
 # config.py owns dotenv, LMProviderConfig (+ resolve_effective_max_tokens),
 # load_config_from_env / has_explicit_model_override, setup_dspy +
-# is_local_openai_compatible_backend, and the _resolve_argonne_api_key
+# the _resolve_argonne_api_key
 # monkeypatch seam. Everything else that used to live here now lives in the
 # clio_agent.lm.* package and clio_agent.providers.lmstudio_discovery; these
 # re-exports keep the historical ``from clio_agent.config import X`` seams (and
@@ -779,33 +777,6 @@ def setup_dspy(model: Optional[str] = None, verbose: bool = True) -> dspy.LM:
     dspy.configure(**_configure_kwargs)
 
     return lm
-
-
-def is_local_openai_compatible_backend(config: LMProviderConfig) -> bool:
-    """Return whether the configured backend behaves like a local OpenAI API."""
-    if config.provider in {"lm_studio", "ollama"}:
-        return True
-    if config.provider != "openai":
-        return False
-
-    parsed = urlparse(config.api_base)
-    host = parsed.hostname
-    if not host:
-        return False
-    if host in {"localhost"}:
-        return True
-
-    try:
-        addr = ip_address(host)
-    except ValueError:
-        return False
-
-    return addr.is_loopback or addr.is_private or addr.is_link_local
-
-
-def _is_local_openai_compatible_backend(config: LMProviderConfig) -> bool:
-    """Backward-compatible alias for internal callers."""
-    return is_local_openai_compatible_backend(config)
 
 
 # ============================================================================

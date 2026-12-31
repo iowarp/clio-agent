@@ -355,19 +355,8 @@ def build_session_context_frame_tool(agent_def: Any) -> Any:
     )
 
 
-def build_session_recall_tools(agent_def: Any) -> list[Any]:
-    """Build all retained-memory tools in stable prompt order."""
-
-    return [
-        build_session_search_tool(agent_def),
-        build_session_summary_tool(agent_def),
-        build_session_context_frame_tool(agent_def),
-    ]
-
-
 __all__ = [
     "build_session_context_frame_tool",
     "build_session_search_tool",
     "build_session_summary_tool",
-    "build_session_recall_tools",
 ]

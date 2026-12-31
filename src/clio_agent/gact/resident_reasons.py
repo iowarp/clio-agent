@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from inspect import currentframe
 from typing import Any
 
-__all__ = ["caller_outside", "resident_ledger_reason_catalog", "resident_ledger_reason_payload"]
+__all__ = ["caller_outside", "resident_ledger_reason_payload"]
 
 
 # --------------------------------------------------------------------------- #
@@ -156,14 +156,3 @@ def caller_outside(*modules: str) -> str:
     if frame is None:
         return ""
     return f"{frame.f_globals.get('__name__', '?')}:{frame.f_code.co_name}:{frame.f_lineno}"
-
-
-def resident_ledger_reason_catalog() -> dict[str, dict[str, Any]]:
-    """Return the audited resident-ledger reason catalog (for capability metadata)."""
-
-    return {
-        reason: {
-            key: list(value) if isinstance(value, list) else value for key, value in details.items()
-        }
-        for reason, details in _RESIDENT_LEDGER_REASON_DEFINITIONS.items()
-    }

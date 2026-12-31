@@ -13,7 +13,7 @@ render those pixels, so the browser supplies them, as it does for an app view (C
   :data:`FILE_VIEW_LOOK_EVENT` asks the holding surface for a snapshot, posted to
   ``POST .../file-views/{view_id}/looks/{call_id}`` (:mod:`clio_agent.gact.file_view_routes`).
 * A region comment on a file view is a ``comment_session`` attachment of kind
-  :data:`FILE_VIEW_KIND`, rendered by :mod:`clio_agent.gact.documents.file_view_comments`.
+  ``file_view``, rendered by :mod:`clio_agent.gact.documents.file_view_comments`.
 * A tab of a plugin is a page in the browser as well, and is reported the same way: with
   ``view`` (``<plugin>/<view>``) in place of a path, ``name`` its title and ``kind`` whose it
   is. The agent reads its state and looks at it as at a file view.
@@ -27,13 +27,12 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
     "FILE_VIEW_CONTEXT_SOURCE",
-    "FILE_VIEW_KIND",
     "FILE_VIEW_LOOK_EVENT",
     "MAX_STATE_LINES",
     "MAX_STATE_LINE_CHARS",
@@ -48,8 +47,6 @@ __all__ = [
     "view_file",
 ]
 
-#: The comment attachment kind and the look target kind.
-FILE_VIEW_KIND = "file-view"
 #: The session event a surface answers with a snapshot of the file view it holds.
 FILE_VIEW_LOOK_EVENT = "file_view_look"
 #: The injection source and core reminder (``clio.reminder.file_view_context``).
@@ -275,8 +272,3 @@ def file_view_context_injection(app: Any, sid: str) -> str:
         if text:
             blocks.append(text)
     return "\n\n".join(blocks)
-
-
-def state_words(lines: Sequence[str]) -> list[str]:
-    """The view state lines as the agent reads them (already validated)."""
-    return [str(line) for line in lines][:MAX_STATE_LINES]

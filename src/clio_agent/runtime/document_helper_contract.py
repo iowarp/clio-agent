@@ -81,9 +81,6 @@ CONVERTIBLE_SUFFIXES = frozenset(
     }
 )
 
-#: The formats the helper calculates again and writes back as they were.
-RECALCULABLE_SUFFIXES = frozenset({".xlsx", ".xlsm"})
-
 
 class DocumentHelperError(Exception):
     """The helper gave no output file.

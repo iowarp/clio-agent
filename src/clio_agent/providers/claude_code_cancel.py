@@ -144,17 +144,3 @@ def abort_session_streams(session_id: str) -> int:
             killed,
         )
     return killed
-
-
-def active_stream_sessions() -> set[str]:
-    """The GACT sessions with a registered in-flight SDK stream (diagnostics / tests)."""
-
-    with _LOCK:
-        return set(_STREAMS)
-
-
-def _reset_for_tests() -> None:
-    """Drop all registered streams (test isolation)."""
-
-    with _LOCK:
-        _STREAMS.clear()

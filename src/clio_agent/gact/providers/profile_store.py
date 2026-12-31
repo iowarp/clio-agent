@@ -106,25 +106,3 @@ class ProviderProfileStore:
         updated = dict(self._profiles)
         updated[DEFAULT_PROFILE_ID] = spec
         return type(self)(MappingProxyType(updated))
-
-    def with_profile(self, profile_id: str, spec: "LMSpec") -> "ProviderProfileStore":
-        """Return a NEW store with ``profile_id`` set to ``spec``.
-
-        The receiver is left unchanged (copy-on-write). ``profile_id`` may be any
-        non-empty id; use :meth:`with_default` for the conventional default swap.
-
-        Args:
-            profile_id: The profile id to add or replace. Must be non-empty.
-            spec: The spec to bind to ``profile_id``.
-
-        Returns:
-            A new store with the given profile added/replaced.
-
-        Raises:
-            ValueError: If ``profile_id`` is empty.
-        """
-        if not profile_id:
-            raise ValueError("profile_id must be a non-empty string")
-        updated = dict(self._profiles)
-        updated[profile_id] = spec
-        return type(self)(MappingProxyType(updated))

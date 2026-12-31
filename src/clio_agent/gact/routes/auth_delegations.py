@@ -610,9 +610,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
             try:
                 from clio_agent.runtime import github_cli_account  # noqa: PLC0415
 
-                if (
-                    github_cli_account.account_config_dir() / github_cli_account.HOSTS_FILE
-                ).is_file():
+                if github_cli_account.linked_account() is not None:
                     github_cli_account.sync_from_vault()
             except Exception:  # noqa: BLE001
                 pass

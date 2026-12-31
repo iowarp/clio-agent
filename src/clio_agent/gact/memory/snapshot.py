@@ -365,7 +365,7 @@ def session_snapshot(app: Any, session: Any) -> dict[str, Any] | None:
 def memory_snapshot_text(app: Any, sid: str, session: Any, turn_id: str) -> str:
     """This session's ``## Memory`` system-prompt section, or ``""`` when absent.
 
-    When memory cannot be read (History mode, clio-core unavailable) the turn still
+    When memory cannot be read (clio-core unavailable) the turn still
     runs, and the typed reason is recorded once per turn as ``memory.snapshot.unavailable``.
     """
     from clio_agent.errors import ClioError  # noqa: PLC0415

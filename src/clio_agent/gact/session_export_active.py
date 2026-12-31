@@ -3271,15 +3271,6 @@ def _diff_row_is_discarded(
     return False
 
 
-def _session_has_rollback_marker(session: Any) -> bool:
-    meta = getattr(session, "metadata", None)
-    if not isinstance(meta, Mapping) and isinstance(session, Mapping):
-        meta = session.get("metadata")
-    if not isinstance(meta, Mapping):
-        return False
-    return bool(meta.get("last_rollback") or meta.get("rollback_history"))
-
-
 @dataclass(frozen=True)
 class _SessionTaskRollbackSummary:
     """Compact cached active-branch discard summary for one rewound session."""
@@ -4219,31 +4210,6 @@ class TaskRollbackFilter:
             kind, episode if isinstance(episode, str) else None
         )
         return bool(waiting_handle and self.is_handle_discarded(waiting_handle))
-
-
-def _diff_row_is_discarded_by_summary(
-    row: Mapping[str, Any],
-    *,
-    summary: _SessionTaskRollbackSummary,
-) -> bool:
-    call_id = str(row.get("call_id") or "")
-    if call_id and call_id in summary.discarded_call_ids:
-        return True
-    turn_id = str(row.get("turn_id") or "")
-    if turn_id and turn_id in summary.discarded_turn_ids:
-        return True
-    message_id = str(row.get("message_id") or "")
-    if message_id and message_id in summary.discarded_message_ids:
-        return True
-    if summary.dropped_artifact_ids:
-        after = row.get("after")
-        after_aid = str(after.get("artifact_id") or "") if isinstance(after, Mapping) else ""
-        row_aid = str(row.get("artifact_id") or "")
-        if (after_aid and after_aid in summary.dropped_artifact_ids) or (
-            row_aid and row_aid in summary.dropped_artifact_ids
-        ):
-            return True
-    return False
 
 
 def filter_session_diffs(
@@ -5785,16 +5751,3 @@ def filter_snapshot_for_active_branch(
     if not changed:
         return updated_snapshot
     return {**updated_snapshot, "responses": updated_responses}
-
-
-def filter_snapshot_interactions(
-    snapshot: Mapping[str, Any],
-    *,
-    excluded_ids_by_session: Mapping[str, frozenset[str]],
-) -> dict[str, Any]:
-    """Strip rolled-back interaction rows from captured ``/interactions`` snapshot responses."""
-    return filter_snapshot_for_active_branch(
-        snapshot,
-        scopes={},
-        excluded_ids_by_session=excluded_ids_by_session,
-    )

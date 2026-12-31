@@ -34,27 +34,7 @@ TRANSCRIPT_FILE_ENV = "CLIO_TRANSCRIPT_FILE"
 LANE_BUSY_REASON = "transcript_lane_busy"
 STORE_NOT_ATTACHED_REASON = "transcript_store_not_attached"
 STORE_UNAVAILABLE_REASON = "transcript_store_unavailable"
-BOOT_FAILED_REASON = "transcript_boot_failed"
 RECOVERY_UNAVAILABLE_REASON = "transcript_recovery_unavailable"
-
-
-class TranscriptFileRequiredError(ConfigError):
-    """``transcript.file: false`` was asked for in History mode (no clio-core)."""
-
-    reason = "transcript_file_required"
-
-    def __init__(self) -> None:
-        super().__init__(
-            "History mode keeps the transcript only in a file, so it cannot run with "
-            "transcript.file: false. Set transcript.file: true (or unset "
-            "CLIO_TRANSCRIPT_FILE), or install clio-core for this platform.",
-            details={
-                "reason": self.reason,
-                "key": TRANSCRIPT_FILE_KEY,
-                "env": TRANSCRIPT_FILE_ENV,
-                "context_mode": "history",
-            },
-        )
 
 
 class TranscriptNotReadyError(ClioError):
@@ -253,12 +233,6 @@ def materialize_from_atoms(app: "FastAPI", session_id: str) -> Optional[list["Me
     return [] if app.state.transcript_index.has_session(session_id) else None
 
 
-def load_durable_transcript(app: "FastAPI", session_id: str) -> Optional[list["Message"]]:
-    """Read canonical Core history regardless of the optional file-cache setting."""
-
-    return materialize_from_atoms(app, session_id)
-
-
 def has_durable_transcript_store(app: "FastAPI") -> bool:
     """Canonical history requires the process Core attachment."""
     return getattr(app.state, "arc", None) is not None
@@ -365,15 +339,6 @@ def on_process_arc_bound(app: "FastAPI") -> None:
         raise
     finally:
         app.state.transcript_boot_thread_id = None
-
-
-def _refuse_history_mode(app: "FastAPI") -> None:
-    if getattr(app.state, "arc", None) is not None:
-        return
-    from clio_agent.arc import history_mode  # noqa: PLC0415
-
-    if history_mode.resolve().is_history:
-        raise TranscriptFileRequiredError()
 
 
 def install_transcript_error_handler(app: "FastAPI") -> None:
@@ -494,8 +459,6 @@ def boot_transcript_store(app: "FastAPI", root: Path) -> None:
     from clio_agent.gact.transcript_projection import canonical_log_arc
 
     file_on = resolve_transcript_file()
-    if not file_on:
-        _refuse_history_mode(app)
     app.state.transcript_file = file_on
     app.state.transcript_boot_ready = threading.Event()
     install_transcript_error_handler(app)
@@ -511,7 +474,6 @@ def boot_transcript_store(app: "FastAPI", root: Path) -> None:
 
 
 __all__ = [
-    "BOOT_FAILED_REASON",
     "LANE_BUSY_REASON",
     "RECOVERY_UNAVAILABLE_REASON",
     "STORE_NOT_ATTACHED_REASON",
@@ -520,13 +482,11 @@ __all__ = [
     "TRANSCRIPT_FILE_KEY",
     "RegistryTranscriptIndex",
     "TranscriptEraseError",
-    "TranscriptFileRequiredError",
     "TranscriptNotReadyError",
     "boot_transcript_store",
     "file_transcript_enabled",
     "has_durable_transcript_store",
     "install_transcript_error_handler",
-    "load_durable_transcript",
     "materialize_from_atoms",
     "on_process_arc_bound",
     "reload_resident_on_failure",

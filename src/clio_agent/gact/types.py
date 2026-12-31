@@ -13,8 +13,6 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from clio_agent.arc.schema import SegmentKind
-from clio_agent.gact.context_frame_types import ContextFrame as ContextFrame
-from clio_agent.gact.context_frame_types import ContextFrameItem as ContextFrameItem
 from clio_agent.gact.context_preferences_types import (
     ContextPreferences as ContextPreferences,
 )
@@ -26,9 +24,6 @@ from clio_agent.gact.health_types import Integration as Integration
 from clio_agent.gact.health_types import IntegrationProgress as IntegrationProgress
 from clio_agent.gact.health_types import (
     IntegrationProgressComponent as IntegrationProgressComponent,
-)
-from clio_agent.gact.interaction_types import (
-    AnswerUserQuestionRequest as AnswerUserQuestionRequest,
 )
 from clio_agent.gact.interaction_types import (
     CreateUserQuestionRequest as CreateUserQuestionRequest,
@@ -497,17 +492,6 @@ class ListSessionsResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class ContextFile(BaseModel):
-    """SPEC §6.9 — a file pinned into a session's context."""
-
-    path: str
-    mode: Literal["edit", "read", "pin"] = "read"
-    added_at: str
-    last_modified: str = ""
-    size: int = 0
-    language: str = ""
-
-
 class Tokens(BaseModel):
     """Per-message token counts — SPEC §4.4."""
 
@@ -627,15 +611,9 @@ class AgentDef(BaseModel):
     keywords: list[str] = Field(default_factory=list)
 
 
-class ListAgentsResponse(BaseModel):
-    """GET /v1/agents body."""
-
-    agents: list[AgentDef]
-
-
 #: A tool's server-declared functional grouping (#1350 desktop Tools view), never
 #: guessed from the tool NAME. Declared once at construction (``tool_instrumentation.
-#: native_tool`` / ``boundary_observed_tool``, or a static gateway ``ToolCatalogEntry``).
+#: native_tool``, or a static gateway ``ToolCatalogEntry``).
 ToolDomain = Literal[
     "workspace",
     "shell",

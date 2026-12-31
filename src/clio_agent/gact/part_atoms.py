@@ -65,7 +65,7 @@ from typing import Any
 import msgspec
 
 from clio_agent import conf
-from clio_agent.arc.lane_chunking import chunk_for_append, lane_segments
+from clio_agent.arc.lane_chunking import chunk_for_append
 from clio_agent.arc.lane_generations import current_base
 from clio_agent.arc.live import EVENTS_SCOPE
 from clio_agent.arc.schema import Segment, SegmentKind
@@ -749,37 +749,3 @@ def mint_message_part_atoms(
     ]
     contents.append(build_envelope_atom(message))
     return append_part_atoms(store, session_id, contents, lane=lane)
-
-
-def load_message_part_atoms(arc: Any, session_id: str) -> dict[str, list[dict[str, Any]]]:
-    """Read a session's persisted ``message_part`` atoms, grouped by ``message_id``.
-
-    Loads the ``_events/m`` lane's current generation — every present chunk, concatenated in append order
-    (:func:`~clio_agent.arc.lane_chunking.lane_segments`), re-reading from the store when
-    the hot copy was evicted — the eviction+rehydration path the identity pin exercises —
-    returning ``{message_id: [atom-content, ...]}`` with each group sorted into
-    ``parts[]`` order. Ready to feed straight to :func:`reproduce_message_wire`.
-
-    Args:
-        arc: The process ARC memory.
-        session_id: Owning session.
-
-    Returns:
-        The per-message atom-content groups (empty when the session has none).
-    """
-    store = arc._segments
-    groups: dict[str, list[dict[str, Any]]] = {}
-    base = current_base(store, session_id, MESSAGE_PART_SCOPE)
-    for seg in lane_segments(store, session_id, base, include_tombstoned=True):
-        content = seg.content
-        groups.setdefault(str(content.get("message_id") or ""), []).append(content)
-    for atoms in groups.values():
-        atoms.sort(key=lambda a: a.get("part_index", 0))
-    return groups
-
-
-# NOTE (#737 S5): the persist-seam hook that dual-wrote atoms in S4
-# (``record_message_parts_for_message``) is superseded by
-# :func:`clio_agent.gact.transcript_projection.on_message_appended`, which pins the
-# session regime and applies the regime-aware must-succeed / best-effort mint policy.
-# ``mint_message_part_atoms`` above remains the low-level mint primitive it calls.

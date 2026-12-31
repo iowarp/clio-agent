@@ -187,7 +187,6 @@ class Kernel:
             wrap_publishing,
         )
         from clio_agent.runtime.fence_loopback_resolve import shell_identity  # noqa: PLC0415
-        from clio_agent.runtime.github_cli_account import handed_folders  # noqa: PLC0415
         from clio_agent.runtime.sandbox_roots import read_only_write_roots  # noqa: PLC0415
         from clio_agent.runtime.task_process_tree import (  # noqa: PLC0415
             TaskProcessTree,
@@ -228,7 +227,7 @@ class Kernel:
             cwd=self.workspace,
             egress_root=None if self.read_only else self.workspace,
             container_env=container_env,
-            handed=handed_folders(),
+            github=True,
         )
         if not self.read_only and AGENT_OUTSIDE and confined.result.active:
             wrapped_cmd, wrapped_args, loopback_env, token = wrap_publishing(

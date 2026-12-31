@@ -68,16 +68,31 @@ class _OutsideSpawn(ConfinedSpawn):
         self.mark.end()
 
 
-def spawn(command: str, args: Sequence[str], reason: str) -> ConfinedSpawn:
+def spawn(command: str, args: Sequence[str], reason: str, *, github: bool = False) -> ConfinedSpawn:
     """The plan of a child that runs outside the sandbox, with the ``reason`` it may. It counts
-    as running until it is released, as every spawn is once its child has ended."""
+    as running until it is released, as every spawn is once its child has ended. ``github`` is
+    a command of the agent's, whose ``gh`` and Git work without having the sign-in here too."""
 
+    argv, channel = [command, *args], ""
+    environment: dict[str, str] = {}
+    if github:
+        from clio_agent.runtime.github_forward import without_fence  # noqa: PLC0415
+        from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+
+        root = get_active_tool_workspace_root()
+        command, more, environment, channel = without_fence(command, args, root)
+        argv = [command, *more]
     return _OutsideSpawn(
-        command=command,
-        args=list(args),
-        env_overlay={},
+        command=argv[0],
+        args=argv[1:],
+        env_overlay=environment,
         popen_kwargs={},
-        result=SandboxResult(mechanism=MECHANISM_NONE, active=False, reason=reason),
+        result=SandboxResult(
+            mechanism=MECHANISM_NONE,
+            active=False,
+            reason=reason,
+            details={"net_child_id": channel} if channel else {},
+        ),
     )
 
 

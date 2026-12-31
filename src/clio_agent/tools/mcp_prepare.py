@@ -1230,12 +1230,6 @@ def notify_listed(namespace: str, tools: Mapping[str, Any]) -> None:
         callback(namespace, dict(tools))
 
 
-def reason_catalog() -> dict[str, str]:
-    """The typed preparation reasons and what each means."""
-
-    return dict(PREPARE_REASONS)
-
-
 __all__ = [
     "FAILED",
     "PHASE_CONNECT",
@@ -1271,7 +1265,6 @@ __all__ = [
     "provision",
     "provision_max_wait_s",
     "provision_plan",
-    "reason_catalog",
     "record",
     "uv_project_environment",
     "uvx_warm_argv",

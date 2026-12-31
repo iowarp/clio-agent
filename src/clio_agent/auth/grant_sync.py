@@ -164,9 +164,7 @@ class GrantFileSyncObserver:
             from clio_agent.runtime import github_cli_account  # noqa: PLC0415
 
             if service is None:
-                if not github_cli_account.sync_from_vault():
-                    if github_cli_account.remove_account():
-                        logger.info("agent_gh_account_removed reason=storage_unavailable")
+                github_cli_account.sync_from_vault()
             else:
                 sync_agent_gh(GitHubLink.of(service), refresh_within=REFRESH_LEAD_S)
         except Exception:  # noqa: BLE001

@@ -14,8 +14,6 @@ from typing import Any
 from clio_agent.providers.terminal_signal import (
     TerminalProviderSignal,
     exception_tree,
-    find_terminal_signal,
-    recover_message,
 )
 
 COPILOT_NOT_INSTALLED_MESSAGE = "GitHub Copilot support is not installed on the connected agent."
@@ -171,14 +169,6 @@ COPILOT_PLAN_LIMIT_SIGNAL = TerminalProviderSignal(
     recovery_actions=("switch_model", "retry"),
     extra_details=_plan_limit_extra_details,
 )
-
-
-def copilot_plan_limit_message(value: object) -> str | None:
-    """The clean one-line message for a Copilot plan-limit failure, or ``None``."""
-    found = find_terminal_signal(value, (COPILOT_PLAN_LIMIT_SIGNAL,))
-    if found is None:
-        return None
-    return recover_message(found[1], COPILOT_PLAN_LIMIT_MESSAGE_MARKER)
 
 
 def contains_copilot_auth_required(value: Any) -> bool:
@@ -381,7 +371,6 @@ __all__ = [
     "classify_session_error",
     "contains_copilot_auth_required",
     "contains_copilot_dependency_error",
-    "copilot_plan_limit_message",
     "sdk_transport_errors",
     "teardown_errors",
 ]

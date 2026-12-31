@@ -33,7 +33,7 @@ from dspy.lm15 import Message, Request
 from clio_agent.lm.engines.conversations import new_messages
 from clio_agent.providers.stateful_common import active_stateful_scope, register_scope_registry
 
-__all__ = ["HeldConversation", "Send", "forward_resets", "plan", "record_sent"]
+__all__ = ["HeldConversation", "Send", "plan", "record_sent"]
 
 
 @dataclass(frozen=True)
@@ -125,15 +125,6 @@ class _ForwardResets:
         with self._lock:
             self._forwards.pop(scope_token, None)
 
-    def clear_for_tests(self) -> None:
-        with self._lock:
-            self._forwards.clear()
-
 
 _FORWARDS = _ForwardResets()
 register_scope_registry(_FORWARDS)
-
-
-def forward_resets() -> _ForwardResets:
-    """The process-wide forward-to-entries map (tests clear it)."""
-    return _FORWARDS

@@ -54,7 +54,7 @@ def _recall_all_active_delegations(app: FastAPI) -> None:
 
 
 def _clear_runtime_sessions_after_reset(app: FastAPI) -> None:
-    """Drop in-memory provider/storage sessions and CLIO's ``gh/hosts.yml`` after vault reset."""
+    """Drop in-memory provider/storage sessions and the agent's GitHub account after vault reset."""
     try:
         service = getattr(app.state, "connected_storage", None)
         if service is not None:
@@ -62,9 +62,9 @@ def _clear_runtime_sessions_after_reset(app: FastAPI) -> None:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from clio_agent.runtime.github_cli_account import remove_account  # noqa: PLC0415
+        from clio_agent.runtime.github_cli_account import drop_account  # noqa: PLC0415
 
-        remove_account()
+        drop_account()
     except Exception:  # noqa: BLE001
         pass
     try:

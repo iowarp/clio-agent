@@ -17,10 +17,6 @@ code. Per-provider mapping now lives entirely in
 
 from __future__ import annotations
 
-from typing import Literal
-
-ThinkingLevel = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
-
 #: Every external level, in ascending order (``None``/unset means "provider default").
 LEVEL_ORDER: tuple[str, ...] = ("off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
@@ -70,7 +66,6 @@ __all__ = [
     "LEVEL_BUDGET",
     "LEVEL_ORDER",
     "THINKING_LEVELS",
-    "ThinkingLevel",
     "bucket_level",
     "normalize_level",
     "validate_thinking_level",

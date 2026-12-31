@@ -56,6 +56,10 @@ resolves the host once and dials the addresses it classified. A non-public targe
 and is refused when no gate is wired. A relayed connection that lands on a port this process
 listens on (CLIO's own server or proxy) is refused.
 
+**GitHub.** A child that may use a GitHub account reaches it through
+``CONNECT [2001:db8::c112]:443``, which :mod:`github_forward` answers: it adds the sign-in the
+child does not have, and puts every host to the same gate (:meth:`Chokepoint.reach`).
+
 NO SILENT FALLBACK: a bind/listen failure raises a typed :class:`ChokepointStartError`
 (``chokepoint_start_failed``); the ladder degrades the RUNG (srt → landlock/floor) rather
 than starting srt children that would silently lose all network. Threads are daemon +
@@ -78,6 +82,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+from clio_agent.runtime import github_forward as _github_forward
 from clio_agent.runtime import net_pump as _net_pump
 from clio_agent.runtime import net_refusals as _refusals
 from clio_agent.runtime.net_child_hosts import (  # re-exported for callers
@@ -252,6 +257,10 @@ class ChokepointStartError(RuntimeError):
         self.reason = reason
 
 
+class EgressRefused(PermissionError):
+    """The network policy, or the person it asked, does not let a child reach a host."""
+
+
 @dataclass
 class _Channel:
     """A per-child loopback listener + its attribution metadata."""
@@ -416,8 +425,6 @@ class Chokepoint:
                 return
             header = _without_proxy_header(header)
             target = _parse_connect_target(header)
-            network = ""
-            addresses: list[tuple[int, tuple]] = []
             relayed = target is not None and _is_relay(target)
             # A child that shares this computer's loopback (Windows MXC, macOS, Landlock) reaches
             # this channel directly, so its target is classified here like a relayed one: a
@@ -436,9 +443,9 @@ class Chokepoint:
                     client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
                     return
             wants_wait_notice = _header_value(header, _WAIT_NOTICE_HEADER) == "1"
-            if classified and target is not None and not is_udp_association(target):
-                dial_target = target
-                addresses, network = _resolve_target(*target)
+            if target is not None and _github_forward.is_github(target):
+                _github_forward.serve(self, client, child_id)  # each host gated in reach()
+                return
             if target is not None and is_udp_association(target):
                 serve_udp_association(self, client, child_id)  # gated + recorded per datagram peer
                 return
@@ -454,30 +461,23 @@ class Chokepoint:
                         prompt_sent = True
                         _send_wait_notice(client, "approval")
 
-                # Deny-mode gate (B5 #979.5): consult BEFORE dialing so a blocked domain never
-                # opens an upstream socket. Allow-all when no gate is wired (B4 default).
-                if not self._gate_allows(
-                    child_id,
-                    host,
-                    port,
-                    "connect",
-                    network=network,
-                    alive=_peer_alive(client),
-                    on_prompt=_notify_prompt if wants_wait_notice else None,
-                ):
+                def _notify_dialing() -> None:
+                    if prompt_sent:
+                        _send_wait_notice(client, "dialing")
+
+                try:
+                    upstream = self.reach(
+                        child_id,
+                        host,
+                        port,
+                        alive=_peer_alive(client),
+                        classified=classified,
+                        on_prompt=_notify_prompt if wants_wait_notice else None,
+                        dialing=_notify_dialing,
+                    )
+                except EgressRefused:
                     client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                     return
-                if prompt_sent:
-                    _send_wait_notice(client, "dialing")
-                if classified and addresses and _upstream_proxy(host.strip("[]"), "https") is None:
-                    # Dial the addresses just classified, so a second lookup cannot swap them.
-                    upstream = _dial_addresses(addresses, _CONNECT_READ_TIMEOUT_S)
-                else:
-                    upstream = _dial_tunnel(host, port, _CONNECT_READ_TIMEOUT_S)
-                if self._refused_as_clio(upstream, child_id, host, port, client):
-                    return
-                upstream.settimeout(None)  # the dial is bounded; the tunnel waits on the peers
-                self._record_open(child_id, host, port, upstream, "connect", network=network)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 client.settimeout(None)
                 self._carry_tunnel(client, upstream, host)
@@ -504,7 +504,8 @@ class Chokepoint:
                 origin_head = header
             else:
                 upstream = socket.create_connection((host, port), timeout=_CONNECT_READ_TIMEOUT_S)
-            if self._refused_as_clio(upstream, child_id, host, port, client):
+            if self._landed_on_clio(upstream, child_id, host, port):
+                client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 return
             upstream.settimeout(None)  # the dial is bounded; the tunnel waits on the peers
             self._record_open(child_id, host, port, upstream, "http", method)
@@ -525,10 +526,8 @@ class Chokepoint:
                 _safe_close(upstream)
 
     @staticmethod
-    def _refused_as_clio(
-        upstream: socket.socket, child_id: str, host: str, port: int, client: socket.socket
-    ) -> bool:
-        """Refuse a connection that landed on CLIO's own server or proxy, and say so."""
+    def _landed_on_clio(upstream: socket.socket, child_id: str, host: str, port: int) -> bool:
+        """Whether a connection reached CLIO's own server or proxy: refused, and recorded so."""
         if not _reaches_clio_listener(upstream):
             return False
         logger.warning(
@@ -536,8 +535,54 @@ class Chokepoint:
             *(child_id, host, port),
         )
         _refusals.record(child_id, host, port, _refusals.TARGET_IS_CLIO)
-        client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
         return True
+
+    def reach(
+        self,
+        child_id: str,
+        host: str,
+        port: int,
+        *,
+        alive: Callable[[], bool],
+        classified: Optional[bool] = None,
+        on_prompt: Optional[Callable[[], None]] = None,
+        dialing: Optional[Callable[[], None]] = None,
+    ) -> socket.socket:
+        """Put a TLS host to the network policy, dial it and record it, for ``child_id``.
+
+        ``classified`` resolves the host here and has a non-public address asked about, as for
+        a relayed target; by default where the fence enforces the proxy. ``on_prompt`` is
+        called when the person is asked, ``dialing`` once the host is allowed.
+
+        Raises:
+            EgressRefused: The policy or the person refused it, or it is CLIO itself.
+            OSError: The host could not be reached.
+        """
+        if classified is None:
+            classified = self._channel_attribution(child_id)[0] in (
+                MECHANISM_PROXY_ENFORCED,
+                MECHANISM_PROXY_ENFORCED_EXTERNAL,
+            )
+        addresses, network = _resolve_target(host, port) if classified else ([], "")
+        # Deny-mode gate (B5 #979.5): consult BEFORE dialing so a blocked domain never opens an
+        # upstream socket. Allow-all when no gate is wired (B4 default).
+        if not self._gate_allows(
+            child_id, host, port, "connect", network=network, alive=alive, on_prompt=on_prompt
+        ):
+            raise EgressRefused(host)
+        if dialing is not None:
+            dialing()
+        if addresses and _upstream_proxy(host.strip("[]"), "https") is None:
+            # Dial the addresses just classified, so a second lookup cannot swap them.
+            upstream = _dial_addresses(addresses, _CONNECT_READ_TIMEOUT_S)
+        else:
+            upstream = _dial_tunnel(host, port, _CONNECT_READ_TIMEOUT_S)
+        if self._landed_on_clio(upstream, child_id, host, port):
+            upstream.close()
+            raise EgressRefused(host)
+        upstream.settimeout(None)  # the dial is bounded; the tunnel waits on the peers
+        self._record_open(child_id, host, port, upstream, "connect", network=network)
+        return upstream
 
     def _record_open(
         self,
@@ -945,6 +990,7 @@ __all__ = [
     "Chokepoint",
     "ChokepointStartError",
     "EgressRecord",
+    "EgressRefused",
     "channel_credentials",
     "channel_url",
     "close_child_channel",

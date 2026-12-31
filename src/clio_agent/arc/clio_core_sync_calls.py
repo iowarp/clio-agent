@@ -28,8 +28,6 @@ from clio_agent import conf
 ASYNC = "async"
 SYNC = "sync"
 _MODES = (ASYNC, SYNC)
-#: GetBlobSize's published "no such blob" return code (the async form's).
-_BLOB_NOT_FOUND = 1
 
 
 @functools.cache

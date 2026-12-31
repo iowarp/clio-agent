@@ -341,12 +341,8 @@ KEY_NOTES: dict[str, str] = {
         "Max entries in ARC's in-process LRU cache; raise to cut store re-reads on a low-RAM host, "
         "lower to shrink resident memory."
     ),
-    "arc.clio_core.daemon_recycle_enabled": (
-        "Opt-in: auto-stops the shared clio-core daemon when RSS-critical with zero live clients; "
-        "enable on long-lived hosts to reclaim leaked memory."
-    ),
     "arc.clio_core.daemon_rss_critical_bytes": (
-        "RSS bytes marking the shared clio-core daemon critical (recycle-eligible if idle); raise "
+        "RSS bytes marking the shared clio-core daemon critical; raise "
         "on a box with more RAM headroom."
     ),
     "arc.clio_core.daemon_rss_warn_bytes": (
@@ -968,10 +964,6 @@ KEY_NOTES: dict[str, str] = {
         "(limit=N): whole "
         "messages join it newest first until it is spent, at least one always does, and older "
         "ones page in by cursor. Larger tool bodies and media are read on demand; nothing is cut."
-    ),
-    "limits.transient_provider_retry_delays": (
-        "Comma-separated backoff delays (seconds) between retries of a transient provider error; "
-        "set empty to disable these retries."
     ),
     "limits.turn_timeout_s": (
         "Seconds a turn may run with no progress before it is timed out; raise for long-running "
@@ -1861,7 +1853,6 @@ KEY_NOTES: dict[str, str] = {
     ),
     "transcript.file": (
         "Keep the per-session messages/<sid>.json copy of every transcript next to clio-core's "
-        "atoms; set false to make clio-core the only transcript store (not allowed in History "
-        "mode, where the file is the only durable copy)."
+        "atoms; set false to make clio-core the only transcript store."
     ),
 }

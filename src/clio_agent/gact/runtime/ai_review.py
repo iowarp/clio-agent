@@ -42,11 +42,6 @@ logger = logging.getLogger(__name__)
 #: acts on directly; ``escalate`` (the fail-safe) sends the call to the human prompt.
 Verdict = Literal["allow", "deny", "escalate"]
 
-#: Typed reviewer-outcome reasons stamped on the ledger row so every reviewer decision
-#: AND every fail-safe escalation is attributable (no silent fallback). The gate records
-#: these; nothing here is ever a bare ``except: pass``.
-REASON_AI_REVIEW_ALLOW = "ai_review_allow"
-REASON_AI_REVIEW_DENY = "ai_review_deny"
 REASON_AI_REVIEW_ESCALATE = "ai_review_escalate"  # the reviewer itself chose to escalate
 REASON_AI_REVIEW_NO_LM = "ai_review_no_lm"  # fail-safe: no LM resolved -> human decides
 REASON_AI_REVIEW_ERROR = "ai_review_error"  # fail-safe: reviewer call raised -> human decides
@@ -257,8 +252,6 @@ def ai_review_verdict(
 
 
 __all__ = [
-    "REASON_AI_REVIEW_ALLOW",
-    "REASON_AI_REVIEW_DENY",
     "REASON_AI_REVIEW_ERROR",
     "REASON_AI_REVIEW_ESCALATE",
     "REASON_AI_REVIEW_NO_LM",

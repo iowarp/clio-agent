@@ -118,11 +118,10 @@ def confine(
         rewrite_command_ports,
         shell_identity,
     )
-    from clio_agent.runtime.github_cli_account import handed_folders  # noqa: PLC0415
     from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     if outside_sandbox:
-        return sandbox_outside.spawn(argv[0], argv[1:], "outside_sandbox_allowed")
+        return sandbox_outside.spawn(argv[0], argv[1:], "outside_sandbox_allowed", github=True)
     workspace_root = Path(get_active_tool_workspace_root() or safe_cwd)
     identity = shell_identity(workspace_root)
     mapping = published_ports(identity)
@@ -146,7 +145,7 @@ def confine(
         cwd=safe_cwd,
         egress_root=workspace_root,
         container_env=container_env,
-        handed=handed_folders(),
+        github=True,
     )
     if AGENT_OUTSIDE and confined.result.active:
         wrapped_cmd, wrapped_args, loopback_env, token = wrap_publishing(

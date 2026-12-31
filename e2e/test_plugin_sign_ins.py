@@ -10,6 +10,8 @@ is missing. They give it, and in the same conversation the server starts with it
 the token of the same name CLIO itself holds. It also signs in with the person's account, from a
 file CLIO keeps current, which it reads and the agent cannot. No key is in anything CLIO keeps
 outside its secret store, shows or sends, and the copies an earlier release left are gone.
+The agent's own `gh` and Git work with the GitHub token CLIO was started with, and no command
+finds it: CLIO adds it outside the sandbox.
 A sign-in a plugin keeps itself, and a service's password, are read by that plugin alone and by
 none, also when the file is written after the server started.
 """
@@ -19,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -31,6 +34,7 @@ import pytest
 from conftest import REPO, Clio, part_text, tool_parts, tool_turn, wait_for
 
 from tests.fixtures.environment_server import fingerprint
+from tests.fixtures.github_standin import REPOSITORY, GitHub, github_standin
 from tests.fixtures.protected_service import protected_service, shelf_plugin
 
 pytestmark = pytest.mark.e2e
@@ -86,7 +90,7 @@ def _marketplace(clio: Clio) -> str:
     return name
 
 
-def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
+def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
     """The second half: a plugin's MCP server. CLIO itself holds a token of the same name."""
 
     name = _marketplace(clio)
@@ -135,8 +139,12 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
         said = "carry on"
         turn(said, "none", [{"when": {"user": said}, "reply": {"text": "Going on."}}])
         said, names = "ask the notes server", {"names": ["KEY", "GITHUB_TOKEN", "NOTES_KEY"]}
-        parts = turn(said, TOLD, tool_turn(said, TOLD, names, say="On it.", then="Done."))
-        results = [part_text(part) for part in parts if part.type == "tool_result"]
+        results: list[str] = []
+        for _ in range(5):  # a server takes seconds to start on Windows; its tool then joins
+            parts = turn(said, TOLD, tool_turn(said, TOLD, names, say="On it.", then="Done."))
+            results = [part_text(part) for part in parts if part.type == "tool_result"]
+            if results:
+                break
         assert len(results) == 1, f"{results}{clio.explain()}"
         (told,) = results
         assert fingerprint(GIVEN) in told, told + clio.explain()
@@ -166,6 +174,20 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
         # command from what the server reads, and CLIO's status says so.
         shared = "read by the agent's commands" in clio.get("/v1/system/sandbox")["detail"]
         assert "ended" in told and (shared or SAVED not in told), told
+
+        # GitHub knows the agent's commands by the token CLIO has, and they do not know it.
+        if shutil.which("gh"):
+            use = f"gh api user; gh repo clone {REPOSITORY} copy; gh auth token; "
+            variable = "$env:" if os.name == "nt" else "$"
+            use += f'echo "variables: {variable}GH_TOKEN{variable}GITHUB_TOKEN."'
+            told = asked("use GitHub", "shell_bash", {"command": use})
+            assert "login" in told and "ClioAddsTheToken" in told, told + clio.explain()
+            assert "variables: ." in told, told
+            assert (clio.workspace / "copy" / "notes.md").is_file(), told + clio.explain()
+            assert {row.split()[0] for row in github.signed_in()} == {
+                "api.github.com",
+                "github.com",
+            }
 
         # Files that programs write now, while the server runs: its plugin's own, another
         # plugin's, and a service's in the folder of a host that was not there.
@@ -206,14 +228,28 @@ def _kept_files(clio: Clio) -> tuple[Path, Path, Path]:
 
 # Boots its own server (clio-core daemon included) and runs seven turns.
 @pytest.mark.timeout(1200)
-def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> None:
-    clio = own_clio(
-        extra_env={
-            "NOTES_KEY": OF_CLIO,
-            "GITHUB_TOKEN": OF_CLIO,
-            "CLIO_SECRET_STORE": "file",
-        }
-    )
+def test_a_plugin_uses_a_sign_in_it_never_has(
+    own_clio: Callable[..., Clio], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The computer's own settings for GitHub are not the person's of this journey.
+    for name in [name for name in os.environ if name.startswith(("GH_", "GITHUB_", "GIT_"))]:
+        monkeypatch.delenv(name)
+    with github_standin(tmp_path / "github", OF_CLIO) as github:
+        clio = own_clio(
+            extra_env={
+                "NOTES_KEY": OF_CLIO,
+                "GITHUB_TOKEN": OF_CLIO,
+                "CLIO_SECRET_STORE": "file",
+                # A network with a proxy, which leads to GitHub alone.
+                **dict.fromkeys(("HTTPS_PROXY", "https_proxy"), github.proxy),
+                **dict.fromkeys(("NO_PROXY", "no_proxy"), "127.0.0.1,localhost"),
+                "SSL_CERT_FILE": str(github.certificates),
+            }
+        )
+        _the_journey(clio, github)
+
+
+def _the_journey(clio: Clio, github: GitHub) -> None:
     subprocess.run(  # noqa: S603 - fixed argv
         [sys.executable, "-c", SAVE],
         input=SAVED,
@@ -352,7 +388,7 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
             sent = [httpx.get(page + file).text for file in ("shelf.html", "shelf.js")]
             spoken = [http.get(f"/v1/sessions/{sid}/{part}").text for part in ("messages", "agent")]
             spoken.append(http.get(f"/v1/permissions?session_id={sid}").text)
-        _a_server_gets_its_own_plugins_secret(clio)
+        _a_server_gets_its_own_plugins_secret(clio, github)
         journal = json.dumps(clio.model.requests(), default=str)
         clio.stop()
 
@@ -363,8 +399,10 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
             for path in clio.root.rglob("*")
             if path.is_file() and not path.is_symlink() and key.encode() in path.read_bytes()
         ]
-        for key in (SAVED, DESK, GIVEN, OWN, KEPT)
+        for key in (SAVED, DESK, GIVEN, OWN, KEPT, OF_CLIO)
     }
+    # The token CLIO was started with is in no file at all.
+    assert not held.pop(OF_CLIO)
     # What programs keep themselves is in their files alone.
     own, *others = _kept_files(clio)
     assert held.pop(OWN) == [own] and set(held.pop(KEPT)) == set(others)
@@ -378,4 +416,4 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
     ), held
     assert KEY in "".join(heard) and KEY in spoken[-1], "the question was not among what was read"
     for text in (*sent, *spoken, journal, "".join(heard)):
-        assert not any(key in text for key in (SAVED, DESK, GIVEN, OWN, KEPT))
+        assert not any(key in text for key in (SAVED, DESK, GIVEN, OWN, KEPT, OF_CLIO))

@@ -93,7 +93,6 @@ class TaskCall:
     invocation_id: str = ""
     owner_agent: str = ""
     session_id: str = ""
-    submission_handle: str = ""
     approval: InvocationApproval | None = None
     # The host skipped its own ask: the tool's server confirms this call itself
     # (tools/server_confirm.py), so its tools/call carries the request flag.

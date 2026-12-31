@@ -768,7 +768,7 @@ def _relist_failed(
 ) -> None:
     """The open conversations' servers did not list again after a change: the row says so.
 
-    Their fleets keep their last tools (:func:`connector_rebind.rebind_namespace`); the
+    Their fleets keep their last tools; the
     connector's state reads unreachable with the server's error until it is checked again.
     """
 

@@ -2,7 +2,7 @@
 
 Standard library only and POSIX-only (process groups): the native-service
 supervisor (:mod:`~clio_agent.gact.infrastructure.node_service`) runs on the
-target, so this module is shipped beside it as :data:`SHIPPED_NAME` the way
+target, so this module is shipped beside it as ``clio_process_group.py`` the way
 the reuse helper is. The caller passes its exact process ``identity`` check,
 so a zombie or a reused PID is never counted as a member.
 """
@@ -19,14 +19,11 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-#: The file name this module is written under in a service directory.
-SHIPPED_NAME = "clio_process_group.py"
-
 Identity = Callable[[int], str]
 
 
 def source() -> str:
-    """This file's text, shipped to targets as :data:`SHIPPED_NAME`."""
+    """This file's text, shipped to targets beside the supervisor."""
     return Path(__file__).read_text(encoding="utf-8")
 
 

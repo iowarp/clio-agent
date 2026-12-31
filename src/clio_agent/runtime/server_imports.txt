@@ -550,7 +550,6 @@ clio_agent/arc/context_view.py
 clio_agent/arc/crashed_clients.py
 clio_agent/arc/daemon_progress.py
 clio_agent/arc/fold_sessions.py
-clio_agent/arc/history_mode.py
 clio_agent/arc/home_import.py
 clio_agent/arc/home_namespace.py
 clio_agent/arc/home_runtime.py
@@ -608,6 +607,7 @@ clio_agent/context_sizing/adapters.py
 clio_agent/context_sizing/controls.py
 clio_agent/context_sizing/profile.py
 clio_agent/context_sizing/strategies.py
+clio_agent/core_binding.py
 clio_agent/env_file.py
 clio_agent/errors.py
 clio_agent/file_urls.py
@@ -787,7 +787,6 @@ clio_agent/gact/compaction_session.py
 clio_agent/gact/compaction_summarizer.py
 clio_agent/gact/composer_runtime.py
 clio_agent/gact/context.py
-clio_agent/gact/context_frame_types.py
 clio_agent/gact/context_preferences_types.py
 clio_agent/gact/context_reference_delivery.py
 clio_agent/gact/context_reference_domain.py
@@ -1067,7 +1066,6 @@ clio_agent/gact/providers/request_normalization.py
 clio_agent/gact/providers/response_settings.py
 clio_agent/gact/providers/selection_store.py
 clio_agent/gact/providers/working_context.py
-clio_agent/gact/question_answer_message.py
 clio_agent/gact/question_events.py
 clio_agent/gact/question_surface.py
 clio_agent/gact/questions.py
@@ -1283,6 +1281,7 @@ clio_agent/gact/spotter_clearance.py
 clio_agent/gact/spotter_permission.py
 clio_agent/gact/spotter_quarantine.py
 clio_agent/gact/spotter_watcher.py
+clio_agent/gact/start_refusal.py
 clio_agent/gact/storage/__init__.py
 clio_agent/gact/storage/accounts.py
 clio_agent/gact/storage/adapters.py
@@ -1332,7 +1331,6 @@ clio_agent/gact/storage/obsidian.py
 clio_agent/gact/storage/obsidian_account.py
 clio_agent/gact/storage/obsidian_sync.py
 clio_agent/gact/storage/references.py
-clio_agent/gact/storage/review.py
 clio_agent/gact/storage/service.py
 clio_agent/gact/storage/setup_tool.py
 clio_agent/gact/storage/sftp.py
@@ -1696,7 +1694,6 @@ clio_agent/search/web_sources.py
 clio_agent/serve.py
 clio_agent/server_port.py
 clio_agent/tools/__init__.py
-clio_agent/tools/atomic_json_store.py
 clio_agent/tools/builtin_annotations.py
 clio_agent/tools/builtin_gateway.py
 clio_agent/tools/caller_scope.py

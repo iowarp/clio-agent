@@ -9,7 +9,6 @@ Error hierarchy:
     ClioError (base)
     ├── ProviderError  -- LM provider unavailable/timeout
     ├── RoutingError   -- Router failed to classify
-    ├── ExpertError    -- Expert execution failed
     ├── ToolError      -- MCP tool call failed
     ├── ConfigError    -- Configuration invalid
     └── CancellationError -- User-requested cancellation
@@ -32,32 +31,6 @@ MCP_INPUT_REQUIRED_ROUNDS_EXCEEDED = "mcp_input_required_rounds_exceeded"
 #: #1115: no durable task-record home is published, so SEP-2663 task ids survive
 #: losing the client but not the process (reconnect-after-crash is degraded).
 MCP_TASK_RECORD_STORE_ABSENT = "mcp_task_record_store_absent"
-#: #1115: a task kept reporting ``input_required`` while every surfaced input key
-#: was already answered — the drive stops rather than polling forever.
-MCP_TASK_INPUT_NO_PROGRESS = "mcp_task_input_no_progress"
-#: #1115: the tasks extension was NOT declared on this client because its class
-#: forbids internal extensions (a proxy backend must not advertise task support).
-MCP_TASKS_DECLARATION_SUPPRESSED = "mcp_tasks_declaration_suppressed"
-#: #1115: another live driver already holds the lease on this task, so this driver
-#: refused to poll/answer it rather than double-prompt and double-update.
-MCP_TASK_LEASE_HELD = "mcp_task_lease_held"
-#: #1115: the durable write for a task record failed (its session row vanished, or
-#: the registry rejected the update), so the record was moved to the process-local
-#: holding path — still resumable/cancellable here, but not across a restart.
-MCP_TASK_RECORD_HELD_LOCALLY = "mcp_task_record_held_locally"
-#: #1115: the session owning live tasks was deleted. Deletion is never blocked; the
-#: records are cancel-requested best-effort and migrated to the holding path.
-MCP_TASK_SESSION_DELETED = "mcp_task_session_deleted"
-#: #1115: a task exists on the server but its id could NOT be made durable. The
-#: caller gets this reason plus the taskId and backend identity so the orphan can be
-#: reconciled by hand (SEP-2663 has no tasks/list to rediscover it).
-MCP_TASK_RECORD_NOT_DURABLE = "mcp_task_record_not_durable"
-#: #1231: a backend's registered ``on_poll`` observer factory
-#: (``tools/task_observers.py``) raised while being resolved for one task drive.
-#: The factory is downgraded to absent (as if nothing were registered) rather than
-#: breaking the drive it was about to observe: the generic registry seam never
-#: breaks the wait.
-MCP_TASK_OBSERVER_FACTORY_FAILED = "mcp_task_observer_factory_failed"
 #: #1201: an execution-path client resolved ``tools.mcp.connect_mode=auto`` but
 #: negotiated the LEGACY era anyway (the #1186 race: a slow first response burns
 #: the modern probe and its one re-probe, so the client falls back to the
@@ -99,13 +72,6 @@ LAUNCHER_CACHE_LOCK_TIMEOUT = "launcher_cache_lock_timeout"
 #: (removed) so acquisition could proceed immediately -- never silently, and
 #: never left to block a live waiter until the hold ceiling.
 LAUNCHER_CACHE_LOCK_STALE_BROKEN = "launcher_cache_lock_stale_broken"
-#: #1237 hotfix: a declared MCP namespace's server never mounted for a
-#: workspace's resident tool fleet (any degrade reason above). Recorded on
-#: the executor so a declared tool that resolves to this namespace can name
-#: the SERVER and the typed reason in its unavailability error, instead of
-#: silently vanishing from the model's tool list with no explanation
-#: (gact/agents/toolset_inventory.py::record_tool_unavailable).
-MCP_NAMESPACE_MOUNT_FAILED = "mcp_namespace_mount_failed"
 #: #1232 pt 4: the boot process-census killed a PROVABLY-orphaned clio-launched
 #: child process (dead parent PID + clio launcher identity) instead of only
 #: reporting it. The shared clio-core CTE daemon is excluded by construction
@@ -209,13 +175,6 @@ class RoutingError(ClioError):
 
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message, error_type="routing_error", details=details)
-
-
-class ExpertError(ClioError):
-    """Expert execution failed (data, analysis, or visualization)."""
-
-    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message, error_type="expert_error", details=details)
 
 
 class ToolError(ClioError):
@@ -446,25 +405,3 @@ class CancellationError(ClioError):
 
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message, error_type="cancelled", details=details)
-
-
-def format_error_response(error: Exception) -> dict[str, Any]:
-    """Format any exception as a structured JSON-compatible response.
-
-    For ClioError subclasses, returns the structured to_dict() output.
-    For all other exceptions, returns a generic internal_error response
-    that never exposes raw tracebacks.
-
-    Args:
-        error: Any exception instance
-
-    Returns:
-        Structured error dict with error, message, and details keys.
-    """
-    if isinstance(error, ClioError):
-        return error.to_dict()
-    return {
-        "error": "internal_error",
-        "message": "An internal error occurred",
-        "details": {},
-    }

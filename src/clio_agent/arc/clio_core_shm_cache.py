@@ -36,7 +36,7 @@ from pathlib import Path
 
 from clio_agent import conf
 
-__all__ = ["MD_ONLY", "OFF", "SHM_CACHE_POOL_ID", "apply_shm_cache", "mode", "shm_cache_block"]
+__all__ = ["MD_ONLY", "OFF", "SHM_CACHE_POOL_ID", "apply_shm_cache", "mode"]
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +71,6 @@ def mode() -> str:
     if value not in _MODES:
         raise ValueError(f"arc.cte.shm_cache must be one of {_MODES}, got {raw!r}")
     return value
-
-
-def shm_cache_block() -> str:
-    """The ``compose`` entry CLIO adds for ``md_only``."""
-    return _BLOCK
 
 
 def _with_cache(text: str) -> str | None:

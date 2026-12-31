@@ -142,10 +142,31 @@ folder must be closed to a plugin's worker (`Home.protected` in `test_read_profi
 **Pass:** all pass. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that its rows and
 this test agree on three things: a plugin's server reads and writes its own folder in `plugins/data` and no other
 plugin's; a `credentials.json` that appears there, or in `services`, **after** a process started is closed to that
-process; and what the page says about the GitHub token (`storage-auth/gh`): either no command of the agent can read it
-and `gh` still works, or the page states that limit. If the test has no such step, say that it is not covered.
+process; and no command of the agent can read the GitHub token, while `gh` works.
 
 `ls -leR "$W/home/config/storage-auth"`: folders `drwx------`, files `-rw-------`.
+
+**M2b. GitHub without the token (K3).** The journey above has the agent use GitHub with the token CLIO was started with:
+a stand-in GitHub on this computer, the real `gh` and `git`, and nothing of yours. Run the same thing against every fence:
+
+```sh
+"$PY" -B scripts/run_tests.py tests/test_runtime/test_github_in_the_fence.py -q -rs
+```
+
+**Pass:** the `codex` and `outside` cases pass and the `landlock` cases skip. Then, in the agent's shell of a CLIO whose
+GitHub link is a test account's, four things only macOS shows:
+
+1. `gh api user` works: Seatbelt lets `gh` reach the Unix socket in the command's temporary folder. If not, look at the
+   error, and in Console for `deny network-outbound` with the socket's path.
+2. `git clone` and `git push` of a private repository work with Apple's `/usr/bin/git`, whose TLS is the system's, and
+   with Homebrew's Git.
+3. `gh auth token`, `gh auth git-credential get`, `git credential fill` and `env` show no token but
+   `...ClioAddsTheTokenOutsideTheSandbox`. With `gh` signed in by you, whose token is in the login keychain:
+   `security find-generic-password -s gh:github.com -w` in the agent's shell prints nothing.
+4. `git push` to a repository that only your own Git sign-in (`osxkeychain`) reaches works; say whether the keychain
+   asked you.
+
+Unlink the test account at the end.
 
 ## M3. A plugin's code in its own process
 

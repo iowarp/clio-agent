@@ -2,15 +2,10 @@
 
 llama.cpp has no dedicated LiteLLM provider and no official Python client, so
 this is a handful of plain HTTP reads mapped onto :class:`DeploymentCapabilities`
-/ :class:`EndpointCapabilities` fields. Two server shapes exist:
-
-* **Single-model mode**: one process serves one loaded model. ``GET /props``
-  (no query) is always safe to call.
-* **Router mode**: one process fronts several model processes. ``GET /models``
-  (NOT ``/v1/models``) lists them with ``architecture.input_modalities`` and a
-  ``status.args`` array -- the exact CLI flags that model process was launched
-  with. ``GET /props?model=<id>`` is only safe to call for an ALREADY LOADED
-  model (an unloaded one would be loaded as a side effect of asking).
+/ :class:`EndpointCapabilities` fields. ``GET /props`` (no query) is always safe to
+call; on a server that fronts several model processes, ``GET /props?model=<id>`` is only
+safe for an ALREADY LOADED model (an unloaded one would be loaded as a side effect of
+asking).
 
 Every field below is dialect knowledge (which fields llama.cpp's ``/props``
 happens to expose, how its router spells a launch flag) -- never a fact about
@@ -25,10 +20,8 @@ them").
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping
 from datetime import datetime, timezone
-from hashlib import sha256
 from typing import Any
 
 from clio_agent.providers.capabilities.link import deployment_model_key_fact
@@ -38,7 +31,6 @@ from clio_agent.providers.capabilities.records import (
     EndpointCapabilities,
     Fact,
     ModelCapabilities,
-    modalities_from_capabilities,
     unknown,
 )
 
@@ -286,252 +278,6 @@ async def fetch_props(
     return payload if isinstance(payload, dict) else None
 
 
-async def fetch_v1_models(client: Any, root: str) -> Any:
-    """``GET /v1/models`` -> the raw payload (brief: ``meta.n_ctx_train``), or ``None``."""
-    try:
-        response = await client.get(f"{root}/v1/models")
-        if response.status_code >= 400:
-            return None
-        return response.json()
-    except Exception:  # noqa: BLE001 - best-effort; context_max stays unknown
-        return None
-
-
-async def fetch_router_models(client: Any, root: str) -> Any:
-    """Router mode ``GET /models`` -> the raw payload, or ``None``."""
-    try:
-        response = await client.get(f"{root}/models")
-        if response.status_code >= 400:
-            return None
-        return response.json()
-    except Exception:  # noqa: BLE001 - best-effort; no router rows discovered
-        return None
-
-
-# --------------------------------------------------------------------------- router mode (/models)
-
-
-@dataclass(frozen=True)
-class RouterServerFlags:
-    """Parsed ``status.args`` for one router-mode model process (brief Part 6).
-
-    Attributes mirror the exact CLI flags llama.cpp's router reports having
-    launched that model process with. Ported from clio-coder's
-    ``parseLlamaCppServerFlags`` (``common/probe-helpers.ts``) plus the
-    ``--kv-unified`` served-context rule the brief adds (clio-coder does not
-    implement that one -- "clio-coder ignores these; use them").
-    """
-
-    ctx_size: int | None = None
-    parallel: int | None = None
-    kv_unified: bool = False
-    jinja: bool = False
-    mmproj: str | None = None
-    reasoning: str | None = None
-    reasoning_budget: int | None = None
-    chat_template_kwargs: dict[str, Any] | None = None
-
-
-def _value_after(args: Sequence[str], flag: str) -> str | None:
-    try:
-        index = args.index(flag)
-    except ValueError:
-        return None
-    if index + 1 >= len(args):
-        return None
-    value = args[index + 1]
-    return value if not value.startswith("--") else None
-
-
-def _bool_flag(args: Sequence[str], flag: str) -> bool:
-    return flag in args
-
-
-def _int_value(args: Sequence[str], flag: str) -> int | None:
-    value = _value_after(args, flag)
-    if value is None:
-        return None
-    try:
-        return int(value)
-    except ValueError:
-        return None
-
-
-def parse_status_args(args: Sequence[str] | str | None) -> RouterServerFlags:
-    """Parse one router model row's ``status.args`` into :class:`RouterServerFlags`.
-
-    ``args`` may already be a list (the common shape) or a single
-    whitespace-joined command-line string (defensive: some builds report it
-    that way) -- both normalize the same way clio-coder's ``argsFromStatus``
-    does.
-    """
-    if isinstance(args, str):
-        tokens = args.split()
-    elif isinstance(args, Sequence):
-        tokens = [str(a) for a in args]
-    else:
-        tokens = []
-
-    kwargs_raw = _value_after(tokens, "--chat-template-kwargs")
-    chat_template_kwargs: dict[str, Any] | None = None
-    if kwargs_raw:
-        import json  # noqa: PLC0415
-
-        try:
-            parsed = json.loads(kwargs_raw)
-            chat_template_kwargs = parsed if isinstance(parsed, dict) else {"raw": kwargs_raw}
-        except ValueError:
-            chat_template_kwargs = {"raw": kwargs_raw}
-
-    return RouterServerFlags(
-        ctx_size=_int_value(tokens, "--ctx-size"),
-        parallel=_int_value(tokens, "--parallel"),
-        kv_unified=_bool_flag(tokens, "--kv-unified"),
-        jinja=_bool_flag(tokens, "--jinja"),
-        mmproj=_value_after(tokens, "--mmproj"),
-        reasoning=_value_after(tokens, "--reasoning"),
-        reasoning_budget=_int_value(tokens, "--reasoning-budget"),
-        chat_template_kwargs=chat_template_kwargs,
-    )
-
-
-def served_context_from_flags(flags: RouterServerFlags) -> int | None:
-    """Served context per slot (brief): ``--ctx-size / --parallel``, unless ``--kv-unified``.
-
-    ``--kv-unified`` means the KV cache is one unified pool rather than sliced
-    per parallel slot, so the FULL ``--ctx-size`` is what is actually served
-    (no division). Missing ``--parallel`` defaults to 1 (llama.cpp's own
-    default), which makes the division a no-op when parallelism was not set.
-    """
-    if flags.ctx_size is None:
-        return None
-    if flags.kv_unified:
-        return flags.ctx_size
-    parallel = flags.parallel or 1
-    if parallel <= 0:
-        return flags.ctx_size
-    return flags.ctx_size // parallel
-
-
-def deployment_fingerprint_from_args(args: Sequence[str] | str | None) -> str:
-    """The router-mode deployment invalidation key (brief 5.6): the status args."""
-    if isinstance(args, str):
-        text = args
-    elif isinstance(args, Sequence):
-        text = " ".join(str(a) for a in args)
-    else:
-        text = ""
-    if not text.strip():
-        return ""
-    return f"llama_cpp:status_args_sha256={sha256(text.encode('utf-8')).hexdigest()[:16]}"
-
-
-def parse_router_model_row(
-    row: Mapping[str, Any],
-    *,
-    provider_id: str,
-    api_base: str,
-    observed_at: str | None = None,
-) -> DeploymentCapabilities:
-    """Build one router-mode model's :class:`DeploymentCapabilities` from a ``GET /models`` row.
-
-    Reads ``architecture.input_modalities`` and parses ``status.args`` (brief:
-    served context, ``--jinja`` -> tools, ``--mmproj`` -> vision, ``--reasoning``/
-    ``--reasoning-budget`` -> a controllable thinking mechanism, and
-    ``--chat-template-kwargs`` -> the default template kwargs).
-    """
-    observed_at = observed_at or _now_iso()
-    model_id = str(row.get("id") or "")
-    architecture = row.get("architecture")
-    input_modalities = (
-        architecture.get("input_modalities") if isinstance(architecture, Mapping) else None
-    )
-    modalities_known = isinstance(input_modalities, list)
-    modalities_value = modalities_from_capabilities(input_modalities) if modalities_known else None
-
-    status = row.get("status")
-    args = status.get("args") if isinstance(status, Mapping) else None
-    flags = parse_status_args(args)
-    served_context = served_context_from_flags(flags)
-    vision_from_flags = bool(flags.mmproj)
-    if vision_from_flags and modalities_value is not None:
-        modalities_value = modalities_value | {"image"}
-    elif vision_from_flags:
-        modalities_value = frozenset({"text", "image"})
-        modalities_known = True
-
-    reasoning_enabled = bool(flags.reasoning) or flags.reasoning_budget is not None
-
-    model_key_fact = deployment_model_key_fact(model_id, observed_at=observed_at)
-
-    return DeploymentCapabilities(
-        provider_id=provider_id,
-        api_base=api_base,
-        model_id=model_id,
-        model_key=model_key_fact,
-        context_served=(
-            Fact(
-                served_context,
-                "server_report",
-                observed_at,
-                "llama.cpp router status.args --ctx-size/--parallel",
-            )
-            if served_context is not None
-            else unknown()
-        ),
-        modalities_enabled=(
-            Fact(
-                modalities_value,
-                "server_report",
-                observed_at,
-                "llama.cpp router architecture.input_modalities/--mmproj",
-            )
-            if modalities_known
-            else unknown()
-        ),
-        tools_enabled=Fact(
-            flags.jinja, "server_report", observed_at, "llama.cpp router status.args --jinja"
-        ),
-        reasoning_enabled=Fact(
-            reasoning_enabled,
-            "server_report",
-            observed_at,
-            "llama.cpp router status.args --reasoning/--reasoning-budget",
-        ),
-        default_template_kwargs=(
-            Fact(
-                flags.chat_template_kwargs,
-                "server_report",
-                observed_at,
-                "llama.cpp router status.args --chat-template-kwargs",
-            )
-            if flags.chat_template_kwargs is not None
-            else unknown()
-        ),
-        fingerprint=deployment_fingerprint_from_args(args),
-    )
-
-
-def parse_router_models(
-    payload: Any, *, provider_id: str, api_base: str
-) -> dict[str, DeploymentCapabilities]:
-    """Parse a full router-mode ``GET /models`` payload into one row per model id."""
-    rows = payload.get("models") if isinstance(payload, Mapping) else payload
-    if not isinstance(rows, list):
-        return {}
-    observed_at = _now_iso()
-    out: dict[str, DeploymentCapabilities] = {}
-    for row in rows:
-        if not isinstance(row, Mapping):
-            continue
-        deployment = parse_router_model_row(
-            row, provider_id=provider_id, api_base=api_base, observed_at=observed_at
-        )
-        if deployment.model_id:
-            out[deployment.model_id] = deployment
-    return out
-
-
 # --------------------------------------------------------------------------- endpoint
 
 
@@ -568,19 +314,11 @@ def build_endpoint_capabilities(
 
 __all__ = [
     "DIALECT",
-    "RouterServerFlags",
     "build_endpoint_capabilities",
     "build_model_capabilities",
-    "deployment_fingerprint_from_args",
     "deployment_fingerprint_from_model_path",
     "fetch_props",
-    "fetch_router_models",
-    "fetch_v1_models",
     "fingerprint_from_build_info",
     "parse_props",
-    "parse_router_model_row",
-    "parse_router_models",
-    "parse_status_args",
     "parse_v1_models_context_max",
-    "served_context_from_flags",
 ]

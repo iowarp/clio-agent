@@ -787,12 +787,6 @@ def _record_transform_failure(
         logger.debug("transform failure event emit skipped reason=emit_unavailable", exc_info=True)
 
 
-def transform_record_failures(app: "FastAPI") -> list[dict[str, Any]]:
-    """Return the bounded typed-failure ledger (finding [11]), empty when unset."""
-    ledger = getattr(app.state, "artifact_transform_failures", None)
-    return list(ledger) if isinstance(ledger, list) else []
-
-
 __all__ = [
     "ARTIFACT_PROVENANCE_INCOMPLETE_EVENT",
     "ARTIFACT_TRANSFORM_FAILED_EVENT",
@@ -810,5 +804,4 @@ __all__ = [
     "observe_tool_transform",
     "record_transform",
     "transform_from_payload",
-    "transform_record_failures",
 ]

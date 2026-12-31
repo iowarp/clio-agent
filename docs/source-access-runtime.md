@@ -54,31 +54,29 @@ Copilot row: the same device-flow sign-in), the agent's `gh` uses that link too.
 The owner is `clio_agent.gact.storage.github_link`: Copilot, GitHub data sources
 and the agent's `gh` all ask it for the token and get it, or a typed reason.
 
-- The server writes the link's current **access token** (never the refresh
-  token) to a `gh` config folder CLIO owns (`storage-auth/gh/account`,
-  `hosts.yml` + `config.yml`), refreshes it at least five minutes before it
-  expires, and deletes it on sign-out. Every shell and kernel names that folder
-  as `GH_CONFIG_DIR`, so the token is in a file `gh` reads, not in the
-  environment, and `env` in a transcript never shows it. Without a link nothing
-  is set and the host's own `gh` account stays as it was.
+- The server holds the link's current **access token** in memory
+  (`runtime/github_cli_account.py`), refreshes it at least five minutes before it
+  expires, and drops it on sign-out. Shells and kernels never get it: `gh` and Git
+  there have a placeholder, and CLIO adds the token to what they send to GitHub,
+  outside the sandbox. [Permissions](PERMISSIONS.md) says how, and which reason a
+  command gets when it cannot. Without a link the person's own `gh` sign-in is used
+  the same way.
 - A CLIO GitHub App link (`ghu_` token) reaches only the repositories the app is
-  installed on, within its permissions (Contents read/write, Metadata read).
-  Code the agent runs in a shell or a kernel can read the file, so it can use that
-  access directly; the file tools and MCP servers cannot read it.
-  [Permissions](PERMISSIONS.md) says what would close that. The
+  installed on, within its permissions (Contents read/write, Metadata read). The
   link is short-lived (8 hours) and bounded by the app installation.
 - An OAuth-app link (custom `CLIO_STORAGE_GITHUB_CLIENT_ID`) is given to `gh`
   only when GitHub granted `repo` and `read:org` (`gh`'s minimum); otherwise the
   status names the missing access.
-- `GH_TOKEN`/`GITHUB_TOKEN` in CLIO's environment win over any `gh` account;
-  the status says so (`github_cli_host_token`) instead of overriding it.
+- `GH_TOKEN`/`GITHUB_TOKEN` in CLIO's environment win over the link; commands do
+  not see them, and the status says so (`github_cli_host_token`).
 
 `GET /v1/storage/providers` reports this on the GitHub row as `github_link`:
 `linked`, `link_step` (`POST /v1/storage/accounts/github/auth/start`),
 `account_url` (the app installations page) and `consumers.{copilot,sources,agent_gh}`,
 each with `usable`, `reason` (`github_not_linked`, `github_link_expired`,
 `github_app_changed`, `github_access_missing`, `github_access_unrecorded`,
-`github_cli_host_token`), a plain `message`, `token_kind`, `missing_access`,
+`github_cli_host_token`, and for `agent_gh` the reasons of the forwarder, such as
+`github_sign_in_refused`), a plain `message`, `token_kind`, `missing_access`,
 `access_limit` and `link_step`. GitHub source errors use the same messages.
 
 Release guidance inspects live publication records, excludes drafts, and

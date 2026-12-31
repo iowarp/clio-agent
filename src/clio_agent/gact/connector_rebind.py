@@ -248,23 +248,6 @@ def relist_rebound_namespace(
     return touched
 
 
-def rebind_namespace(
-    agent: Any,
-    namespace: str,
-    declaration: Mapping[str, Any],
-    relist_failed: dict[str, str] | None = None,
-) -> list[str]:
-    """Rebind ``namespace`` in every resident fleet; return the workspace roots touched.
-
-    A fleet whose new listing fails keeps its last tools; the failure, ``"<type>:
-    <message>"`` by workspace root, goes into ``relist_failed`` for the caller to report
-    (``connectors_service.apply`` puts it in the connector's state).
-    """
-
-    rebound = install_rebound_namespace(agent, namespace, declaration)
-    return relist_rebound_namespace(namespace, rebound, relist_failed)
-
-
 class ConnectorJoinError(RuntimeError):
     """A connector enabled during a turn could not join that turn's fleet (typed)."""
 

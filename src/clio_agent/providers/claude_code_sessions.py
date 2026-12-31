@@ -112,7 +112,6 @@ __all__ = [
     "transient_transport_error_types",
     "transport_failure_payload",
     "_STREAM_CLIENT_POOL",
-    "_reset_sessions_for_tests",
 ]
 
 
@@ -792,11 +791,6 @@ class ClaudeStreamClientPool:
         with self._guard:
             self._construct_count += 1
 
-    @property
-    def construction_count(self) -> int:
-        with self._guard:
-            return self._construct_count
-
     def close_blocking(self) -> None:
         """Stop the idle reaper, then disconnect every pooled client and its loop-thread."""
         if self._reaper is not None:
@@ -826,12 +820,3 @@ from clio_agent.providers.session_lifecycle import (  # noqa: E402
 )
 
 _register_session_lifecycle(_STREAM_CLIENT_POOL.release_session_resources)
-
-
-def _reset_sessions_for_tests() -> None:
-    """Drop all pooled streaming-client state (test isolation).
-
-    Mutates the singleton IN PLACE so importers that bound it by value
-    (``claude_code_engine``) keep pointing at the reset object.
-    """
-    _STREAM_CLIENT_POOL.reset_for_tests()

@@ -44,8 +44,6 @@ PROGRESS_MARKER = "CLIO_PROGRESS "
 FROM_SCRATCH_KEY = "install.from_scratch"
 #: The same request on the target side (a supervised worker's environment).
 FROM_SCRATCH_ENV = "CLIO_FROM_SCRATCH"
-#: The name this file is shipped under beside a supervised service.
-SHIPPED_NAME = "clio_reuse.py"
 #: The CLIO server PID a service CLIO started for itself lives with (never persisted).
 OWNER_PROCESS_KEY = "lifecycle.owner_pid"
 #: Operation-scoped configuration keys that must never reach a service record.
@@ -347,7 +345,7 @@ clio_reuse() {
 
 
 def source() -> str:
-    """This file's text, shipped to targets as :data:`SHIPPED_NAME`."""
+    """This file's text, shipped to targets beside the supervisor."""
 
     return Path(__file__).read_text(encoding="utf-8")
 
@@ -359,7 +357,6 @@ __all__ = [
     "OWNER_PROCESS_KEY",
     "PROGRESS_MARKER",
     "SHELL_FUNCTIONS",
-    "SHIPPED_NAME",
     "Reuse",
     "ReuseCheck",
     "check_marker",

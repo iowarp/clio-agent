@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from clio_agent.runtime.status import IntegrationStatus
 
 __all__ = [
-    "PLACEHOLDERS",
     "PROMPT_ID",
     "CompactionPromptError",
     "load_prompt_template",
@@ -35,8 +34,6 @@ __all__ = [
 #: The prompt's name in errors and the doctor row.
 PROMPT_ID = "clio.compaction"
 _TEMPLATE = Path(__file__).parent / "gact" / "compaction_prompt.md"
-#: The placeholders the template may use.
-PLACEHOLDERS = frozenset({"focus", "files", "kept"})
 _PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 #: The removed setting; still set, it is reported, never ignored.
 _REMOVED_KEY, _REMOVED_ENV = "compaction.prompt_file", "CLIO_COMPACTION_PROMPT_FILE"

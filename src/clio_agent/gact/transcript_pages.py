@@ -20,9 +20,7 @@ chunk at a time, assembling only what the page needs:
   at (its first atoms are in the older chunk). They are read with the next page.
 
 A conversation already resident (a live turn or stream holds it) is paged from the
-resident copy, which also carries in-flight writes. Without a canonical store
-(History mode) the caller pages the materialized ledger instead and the audit
-records :data:`PAGE_FULL_READ_REASON`.
+resident copy, which also carries in-flight writes.
 """
 
 from __future__ import annotations
@@ -45,13 +43,9 @@ from clio_agent.gact.part_atoms import (
 )
 from clio_agent.gact.transcript_unreadable import typed_transcript_read
 from clio_agent.gact.types import Message
-from clio_agent.runtime.stream_audit import stream_audit
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-#: The page was served from the whole materialized ledger (no canonical store).
-PAGE_FULL_READ_REASON = "transcript_page_full_read"
 
 #: Groups set aside at the start of a window that does not reach the lane's start:
 #: the first may be a message whose earlier atoms are in the older chunk, and an
@@ -259,8 +253,8 @@ def read_message_page(
     before: Optional[str],
     include_system: bool,
     max_bytes: Optional[int] = None,
-) -> Optional[MessagePage]:
-    """The page from the resident copy or the lane; ``None`` means page the full ledger.
+) -> MessagePage:
+    """The page from the resident copy or the lane.
 
     Runs off the event loop (it may wait for the lane lock and read clio-core).
     Raises :class:`PageCursorNotFound` for an unknown ``before``, and
@@ -268,20 +262,11 @@ def read_message_page(
     """
 
     from clio_agent.gact.transcript_file import _canonical_log_arc  # noqa: PLC0415
-    from clio_agent.gact.transcript_projection import canonical_log_arc  # noqa: PLC0415
 
     get_if_resident = getattr(app.state.messages, "get_if_resident", None)
     resident = get_if_resident(session_id) if callable(get_if_resident) else None
     if resident is not None:
         return page_of(list(resident), limit=limit, before=before, include_system=include_system)
-    if canonical_log_arc(app) is None and getattr(app.state, "arc", None) is None:
-        stream_audit(
-            PAGE_FULL_READ_REASON,
-            reason=PAGE_FULL_READ_REASON,
-            session_id=session_id,
-            detail="no canonical transcript store is bound; the whole ledger is paged",
-        )
-        return None
     arc = _canonical_log_arc(app, session_id)  # typed not-ready errors while attaching
     with typed_transcript_read(session_id):  # #1172: an unreadable lane is a typed 503
         page = read_lane_page(
@@ -389,7 +374,6 @@ def read_tool_message(
 
 
 __all__ = [
-    "PAGE_FULL_READ_REASON",
     "MessagePage",
     "PageCursorNotFound",
     "page_of",

@@ -44,10 +44,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Historical session-metadata key: pre-v0.8.0 servers pinned a per-session
-# regime here. Single-regime now — the key is neither written nor read (stale
-# stamps on old sessions are inert wire metadata).
-REGIME_METADATA_KEY = "transcript_regime"
 
 # The typed no-silent-fallback reasons (the ``stream_fallback`` catalog style, §3.4).
 INGEST_FAILED_REASON = "transcript_ingest_failed"
@@ -413,8 +409,7 @@ def on_ledger_deleted(app: "FastAPI", session_id: str) -> None:
     Backs ``session_store._delete_session_messages`` (``DELETE /messages`` /
     ``session.cleared`` / the ``DELETE /sessions`` cascade). Erases ONLY the
     ``_events/m`` transcript lane, as a replace with nothing
-    (:func:`~clio_agent.arc.lane_generations.erase_lane`: never a half-erased
-    transcript); the ARC working-set scopes (ARC memory) are untouched -- the frozen
+    (never a half-erased transcript); the ARC working-set scopes (ARC memory) are untouched -- the frozen
     ``gact_visible_transcript_only`` semantics (1.11, sabotage-c).
 
     Runs BEFORE the caller removes anything else. Every step is idempotent, so a
@@ -469,7 +464,6 @@ def final_message_embed(app: "FastAPI", session_id: str, assistant_msg: Message)
 
 # Kept importable for tests/tools that build atoms without a full app (pure helper).
 __all__ = [
-    "REGIME_METADATA_KEY",
     "atoms_active",
     "TranscriptBackfillError",
     "TranscriptIngestError",

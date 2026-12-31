@@ -130,14 +130,13 @@ class HostContext:
     def _place(self) -> tuple[Any, str, str]:
         """``(the store, the conversation, the agent's scope in it)``."""
 
-        from clio_agent.arc.history_plane import plane_for  # noqa: PLC0415
         from clio_agent.gact.agents.clio_react_record import arc_scope  # noqa: PLC0415
 
         sid = self._scope.require_conversation()
         running, session, where = arc_scope()
         if running is not None and session == sid:
             return running, sid, where
-        arc = plane_for(self._scope.app)
+        arc = getattr(self._scope.app.state, "arc", None)
         found = sorted(
             name
             for name in (arc.list_segment_scopes(sid) if arc is not None else ())

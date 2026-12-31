@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import logging
 import os
@@ -11,6 +12,8 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, BinaryIO
 
 from filelock import FileLock
+
+from clio_agent.platform_paths import win_extended_path
 
 from .adapters import file_hash, safe_child
 from .models import (
@@ -23,11 +26,43 @@ from .models import (
     SourceRecord,
 )
 from .names import plain_error
-from .review import _preview_change
 from .transfers import snapshot_revision
 
 if TYPE_CHECKING:
     from .service import StorageService
+
+
+def _preview_change(before: Path, after: Path, name: str) -> tuple[str, str]:
+    """Return a bounded text diff for human review; never guess a binary representation."""
+    texts = []
+    for path in (before, after):
+        if not os.path.exists(win_extended_path(path)):
+            texts.append("")
+            continue
+        if os.stat(win_extended_path(path)).st_size > 65536:
+            return "", "File is larger than 64 KB; inspect the file before applying it."
+        try:
+            with open(win_extended_path(path), encoding="utf-8") as reader:
+                text = reader.read()
+        except UnicodeDecodeError:
+            return "", "Binary file; inspect the file before applying it."
+        if "\0" in text:
+            return "", "Binary file; inspect the file before applying it."
+        texts.append(text)
+    lines = list(
+        difflib.unified_diff(
+            texts[0].splitlines(),
+            texts[1].splitlines(),
+            fromfile="baseline/" + name,
+            tofile="working-copy/" + name,
+            lineterm="",
+        )
+    )
+    return "\n".join(lines[:200])[
+        :16000
+    ], "Preview truncated; inspect the full file before applying it." if len(lines) > 200 or sum(
+        map(len, lines)
+    ) > 16000 else ""
 
 
 def pending_edits(service: StorageService, record: SourceRecord) -> LinkedEdits:

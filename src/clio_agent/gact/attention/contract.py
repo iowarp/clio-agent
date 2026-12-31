@@ -120,12 +120,6 @@ def _require(mapping: Any, key: str, where: str) -> Any:
     return mapping[key]
 
 
-def base_request_id(request_id: str) -> str:
-    """The provider response id a vLLM request id joins to (``-<hex>`` stripped)."""
-    rid = str(request_id).split(":", 1)[0]
-    return rid.rsplit("-", 1)[0] if "-" in rid else rid
-
-
 def parse_record(doc: dict[str, Any]) -> AttentionRecord:
     """Parse a descriptor task, or raise a typed reason saying what is wrong."""
     used = _require(doc, "used", "task")

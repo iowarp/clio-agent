@@ -824,10 +824,6 @@ class ARCMemory(SegmentPlane):
         ``None`` (default) returns every turn — no hardcoded cap."""
         return self._live.view(session_id, max_turns=max_turns)
 
-    def project_live_conversation(self, session_id: str, *, user_id: str = "") -> Any:
-        """Project the live fold of a session into a Conversation (or None)."""
-        return self._live.project_conversation(session_id, user_id=user_id)
-
     def project_live_invocations(self, session_id: str) -> List[Invocation]:
         """Project the live fold of a session into per-expert Invocations."""
         return self._live.project_invocations(session_id)

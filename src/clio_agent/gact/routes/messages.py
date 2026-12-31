@@ -553,7 +553,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                 max(4 * transcript_page_chars(), 4 * 1024 * 1024) if is_v3_req else None
             )
 
-            def _read_active_page() -> MessagePage | None:
+            def _read_active_page() -> MessagePage:
                 from clio_agent.gact.session_export_review import (  # noqa: PLC0415
                     filter_active_visual_page_messages,
                 )
@@ -573,8 +573,6 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                         include_system=include_system,
                         max_bytes=page_max_bytes,
                     )
-                    if raw_page is None:
-                        return None
                     if source is None:
                         source = raw_page.source
                     raw_rows = list(raw_page.messages)

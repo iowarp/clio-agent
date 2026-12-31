@@ -137,18 +137,6 @@ def autonomous_input_is_current(
     return True
 
 
-def goal_redrive_is_current(app: Any, sid: str, metadata: Mapping[str, Any]) -> bool:
-    """Delegate the retained goal-redrive predicate to the shared admission policy."""
-    if not metadata.get("goal_redrive"):
-        return True
-    from clio_agent.gact.goal_steering import pending_steer
-
-    session = app.state.sessions.get(sid)
-    return autonomous_input_is_current(
-        app, sid, metadata, (getattr(session, "metadata", None) or {})
-    ) and not pending_steer(app, sid)
-
-
 def expire_goal_budget(app: Any, sid: str, goal: Mapping[str, Any]) -> bool:
     """Enforce elapsed/token limits before work queued earlier gets another turn."""
     from clio_agent.gact.goal import _GOAL_MUTEX, _get_goal, clear_goal
