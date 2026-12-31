@@ -11,15 +11,6 @@ PRESERVATION_MARKER = "a2ui_preservation"
 ROLLBACK_PRESERVATION_OPERATIONS = frozenset({"rewind", "undo", "message_delete"})
 
 
-def is_rollback_preservation_metadata(metadata: object) -> bool:
-    """True when message metadata marks a synthetic rollback preservation carrier."""
-    return (
-        isinstance(metadata, dict)
-        and metadata.get("synthetic") == PRESERVATION_MARKER
-        and metadata.get("preserved_by") in ROLLBACK_PRESERVATION_OPERATIONS
-    )
-
-
 def split_preserved_a2ui(messages: list[Message]) -> tuple[list[Message], list[Message]]:
     """Split a ledger into rollback candidates and carried preservation messages.
 
