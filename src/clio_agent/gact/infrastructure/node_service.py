@@ -356,6 +356,7 @@ def stop(root: Path) -> None:
         platform_helper().stop(receipt)
     elif alive(receipt):
         platform_helper().stop_posix(receipt, alive)
+        platform_helper().remove_abandoned_service_tmp()  # a worker that had to be killed
     if sys.platform == "win32":
         platform_helper().wait_launcher_exit(receipt)
     hook(root, "stop")
@@ -449,6 +450,7 @@ def launch(root: Path, request: dict[str, Any]) -> None:
         if path.parent != root or path.is_symlink() or name in PROTECTED_FILES:
             raise ValueError("Invalid per-launch service file")
         path.write_text(content, encoding="utf-8")
+    platform_helper().remove_abandoned_service_tmp()
     generation = str(uuid.uuid4())
     env = os.environ.copy()
     # Credentials are ephemeral process environment, never manifest/arguments.
@@ -607,16 +609,21 @@ def _work(root: Path, action: str, generation: str) -> None:
     log = root / "logs" / ("install.log" if action == "install" else "server.log")
     try:
         rotate_log(log)
-        with subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            env=env,
-            cwd=root,
-            text=True,
-            errors="replace",
-            bufsize=1,
-        ) as process:
+        # The temp directory goes before the receipt says that this worker is done.
+        with (
+            platform_helper().ServiceTmp(root) as own_tmp,
+            subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+                cwd=root,
+                text=True,
+                errors="replace",
+                bufsize=1,
+                pass_fds=own_tmp.inherited,
+            ) as process,
+        ):
             assert process.stdout is not None
             with log.open("w", encoding="utf-8") as output:
                 if reused:

@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from clio_agent.gact.infrastructure import native_service_platform
-from clio_agent.gact.infrastructure.native_service_platform import service_tmp, worker_environment
+from clio_agent.gact.infrastructure.native_service_platform import (
+    ServiceTmp,
+    remove_abandoned_service_tmp,
+    service_tmp,
+    worker_environment,
+)
 
 
 def test_a_shallow_service_root_keeps_its_own_tmp(tmp_path: Path) -> None:
@@ -25,7 +30,11 @@ def test_a_deep_service_root_gets_a_short_private_tmp(tmp_path: Path) -> None:
     short = service_tmp(root)
     if os.name == "posix":
         assert len(str(short)) < 64
-        assert short.is_dir() and short.stat().st_mode & 0o077 == 0
+        with ServiceTmp(root) as own:
+            assert own.path == short and short.stat().st_mode & 0o077 == 0
+            (short / "socket").touch()
+            assert short not in remove_abandoned_service_tmp() and short.is_dir()  # in use
+        assert not short.exists()
     else:
         assert short == root / "tmp"
     assert service_tmp(root) == short  # stable for the same root

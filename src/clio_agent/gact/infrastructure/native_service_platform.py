@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -128,21 +129,166 @@ _SHORT_TMP_LIMIT = 64
 _POSIX = os.name == "posix"
 
 
+#: The short directory's name, before a digest of the service's root.
+_SHORT_TMP_PREFIX = "clio-svc-"
+#: The file in it that names the service's root. The worker holds a kernel lock on it, and so
+#: does the server it starts, until both have ended, however they end.
+_SHORT_TMP_OWNER = ".clio-service.json"
+#: How long a worker waits for another process to leave the directory it needs.
+_SHORT_TMP_WAIT_SECONDS = 15.0
+
+
+def _short_tmp_parent() -> Path:
+    return Path("/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir())
+
+
+def _short_tmp_name(root: str) -> str:
+    import hashlib  # noqa: PLC0415
+
+    return _SHORT_TMP_PREFIX + hashlib.sha256(root.encode()).hexdigest()[:16]
+
+
 def service_tmp(root: Path) -> Path:
-    """The service's temp directory: ``root/tmp``, or on POSIX a short private one when that is
-    too deep for the Unix sockets its workers bind."""
+    """Where the service's temp directory is: ``root/tmp``, or on POSIX a short private one when
+    that is too deep for the Unix sockets its workers bind (:class:`ServiceTmp` makes it)."""
     tmp = root / "tmp"
     if not _POSIX or len(str(tmp)) <= _SHORT_TMP_LIMIT:
         return tmp
-    import hashlib  # noqa: PLC0415
+    return _short_tmp_parent() / _short_tmp_name(str(root))
 
-    short = Path("/tmp" if os.path.isdir("/tmp") else tempfile.gettempdir())
-    short = short / ("clio-svc-" + hashlib.sha256(str(root).encode()).hexdigest()[:16])
-    short.mkdir(mode=0o700, exist_ok=True)
-    info = short.stat()
-    if info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise RuntimeError(f"The short service temp directory {short} is not private to this user")
-    return short
+
+def _private(path: Path) -> bool:
+    """Whether ``path`` is a real directory that only this user can enter."""
+    info = path.lstat()
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
+def _lock_service_tmp(path: Path, *, create: bool) -> int | None:
+    """The locked owner file of a short temp directory, or ``None`` while another process has it.
+
+    Raises:
+        FileNotFoundError: The directory or its owner file is not there (any more).
+    """
+    import fcntl  # noqa: PLC0415 - POSIX only
+
+    file = path / _SHORT_TMP_OWNER
+    held = os.open(file, os.O_RDWR | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # It may have been removed, and made again, between the two calls.
+        if not os.path.samestat(os.fstat(held), os.stat(file)):
+            raise FileNotFoundError(file)
+    except OSError as error:
+        os.close(held)
+        if isinstance(error, BlockingIOError):
+            return None
+        raise
+    return held
+
+
+def _remove_service_tmp(path: Path) -> bool:
+    """Empty and remove a short temp directory whose lock the caller holds.
+
+    What a process still writes meanwhile stays, with the owner file that lets a later start
+    remove it.
+    """
+    for entry in list(path.iterdir()):
+        if entry.name == _SHORT_TMP_OWNER:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            entry.unlink(missing_ok=True)
+    if any(entry.name != _SHORT_TMP_OWNER for entry in path.iterdir()):
+        return False
+    (path / _SHORT_TMP_OWNER).unlink(missing_ok=True)
+    path.rmdir()
+    return True
+
+
+class ServiceTmp:
+    """A worker's own temp directory, for as long as the service it runs (a context manager).
+
+    Only the short one under ``/tmp`` needs an end: ``root/tmp`` goes with the service's data.
+    It is made and locked on entry, and removed on exit. A worker that was killed leaves it
+    for :func:`remove_abandoned_service_tmp`.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.path = root, service_tmp(root)
+        self._lock: int | None = None
+
+    def __enter__(self) -> ServiceTmp:
+        if self.path != self.root / "tmp":
+            self._lock = self._take()
+        return self
+
+    def _take(self) -> int:
+        deadline = time.monotonic() + _SHORT_TMP_WAIT_SECONDS
+        while True:
+            with suppress(FileNotFoundError):  # its remover was faster: make it again
+                self.path.mkdir(mode=0o700, exist_ok=True)
+                if not _private(self.path):
+                    raise RuntimeError(
+                        f"The short service temp directory {self.path} is not private to this user"
+                    )
+                held = _lock_service_tmp(self.path, create=True)
+                if held is not None:
+                    os.ftruncate(held, 0)
+                    os.write(held, json.dumps({"root": str(self.root)}).encode())
+                    return held
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"The short service temp directory {self.path} is still used by an earlier "
+                    "process of this service; stop that process, then start the service again"
+                )
+            time.sleep(0.05)
+
+    @property
+    def inherited(self) -> tuple[int, ...]:
+        """The descriptor the server inherits, so that it holds the directory too."""
+        return () if self._lock is None else (self._lock,)
+
+    def __exit__(self, *_error: object) -> None:
+        if self._lock is None:
+            return
+        held, self._lock = self._lock, None
+        try:
+            _remove_service_tmp(self.path)
+        except OSError as error:
+            print(f"clio: {self.path} was not removed: {error}", file=sys.stderr)
+        finally:
+            os.close(held)
+
+
+def remove_abandoned_service_tmp() -> list[Path]:
+    """Remove the short temp directories whose service was killed, and return them.
+
+    A directory is CLIO's when it is this user's alone and its owner file names the service
+    root its own name is the digest of. Its service is gone when nothing holds the lock on
+    that file any more. Every other directory stays.
+    """
+    removed: list[Path] = []
+    if not _POSIX:
+        return removed
+    for path in _short_tmp_parent().glob(f"{_SHORT_TMP_PREFIX}*"):
+        try:
+            held = _lock_service_tmp(path, create=False) if _private(path) else None
+        except OSError:  # none of ours, or gone meanwhile
+            continue
+        if held is None:
+            continue
+        try:
+            said = json.loads(os.pread(held, 65536, 0) or b"{}")
+            root = said.get("root") if isinstance(said, dict) else None
+            ours = isinstance(root, str) and _short_tmp_name(root) == path.name
+            if ours and _remove_service_tmp(path):
+                removed.append(path)
+        except (OSError, ValueError):
+            continue
+        finally:
+            os.close(held)
+    return removed
 
 
 def worker_environment(
