@@ -6,7 +6,9 @@ from typing import Any, Callable
 
 from clio_agent.gact import context
 from clio_agent.gact.agents.tool_instrumentation import native_tool
+from clio_agent.gact.session_text_file import one_text
 from clio_agent.gact.storage.knowledge_service import KnowledgeService
+from clio_agent.gact.storage.text_change import CHANGE_ARGS, text_change, with_diff
 
 
 def owner() -> tuple[KnowledgeService, str]:
@@ -66,24 +68,38 @@ def knowledge_related(
     )
 
 
-def knowledge_create(source_id: str, path: str, content: str) -> dict[str, Any]:
+def knowledge_create(
+    source_id: str, path: str, content: str | None = None, content_path: str = ""
+) -> dict[str, Any]:
     """Create a Markdown note in an editable knowledge source, refusing to overwrite a note.
 
     Use a source-relative .md path. Obsidian-style links, tags and frontmatter are
     indexed after creation. This tool is available only when note edits are allowed.
     """
     service, wid = owner()
-    return service.create(wid, source_id, path, content)
+    text = one_text(context.active_app(), context.active_session_id() or "", content, content_path)
+    return service.create(wid, source_id, path, text)
 
 
-def knowledge_edit(source_id: str, path: str, content: str, revision: str) -> dict[str, Any]:
-    """Replace an existing Markdown note using its content hash from knowledge_open.
+def knowledge_edit(
+    source_id: str,
+    path: str,
+    revision: str,
+    old_string: str = "",
+    new_string: str = "",
+    content: str | None = None,
+    content_path: str = "",
+) -> dict[str, Any]:
+    """Change an existing Markdown note, naming its content hash from knowledge_open.
 
+    To change a part, give old_string and new_string: the rest of the note stays as it is.
+    content or content_path replaces the whole note.
     Publish-later stages edits for user review; write-through changes the original.
     Never publish staged edits or change source permissions on the user's behalf.
     """
     service, wid = owner()
-    return service.edit(wid, source_id, path, content, revision)
+    change = text_change(path, old_string, new_string, content, content_path)
+    return with_diff(service.edit(wid, source_id, path, change, revision))
 
 
 def build_knowledge_tools(*, describe_all: bool = False) -> list[Any]:
@@ -131,7 +147,7 @@ def build_knowledge_tools(*, describe_all: bool = False) -> list[Any]:
         "offset": {"type": "integer", "description": "Page offset."},
         "limit": {"type": "integer", "description": "Page size, maximum 500."},
         "revision": {"type": "string", "description": "Indexed revision or captured content hash."},
-        "content": {"type": "string", "description": "Complete Markdown note content."},
+        **CHANGE_ARGS,
     }
     import inspect
 
@@ -141,7 +157,9 @@ def build_knowledge_tools(*, describe_all: bool = False) -> list[Any]:
             name=function.__name__,
             desc=function.__doc__,
             args={key: declarations[key] for key in inspect.signature(function).parameters},
-            presentation="resource",
+            presentation=(
+                "source_written" if function in {knowledge_edit, knowledge_create} else "resource"
+            ),
             representation="row",
             domain="resources",
             title=function.__name__.replace("_", " ").capitalize(),

@@ -122,7 +122,9 @@ def surface_presentation(args: Mapping[str, Any], result: Any, structured: Any) 
     payload = structured if isinstance(structured, Mapping) else result
     row = payload if isinstance(payload, Mapping) else {}
     surface_id = str(row.get("surface_id") or call_args.get("surface_id") or "")
-    surface_kind = _surface_kind(call_args.get("components"), row)
+    # A change by parts names no kind; the tool says which components it touched.
+    components = call_args.get("components") or row.get("changed_components")
+    surface_kind = _surface_kind(components, row)
     failed = row.get("ok") is False or bool(row.get("error")) or row.get("rendered") is False
     blocks: list[dict[str, Any]] = [
         {
@@ -133,6 +135,8 @@ def surface_presentation(args: Mapping[str, Any], result: Any, structured: Any) 
             "label": surface_kind,
         },
     ]
+    if row.get("unified_diff"):
+        blocks.append({"id": "diff", "type": "diff", "text": str(row["unified_diff"])})
     if failed:
         detail = str(
             row.get("detail") or row.get("message") or row.get("reason") or row.get("error") or ""

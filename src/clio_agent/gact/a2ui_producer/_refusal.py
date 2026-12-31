@@ -205,6 +205,10 @@ _DEFAULT_HINTS: dict[str, str] = {
         "pass the nested data as a file path the tool reads, or the view id its "
         "result names for reopening, instead of inline arguments"
     ),
+    "a2ui_change_invalid": (
+        "inspect_a2ui_surface shows the definition as it stands; name the component's id "
+        "and a path that is in it"
+    ),
     "a2ui_components_source_conflict": (
         "pass exactly one of components or components_path, never both"
     ),
@@ -270,6 +274,7 @@ KNOWN_REFUSAL_REASONS: frozenset[str] = frozenset(
         "a2ui_mcp_app_state_key_unknown",
         "a2ui_mcp_app_arguments_too_large",
         "a2ui_mcp_app_arguments_too_deep",
+        "a2ui_change_invalid",
         "a2ui_components_source_conflict",
         "a2ui_components_source_missing",
         "a2ui_components_path_unresolved",

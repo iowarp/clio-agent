@@ -89,6 +89,9 @@ _NON_CONSUMING_PATH_TOOLS = frozenset(
         "fs_glob",
         "fs_git_commit",
         "show_in_workbench",
+        # Their ``path`` is a JSON Pointer into the widget, not a file.
+        "update_a2ui_components",
+        "update_a2ui_data_model",
         "connected_data_open",
         "connected_data_write",
         "knowledge_open",

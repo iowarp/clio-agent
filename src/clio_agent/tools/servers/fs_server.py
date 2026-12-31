@@ -170,6 +170,8 @@ def write_file(
 ) -> dict[str, Any]:
     """Create a file, or replace its whole content, with ``content``.
 
+    To change part of a file that exists, use ``edit_file``: it takes only the passage.
+
     Missing parent folders are created. The bytes on disk are exactly ``content``.
     The result says whether the file was ``created``, its line counts and the sha256 of
     the file before and after; replacing a file also carries the ``unified_diff`` of
