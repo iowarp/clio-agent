@@ -1,11 +1,13 @@
 """Whether fenced programs under accounts of CLIO's own can be kept out of each other's memory.
 
 Temporary. The runs before this one showed that Codex starts programs under accounts CLIO makes, that
-access entries then tell them apart, and that each could still open the others' processes: Windows
-puts the person's logon session in all of their tokens. This prints who the processes are open to,
-whether a program without that session in its token still runs and what it can open, and whether a
-firewall rule for an account closes the way around CLIO's proxy. It needs an administrator, so it
-runs in CI alone, and removes what it makes. The proof of the finished fence replaces this file.
+access entries then tell them apart, and that a firewall rule for one account closes the way around
+CLIO's proxy. Each program could still open the others' processes: Windows puts the person's logon
+session in all of their tokens, and their processes are open to it. This tries what would close that:
+the first program in the fence closes itself and Codex's runner, then starts the real one without the
+session. It prints which such tokens Windows makes, what runs with them and what they can open. It
+needs an administrator, so it runs in CI alone, and removes what it makes. The proof of the finished
+fence replaces this file.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from clio_agent.runtime.read_rules import ReadProfile
 
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.timeout(600),
+    pytest.mark.timeout(900),
     pytest.mark.skipif(
         os.name != "nt" or not os.environ.get("CI"),
         reason="makes accounts, so only on a Windows computer that is thrown away",
@@ -112,7 +114,7 @@ def tell(stage):
     os.replace(f.name, f.name[:-5] + ".json")
 
 def wait(name):
-    until = time.time() + 120
+    until = time.time() + 240
     while not os.path.exists(os.path.join(place, name)) and time.time() < until:
         time.sleep(0.2)
 
@@ -182,30 +184,61 @@ out["desktop"] = described(u.GetThreadDesktop(k.GetCurrentThreadId()))
 buf = info(token, 1)
 mine = text(v.from_buffer(buf, 0).value)
 
-def alone(argv, desk, flags=0):
-    # Runs argv without the logon session, open to this account alone. Gives its exit code.
-    session = v()
-    a.ConvertStringSidToSidW(out["logon"][0][0], ct.byref(session))
-    drop = (v * 2)(session.value, 0)
-    new = v()
-    if not a.CreateRestrictedToken(token, flags, 1, drop, 0, None, 0, None, ct.byref(new)):
-        return "token error %d" % ct.get_last_error()
+class SidRow(ct.Structure):
+    _fields_ = [("sid", v), ("attributes", wt.DWORD)]
+
+def rows_of(sids):
+    made = (SidRow * max(len(sids), 1))()
+    for i, sid in enumerate(sids):
+        a.ConvertStringSidToSidW(sid, ct.byref(made[i], SidRow.sid.offset))
+    return made
+
+session = out["logon"][0][0]
+restricting = [sid for sid, _ in out["restricting"]]
+narrowed = [sid for sid in restricting if sid != session]
+def new_token(flags, drop, restrict):
+    made, off, on = v(), rows_of(drop), rows_of(restrict)
+    done = a.CreateRestrictedToken(token, flags, len(drop), off if drop else None, 0, None,
+                                   len(restrict), on if restrict else None, ct.byref(made))
+    return made if done else "error %d" % ct.get_last_error()
+
+# Which tokens Windows makes from this one. A flag of 8 keeps it restricted for writes alone.
+KINDS = {}
+out["tokens"] = {}
+for flags in (0, 1, 8, 9):
+    for off, drop in (("nothing", []), ("everyone", ["S-1-1-0"]), ("session", [session])):
+        for on, restrict in (("none", []), ("same", restricting), ("narrowed", narrowed)):
+            name = "flags %d without %s restricted to %s" % (flags, off, on)
+            KINDS[name] = new_token(flags, drop, restrict)
+            made = KINDS[name]
+            out["tokens"][name] = made if isinstance(made, str) else {
+                "session": [row for row in groups(made, 2) if row[0] == session],
+                "restricting": len(groups(made, 11))}
+
+def set_entries(handle, sddl):
+    sd = v()
+    a.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ct.byref(sd), None)
+    return "ok" if a.SetKernelObjectSecurity(handle, 4, sd) else "error %d" % ct.get_last_error()
+
+def open_the_desktop():
+    for name, handle in (("station", u.GetProcessWindowStation()), ("desk", u.GetThreadDesktop(k.GetCurrentThreadId()))):
+        now = described(handle, 4)
+        if mine not in now:
+            wider = v()
+            a.ConvertStringSecurityDescriptorToSecurityDescriptorW(now + "(A;;GA;;;%s)" % mine, 1, ct.byref(wider), None)
+            what = wt.DWORD(4)
+            u.SetUserObjectSecurity.argtypes = [v, v, v]
+            done = u.SetUserObjectSecurity(handle, ct.byref(what), wider)
+            out["opened " + name] = "ok" if done else "error %d" % ct.get_last_error()
+
+def alone(new, argv, keep=False):
+    # Runs argv with the token, open to this account alone. Gives its exit code, or its pid.
     sd = v()
     a.ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;%s)" % mine, 1, ct.byref(sd), None)
     has, dacl, d = wt.BOOL(), v(), wt.BOOL()
     a.GetSecurityDescriptorDacl(sd, ct.byref(has), ct.byref(dacl), ct.byref(d))
     if not a.SetTokenInformation(new, 6, ct.byref(dacl), ct.sizeof(v)):
         out["default entries error"] = ct.get_last_error()
-    if desk:
-        for name, handle in (("station", u.GetProcessWindowStation()), ("desk", u.GetThreadDesktop(k.GetCurrentThreadId()))):
-            now = described(handle, 4)
-            if mine not in now:
-                wider = v()
-                a.ConvertStringSecurityDescriptorToSecurityDescriptorW(now + "(A;;GA;;;%s)" % mine, 1, ct.byref(wider), None)
-                what = wt.DWORD(4)
-                u.SetUserObjectSecurity.argtypes = [v, v, v]
-                done = u.SetUserObjectSecurity(handle, ct.byref(what), wider)
-                out["opened " + name] = "ok" if done else "error %d" % ct.get_last_error()
     start = ct.create_string_buffer(104)
     ct.c_uint32.from_buffer(start).value = 104
     made = ct.create_string_buffer(24)
@@ -215,8 +248,10 @@ def alone(argv, desk, flags=0):
     line = ct.create_unicode_buffer(subprocess.list2cmdline(argv))
     if not a.CreateProcessAsUserW(new, None, line, attrs, attrs, False, 0x08000000, None, None, start, made):
         return "start error %d" % ct.get_last_error()
+    if keep:
+        return ct.c_uint32.from_buffer(made, 16).value
     handle = v.from_buffer(made, 0).value
-    if k.WaitForSingleObject(handle, 30000):
+    if k.WaitForSingleObject(handle, 8000):
         return "still running"
     code = wt.DWORD()
     k.GetExitCodeProcess(handle, ct.byref(code))
@@ -233,18 +268,40 @@ for name, pid in json.loads(sys.argv[2]).items():
         rows[name + " " + right] = "opened" if h else "error %d" % ct.get_last_error()
 json.dump(rows, open(sys.argv[1], "w"))
 '''
-if other in ("one", "codex"):
-    targets = {"%s %s" % (who, name): m for who, pid in pids.items() for m, name in family(pid)[:4]}
-    python = [sys.executable, "-I", "-S", "-c"]
-    shells = {"python": python + ["1"], "pwsh": ["pwsh", "-NoProfile", "-NonInteractive", "-Command", "exit 5"],
-              "powershell": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "exit 5"], "cmd": ["cmd", "/c", "exit 5"],
-              "git": ["git", "--version"]}
-    out["as it is"] = {name: alone(argv, False) for name, argv in shells.items()}
-    out["with the desktop opened"] = {name: alone(argv, True) for name, argv in shells.items()}
-    out["kept write-restricted"] = alone(shells["python"], True, 8)
-    found = os.path.join(place, other + "-attack.json")
-    out["attack ended"] = alone(python + [ATTACK, found, json.dumps(targets)], True)
-    out["attack"] = json.load(open(found)) if os.path.exists(found) else "it said nothing"
+python = [sys.executable, "-I", "-S", "-c"]
+shells = {"python": python + ["1"], "pwsh": ["pwsh", "-NoProfile", "-NonInteractive", "-Command", "exit 5"],
+          "powershell": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "exit 5"],
+          "cmd": ["cmd", "/c", "exit 5"], "git": ["git", "--version"]}
+usable = [name for name, made in KINDS.items() if not isinstance(made, str)]
+# Without the session first; one restricted to all but the session may still help with writes.
+without = [name for name in usable if "without session" in name]
+others = [name for name in usable if "without nothing" in name and "narrowed" in name]
+tried_ = without[:3] + others[:1]
+out["before the desktop is opened"] = {name: alone(KINDS[name], shells["python"]) for name in tried_}
+open_the_desktop()
+out["runs"] = {name: {shell: alone(KINDS[name], argv) for shell, argv in shells.items()} for name in tried_}
+works = [name for name in tried_ if out["runs"][name]["python"] == "0x0"]
+targets = {"%s %s" % (who, name): m for who, pid in pids.items() for m, name in family(pid)[:5]}
+# This program closes itself, its launchers and Codex's runner, to its own account too.
+out["closed"] = {}
+for member, name in family(os.getpid()):
+    h = k.OpenProcess(0x40000, False, member)
+    out["closed"]["%s %d" % (name, member)] = (
+        set_entries(h, "D:(A;;GA;;;SY)(A;;RC;;;OW)") if h else "error %d" % ct.get_last_error())
+kept = alone(KINDS[works[0]], python + ["import time; time.sleep(120)"], True) if works else None
+json.dump(kept, open(os.path.join(place, other + "-closed.part"), "w"))
+os.replace(os.path.join(place, other + "-closed.part"), os.path.join(place, other + "-closed.json"))
+for who in pids:
+    wait(who + "-closed.json")
+    found = json.load(open(os.path.join(place, who + "-closed.json")))
+    if isinstance(found, int):
+        targets[who + " program"] = found
+out["attack"] = {}
+for number, name in enumerate(["as it is", *works]):
+    found = os.path.join(place, "%s-attack-%d.json" % (other, number))
+    argv = python + [ATTACK, found, json.dumps(targets)]
+    ended = subprocess.call(argv) if name == "as it is" else alone(KINDS[name], argv)
+    out["attack"][name] = json.load(open(found)) if os.path.exists(found) else "ended %s" % ended
 import socket
 address, port = os.environ["PROBE_HOST"].split(",")
 try:
@@ -270,7 +327,7 @@ def _icacls(*argv: str) -> str:
 
 
 def _until(path: Path) -> Any:
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + 300
     while not path.exists() and time.monotonic() < deadline:
         time.sleep(0.2)
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else "it said nothing"
