@@ -484,7 +484,7 @@ person's `choices`.
 | Where the rows are | What they hold |
 | --- | --- |
 | `GET /v1/sessions/{session}/plugin-tabs` | A `PageTabRow` for each page tab of the plugins the conversation's agent carries, after the A2UI tabs. Its `links` are the schemes of links that open it: `science-entry://<place>` in a message, a file or a chart opens the tab, which gets `<place>` as its `locator`, or as `clio/focus` when it is open |
-| `GET /v1/plugin-tabs?workspace_id=&agent_ref=&add=&remove=` | The same for a new conversation, by the agent chosen for it, as `GET /v1/commands` lists its commands. `needs_conversation` says that the tab starts with the first message: one an MCP server fills, and one of a plugin whose class lists a capability of `clio.host.IN_CONVERSATION` |
+| `GET /v1/plugin-tabs?workspace_id=&agent_ref=&add=&remove=` | The same for a new conversation, by the agent chosen for it, as `GET /v1/commands` lists its commands. `needs_conversation` says that the tab starts with the first message: one an MCP server fills, and one of a plugin whose class lists a capability of `clio.host.WAITS_FOR_CONVERSATION` (`session`, `calls`, `tasks`). A page that follows the answer or has CLIO listen does not wait |
 | `GET /v1/plugin-pages` | A `PageTabRow` with `placement: "primary"`, and `page`, `plugin_ref` and `context_session_id` as in every row there. `POST .../open` answers it with its context and no surfaces; the view is then opened in that context |
 | `GET /v1/workspaces/{workspace}/views/viewers` | The `ViewerList`: every viewer of the installed and trusted plugins |
 | The same with one of `path`, `artifact` and `version`, or `resource` | The viewers that fit that file, in the order of **Open with**, and `file_type`, `viewer`, `why` and `open_with`. The app says with `clio_viewer=true` that it has a viewer of its own, and with `declined`, once for each, which viewers answered `clio/unsupported` |
@@ -493,8 +493,11 @@ person's `choices`.
 
 A tab or page opens in a conversation whose agent carries the plugin, and ends when it is taken
 out. Before the first message a tab opens without one (`session_id: null`), for the workspace, of
-any installed and trusted plugin; `view_needs_conversation` refuses one that needs it. The app
-gives the tabs open in a new conversation to the one the first message makes. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own
+any installed and trusted plugin; `view_needs_conversation` refuses one that needs it. There it
+may follow the answer, of which there is none yet, and have CLIO listen: what the person says is
+sent as the first message, which makes the conversation. The app
+gives the tabs open in a new conversation to the one the first message makes, and opens each
+again for it: the page is loaded anew, in the conversation. A plugin's id names its views, so one plugin has each id for viewers: CLIO's own
 comes before one from another marketplace.
 
 `POST /v1/workspaces/{workspace}/views/openings` takes a `ViewOpeningRequest`
@@ -725,7 +728,8 @@ person presses it.
 
 | Request | Conversation | Left-bar page | No conversation |
 | --- | --- | --- | --- |
-| `clio/state`, `clio/selection`, `clio/draft`, `clio/answer`, `clio/listen` | on | off | off |
+| `clio/state`, `clio/selection`, `clio/draft` | on | off | off |
+| `clio/answer`, `clio/listen` | on | off | off, but on for a tab of a new conversation: nothing to follow yet, and what is said becomes its first message |
 | `tools/call`, `clio/a2ui/action` | on, when it has the plugin | on, in the page's own context session | off |
 | `clio/file/propose` | a viewer with `edits`, on a file CLIO may write | off | as in a conversation |
 

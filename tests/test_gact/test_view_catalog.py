@@ -148,6 +148,16 @@ def test_a_new_conversation_has_its_tabs_before_the_first_message(server: _Serve
     waits = server.open("field-lab/notes", "tab", None)
     assert (waits.status_code, waits.json()["error"]["error"]) == (409, "view_needs_conversation")
 
+    # A tab that follows the answer and has CLIO listen is there before the first message: it
+    # has nothing to follow yet, and what the person says to it becomes that message.
+    server.install(CRYSTAL_LAB.with_name("talking-tab"))
+    assert server.draft_tabs(add=["talking-tab"]) == {**before, "talking-tab/talk": False}
+    talks = server.open("talking-tab/talk", "tab", None)
+    assert talks.status_code == 201, talks.text
+    off = {row["request"] for row in talks.json()["off"]}
+    assert {"clio/answer", "clio/listen"}.isdisjoint(off)
+    assert {"tools/call", "clio/draft"} <= off
+
 
 def test_the_left_bar_page_opens_in_its_own_context(server: _Server) -> None:
     server.install(CRYSTAL_LAB, trust=False)

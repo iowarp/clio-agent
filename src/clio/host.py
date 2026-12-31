@@ -97,18 +97,12 @@ FOR_PAGES = frozenset(
     }
 )
 
-#: What a tab can use only in a conversation. The tabs of a plugin whose class lists none of them
-#: open in a new conversation before its first message; the others wait for that message.
-IN_CONVERSATION = frozenset(
-    {
-        Capability.session,
-        Capability.calls,
-        Capability.tasks,
-        Capability.answer,
-        Capability.thinking,
-        Capability.send_messages,
-    }
-)
+#: What a plugin's code reads of a conversation that has to exist: the conversation itself, its
+#: calls and its tasks. The tabs of a plugin whose class lists one of them wait for the first
+#: message of a new conversation; all others open before it. What a page uses (``answer``,
+#: ``thinking``, ``send_messages``) does not make a tab wait: before that message there is no
+#: answer to follow yet, and what the person says to the page becomes the message.
+WAITS_FOR_CONVERSATION = frozenset({Capability.session, Capability.calls, Capability.tasks})
 
 #: What a data function may call, by capability. It changes nothing but its plugin's scratch
 #: folder, where it can keep what is costly to work out again.

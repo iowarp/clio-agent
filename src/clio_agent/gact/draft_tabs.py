@@ -3,8 +3,10 @@
 The app lists them by the agent chosen for it, as it does the commands
 (``GET /v1/commands?agent_ref=...``). A row is one of the conversation's own list
 (:meth:`~clio_agent.gact.plugin_tabs.PluginTabs.list`) with ``needs_conversation``: a tab that an
-MCP server fills, or whose plugin uses the conversation, starts with the first message. Any other
-opens at once, for the workspace.
+MCP server fills, or whose plugin's code reads the conversation, its calls or its tasks
+(:data:`clio.host.WAITS_FOR_CONVERSATION`), starts with the first message. Any other opens at
+once, for the workspace: a page that follows the answer or has CLIO listen is there before the
+first message, and what the person says to it becomes that message.
 """
 
 from __future__ import annotations
