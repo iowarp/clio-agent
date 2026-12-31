@@ -25,6 +25,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from page_api_text import without_marks
 from sdk_reference_groups import SAYS
 from sdk_reference_text import (
     cell,
@@ -459,7 +460,7 @@ def _adapted(name: str, drop: tuple[str, ...], titles: Mapping[str, str]) -> str
     its source.
     """
 
-    text = (CAPTURE / "references" / f"{name}.md").read_text(encoding="utf-8")
+    text = without_marks((CAPTURE / "references" / f"{name}.md").read_text(encoding="utf-8"))
     for title in drop:
         text = re.sub(rf"^## {re.escape(title)}\n.*?(?=^## |\Z)", "", text, flags=re.M | re.S)
     text = re.sub(r"^Load the closest example whole.*?\n\n(?:- .*\n(?:  .*\n)*)+\n?", "", text, flags=re.M)  # fmt: skip

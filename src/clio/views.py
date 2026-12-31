@@ -10,7 +10,7 @@
     class Crystals(Plugin):
         "Shows crystal structures and their bond lengths."
 
-        tabs = [Tab("structures", title="Structures", icon="gem", page="views/structures.html")]
+        tabs = [Tab("structures", title="Structures", icon="box", page="views/structures.html")]
         viewers = [Viewer("crystal", title="Crystal", files=["*.cif"], page="views/crystal.html",
                           edits=True)]
         data = [structures]

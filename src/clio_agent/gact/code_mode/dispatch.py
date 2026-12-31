@@ -235,7 +235,8 @@ class Dispatcher:
             return ""
         if tool in self.direct_only:
             return (
-                f"{tool} cannot be called from a script: call {tool} directly, not from a script."
+                f"{tool} cannot be called from a script: call {tool} directly. A long text the "
+                "script made need not be written again: save it to a file and name the file."
             )
         if self.refuse is not None and (why := self.refuse(tool)):
             return why

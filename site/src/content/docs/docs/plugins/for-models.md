@@ -265,10 +265,15 @@ Viewer("table", title="Table", icon="table", files=["*.csv"], page="views/table.
        companions=["*.meta"])      # files beside it that the page reads too; optional
 ```
 
-Icons: arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check,
-crosshair, eye, filter, flask-conical, gem, grid, hand, image, info, layers, link, list, lock,
-map, maximize, move, palette, pause, pencil, play, plus, refresh-cw, rotate-3d, rotate-ccw,
-ruler, scan, search, settings, sun, table, tags, text, undo, zoom-in, zoom-out.
+Each also takes `titles={"es": "Notas"}`. A `Tab` takes `navigation=True`, or `resource` and `server` in
+place of `page`, which its MCP server shows. A `Viewer` takes `edits=True` ("An editor"). There is nothing else.
+
+A tab, a viewer and a mention have one of these icons. Any other name shows a plug:
+
+activity, audio-lines, bar-chart, bar-chart-3, box, calendar, chart-line, line-chart, cloud, cpu,
+database, flask-conical, folder, gauge, globe, hard-drive, key-round, layers, layout-dashboard,
+list, map, microscope, network, plug, rocket, server, settings, shield, table, telescope,
+terminal, workflow.
 
 `page` and all it loads are in one folder (`views/`); the page sees nothing outside it.
 
@@ -278,41 +283,115 @@ Plain HTML with a stylesheet and a script of its own. No framework and no build 
 
 - The script is in a file: `<script type="module" src="notes.js">`. Code inside the HTML, and
   `onclick="..."`, never runs. Style may be inside.
-- `<link rel="stylesheet" href="@clio/view-kit.css">` gives CLIO's look to plain elements. Use
-  its variables, not fixed colours: `--color-background-primary`, `-secondary`, `-tertiary`;
-  `--color-text-primary`, `-secondary`; `--color-border-primary`; `--space-1` to `-8`;
-  `--font-mono`. A colour of your own needs a dark one: `:root[data-theme='dark']`.
+- `<link rel="stylesheet" href="@clio/view-kit.css">` gives CLIO's look to plain elements: text,
+  headings, `small`, `code`, buttons, fields and tables. Use its variables, below, not fixed colours.
+  A colour of your own needs a dark one: `:root[data-theme='dark']`.
 - It fits a narrow pane and a phone, and says so when it is empty or something failed.
 - There is no `alert`, form submit, download, `localStorage`, cookie or `target="_blank"`: use
   a button's click, `controls` with `exports`, `remember` and `link`.
 - A library is a file beside the page, or is loaded from a host in the class's `network`.
 
+The variables, all of them (`-secondary` stands for the name before it with that end):
+
+`--color-background-primary`, `-secondary`, `-tertiary`, `--color-text-primary`, `-secondary`,
+`--color-border-primary`, `-secondary`, `--color-ring-primary`, `--font-sans`, `-mono`,
+`--font-text-xs-size`, `--font-text-sm-size`, `--font-text-sm-line-height`,
+`--font-weight-medium`, `-semibold`, `--border-radius-sm`, `-md`, `--border-width-regular`,
+`--space-1`, `-2`, `-3`, `-4`, `-5`, `-6`, `-8`.
+
 ### The kit
+
+This section is the kit's whole API, written from its source. Do not look for the kit's files or read
+them: what is not here is not there.
 
 ```text
 import { connect, themeValue } from './@clio/view-kit.js';
-const view = await connect({ handlers });     // first, once
-view.ready();                                 // it has drawn: takes the loading state away
+const view = await connect({ focus, control });     // first, once, with your handlers
+view.ready();                                       // it has drawn: takes the loading state away
 ```
 
-| Call | Does |
-| --- | --- |
-| `(await view.data('name', {args})).value` | A data function's result, once. Bytes come as `.bytes`. `{ signal, progress }` as the third argument stops it, and hears `({ message })` while the plugin's packages are installed for the first use |
-| `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
-| `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
-| `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
-| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Each button has a label: two or three plain words that say what it does ("Mark peaks"). Two or more buttons are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and folds into More when the bar is narrow, so give a lone button an icon that says what it does. A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}`. `unsaved: true` while the person has edits that are not saved: CLIO says so, and asks before the tab is closed |
-| `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
-| `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
-| `view.remember(value)` | Comes back as `view.context.memory` after a reload. With `{ everywhere: true }` it is for every file on this device, such as a color map, and comes back as `view.context.settings` |
-| `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
-| `await view.propose([{ bytes }], '3 cells changed')` | Offers the edited file to the person's Save: see below |
-| `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
+An argument without a type is a text. One with `?`, and `{ ... }` at the end of a call, may be left out.
+A name with a capital letter is a shape, below. A call with `await` that fails throws
+`ViewRequestError`: `message` is for the person, `reason` for code.
 
-Handlers of `connect`, all optional: `control({ id, value })`, `focus(locator)`,
-`fileChanged()`, `export(id)` giving `{name, mimeType, bytes}`, `contents()` giving text for
-Copy, `context()` after a change of theme, of `enlarged` or of `allowed`. `view.context` has `locale` and `theme`; `view.file`
-the name and size.
+| Call | Answers | What it does |
+| --- | --- | --- |
+| `view.context` | `ViewContext` | The language and look, the place to show first (`locator`), and what `remember` kept (`memory`, `settings`). |
+| `view.file` | `ViewFileFacts` | The open file, in a viewer. |
+| `view.companions` | `ViewFileFacts[]` | The files beside it that `companions` of the class names. |
+| `view.offers(request)` | `boolean` | Whether it works in this opening, so that its control can be left out if not: `'tools/call'`, `'clio/file/propose'`, `'clio/draft'` and `'clio/listen'` can be off. |
+| `view.ready()` |  | The page has drawn: CLIO takes its loading state away. |
+| `await view.data(name, args?: object, { progress?: (at: { message?, progress: number, total?: number }) => void, signal?: AbortSignal })` | `DataResult` | A data function's result, once. `progress` hears `{ message }` while the plugin's packages are installed for the first use, which can take minutes. |
+| `view.follow(name, args: object, changed: (result: DataResult) => void, failed?: (error: ViewRequestError) => void)` | `() => void` | The function's result now, and again when a record, call, task, artifact or file it read has changed. Answers a function that stops it: for other `args`, call that and follow again. `failed` is told when following cannot start or ends by itself. |
+| `await view.read(start: number, length: number, { target?: ViewFileTarget, version?, signal?: AbortSignal })` | `{ mimeType, size: number, version, bytes: ArrayBuffer }` | `length` bytes from `start` of the open file, or of `target`: fewer at its end, at most 64 MiB. With `version` it fails with `file_changed` when the file is another now. |
+| `await view.readAll({ target?: ViewFileTarget, version?, signal?: AbortSignal })` | `ArrayBuffer` | The whole file, for one that fits in memory. |
+| `await view.propose(files: EditedFile[], summary, { signal?: AbortSignal })` | `ProposalOutcome` | Offers edited files to the person's Save, with one sentence that says what changed, and answers once that is over: see "An editor". |
+| `await view.callTool(name, args?: object, { progress?: (at: { message?, progress: number, total?: number }) => void, signal?: AbortSignal })` | `{ content: { type }[], structuredContent?: object, isError?: boolean }` | Runs a tool of the plugin, when the person uses the page. `isError` is the tool's own failure, with its text in `content[0].text`; a refusal is thrown. |
+| `await view.controls(controls: PageControls)` |  | The page's controls, drawn by CLIO, the whole set each time. `unsaved: true` while the person has edits that are not saved: CLIO says so, and asks before the view is closed. |
+| `await view.state(lines: string[])` |  | What is on screen, at most 64 lines of 600 characters. The agent reads them with the person's next message, and when it looks. |
+| `await view.selection(selection: null \| { label, text, locator? })` |  | What the person picked, offered as Add to message; `null` for nothing. `locator` is a name of your own for the place, which `focus` gets back. |
+| `await view.remember(value: JsonValue, { everywhere?: boolean })` |  | Comes back as `context.memory` after a reload, for this file or tab. With `everywhere` it is for every file on this device, such as a color map, and comes back as `context.settings`. |
+| `await view.open(target: ViewOpenTarget)` |  | Opens something in CLIO. A `path` is in the workspace, from its folder. |
+| `await view.allow(capability: PageCapability, { signal?: AbortSignal })` | `boolean` | Asks the person for something the plugin does not list in `capabilities`, and answers whether the page may use it. A yes to `live_connections` loads the page again. |
+| `await view.media(kind: 'microphone' \| 'camera', { signal?: AbortSignal })` | `MediaStream` | The person's microphone or camera, as a stream to record or send. Stop its track when you are done; the person can too, and it then ends. |
+| `await view.enlarge(enlarged: boolean)` | `boolean` | Covers the conversation with the view (`true`) or goes back beside it (`false`). Answers how it is now. |
+| `view.followAnswer(changed: (answer: Answer) => void, { thinking?: boolean, failed?: (error: ViewRequestError) => void })` | `() => void` | The agent's answer in the conversation, now and each time it grows. With `thinking`, its visible thinking too. Answers a function that stops it. |
+| `await view.listen({ signal?: AbortSignal, untilPause?: boolean })` | `ListenOutcome` | CLIO listens, with its own dictation, for the person to talk in place of typing. Answers what became of the words: `drafted` is in the message box. `talkButton` makes a button of it. |
+| `await view.stopListening({ discard?: boolean })` |  | Takes the words now, or with `discard` drops them. |
+| `await view.draft(text)` |  | Puts text in the message box. Only the person sends it. |
+| `await view.link(url)` | `boolean` | Shows the person an address to open in the browser. `false`: they did not. |
+| `await view.unsupported(message)` |  | This file cannot be shown here: CLIO opens the next viewer that fits, and says why. |
+| `await view.request(method, params: object, { signal?: AbortSignal })` | `object` | What the kit's own parts use. Everything a page needs has a call above. |
+
+What `connect` takes, each optional. CLIO calls it, and what "Answers" says is what you return:
+
+| Handler | Answers | What it does |
+| --- | --- | --- |
+| `control(used: { id, value? })` |  | The person used a control: a button or a menu row by its `id`, modes with the option as `value`. |
+| `focus(locator)` | `boolean` | Show the entry or place at `locator`, which `selection` gave before. `false`: there is none. |
+| `look(asked: { maxSide: number, scale: number })` | `ViewPicture` | Only for a page with a WebGL canvas: draw its scene, then answer `drawView(document.body, asked)` in the same task. The kit takes the picture of any other page itself. |
+| `export(id)` | `{ name, mimeType, bytes: ArrayBuffer }` | The file of a format that `controls` has in `exports`. |
+| `contents()` | `string` | The contents as text, for Copy, when `controls` has `contents: true`. |
+| `fileChanged(file: ViewFileFacts, companions: ViewFileFacts[])` |  | The open file or a companion is another now; `view.file` and `view.companions` are too. |
+| `proposal(outcome: ProposalOutcome)` |  | What an offered edit has come to, `conflict` included: `propose` answers the end alone. |
+| `context(context: ViewContext)` |  | The theme, language, time zone, `allowed` or `enlarged` changed. CSS variables have changed already: draw a canvas again. |
+
+Beside `connect`, and `ProposalState` for "An editor", the kit has:
+
+| Import | Answers | What it does |
+| --- | --- | --- |
+| `await connect(handlers?: ViewHandlers)` | `View` | Connects the page to CLIO, puts CLIO's look on it, and answers what CLIO asks with `handlers`. Once, first. |
+| `talkButton(view, { words?: { talk, done }, start?: () => void, heard?: (outcome: ListenOutcome) => void, failed?: (message) => void })` | `HTMLButtonElement` | A button that has CLIO listen, and takes the words when pressed again. Put it where you want it. |
+| `themeValue(name)` | `string` | The value of a variable now, for a canvas or a chart, which cannot read CSS variables. |
+| `prefersReducedMotion()` | `boolean` | Whether the person asked for less motion: then do not animate. |
+| `await drawView(root: HTMLElement, options: { maxSide: number, scale: number })` | `ViewPicture` | A picture of `root` as the person sees it, for the handler `look`. |
+
+```text
+ViewContext = { theme: { mode: 'light' | 'dark', variables: object }, locale, timeZone, view: { plugin, id, title, placement: 'tab' | 'page' | 'viewer' }, companions: ViewFileFacts[], allowed: PageCapability[], enlarged: boolean, file?: ViewFileFacts, locator?, memory?: JsonValue, settings?: JsonValue }
+ViewFileFacts = { name, mimeType, size: number, version }
+ViewFileTarget = { kind: 'open' } | { kind: 'companion', name } | { kind: 'artifact', uri }
+DataResult = { revision: number, value: JsonValue } | { revision: number, bytes: ArrayBuffer, mimeType, start?: number, size?: number }
+PageControls = { buttons?: { id, label, icon, pressed?: boolean, disabled?: boolean }[], modes?: { value, options: { id, label, icon }[], id, label }[], menu?: { id, label, icon?, disabled?: boolean, checked?: boolean }[], facts?: { text, error?: boolean }[], exports?: { id, label, description? }[], contents?: boolean, unsaved?: boolean, title? }
+EditedFile = { target?: ViewFileTarget, bytes: ArrayBuffer, version? }
+ProposalOutcome = { message, files: ViewFileFacts[], proposal, state: 'discarded' | 'conflict' | 'saved' | 'failed' }
+ViewOpenTarget = { kind: 'file', path, page?: number, locator?, line?: number } | { kind: 'folder', path } | { kind: 'artifact' | 'conversation', id } | { kind: 'call' | 'run' | 'task' | 'question', id, conversation? }
+Answer = { id, text, added, thinking, addedThinking, revised: boolean, ended: boolean }
+PageCapability = 'live_connections' | 'microphone' | 'camera' | 'answer' | 'thinking' | 'send_messages'
+ViewPicture = { image: ArrayBuffer, width: number, height: number, scale: number, skipped?: { what, reason, count?: number }[] }
+ListenOutcome = 'sent' | 'drafted' | 'nothing' | 'discarded'
+ViewRequestError = { message, reason: 'off' | 'invalid_request' | 'unknown_method' | 'too_large' | 'not_initialized' | 'protocol_version_unsupported' | 'not_declared' | 'not_found' | 'file_changed' | 'refused' | 'cancelled' | 'timed_out' | 'plugin_failed' | 'read_only' | 'plugin_stopped' | 'unavailable' | 'view_closed' }
+```
+
+**Controls.** Each button has a label: two or three plain words that say what it does ("Mark peaks"). Two
+or more buttons are a labelled row above the page. A single one is an icon in the frame's toolbar, named
+on hover, and folds into More when the bar is narrow, so give a lone button an icon that says what it
+does. Modes, menu, facts and exports are in the frame's bar. Their icons:
+
+arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check, crosshair, eye,
+eye-off, filter, flask-conical, gem, grid, hand, image, info, layers, link, list, lock, map,
+maximize, minus, move, palette, panel-left, panel-right, pause, pencil, play, plus, refresh-cw,
+rotate-3d, rotate-ccw, ruler, scan, scissors, search, settings, skip-back, skip-forward, sun,
+table, tags, text, type, undo, zoom-in, zoom-out.
 
 ### A data function
 
@@ -419,9 +498,22 @@ async function save() {
 
 ### A tab that talks and listens
 
-Sound and video just work: `new Audio(url).play()`, a `<video autoplay>`, an `AudioContext`. Nothing is
-listed for them. For the rest, list what the page uses in `capabilities` on the class; what is left out
-is asked about when the page first needs it.
+Every page may play sound and video: nothing is listed for them. But the browser may start no sound
+until the person has pressed something inside this page, and WebKit, the engine of Safari, always does so.
+So call `play()`, catch the refusal, and show a button that starts it:
+
+```text
+async function speak() {
+  startSound.hidden = await sound.play().then(() => true, () => false);     // <button hidden>Turn on sound
+}
+startSound.onclick = speak;
+```
+
+An `AudioContext` is not refused but `suspended`: show the button then, and call `context.resume()` in
+its click. A `<video autoplay muted>` starts by itself, its sound with the same button.
+
+For the rest, list what the page uses in `capabilities` on the class; what is left out is asked about
+when the page first needs it.
 
 | `Capability` | In the page |
 | --- | --- |
@@ -553,6 +645,8 @@ subagents work.
 
 **Who has the tools.** A copy of the agent does (`spawn_agents_parallel` with `agent` left out);
 another agent only when `plugins` of the spawn adds the plugin. Say so in `instructions` or a skill.
+What each of them has to know goes there too, or in one file that every task names: a task text is
+written out for each agent, and `spawn_agents_parallel` cannot be called from a script.
 
 `capabilities = [Capability.records]` is enough for all of this. Whose record it is stands in
 `record.conversation`; do not list `Capability.session` to find that out.
@@ -560,11 +654,18 @@ another agent only when `plugins` of the spawn adds the plugin. Say so in `instr
 To try the tools before asking, in `run_python`: `FakeHost` keeps records as CLIO does.
 
 ```text
+import asyncio, runpy
 from clio import Capability
 from clio.testing import FakeHost
+board = runpy.run_path(f"{folder}/plugin.py")                             # its functions, by name
 host = FakeHost(plugin="task-board", capabilities=[Capability.records])   # the conversation
 one, two = host.child(), host.child()                                     # two subagents
+await board["start_board"]("Scans", ["a", "b"], host)                     # called as functions
+print(await asyncio.gather(board["claim_task"]("ann", one), board["claim_task"]("bo", two)))
+print(await board["board_now"]({}, host))                                 # what the page gets
 ```
+
+A tool's mistake is the exception it raises. That is all of `FakeHost` a plugin of records needs.
 
 ## What a plugin reaches, and its card
 

@@ -51,6 +51,8 @@ subagents work.
 
 **Who has the tools.** A copy of the agent does (`spawn_agents_parallel` with `agent` left out);
 another agent only when `plugins` of the spawn adds the plugin. Say so in `instructions` or a skill.
+What each of them has to know goes there too, or in one file that every task names: a task text is
+written out for each agent, and `spawn_agents_parallel` cannot be called from a script.
 
 `capabilities = [Capability.records]` is enough for all of this. Whose record it is stands in
 `record.conversation`; do not list `Capability.session` to find that out.
@@ -58,8 +60,15 @@ another agent only when `plugins` of the spawn adds the plugin. Say so in `instr
 To try the tools before asking, in `run_python`: `FakeHost` keeps records as CLIO does.
 
 ```text
+import asyncio, runpy
 from clio import Capability
 from clio.testing import FakeHost
+board = runpy.run_path(f"{folder}/plugin.py")                             # its functions, by name
 host = FakeHost(plugin="task-board", capabilities=[Capability.records])   # the conversation
 one, two = host.child(), host.child()                                     # two subagents
+await board["start_board"]("Scans", ["a", "b"], host)                     # called as functions
+print(await asyncio.gather(board["claim_task"]("ann", one), board["claim_task"]("bo", two)))
+print(await board["board_now"]({}, host))                                 # what the page gets
 ```
+
+A tool's mistake is the exception it raises. That is all of `FakeHost` a plugin of records needs.

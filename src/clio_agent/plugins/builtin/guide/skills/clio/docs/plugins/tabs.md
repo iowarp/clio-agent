@@ -241,7 +241,7 @@ A data function returns bytes with their type as `ViewBytes(png, "image/png")`, 
 
 ## Sound, video and voice
 
-Sound and video just work. A page can start them by itself and show a video on the whole screen, and your class lists nothing for it.
+A page can play sound and video and show a video on the whole screen, and your class lists nothing for it. A browser can refuse to start sound until the person has pressed something inside the page. WebKit, the engine of Safari, always refuses until then. So call `play()`, catch the refusal, and show a button that calls it again. An `AudioContext` stays `suspended` instead: call its `resume()` from that button. A muted video can start by itself.
 
 Your class lists the rest in `capabilities`, and the card shows it. When a page needs one that is not listed, CLIO asks the person at that moment, once.
 
