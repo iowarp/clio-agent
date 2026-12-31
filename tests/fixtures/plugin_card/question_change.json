@@ -12,6 +12,7 @@
   "workspace_id": "",
   "applies_to": "every_conversation",
   "applies_to_choices": [],
+  "proposed": null,
   "where": "",
   "author": "Ada",
   "authored_by_clio": false,

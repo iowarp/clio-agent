@@ -16,6 +16,7 @@
     "workspace",
     "every_conversation"
   ],
+  "proposed": "workspace",
   "where": "this conversation",
   "author": "Clio",
   "authored_by_clio": true,

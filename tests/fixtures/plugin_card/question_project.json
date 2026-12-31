@@ -12,6 +12,7 @@
   "workspace_id": "ws_0123456789ab",
   "applies_to": "workspace",
   "applies_to_choices": [],
+  "proposed": null,
   "where": "",
   "author": "",
   "authored_by_clio": false,
