@@ -103,7 +103,7 @@ class TaskBoard(Plugin):
         "out, because only a copy of yourself has the board's tools. Tell each one to call "
         "claim_task, post what it finds and read_board for what the others found."
     )
-    tabs = [Tab("board", title="Task board", icon="grid", page="views/board.html")]
+    tabs = [Tab("board", title="Task board", icon="layout-dashboard", page="views/board.html")]
     tools = [start_board, claim_task, post, read_board]
     data = [board_now]
     capabilities = [Capability.records]

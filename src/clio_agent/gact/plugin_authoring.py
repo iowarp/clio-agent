@@ -716,8 +716,9 @@ _STATE_MESSAGES = {
     ),
     PluginState.accepted: (
         "{plugin} is accepted. It is in effect from the next message, {where}. In this turn its "
-        "tools cannot be called and its tabs, hooks and skills are not there yet, so do not say that they are. CLIO's app opens a tab it adds by itself "
-        "once this turn ends. It needs no offer_plugin."
+        "tools cannot be called and its tabs, hooks and skills are not there yet, so do not say that "
+        "they are, and do not look for its tab with look_at_view: try_plugin_page has shown it. "
+        "CLIO's app opens a tab it adds by itself once this turn ends. It needs no offer_plugin."
     ),
     PluginState.accepted_here: (
         "{plugin} may run in this conversation, which is on bypass, with no question, and in no "

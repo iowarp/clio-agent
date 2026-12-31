@@ -5,7 +5,8 @@
 states, with ``view-kit-react.css``; ``view-kit-mesh.js`` has three.js and CLIO's 3D viewport,
 which loads ``draco/`` for a mesh that is compressed with it; ``view-kit-a2ui.js`` draws A2UI
 surfaces, with ``view-kit-a2ui.css``. These three share, and load when needed, what is in
-``chunks/``.
+``chunks/``. ``page-api.json`` says every call the kit has, for the plugin builder's reference:
+``scripts/gen_sdk_reference.py`` writes it there after a new copy.
 
 A page imports it by an address relative to itself, ``./@clio/view-kit.js`` for a page that lies
 directly in its folder, and nothing of a plugin is copied for that. The files in ``kit/`` are

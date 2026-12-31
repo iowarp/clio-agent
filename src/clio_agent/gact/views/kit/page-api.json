@@ -1,0 +1,431 @@
+{
+  "exports": [
+    {
+      "name": "connect",
+      "call": "await connect(handlers?: ViewHandlers)",
+      "answers": "View",
+      "does": "Connects the page to CLIO, puts CLIO's look on it, and answers what CLIO asks with `handlers`. Once, first."
+    },
+    {
+      "name": "talkButton",
+      "call": "talkButton(view, { words?: { talk, done }, start?: () => void, heard?: (outcome: ListenOutcome) => void, failed?: (message) => void })",
+      "answers": "HTMLButtonElement",
+      "does": "A button that has CLIO listen, and takes the words when pressed again. Put it where you want it."
+    },
+    {
+      "name": "themeValue",
+      "call": "themeValue(name)",
+      "answers": "string",
+      "does": "The value of a variable now, for a canvas or a chart, which cannot read CSS variables."
+    },
+    {
+      "name": "prefersReducedMotion",
+      "call": "prefersReducedMotion()",
+      "answers": "boolean",
+      "does": "Whether the person asked for less motion: then do not animate."
+    },
+    {
+      "name": "drawView",
+      "call": "await drawView(root: HTMLElement, options: { maxSide: number, scale: number })",
+      "answers": "ViewPicture",
+      "does": "A picture of `root` as the person sees it, for the handler `look`."
+    }
+  ],
+  "values": [
+    {
+      "name": "context",
+      "type": "ViewContext",
+      "does": "The language and look, the place to show first (`locator`), and what `remember` kept (`memory`, `settings`)."
+    },
+    {
+      "name": "file",
+      "type": "ViewFileFacts",
+      "does": "The open file, in a viewer."
+    },
+    {
+      "name": "companions",
+      "type": "ViewFileFacts[]",
+      "does": "The files beside it that `companions` of the class names."
+    }
+  ],
+  "calls": [
+    {
+      "name": "offers",
+      "call": "view.offers(request)",
+      "answers": "boolean",
+      "does": "Whether it works in this opening, so that its control can be left out if not: `'tools/call'`, `'clio/file/propose'`, `'clio/draft'` and `'clio/listen'` can be off."
+    },
+    {
+      "name": "ready",
+      "call": "view.ready()",
+      "answers": "",
+      "does": "The page has drawn: CLIO takes its loading state away."
+    },
+    {
+      "name": "data",
+      "call": "await view.data(name, args?: object, { progress?: (at: { message?, progress: number, total?: number }) => void, signal?: AbortSignal })",
+      "answers": "DataResult",
+      "does": "A data function's result, once. `progress` hears `{ message }` while the plugin's packages are installed for the first use, which can take minutes."
+    },
+    {
+      "name": "follow",
+      "call": "view.follow(name, args: object, changed: (result: DataResult) => void, failed?: (error: ViewRequestError) => void)",
+      "answers": "() => void",
+      "does": "The function's result now, and again when a record, call, task, artifact or file it read has changed. Answers a function that stops it: for other `args`, call that and follow again. `failed` is told when following cannot start or ends by itself."
+    },
+    {
+      "name": "read",
+      "call": "await view.read(start: number, length: number, { target?: ViewFileTarget, version?, signal?: AbortSignal })",
+      "answers": "{ mimeType, size: number, version, bytes: ArrayBuffer }",
+      "does": "`length` bytes from `start` of the open file, or of `target`: fewer at its end, at most 64 MiB. With `version` it fails with `file_changed` when the file is another now."
+    },
+    {
+      "name": "readAll",
+      "call": "await view.readAll({ target?: ViewFileTarget, version?, signal?: AbortSignal })",
+      "answers": "ArrayBuffer",
+      "does": "The whole file, for one that fits in memory."
+    },
+    {
+      "name": "propose",
+      "call": "await view.propose(files: EditedFile[], summary, { signal?: AbortSignal })",
+      "answers": "ProposalOutcome",
+      "does": "Offers edited files to the person's Save, with one sentence that says what changed, and answers once that is over: see \"An editor\"."
+    },
+    {
+      "name": "callTool",
+      "call": "await view.callTool(name, args?: object, { progress?: (at: { message?, progress: number, total?: number }) => void, signal?: AbortSignal })",
+      "answers": "{ content: { type }[], structuredContent?: object, isError?: boolean }",
+      "does": "Runs a tool of the plugin, when the person uses the page. `isError` is the tool's own failure, with its text in `content[0].text`; a refusal is thrown."
+    },
+    {
+      "name": "controls",
+      "call": "await view.controls(controls: PageControls)",
+      "answers": "",
+      "does": "The page's controls, drawn by CLIO, the whole set each time. `unsaved: true` while the person has edits that are not saved: CLIO says so, and asks before the view is closed."
+    },
+    {
+      "name": "state",
+      "call": "await view.state(lines: string[])",
+      "answers": "",
+      "does": "What is on screen, at most 64 lines of 600 characters. The agent reads them with the person's next message, and when it looks."
+    },
+    {
+      "name": "selection",
+      "call": "await view.selection(selection: null | { label, text, locator? })",
+      "answers": "",
+      "does": "What the person picked, offered as Add to message; `null` for nothing. `locator` is a name of your own for the place, which `focus` gets back."
+    },
+    {
+      "name": "remember",
+      "call": "await view.remember(value: JsonValue, { everywhere?: boolean })",
+      "answers": "",
+      "does": "Comes back as `context.memory` after a reload, for this file or tab. With `everywhere` it is for every file on this device, such as a color map, and comes back as `context.settings`."
+    },
+    {
+      "name": "open",
+      "call": "await view.open(target: ViewOpenTarget)",
+      "answers": "",
+      "does": "Opens something in CLIO. A `path` is in the workspace, from its folder."
+    },
+    {
+      "name": "allow",
+      "call": "await view.allow(capability: PageCapability, { signal?: AbortSignal })",
+      "answers": "boolean",
+      "does": "Asks the person for something the plugin does not list in `capabilities`, and answers whether the page may use it. A yes to `live_connections` loads the page again."
+    },
+    {
+      "name": "media",
+      "call": "await view.media(kind: 'microphone' | 'camera', { signal?: AbortSignal })",
+      "answers": "MediaStream",
+      "does": "The person's microphone or camera, as a stream to record or send. Stop its track when you are done; the person can too, and it then ends."
+    },
+    {
+      "name": "enlarge",
+      "call": "await view.enlarge(enlarged: boolean)",
+      "answers": "boolean",
+      "does": "Covers the conversation with the view (`true`) or goes back beside it (`false`). Answers how it is now."
+    },
+    {
+      "name": "followAnswer",
+      "call": "view.followAnswer(changed: (answer: Answer) => void, { thinking?: boolean, failed?: (error: ViewRequestError) => void })",
+      "answers": "() => void",
+      "does": "The agent's answer in the conversation, now and each time it grows. With `thinking`, its visible thinking too. Answers a function that stops it."
+    },
+    {
+      "name": "listen",
+      "call": "await view.listen({ signal?: AbortSignal, untilPause?: boolean })",
+      "answers": "ListenOutcome",
+      "does": "CLIO listens, with its own dictation, for the person to talk in place of typing. Answers what became of the words: `drafted` is in the message box. `talkButton` makes a button of it."
+    },
+    {
+      "name": "stopListening",
+      "call": "await view.stopListening({ discard?: boolean })",
+      "answers": "",
+      "does": "Takes the words now, or with `discard` drops them."
+    },
+    {
+      "name": "draft",
+      "call": "await view.draft(text)",
+      "answers": "",
+      "does": "Puts text in the message box. Only the person sends it."
+    },
+    {
+      "name": "link",
+      "call": "await view.link(url)",
+      "answers": "boolean",
+      "does": "Shows the person an address to open in the browser. `false`: they did not."
+    },
+    {
+      "name": "unsupported",
+      "call": "await view.unsupported(message)",
+      "answers": "",
+      "does": "This file cannot be shown here: CLIO opens the next viewer that fits, and says why."
+    },
+    {
+      "name": "request",
+      "call": "await view.request(method, params: object, { signal?: AbortSignal })",
+      "answers": "object",
+      "does": "What the kit's own parts use. Everything a page needs has a call above."
+    }
+  ],
+  "handlers": [
+    {
+      "name": "control",
+      "call": "control(used: { id, value? })",
+      "answers": "",
+      "does": "The person used a control: a button or a menu row by its `id`, modes with the option as `value`."
+    },
+    {
+      "name": "focus",
+      "call": "focus(locator)",
+      "answers": "boolean",
+      "does": "Show the entry or place at `locator`, which `selection` gave before. `false`: there is none."
+    },
+    {
+      "name": "look",
+      "call": "look(asked: { maxSide: number, scale: number })",
+      "answers": "ViewPicture",
+      "does": "Only for a page with a WebGL canvas: draw its scene, then answer `drawView(document.body, asked)` in the same task. The kit takes the picture of any other page itself."
+    },
+    {
+      "name": "export",
+      "call": "export(id)",
+      "answers": "{ name, mimeType, bytes: ArrayBuffer }",
+      "does": "The file of a format that `controls` has in `exports`."
+    },
+    {
+      "name": "contents",
+      "call": "contents()",
+      "answers": "string",
+      "does": "The contents as text, for Copy, when `controls` has `contents: true`."
+    },
+    {
+      "name": "fileChanged",
+      "call": "fileChanged(file: ViewFileFacts, companions: ViewFileFacts[])",
+      "answers": "",
+      "does": "The open file or a companion is another now; `view.file` and `view.companions` are too."
+    },
+    {
+      "name": "proposal",
+      "call": "proposal(outcome: ProposalOutcome)",
+      "answers": "",
+      "does": "What an offered edit has come to, `conflict` included: `propose` answers the end alone."
+    },
+    {
+      "name": "context",
+      "call": "context(context: ViewContext)",
+      "answers": "",
+      "does": "The theme, language, time zone, `allowed` or `enlarged` changed. CSS variables have changed already: draw a canvas again."
+    }
+  ],
+  "shapes": [
+    {
+      "name": "ViewContext",
+      "type": "{ theme: { mode: 'light' | 'dark', variables: object }, locale, timeZone, view: { plugin, id, title, placement: 'tab' | 'page' | 'viewer' }, companions: ViewFileFacts[], allowed: PageCapability[], enlarged: boolean, file?: ViewFileFacts, locator?, memory?: JsonValue, settings?: JsonValue }"
+    },
+    {
+      "name": "ViewFileFacts",
+      "type": "{ name, mimeType, size: number, version }"
+    },
+    {
+      "name": "ViewFileTarget",
+      "type": "{ kind: 'open' } | { kind: 'companion', name } | { kind: 'artifact', uri }"
+    },
+    {
+      "name": "DataResult",
+      "type": "{ revision: number, value: JsonValue } | { revision: number, bytes: ArrayBuffer, mimeType, start?: number, size?: number }"
+    },
+    {
+      "name": "PageControls",
+      "type": "{ buttons?: { id, label, icon, pressed?: boolean, disabled?: boolean }[], modes?: { value, options: { id, label, icon }[], id, label }[], menu?: { id, label, icon?, disabled?: boolean, checked?: boolean }[], facts?: { text, error?: boolean }[], exports?: { id, label, description? }[], contents?: boolean, unsaved?: boolean, title? }"
+    },
+    {
+      "name": "EditedFile",
+      "type": "{ target?: ViewFileTarget, bytes: ArrayBuffer, version? }"
+    },
+    {
+      "name": "ProposalOutcome",
+      "type": "{ message, files: ViewFileFacts[], proposal, state: 'discarded' | 'conflict' | 'saved' | 'failed' }"
+    },
+    {
+      "name": "ViewOpenTarget",
+      "type": "{ kind: 'file', path, page?: number, locator?, line?: number } | { kind: 'folder', path } | { kind: 'artifact' | 'conversation', id } | { kind: 'call' | 'run' | 'task' | 'question', id, conversation? }"
+    },
+    {
+      "name": "Answer",
+      "type": "{ id, text, added, thinking, addedThinking, revised: boolean, ended: boolean }"
+    },
+    {
+      "name": "PageCapability",
+      "type": "'live_connections' | 'microphone' | 'camera' | 'answer' | 'thinking' | 'send_messages'"
+    },
+    {
+      "name": "ViewPicture",
+      "type": "{ image: ArrayBuffer, width: number, height: number, scale: number, skipped?: { what, reason, count?: number }[] }"
+    },
+    {
+      "name": "ListenOutcome",
+      "type": "'sent' | 'drafted' | 'nothing' | 'discarded'"
+    }
+  ],
+  "proposalStates": [
+    "conflict",
+    "saved",
+    "discarded",
+    "failed"
+  ],
+  "errorReasons": [
+    "off",
+    "invalid_request",
+    "unknown_method",
+    "too_large",
+    "not_initialized",
+    "protocol_version_unsupported",
+    "not_declared",
+    "not_found",
+    "file_changed",
+    "refused",
+    "cancelled",
+    "timed_out",
+    "plugin_failed",
+    "read_only",
+    "plugin_stopped",
+    "unavailable",
+    "view_closed"
+  ],
+  "variables": [
+    "--color-background-primary",
+    "--color-background-secondary",
+    "--color-background-tertiary",
+    "--color-text-primary",
+    "--color-text-secondary",
+    "--color-border-primary",
+    "--color-border-secondary",
+    "--color-ring-primary",
+    "--font-sans",
+    "--font-mono",
+    "--font-text-xs-size",
+    "--font-text-sm-size",
+    "--font-text-sm-line-height",
+    "--font-weight-medium",
+    "--font-weight-semibold",
+    "--border-radius-sm",
+    "--border-radius-md",
+    "--border-width-regular",
+    "--space-1",
+    "--space-2",
+    "--space-3",
+    "--space-4",
+    "--space-5",
+    "--space-6",
+    "--space-8"
+  ],
+  "tabIcons": [
+    "activity",
+    "audio-lines",
+    "bar-chart",
+    "bar-chart-3",
+    "box",
+    "calendar",
+    "chart-line",
+    "line-chart",
+    "cloud",
+    "cpu",
+    "database",
+    "flask-conical",
+    "folder",
+    "gauge",
+    "globe",
+    "hard-drive",
+    "key-round",
+    "layers",
+    "layout-dashboard",
+    "list",
+    "map",
+    "microscope",
+    "network",
+    "plug",
+    "rocket",
+    "server",
+    "settings",
+    "shield",
+    "table",
+    "telescope",
+    "terminal",
+    "workflow"
+  ],
+  "controlIcons": [
+    "arrow-left",
+    "arrow-right",
+    "atom",
+    "axis-3d",
+    "box",
+    "boxes",
+    "camera",
+    "chart-line",
+    "check",
+    "crosshair",
+    "eye",
+    "eye-off",
+    "filter",
+    "flask-conical",
+    "gem",
+    "grid",
+    "hand",
+    "image",
+    "info",
+    "layers",
+    "link",
+    "list",
+    "lock",
+    "map",
+    "maximize",
+    "minus",
+    "move",
+    "palette",
+    "panel-left",
+    "panel-right",
+    "pause",
+    "pencil",
+    "play",
+    "plus",
+    "refresh-cw",
+    "rotate-3d",
+    "rotate-ccw",
+    "ruler",
+    "scan",
+    "scissors",
+    "search",
+    "settings",
+    "skip-back",
+    "skip-forward",
+    "sun",
+    "table",
+    "tags",
+    "text",
+    "type",
+    "undo",
+    "zoom-in",
+    "zoom-out"
+  ]
+}

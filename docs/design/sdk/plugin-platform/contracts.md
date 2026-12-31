@@ -654,10 +654,12 @@ artifacts the conversation made or used, and the files a viewer showed in it sin
 
 ### Sound, live connections, the microphone and the answer
 
-**Sound and video just work.** Every page may start sound and video by itself, show its video on the
-whole screen, or in a small window (`FRAME_ALLOWS` in `gact/views/frame_document.py`; the app's
-frame passes on the same). Nothing is listed, and no card says so. A browser starts no sound before the
-person has used the app once.
+**Sound and video need no permission.** Every page may play them, show its video on the whole screen, or
+in a small window (`FRAME_ALLOWS` in `gact/views/frame_document.py`; the app's frame passes on the
+same). Nothing is listed, and no card says so. When sound may start is the browser's rule: Chromium
+starts it once the person has used the app, and WebKit, and so probably Safari, only after they have
+pressed inside that page. So a page calls `play()`, catches the refusal, and shows a button that starts
+it (for an `AudioContext`, which stays `suspended`, the button calls `resume()`).
 
 **What is listed, or asked for** (`gact/views/capabilities.py`). `clio.host.FOR_PAGES` are the members of
 `Capability` for a plugin's pages; they are no attribute of `PluginHost`. The class lists them in

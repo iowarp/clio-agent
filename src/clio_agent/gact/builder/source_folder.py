@@ -63,6 +63,12 @@ def _found(given: str) -> Path:
             f"{path} is neither in the workspace nor in this conversation's scratch folder "
             f"({', '.join(map(str, roots))}). Write the plugin's files there.",
         )
+    if not path.exists():
+        raise AuthoredError(
+            "folder_not_found",
+            f"There is no folder {path} yet. The calls of one step run at the same time: if the "
+            "call that writes it was in this step, give the folder again now.",
+        )
     return path
 
 

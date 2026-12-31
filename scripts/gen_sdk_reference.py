@@ -7,7 +7,8 @@
 The page of the SDK is ``site/src/content/docs/docs/python/reference.mdx``. Names, signatures,
 arguments and methods come from ``clio``; the order of the sections, and what to say where a
 docstring speaks to CLIO's own developers, from ``sdk_reference_groups.py``. The section
-"Plugins" has two pages, which ``plugin_pages.py`` makes. ``--check`` fails when
+"Plugins" has two pages, which ``plugin_pages.py`` makes, one of them from the plugin builder's
+own references, where ``page_api_text.py`` writes what the view kit has. ``--check`` fails when
 
 * a public name (``clio.__all__``) has no entry, or an entry has no public name;
 * a page is not what the code gives now;
@@ -27,6 +28,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import page_api_text
 import plugin_pages
 from sdk_reference_groups import SECTIONS
 from sdk_reference_text import entry, row, table
@@ -148,7 +150,10 @@ def main() -> int:
     args = parser.parse_args()
     problems = unlisted()
     problems += plugin_pages.incomplete()
-    makers = {} if problems else {TARGET: render, **plugin_pages.GENERATED}
+    makers = {}
+    if not problems:  # the builder's reference first: a page is made from it
+        makers = {page_api_text.VIEW: page_api_text.filled, TARGET: render}
+        makers |= plugin_pages.GENERATED
     for page, make in makers.items():
         text = make()
         if not args.check:

@@ -73,6 +73,8 @@ lowercase with hyphens, and the class for that name: `BeamNotes` is `beam-notes`
 yet, and nothing of it runs. If you wrote the files to disk to try something in them, hand over the
 folder: `make_plugin(name, from_folder="<your scratch folder>/beam-notes")`. Never send as an argument
 what is on disk already. The folder holds the plugin's files and nothing else.
+The calls of one step run at the same time, so call `make_plugin` in the step after the one that writes
+the folder, or in the same script: `await tools.make_plugin(name=..., from_folder=...)`.
 
 **Correct** it with changes, never by sending the files again. CLIO holds what you sent, also when a
 finding kept it from being saved:
@@ -90,7 +92,9 @@ files you have on disk and not given yet. Never build a page, a stand-in for the
 browser script for that.
 
 - A viewer: a real file of theirs, and once a file it cannot read, when they may have such files.
-- A tab: what its data function returns, in `data`; and once with nothing, `{"notes": []}`.
+- A tab: what its data function returns, in `data`; and once with nothing, `{"notes": []}`. Data that a
+  script made goes straight in, not typed again: `await tools.try_plugin_page(plugin=..., data=...)`
+  in the script, and its picture comes with the script's result.
 - A value to point at, a button: `steps`. A narrow pane: `width: 360`.
 - Look at the picture as the person would, and read `errors` and the page's `view.state` lines.
   Correct everything you see in one call with several changes, and try once more.
@@ -149,8 +153,8 @@ notes tab here" is `offer_plugin(plugin="notes-tab", asked_for=true)`, which add
 because they asked for it by name. When it is your idea, leave `asked_for` out: they are asked.
 
 **Look** at the rest behind them, not on their screen. After their yes `look_at_view("run_2.scan")` shows
-you any file the viewer opens, and `look_at_view("beam-notes/notes")` its tab, with the plugin's own
-functions. CLIO shows it to itself: no tab opens and none comes forward. `show_in_workbench` is for
+you any file the viewer opens. A new tab is not there before this turn has ended: do not look for it
+now. In a later turn `look_at_view("beam-notes/notes")` shows it, with the plugin's own functions. CLIO shows it to itself: no tab opens and none comes forward. `show_in_workbench` is for
 showing the person something: at the end, once, and only when that is what they asked to see.
 
 If you find a mistake after their yes, in the same turn, send the change: it is taken under that yes
