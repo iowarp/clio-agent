@@ -370,6 +370,16 @@ def native_observation(
     )
 
 
+def _by(note: str, did: str) -> str:
+    """``note`` marked with the hooks that ``did`` this to the call."""
+
+    from clio_agent.injections.marks import said_by  # noqa: PLC0415
+    from clio_agent.tools.tool_observation import call_facts  # noqa: PLC0415
+
+    rows = [row for row in (call_facts() or {}).get("hooks") or () if did in row["applied"]]
+    return said_by(note, [{**row, "id": row["hook"]} for row in rows])
+
+
 def arguments_note(args: Mapping[str, Any]) -> str:
     """The note that the call ran with ``args``, which are not the ones the agent wrote."""
 
@@ -377,7 +387,7 @@ def arguments_note(args: Mapping[str, Any]) -> str:
     from clio_agent.tools import harness_notes  # noqa: PLC0415
 
     changed = harness_notes.hook_note("arguments_changed", arguments=json.dumps(args, default=str))
-    injections.note("hook", changed)
+    injections.note("hook", _by(changed, "change"))
     return changed
 
 
@@ -388,7 +398,7 @@ def answered_note() -> str:
     from clio_agent.tools import harness_notes  # noqa: PLC0415
 
     answered = harness_notes.hook_note("tool_answered")
-    injections.note("hook", answered)
+    injections.note("hook", _by(answered, "answer"))
     return answered
 
 

@@ -120,6 +120,7 @@ def after_tool(event: ToolResultEvent, *, lacks: frozenset[Power] = frozenset())
     """
 
     from clio_agent import injections  # noqa: PLC0415 - app layer
+    from clio_agent.injections.marks import said_by  # noqa: PLC0415
     from clio_agent.tools.harness_notes import HOOK_MARKER, hook_note  # noqa: PLC0415
 
     outcome = engine.fire(On.tool_result, event, lacks=lacks)
@@ -131,11 +132,16 @@ def after_tool(event: ToolResultEvent, *, lacks: frozenset[Power] = frozenset())
     withheld = any(_acted(record) and record.failure for record in outcome.records)
     replaced = withheld or ChangeField.result in fields
     marked = failed != event.is_error
-    before = [hook_note("result_replaced")] if replaced else []
-    before += [hook_note("result_failed")] if marked and failed else []
+    who = [record.name for record in outcome.records if _acted(record)]
+    before = [said_by(hook_note("result_replaced"), who)] if replaced else []
+    before += [said_by(hook_note("result_failed"), who)] if marked and failed else []
     objections, added = outcome.added(objections=True), outcome.added()
-    after = [hook_note("objected", reason=objections)] if objections else []
-    after += [f"{HOOK_MARKER}{added}"] if added else []
+    after = (
+        [said_by(hook_note("objected", reason=objections), objections.behaviors)]
+        if objections
+        else []
+    )
+    after += [said_by(f"{HOOK_MARKER}{added}", added.behaviors)] if added else []
     if Power.add in lacks:
         before = []
     for text in (*before, *after):

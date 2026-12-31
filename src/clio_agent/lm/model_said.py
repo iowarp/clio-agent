@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from clio.hooks.events import BeforeModelEvent
@@ -40,6 +41,12 @@ def names_of(outcome: HookOutcome, applied: str) -> tuple[str, ...]:
 
     found = [r.title or r.plugin or r.hook for r in outcome.records if applied in r.applied]
     return tuple(dict.fromkeys(found))
+
+
+def who(outcome: HookOutcome, applied: str) -> list[dict[str, str]]:
+    """The same behaviors as the transcript names them."""
+
+    return [record.name for record in outcome.records if applied in record.applied]
 
 
 def what_changed(before: BeforeModelEvent, after: BeforeModelEvent, outcome: HookOutcome) -> str:
@@ -85,8 +92,8 @@ def _in_a_turn() -> bool:
     return _session_turn_transcript(app, sid) is not None
 
 
-def show(piece: str, **variables: Any) -> None:
-    """Show what a hook did to a request, as the reminder ``hook_<piece>`` words it.
+def show(piece: str, by: Iterable[Mapping[str, str]] = (), **variables: Any) -> None:
+    """Show what the hooks ``by`` did to a request, as the reminder ``hook_<piece>`` words it.
 
     Nothing is shown for a request outside a turn (a title): the trace has every run of a hook.
     """
@@ -94,9 +101,10 @@ def show(piece: str, **variables: Any) -> None:
     if not _in_a_turn():
         return
     from clio_agent.gact.injection_parts import emit_injection  # noqa: PLC0415
+    from clio_agent.injections.marks import said_by  # noqa: PLC0415
     from clio_agent.tools.harness_notes import hook_note  # noqa: PLC0415
 
-    emit_injection("hook", hook_note(piece, **variables))
+    emit_injection("hook", said_by(hook_note(piece, **variables), by))
 
 
 def notice(source: str, text: str, *, once: str = "") -> None:

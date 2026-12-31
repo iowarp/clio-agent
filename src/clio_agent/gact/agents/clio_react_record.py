@@ -442,7 +442,7 @@ class StepRecorder:
                     record["pieces"] = [dict(piece) for piece in pieces]
                 firings.add(firing)
                 included_ids.update(identities)
-                pending_writes.append((source, str(text), record, identities))
+                pending_writes.append((source, text, record, identities))
                 continue
 
             is_state = not identities

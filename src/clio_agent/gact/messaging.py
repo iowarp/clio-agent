@@ -610,13 +610,14 @@ def queued_user_input(
     if joins_turn or (peers is not None and peers.is_external_session(session_id)):
         from clio_agent.gact.injection_parts import emit_injection
         from clio_agent.hooks.user_prompt import Judged
+        from clio_agent.injections.marks import said_by
         from clio_agent.tools.harness_notes import HOOK_MARKER
 
         judged = Judged.of(message.metadata)
         if judged is not None and judged.context:
             added = f"{HOOK_MARKER}{judged.context}"
             text = f"{text}\n\n{added}"
-            emit_injection("hook", added)
+            emit_injection("hook", said_by(added, judged.context_by))
     media = [
         *_dspy_images_from_parts(parts, app=app, workspace_id=session.workspace_id),
         *_dspy_files_from_parts(parts, app=app, workspace_id=session.workspace_id),

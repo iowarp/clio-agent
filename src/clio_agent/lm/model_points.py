@@ -67,6 +67,7 @@ from clio_agent.lm.model_said import (
     show,
     what_changed,
     where,
+    who,
 )
 
 _EVENTS = tuple(HOOK_EVENTS[on] for on in (On.before_model, On.after_model, On.model_failed))
@@ -128,6 +129,8 @@ class Asking:
     stood_in: bool = False
     #: The hooks that changed the last reply, by the name a person knows.
     changed_by: tuple[str, ...] = ()
+    #: The same behaviors as the transcript names them.
+    changers: tuple[dict[str, str], ...] = ()
     #: Makes the reply of what was streamed, before hooks see it.
     amend: Callable[[Any], Awaitable[Any]] | None = None
 
@@ -355,7 +358,8 @@ class _Call:
         """Fire ``before_model``: the model to ask, or ``None`` when a hook answered."""
 
         asking = self.asking
-        asking.target, asking.stood_in, asking.changed_by = None, False, ()
+        asking.target, asking.stood_in = None, False
+        asking.changed_by, asking.changers = (), ()
         self.request, self.rows = self.prompt, self.messages
         self.kept, self.new = [], []
         if self.typed:
@@ -377,10 +381,11 @@ class _Call:
         if outcome.answered is not None:
             self.reply = stand_in(outcome.answered.value, self.request if self.typed else None)
             asking.stood_in = True
-            show("model_answered")
+            show("model_answered", who(outcome, "answer"))
             return None
         if self.changed != self.event:
-            show("model_changed", change=what_changed(self.event, self.changed, outcome))
+            said = what_changed(self.event, self.changed, outcome)
+            show("model_changed", who(outcome, "change"), change=said)
         routed = self._routed(outcome) or asking.route
         target = routed.lm if routed is not None else self.lm
         shared.previous = model_ref(target)
@@ -433,7 +438,7 @@ class _Call:
             if isinstance(taken.action, Route):
                 routed = route_of(self.lm, taken)
                 if routed is not None and routed.lm is not self.lm:
-                    show("model_routed", model=routed.ref)
+                    show("model_routed", [taken.name], model=routed.ref)
                 return routed
         return None
 
@@ -505,13 +510,14 @@ class _Call:
         if after.text == text and after.calls == calls:
             return True
         asking.changed_by = names_of(outcome, "change")
+        asking.changers = tuple(who(outcome, "change"))
         if self.typed:
             self.reply = with_reply(self.reply, given, after, drop_thoughts=withheld(outcome))
             restart_kept_conversation()  # the provider has the reply as it wrote it
         else:
             self.reply = [after.text]
         if not self.streamed:  # else the one that shows the reply says so
-            show("reply_replaced")
+            show("reply_replaced", who(outcome, "change"))
         return True
 
     def _send_again(self, by: str, reason: str) -> bool:

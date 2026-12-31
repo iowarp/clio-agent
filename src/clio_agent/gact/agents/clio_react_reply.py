@@ -14,7 +14,7 @@ text as it goes (:mod:`~clio_agent.gact.agents.clio_react_canvas`).
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -92,7 +92,7 @@ class ShownReply:
         if response is None or not unseen:
             return
         if self.held and changed_by:
-            _show_replaced()
+            _show_replaced(asking.changers if asking is not None else ())
         thinking, text, (source, _complete) = stream.reply_thinking_and_text(response)
         shown = [Piece(THINKING, part.text, source or PROVIDER_FIELD) for part in thinking]
         if self._replaceable:
@@ -148,11 +148,12 @@ def nothing_shown() -> Iterator[None]:
         lm_activity._LIVE_CHUNK_EMITTER.reset(token)
 
 
-def _show_replaced() -> None:
+def _show_replaced(by: Iterable[Mapping[str, str]]) -> None:
     from clio_agent.gact.injection_parts import emit_injection  # noqa: PLC0415
+    from clio_agent.injections.marks import said_by  # noqa: PLC0415
     from clio_agent.tools.harness_notes import hook_note  # noqa: PLC0415
 
-    emit_injection("hook", hook_note("reply_replaced"))
+    emit_injection("hook", said_by(hook_note("reply_replaced"), by))
 
 
 def _transcript() -> Any:

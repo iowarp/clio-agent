@@ -352,6 +352,12 @@ whose route or revision took the place of its own, how long it took, and `failur
 (`findings`); and the last records (`recent_invocations`). With `?session_id=` the hooks of that
 conversation's plugins and script are among them, and the records are its own.
 
+`GET /v1/sessions/{id}/plugin-activity` is what the app's Plugin activity shows: of a conversation
+and its subagents, every run that did something, would have done something or failed, the newest
+first, from those same events. A row has the hook's record, what it `did`, what it `would` have
+done, and the person's `answer` to its question; `runs` counts every run of each hook. It is read
+from the trace, so it goes back as far as the conversation.
+
 ## Trying a hook
 
 `clio.testing.run_hook` runs a `@hook` function through the same chain, with no server:
