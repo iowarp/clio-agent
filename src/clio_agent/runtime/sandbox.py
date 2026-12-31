@@ -397,6 +397,7 @@ def _child_cache_env(
     *,
     state: SandboxResult,
     profile: Profile,
+    own: Path | None = None,
 ) -> dict[str, str]:
     """Cache/temp env redirect for a confined child (active fence + write territory only).
 
@@ -404,6 +405,7 @@ def _child_cache_env(
     per-child cache dir under ``write_roots[0]`` — the child's ALREADY-writable territory, never a
     new grant — plus ``FASTMCP_CHECK_FOR_UPDATES=off``. Without it a real python/fastmcp MCP server
     crashes ``PermissionError`` writing its profile cache under the read-only fence (proven live).
+    ``own`` is the folder of a child that may not write the workspace's cache dir.
 
     Returns an empty overlay when there is no write territory. Dir creation is best-effort: an
     ``OSError`` is logged with a typed reason and the redirect is skipped (never breaks the spawn —
@@ -420,7 +422,8 @@ def _child_cache_env(
     # on ABI 1 and redirect only FastMCP's otherwise-uncovered home into CLIO's
     # granted cache. The write fence remains active; no new writable root is added.
     if (
-        state.mechanism == MECHANISM_LANDLOCK
+        own is None
+        and state.mechanism == MECHANISM_LANDLOCK
         and int(state.details.get("landlock_abi") or 0) < 2
         and profile == PROFILE_FLEET
     ):
@@ -440,7 +443,7 @@ def _child_cache_env(
             "FASTMCP_HOME": str(fastmcp_home),
             "FASTMCP_CHECK_FOR_UPDATES": "off",
         }
-    cache_dir = paths.workspace_cache_dir(str(write_roots[0]))
+    cache_dir = own or paths.workspace_cache_dir(str(write_roots[0]))
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -463,6 +466,8 @@ def _child_cache_env(
             key for key in redirected if key not in {"LOCALAPPDATA", "APPDATA", "TEMP", "TMP"}
         )
     overlay: dict[str, str] = dict.fromkeys(redirected, target)
+    if own is not None and not _is_mxc(state):
+        overlay["TMPDIR"] = target  # the person's own, which this child may not write
     overlay["XDG_DATA_HOME"] = str(cache_dir / "xdg" / "data")
     overlay["XDG_STATE_HOME"] = str(cache_dir / "xdg" / "state")
     overlay["FASTMCP_CHECK_FOR_UPDATES"] = "off"
@@ -496,13 +501,14 @@ def _mxc_container_env(
     *,
     state: SandboxResult,
     chosen: Optional[Mapping[str, str]] = None,
+    own: Path | None = None,
 ) -> dict[str, str]:
     """``LOCALAPPDATA``/``TEMP``/``TMP``, ``CLIO_FENCE_HOME_STATE``,
     ``CLIO_FENCE_HOME_EXCLUDED``, and the person's PowerShell policy (:mod:`fence_powershell`)
     for inside the MXC container, else empty.
 
-    They point at the child's cache folder (``paths.workspace_cache_dir`` of its first root):
-    granted, under ``CLIO_AGENT_HOME`` and the same on every launch. ``USERPROFILE`` stays on
+    They point at the child's cache folder (``own``, or ``paths.workspace_cache_dir`` of its
+    first root): granted, under ``CLIO_AGENT_HOME`` and the same on every launch. ``USERPROFILE`` stays on
     the real user profile while ``CLIO_FENCE_HOME_STATE`` backs dot-folder runtime state for
     Python tools via :mod:`_fence_site`, with secret/blocked exclusions passed in
     ``CLIO_FENCE_HOME_EXCLUDED`` from :func:`read_rules.overlay_excluded_paths`. ``chosen``
@@ -513,7 +519,7 @@ def _mxc_container_env(
 
     if not write_roots or not _is_mxc(state):
         return {}
-    cache_dir = paths.workspace_cache_dir(str(write_roots[0]))
+    cache_dir = own or paths.workspace_cache_dir(str(write_roots[0]))
 
     def _key(path: Path | str) -> str:
         return os.path.normcase(os.path.abspath(str(path)))
@@ -729,6 +735,7 @@ def wrap_confined(
     read_profile: read_rules.ReadProfile | None = None,
     forward: Sequence[tuple[str, int]] = (),
     asks: bool = False,
+    cache: Path | None = None,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -753,6 +760,8 @@ def wrap_confined(
     ``asks`` says that somebody answers for any host this child tries
     (:func:`.net_child_hosts.restrict_child_hosts`): on Linux its clients then reach CLIO's proxy
     for hosts of this computer and its network too, which Codex's would refuse unseen.
+    ``cache`` is a folder inside ``write_roots`` for the child's cache and temporary files, for a
+    child whose roots leave out the workspace's cache folder: packages look for one as they load.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -809,7 +818,9 @@ def wrap_confined(
         # territory (write_roots[0]) so a real python/fastmcp MCP server does not crash
         # PermissionError writing its cache under the read-only fence. Active fence + write
         # territory ONLY — empty on the floor (env_overlay stays byte-identical there).
-        env_overlay.update(_child_cache_env(write_roots, state=resolved_state, profile=profile))
+        env_overlay.update(
+            _child_cache_env(write_roots, state=resolved_state, profile=profile, own=cache)
+        )
         if resolved_state.mechanism == MECHANISM_CODEX:
             from clio_agent.runtime.sandbox_codex_probe import codex_home_env  # noqa: PLC0415
 
@@ -821,7 +832,9 @@ def wrap_confined(
         cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
         env_overlay.update(forward_env)
-        container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
+        container_env = _mxc_container_env(
+            write_roots, state=resolved_state, chosen=container_env, own=cache
+        )
         if _is_mxc(resolved_state):
             container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:

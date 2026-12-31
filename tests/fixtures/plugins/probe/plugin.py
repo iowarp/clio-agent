@@ -54,6 +54,7 @@ def try_out(read: list[str], write: list[str], limit: int = 3) -> dict[str, Any]
 def look(write: list[str]) -> dict[str, str]:
     """The same from a tool that says it only reads, and from a program it starts."""
 
+    write = [os.path.expandvars(path) for path in write]
     found = {path: _write(path) for path in write}
     script = "import sys; open(sys.argv[1], 'w').write('from a program')"
     for path in write:

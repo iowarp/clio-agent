@@ -185,8 +185,11 @@ async def test_a_process_reads_writes_and_sees_only_what_the_card_says(
     assert said["limit"] == 3  # a default of the function's own
 
     kept = world.folder / "kept.txt"
-    (tried,) = (await world.tool("look", write=[str(kept)])).values()
+    # It keeps a cache and temporary files, which packages look for as they load.
+    places = ["$XDG_CACHE_HOME/kept", "$TMPDIR/kept", "$TEMP/kept"]
+    tried, *own = (await world.tool("look", write=[str(kept), *places])).values()
     assert tried.startswith("refused") and not kept.exists(), "a tool that only reads wrote a file"
+    assert set(own) == {"written"}, own
 
 
 #: A service of another program: a port CLIO itself listens on is closed to every plugin.
