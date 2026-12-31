@@ -41,8 +41,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Deprecated constant retained for caller compatibility; only the branch tip is checked.
-MAX_COMPAT_LOOKBACK = 1
 
 _VERSION_RE = re.compile(
     r"^\s*v?(\d+(?:\.\d+){0,3})(?:[-.]?(a|alpha|b|beta|rc|dev)\.?(\d*))?(?:\+.*)?\s*$",
@@ -647,7 +645,6 @@ def resolve_compatible_commit(
     remote_commit: str,
     cache: Path,
     running_version: str | None = None,
-    max_lookback: int = MAX_COMPAT_LOOKBACK,
     floor_commit: str = "",
 ) -> UpdateCandidate:
     """Determine whether ``remote_commit`` is compatible with CLIO.
@@ -660,7 +657,6 @@ def resolve_compatible_commit(
     verified).
     """
 
-    del max_lookback  # Retained for caller compatibility; tip-only policy never walks back.
     running = running_version if running_version is not None else current_clio_version()
     if remote_commit == installed_commit:
         return UpdateCandidate(
