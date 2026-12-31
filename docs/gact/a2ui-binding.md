@@ -517,34 +517,8 @@ id and the field's JSON Pointer:
 
 The protocol is explicit: `a2uiClientDataModel` is "sent exclusively to the
 server that created the surface," and orchestrators "MUST strip it before
-sub-agents." `strip_renderer_metadata` removes both raw wire keys
-(`a2uiClientCapabilities`, `a2uiClientDataModel`) and BOTH accepted-record
-renamed keys (`a2ui_client_capabilities`, `a2ui_client_data_model`) from any
-metadata mapping about to ride onto a spawned child turn.
-
-**The strip belongs at the FORWARDING boundary only — never at a genuine
-client door.** A client steering a running child directly
-(`POST /v1/agent-tasks/{id}/steer`) is not "parent forwarding": it is a
-fresh client-to-child message, so it gets the SAME door guard `POST
-/messages` gives its own session (see above), scoped to the child, and its
-validated/renamed metadata rides onto the child's inbox UNSTRIPPED — a
-client's own advertisement is never silently thrown away without a typed
-reason.
-
-- `gact/turn_spawn.py::_launch` — a child's FIRST staged user message. This
-  dict is a fixed literal (`{"agent_task_id": ..., "spawned_by": ...}`),
-  never a copy of the parent's message metadata, so it structurally cannot
-  carry the renderer keys — no strip call is needed here.
-- `gact/agent_message_transport.py::message_in_process` is a NEUTRAL
-  transport shared by two callers with different semantics, so the decision
-  lives with the caller, not the transport:
-  - `routes/agent_tasks.py::steer_task` (the client door above) validates
-    against the CHILD, renames, and passes the result through unstripped.
-  - `agents/agent_messaging.py::build_message_agent_tool`'s `message_agent`
-    (the true parent->child FORWARDING path) never supplies a `metadata`
-    argument at all today, so there is nothing to strip on that path —
-    if it ever gains one, THAT call site is where `strip_renderer_metadata`
-    belongs, mirroring `_launch`.
+sub-agents." CLIO has nothing to strip, because no message metadata is copied to a
+child:
 
 A child (a spawned subagent, a flow's `ctx.call`, `run_flow`/`run_plan`) is
 started through `Conversations.spawn` with its assignment text, the evidence
