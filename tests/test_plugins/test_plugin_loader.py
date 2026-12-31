@@ -213,7 +213,7 @@ def test_each_form_becomes_a_record_that_is_stored_whole(tmp_path: Path, form: s
     assert (ask.event, ask.title, ask.may, ask.after) == (
         "PreToolUse",
         "Ask first",
-        ("ask",),
+        ("ask", "deny"),
         ("other.first",),
     )
     assert ask.tools == "(?:count)"
