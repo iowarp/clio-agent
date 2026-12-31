@@ -266,6 +266,9 @@ show first, the remembered settings, and the requests that are `off`.
 - An error is `{code, message, data: {reason}}`. `ViewErrorReason` has the reasons.
 - What a page sends is refused when it has an unknown field or is over a limit. What CLIO
   sends may gain fields within a protocol version.
+- Two or more buttons of `clio/controls` are a labelled row above the page. A single one is an
+  icon in the frame's toolbar, named on hover, and folds into More when the bar is narrow, so a
+  lone button needs an icon that says what it does.
 - `clio/look` also serves region comments: CLIO draws the region over the picture.
 
 ### How bytes travel
@@ -416,10 +419,24 @@ speaks that version, and otherwise answers `protocol_version_unsupported`.
 | `view-kit-react.css` | The parts' styles and the theme's tokens (`--primary`, `--border`...). A page links it instead of `view-kit.css`, which it contains |
 | `view-kit-mesh.js`, `draco/` | three.js, and CLIO's 3D viewport with its readers (`packages/view-kit/src/mesh`) |
 
-`view-kit-shared.js` and `rolldown-runtime.js` are loaded by the last two scripts, not by a page.
+| `view-kit-a2ui.js` | `A2uiView`: CLIO's renderer of A2UI surfaces (`packages/view-kit/src/a2ui`), over the messages of the page's view |
+| `view-kit-a2ui.css` | What `view-kit-react.css` has, and the surfaces' own styles and the map's. A page with surfaces links only this one |
+
+`chunks/` has what the last three scripts share, React first, and what a surface loads only when it
+has such a component. A page never names a file in it: the names change with each build.
+
+| A page that imports | Loads at once | gzip |
+| --- | --- | --- |
+| `view-kit.js` | 25 kB | 9 kB |
+| `view-kit-react.js` | 683 kB | 216 kB |
+| `view-kit-mesh.js` | 1.1 MB | 308 kB |
+| `view-kit-a2ui.js` | 2.6 MB, with React and the parts | 763 kB |
+
+A chart then loads 0.8 MB, a map 1.7 MB with its worker, a mesh 1 MB, a diagram Mermaid's part for its kind, a code
+block its language. The kit colors 26 languages (`scripts/languages.ts`); all of shiki's are 9 MB.
 
 - The app imports the same sources (`@clio/view-kit/react/button`), so there is one copy of each part.
-- **One React.** `view-kit-react.js` is the only file of the kit with React in it, and it exports
+- **One React.** A page has React only from `view-kit-react.js`, which exports
   everything `react`, `react/jsx-runtime`, `react-dom` and `react-dom/client` do. A page without a
   build step imports from it; one with a build step points those four names at it. Its version is
   the kit's: neither the app's nor the plugin's. `three` is in `view-kit-mesh.js` the same way.
@@ -431,6 +448,22 @@ speaks that version, and otherwise answers `protocol_version_unsupported`.
 - What a part cannot know comes from outside: the app's shortcuts (`provideShortcuts`), a surface
   whose menus do not block the page (`MenusBlockPage`), and for a mesh the STEP reader, the
   address of Draco's decoder and how a count is written.
+- **A2UI.** Between the renderer and where it draws is one interface, `A2uiHost`
+  (`src/a2ui/host.ts`): data by reference, links and opening things, a data zone for the message,
+  region capture, the attention set, the mesh decoders, and three parts a host draws in its own way
+  (Markdown, an artifact's card, a closed view). The app gives it over its repository, router and
+  stores (`web/src/lib/a2ui/host.ts`, the parts with `app-catalog.ts`); a page has it over its view
+  (`src/page/a2ui-host.tsx`). The selection linked views share is in the surface's own data model.
+  Two components are only the app's: a connection card and an MCP App's frame.
+- In a page an artifact is read by its bytes (`clio/file/read` with `{kind: "artifact"}`): text,
+  pictures, meshes, and CSV tables, which the page filters and sorts itself (`src/page/a2ui-tables.ts`).
+  What the server computes for the app, a grid, a section, a study, Parquet, a grouping, is refused
+  with the words to let a data function do it. A map draws the land's outlines, for
+  a page has no network, and starts its worker from a `blob:` address (`src/page/maplibre.ts`).
+  There is no Download on a surface: a page declares
+  `exports`.
+- `A2uiView` takes the whole list of messages each time and applies those that differ, so what the
+  person typed stays. An action goes out as `clio/a2ui/action`.
 
 ### Rows and the opening
 

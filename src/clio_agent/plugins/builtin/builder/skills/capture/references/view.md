@@ -68,10 +68,10 @@ view.ready();                                 // it has drawn: takes the loading
 | `view.follow('name', {args}, ({ value }) => {...}, (error) => {...})` | The result now, and again when a record, call, task, artifact or file the function read has changed |
 | `const { isError, content, structuredContent } = await view.callTool('name', {args})` | Runs a tool of the plugin: see below |
 | `await view.readAll()`, `await view.read(start, length)` | The open file: an `ArrayBuffer`; `{bytes, size, version}`. `{target: {kind: 'companion', name}}` for one beside it |
-| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Buttons are a row above the page, each with its label: two or three plain words that say what it does ("Mark peaks"). A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}` |
+| `view.controls({ buttons, modes, menu, facts, exports, contents })` | The page's controls, drawn by CLIO, the whole set each time. Each button has a label: two or three plain words that say what it does ("Mark peaks"). Two or more buttons are a labelled row above the page. A single one is an icon in the frame's toolbar, named on hover, and folds into More when the bar is narrow, so give a lone button an icon that says what it does. A button is `{id, label, icon}`, with `pressed` or `disabled`; modes, menu, facts and exports are in the frame's bar; a fact `{text}`; an export `{id, label}` |
 | `view.selection({ label, locator, text })` | What the person picked, offered as **Add to message** |
 | `view.state(['line', ...])` | What is on screen, in lines. The agent reads them with the person's next message, and when it looks |
-| `view.remember(value)` | Comes back as `view.context.memory` after a reload |
+| `view.remember(value)` | Comes back as `view.context.memory` after a reload. With `{ everywhere: true }` it is for every file on this device, such as a color map, and comes back as `view.context.settings` |
 | `view.draft(text)`, `view.link(url)`, `view.open({ kind: 'file', path })` | A text in the message box, which the person sends; an address, after their click; something in CLIO |
 | `await view.propose([{ bytes }], '3 cells changed')` | Offers the edited file to the person's Save: see below |
 | `await view.unsupported('why')` | This file cannot be shown: the next viewer opens it |
@@ -98,6 +98,39 @@ In a viewer, `await host.file.read()` is the open file, for a format that Python
 than the page does. A page takes 64 MiB at once. Of a large file, give the part the page asks for:
 open `await host.file.path()` with a library that reads parts (h5py), and return
 `ViewBytes(rows, "application/octet-stream", start=offset, size=total)`.
+
+A file that names another (HDF5 links, a list of frames): `await host.file.linked("../raw/dark.h5")`
+is the path of the other one. CLIO asks the person first when it is outside the workspace.
+
+## CLIO's own parts
+
+Plain HTML is enough for most pages. Three more scripts of the kit, still with no build step:
+
+| Import from | Link | Gives |
+| --- | --- | --- |
+| `./@clio/view-kit-react.js` | `@clio/view-kit-react.css` | React itself (`createElement`, `createRoot`, `useState`...) and CLIO's parts: `Button`, `IconButton`, `Slider`, `Checkbox`, `Select`, `DropdownMenu`, `Tabs`, `Tooltip`, `Badge`, `DenseGrid` (a table that draws only the rows in view), `StateView` (empty, loading, failed) |
+| `./@clio/view-kit-mesh.js` | the same | three.js and CLIO's 3D viewport: `parseMeshArtifact(bytes)` reads GLB, OBJ, STL, PLY, FBX, 3MF, VTK, VTP and DRC, `MeshViewportScene` draws it and turns with a drag |
+| `./@clio/view-kit-a2ui.js` | `@clio/view-kit-a2ui.css`, in place of the other two | `A2uiView`: an A2UI surface as in a conversation, with its charts, tables, maps, diagrams and 3D views |
+
+Link one of the stylesheets, in place of `view-kit.css`. Put the parts in one `ViewKitProvider`.
+
+```text
+import { A2uiView } from './@clio/view-kit-a2ui.js';
+import { ViewKitProvider, createElement as h, createRoot } from './@clio/view-kit-react.js';
+const root = createRoot(document.getElementById('page'));
+view.follow('study', {}, ({ value }) => {
+  root.render(h(ViewKitProvider, null, h(A2uiView, { view, messages: value })));
+  view.ready();
+});
+```
+
+- The data function returns the list of A2UI messages, as `create_a2ui_surface` takes them:
+  `createSurface` with the catalog `https://iowarp.ai/a2ui/catalogs/clio-workspace/v1`, then
+  `updateComponents` and `updateDataModel`. Give the whole list each time: what the person typed stays.
+- Put the rows in the components (`data`, `rows`). A `dataUri` reads an artifact's file in the page:
+  CSV, text, pictures and meshes. Grids, Parquet and grouped tables are for the data function. A map draws the land's outlines, no streets.
+- An action whose event has the name of a tool of the plugin runs it, with the event's `context` as
+  arguments. Any other is put in the message box as a draft.
 
 ## A button that does something
 
