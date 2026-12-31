@@ -130,16 +130,19 @@ are empty, `read_rule` is `enforced`, and `own_plugin`, `own_environment`, `own_
 `writes`, `leaked`, `asked` and `lost` are empty. `ssh_keys` may be in `absent`: there was no file to try.
 In the tests the `codex` cases pass and the `landlock` cases skip.
 
-**Expected, and yours to fix:** the `home` fixture of `test_read_profiles.py` sets `HOME`, and Windows
-reads `USERPROFILE`. Set both.
-
 **If it fails:** `leaked` is a security defect; stop and report it with the whole JSON. `lost` means the
-closed outer folder wins over the open inner one: look at `icacls <inner folder>`, and at `_with_reads`
-in `src/clio_agent/runtime/sandbox_codex_profile.py`. No `.read-proof-*` or `.write-proof-*` folder may
+closed outer folder wins over the open inner one: look at `icacls <inner folder>`. With `elevated` it must have
+`CodexSandboxOffline` and `CodexSandboxOnline` with `(OI)(CI)(RX)`, not marked `(I)`: CLIO adds them before the
+process starts (`src/clio_agent/runtime/windows_read_access.py`). If they are there and the read still fails, send
+the whole list. With `mxc`, look at `_with_reads` in `src/clio_agent/runtime/sandbox_codex_profile.py`. No `.read-proof-*` or `.write-proof-*` folder may
 stay under `$W\home`.
 
 **Look also:** run `icacls` on `$W\tmp\<a project>\.clio-agent\shared\plugins` before and after a command
 of the agent ran there. You must still be able to change that folder yourself.
+
+**With `elevated`, look at one more thing.** Every fenced process runs under the same two accounts, so what is
+opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
+of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`.
 
 ## W2. Stored sign-ins, and each plugin's own data (K2)
 
@@ -147,7 +150,10 @@ of the agent ran there. You must still be able to change that folder yourself.
 & $PY -m pytest e2e/test_plugin_sign_ins.py -p no:cacheprovider -q -rs
 ```
 
-**Pass:** all pass. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
+**Pass:** all pass with `mxc`. With `elevated` the first test is expected to fail where the plugin's server reads
+the person's account (`whose account is it`): that sign-in is for one process alone, all fenced processes there
+have the same accounts, and CLIO leaves it closed. The server's log then says `read_not_opened`. Report it, and
+that nothing before that line failed. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
 its rows and this test agree on three things: a plugin's server reads and writes its own folder in
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
 process started is closed to that process; and what the page says about the GitHub token (`storage-auth\gh`):
@@ -163,10 +169,6 @@ has no such step, say that it is not covered.
 & $PY -m pytest e2e/test_plugin_security.py e2e/test_plugin_host.py e2e/test_plugin_command.py -p no:cacheprovider -q -rs
 & $PY scripts/measure_plugin_worker.py | Tee-Object $W\out\W3-times.json
 ```
-
-**Expected, and yours to fix in the test:** the fixture `world` needs `USERPROFILE` beside `HOME`; and
-`die` in `tests/fixtures/plugins/probe/plugin.py` uses `signal.SIGKILL`, which Windows' Python does not
-have (use `signal.SIGTERM` there: it ends the process at once).
 
 **Expected with `mxc`, and not yours to fix:** `test_a_computer_that_lost_its_fence_asks_once_more` fails at
 its first line, because CLIO does not count MXC as able to confine a plugin. For the same reason a plugin's

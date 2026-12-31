@@ -121,7 +121,8 @@ def die() -> None:
     """End the process it runs in, and leave a program behind."""
 
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
-    os.kill(os.getpid(), signal.SIGKILL)
+    # Windows has no SIGKILL; there SIGTERM ends the process at once.
+    os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
 @hook(On.tool_call, title="Break", may=[Power.deny], tools="shell_bash")

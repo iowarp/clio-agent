@@ -30,6 +30,7 @@ from clio_agent.runtime import (
     sandbox,
     sandbox_conformance,
     sandbox_landlock,
+    windows_read_access,
 )
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
@@ -85,9 +86,10 @@ class Home:
 
 
 @pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Home:
-    root = tmp_path / "person"
-    monkeypatch.setenv("HOME", str(root))
+def home(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Home:
+    root = person_folder
+    for name in ("HOME", "USERPROFILE"):  # Windows reads the second
+        monkeypatch.setenv(name, str(root))
     monkeypatch.setenv("CLIO_AGENT_HOME", str(root / "clio"))
     store = plugin_store_root()
     files = Home(
@@ -360,6 +362,49 @@ def test_a_file_clio_replaces_while_a_child_runs_stays_closed(
         process.kill()
         process.wait()
         spawn.release()
+
+
+def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_account(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There a closed folder is a deny that what is in it inherits: a worker's packages, and a
+    file the person allowed, are read through an entry of their own."""
+    listed: dict[str, str] = {}
+
+    def icacls(argv: list[str]) -> tuple[int, str]:
+        if "/grant" in argv:
+            rights = [part for part in argv if part.startswith("CodexSandbox")]
+            listed[argv[1]] = " ".join(f"PC\\{right}" for right in rights)
+        elif "/remove:g" in argv:
+            del listed[argv[1]]
+        return 0, f"{argv[1]} {listed.get(argv[1], '')}"
+
+    def opened(spec: read_rules.FenceReadSpec) -> windows_read_access.OpenedReads:
+        return windows_read_access.open_for_child(spec, _writes(home), run=icacls)
+
+    of_worker = {str(home.plugin.parent), str(home.environment.parent)}
+    worker = read_rules.profile_read_spec(_worker(home), _writes(home))
+    opened(worker).release()
+    assert set(listed) == of_worker
+    for entry in listed.values():  # each account, to read and run all that is in it
+        assert entry.count(":(OI)(CI)(RX)") == 2 and "Offline" in entry and "Online" in entry
+
+    # An ordinary command reads the same, and the person's yes opens one file while it runs.
+    saved = home.root / "policies.json"
+    allow = {"kind": "fs_read", "action": "allow", "path_pattern": str(home.settings)}
+    saved.write_text(json.dumps({"policies": [allow], "seeded_default_rules": {}}))
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(saved))
+    command = opened(read_rules.fence_read_spec(sandbox.PROFILE_FLEET, _writes(home)))
+    assert str(home.settings) in listed and str(home.vault.parent) not in listed
+    command.release()
+    assert str(home.settings) not in listed and of_worker < set(listed)
+
+    # A sign-in is for one child, and the account is every child's: it stays closed, and is told.
+    grant = write_grant("mine", "ndp", [{"access_token": "a-token"}])
+    assert grant is not None
+    spec = read_rules.fence_read_spec(sandbox.PROFILE_FLEET, _writes(home), handed=[grant.parent])
+    assert opened(spec).failed == (str(grant.parent),)
+    assert str(grant.parent) not in listed
 
 
 def test_without_a_fence_the_caller_is_told(home: Home) -> None:

@@ -168,7 +168,10 @@ The gate decides in this order:
 
    The servers of plugins share `plugins/data` as a folder they may write, so
    the fence does not close one plugin's data to another's server. A plugin's
-   worker reads its own data only. Where no fence is active nothing can keep a
+   worker reads its own data only. On Windows without MXC every fenced process
+   runs under the same accounts, so a file cannot be opened to one alone: a
+   sign-in in `storage-auth` then stays closed to its server too, and the spawn
+   records `read_not_opened`. Where no fence is active nothing can keep a
    command from these files; the file tools still refuse them. Folders with a
    `credentials.json` are closed to what starts after the file is there.
    Releases up to 0.9.7.9 kept the first three in `plugins/grants`,

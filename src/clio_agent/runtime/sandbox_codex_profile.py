@@ -179,6 +179,8 @@ def _with_reads(
             continue
         if linux or longest(path, territory) >= longest(path, denied):
             result[path] = "write"
+        elif path in denied:
+            result[path] = "read"  # the closed folder itself was opened, not one inside it
         else:
             result.setdefault(path, "read")
     return result

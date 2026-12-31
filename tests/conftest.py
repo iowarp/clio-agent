@@ -88,7 +88,10 @@ except Exception:  # noqa: BLE001 - a warm-up failure must not block the suite
     pass
 
 import contextlib  # noqa: E402
+import shutil  # noqa: E402
 import tempfile  # noqa: E402
+import uuid  # noqa: E402
+from collections.abc import Iterator  # noqa: E402
 
 import pytest  # noqa: E402
 import yaml  # noqa: E402
@@ -868,6 +871,24 @@ def _path_under(path: Path, base: Path) -> bool:
         return True
     except (ValueError, OSError):
         return False
+
+
+@pytest.fixture
+def person_folder(tmp_path: Path) -> Iterator[Path]:
+    """A home folder whose files a fenced child can be let read.
+
+    pytest makes ``tmp_path`` for its owner alone, which on Windows shuts out the account a
+    child runs under, whatever CLIO's fence says. There the folder is an ordinary one.
+    """
+    if os.name != "nt":
+        folder = tmp_path / "person"
+        folder.mkdir()
+        yield folder
+        return
+    folder = Path(tempfile.gettempdir()) / f"person-{uuid.uuid4().hex[:12]}"
+    folder.mkdir()
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture

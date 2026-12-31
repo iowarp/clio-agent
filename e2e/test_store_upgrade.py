@@ -145,7 +145,9 @@ def _on_the_older_release(old: Clio, version: str, code: str) -> Updated:
 
 @pytest.fixture(scope="module")
 def updated(
-    tmp_path_factory: pytest.TempPathFactory, workspace_for: Callable[[Path], Path]
+    tmp_path_factory: pytest.TempPathFactory,
+    folder_for: Callable[[Path], Path],
+    workspace_for: Callable[[Path], Path],
 ) -> Iterator[Updated]:
     """An older release used and stopped, and this build started on its store."""
     python, version = _old_release()
@@ -157,7 +159,7 @@ def updated(
     ).stdout.strip()
     assert installed == version, f"the older venv runs {installed}, not {version}"
 
-    root = tmp_path_factory.mktemp("updated")
+    root = folder_for(tmp_path_factory.mktemp("updated"))
     old = Clio(root, Model(), workspace=workspace_for(root), python=python)
     new = Clio(root, Model(), workspace=workspace_for(root))
     try:
