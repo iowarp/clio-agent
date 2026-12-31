@@ -24,6 +24,8 @@ Cloud sessions install dependencies through the SessionStart hook (`scripts/clou
 
 A prompt that names the tool, its arguments or the steps (for example "Start a workflow with run_workflow and approve_edits true… call workflow_add_step") verifies the mechanism only. It is not evidence of agent judgement: whether the agent picks that tool, flow or plan from a plain request, or whether a critic adds a step because the claim needs it. Record such a result as "mechanism verified with a tool-directed prompt; not evidence of agent judgement", never as a correctness pass. Only a plain request with no tool or steps named counts as evidence of the agent's choices, and so of the marketplace prompts and injected guidance that steer them.
 
+Read a run by its timeline as well as by its result: `python scripts/turn_timeline.py SESSION --url URL` (or the path of a saved message list or export) prints what each step of a turn cost the model, the tools and the waits, the largest arguments, and what was written or called twice. A correct result that was reached by sending the same text again, asking again or waiting is a defect to report, with the step and its seconds; the input and output of the task do not show it.
+
 ## Current campaign
 
 The plugins, agent SDK and flows change follows `docs/design/sdk/megachange-plan.md`. Read it before changing anything under `gact/` that touches blueprints, agents, prompts or workflows.

@@ -100,6 +100,10 @@ constants or wording, or import private helpers. Every test runs under a hard
 per-test limit (`timeout` in `pyproject.toml`); a test that legitimately needs longer
 declares `@pytest.mark.timeout(N)` with a comment saying why.
 
+## What a live scenario proves
+
+Read a run by its timeline as well as by its result: `python scripts/turn_timeline.py SESSION --url URL` (or the path of a saved message list or export) prints what each step of a turn cost the model, the tools and the waits, the largest arguments, and what was written or called twice. A correct result that was reached by sending the same text again, asking again or waiting is a defect to report, with the step and its seconds; the input and output of the task do not show it.
+
 ## Commit & Pull Request Guidelines
 
 The history follows Conventional Commit style, e.g. `feat(api): ...`, `fix(ci): ...`, `test(core): ...`, `docs(04-03): ...`. Keep subject lines imperative and scoped.

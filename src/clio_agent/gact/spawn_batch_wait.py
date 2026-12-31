@@ -24,7 +24,7 @@ async def wait_for_batch(outcomes: list[dict[str, Any]]) -> Any:
     handles = [str(row["handle"]) for row in outcomes if row.get("handle")]
     failed = [row for row in outcomes if not row.get("handle")]
     if not handles:
-        return {"spawned": outcomes, "outcomes": outcomes}
+        return {"outcomes": outcomes}
     app, caller = _runtime()
     with report_room():
         value = await app.state.task_operations.wait(

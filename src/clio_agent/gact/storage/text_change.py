@@ -42,7 +42,7 @@ def text_change(
     """
 
     if old_string:
-        if content is not None or content_path.strip():
+        if content or content_path.strip():
             raise ValueError("pass old_string with new_string, or content or content_path")
         return lambda before: replace_exact(before, old_string, new_string, where=path)[0]
     if content is None and not content_path.strip():

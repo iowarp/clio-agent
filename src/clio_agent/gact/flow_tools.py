@@ -23,6 +23,7 @@ from typing import Any
 from clio_agent.gact import context
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.fleet.child_model import accepted_model
+from clio_agent.gact.session_text_file import SessionFileError, read_session_text
 from clio_agent.gact.spawn_invocation import spawn_invocation_id
 
 WORKFLOW_EDITOR_TOOLS = ("workflow_add_step", "workflow_cancel_step")
@@ -376,6 +377,14 @@ def build_run_workflow_tool() -> Any:
             return refused
 
         declared = ""
+        if isinstance(workflow, str) and workflow.strip().endswith(".json"):
+            app, caller = _runtime()
+            try:
+                workflow = read_session_text(
+                    app, caller.session_id, workflow.strip(), argument="workflow"
+                ).lstrip("\ufeff")
+            except SessionFileError as exc:
+                return {"accepted": False, "reason": "workflow_invalid", "error": str(exc)}
         if isinstance(workflow, str) and workflow.lstrip().startswith("{"):
             try:
                 parsed = json.loads(workflow)
@@ -490,7 +499,9 @@ def build_run_workflow_tool() -> Any:
                     },
                     {
                         "type": "string",
-                        "description": "A declared workflow's id (or plugin/id); see below.",
+                        "description": "A declared workflow's id (or plugin/id); see below. "
+                        "Or the path of a workspace .json file that holds the workflow: fix or "
+                        "rerun a long one from its file.",
                     },
                 ]
             },

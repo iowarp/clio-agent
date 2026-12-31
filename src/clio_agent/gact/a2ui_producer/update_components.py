@@ -101,6 +101,8 @@ def build_update_a2ui_components_tool() -> Any:
         if stale_error is not None:
             return stale_error
 
+        if not changes and (components is not None or components_path.strip()):
+            changes = None  # a model that fills every argument leaves it empty
         live_components = _common.current_surface_components(existing)
         if changes is None:
             given = _common.resolve_components(app, session_id, components, components_path)

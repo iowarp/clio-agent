@@ -141,12 +141,10 @@ def _apply(component: dict[str, Any], change: Mapping[str, Any]) -> tuple[str, s
 
     path = str(change.get("path") or "")
     holder, key = _place(component, path)
-    # The model may fill the arguments it does not use with null.
-    asked = [name for name in ("value", "old_string", "delete") if change.get(name) is not None]
-    if change.get("delete") is False:
-        asked.remove("delete")
-    if not asked and "value" in change:
-        asked = ["value"]
+    # A model that fills every argument leaves those it does not use null, empty or false.
+    asked = [name for name in ("old_string", "delete") if change.get(name)]
+    if "value" in change and (change["value"] not in (None, "") or not asked):
+        asked.append("value")
     if len(asked) != 1:
         raise _ChangeError("give exactly one of value, old_string (with new_string) or delete")
     if path == "/id":

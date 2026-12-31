@@ -396,7 +396,7 @@
    "name": "connected_data_write",
    "kind": "native",
    "title": "Connected Data Write",
-   "description": "Save UTF-8 text through a user-approved editable folder link.\n\nCheck access from connected_data_open: publish_later stages edits in CLIO until\nthe user reviews and publishes them; write_through changes the originals on save.\nOriginals are retained for provenance. Use the current returned revision for the\nnext write. Read-only links reject writes. Downloads are detached workspace copies;\nedit an editable download normally. Never publish staged edits, request credentials,\nor change permissions on the user's behalf. GitHub write_through creates a commit\nper save; publish_later groups the user's selected edits into one commit.\n",
+   "description": "Save UTF-8 text through a user-approved editable folder link.\n\nTo change part of a file, give old_string and new_string: the rest stays as it is.\ncontent or content_path writes the whole file.\nCheck access from connected_data_open: publish_later stages edits in CLIO until\nthe user reviews and publishes them; write_through changes the originals on save.\nOriginals are retained for provenance. Use the current returned revision for the\nnext write. Read-only links reject writes. Downloads are detached workspace copies;\nedit an editable download normally. Never publish staged edits, request credentials,\nor change permissions on the user's behalf. GitHub write_through creates a commit\nper save; publish_later groups the user's selected edits into one commit.\n",
    "read_only": false,
    "defer": true,
    "callers": null,
@@ -413,19 +413,37 @@
       "type": "string",
       "description": "Path relative to the linked source root."
      },
-     "content": {
-      "type": "string",
-      "description": "Complete replacement UTF-8 text."
-     },
      "revision": {
       "type": "string",
       "description": "Current linked folder revision."
+     },
+     "old_string": {
+      "type": "string",
+      "description": "The passage to replace, exactly as it stands; it must occur once."
+     },
+     "new_string": {
+      "type": "string",
+      "description": "What takes its place."
+     },
+     "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The complete text."
+     },
+     "content_path": {
+      "type": "string",
+      "description": "Instead of content: a workspace file that holds the complete text."
      }
     },
     "required": [
      "source_id",
      "path",
-     "content",
      "revision"
     ]
    }
@@ -555,14 +573,24 @@
       "description": "Source-relative note path."
      },
      "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The complete text."
+     },
+     "content_path": {
       "type": "string",
-      "description": "Complete Markdown note content."
+      "description": "Instead of content: a workspace file that holds the complete text."
      }
     },
     "required": [
      "source_id",
-     "path",
-     "content"
+     "path"
     ]
    }
   },
@@ -570,7 +598,7 @@
    "name": "knowledge_edit",
    "kind": "native",
    "title": "Knowledge Edit",
-   "description": "Replace an existing Markdown note using its content hash from knowledge_open.\n\nPublish-later stages edits for user review; write-through changes the original.\nNever publish staged edits or change source permissions on the user's behalf.\n",
+   "description": "Change an existing Markdown note, naming its content hash from knowledge_open.\n\nTo change a part, give old_string and new_string: the rest of the note stays as it is.\ncontent or content_path replaces the whole note.\nPublish-later stages edits for user review; write-through changes the original.\nNever publish staged edits or change source permissions on the user's behalf.\n",
    "read_only": false,
    "defer": true,
    "callers": null,
@@ -587,19 +615,37 @@
       "type": "string",
       "description": "Source-relative note path."
      },
-     "content": {
-      "type": "string",
-      "description": "Complete Markdown note content."
-     },
      "revision": {
       "type": "string",
       "description": "Indexed revision or captured content hash."
+     },
+     "old_string": {
+      "type": "string",
+      "description": "The passage to replace, exactly as it stands; it must occur once."
+     },
+     "new_string": {
+      "type": "string",
+      "description": "What takes its place."
+     },
+     "content": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The complete text."
+     },
+     "content_path": {
+      "type": "string",
+      "description": "Instead of content: a workspace file that holds the complete text."
      }
     },
     "required": [
      "source_id",
      "path",
-     "content",
      "revision"
     ]
    }

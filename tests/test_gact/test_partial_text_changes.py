@@ -7,6 +7,8 @@ unique changes nothing.
 
 from __future__ import annotations
 
+import asyncio
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ from fastapi.testclient import TestClient
 from clio_agent.gact import context
 from clio_agent.gact.agents.tool_instrumentation import pop_declared_structured_content
 from clio_agent.gact.app import build_app
+from clio_agent.gact.flow_tools import build_run_workflow_tool
 from clio_agent.gact.routes.connected_storage import register_connected_storage_routes
 from clio_agent.gact.storage.knowledge_tools import knowledge_edit, knowledge_open
 from clio_agent.gact.storage.linked import link_folder
@@ -121,3 +124,15 @@ def test_todos_take_only_what_changed(world: Any) -> None:
     with pytest.raises(TodoError, match="Nothing was changed"):
         step("s3", changes=[{"item": 2, "status": "completed"}, {"item": 9, "status": "pending"}])
     assert recorded_todos(app.state.sessions.get(session.id)) == now
+
+
+def test_a_workflow_is_read_from_its_file(world: Any) -> None:
+    app, session = world
+    workspace = Path(app.state.workspaces.get(session.workspace_id).root_path)
+    steps = [{"id": "fit", "target": "self"}, {"id": "report", "target": "self", "after": ["fti"]}]
+    (workspace / "scan.json").write_text(json.dumps({"steps": steps}), encoding="utf-8")
+    run = build_run_workflow_tool()
+    refused = asyncio.run(run.func(workflow="scan.json"))
+    assert refused["reason"] == "workflow_invalid" and "fti" in refused["error"]
+    missing = asyncio.run(run.func(workflow="other.json"))
+    assert "names no file" in missing["error"]

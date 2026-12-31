@@ -28,8 +28,10 @@ capabilities. Every call checks workspace ownership and current connectivity.
 `workspace_resource_read`. Captures remain available after source disconnection.
 Notes are source material, never agent instructions.
 
-`knowledge_edit` is available only for writable knowledge sources. It replaces
-existing Markdown notes using the captured content hash. Reviewed edits stage
+`knowledge_edit` is available only for writable knowledge sources. It changes one
+exact passage of a Markdown note (`old_string`, `new_string`), or replaces the whole
+note from `content` or a workspace file (`content_path`), using the captured content
+hash. Reviewed edits stage
 locally until the user publishes them; direct edits retain the original before
 using the provider's conditional write path. Stale revisions are rejected.
 Graph/list/reader indexing includes staged creations, replacements, and deletions.

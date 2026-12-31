@@ -218,6 +218,11 @@ def _write_todos(
             "written with plan_update, and become todos after the person approves it.",
             reason="plan_mode_forbidden",
         )
+    # A model that fills every argument leaves the one it does not use empty.
+    if todos and not changes:
+        changes = None
+    elif changes and not todos:
+        todos = None
     if (todos is None) == (changes is None):
         raise TodoError(
             "pass exactly one of todos (the whole list) or changes.", reason="invalid_todos"

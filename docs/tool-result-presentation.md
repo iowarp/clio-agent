@@ -19,6 +19,13 @@ questions with concrete example data:
 | Did this operation succeed?                | Its recorded semantic outcome, separate from submission or child completion.  |
 | What are the exact arguments and response? | Technical details, preserving the recorded evidence.                          |
 
+A tool that takes a text or a definition also takes a change to it. Accept an exact
+passage and its replacement (`old_string`, `new_string`:
+`tools/exact_replace.py`), or a path and a value for structured content, and the path
+of a file for content that is already on disk (`gact/session_text_file.py`). The
+result does not repeat what the call sent; declare the difference for the person with
+`declare_structured_content`. [The audit](design/tool-resend-audit.md) lists each tool.
+
 Keep the row short. Do not add mandatory Input/Output boxes, repeated status
 sentences, Work paragraphs, link-opening instructions, decorative dots or em
 dashes. Names and scope values should themselves navigate to the correct
