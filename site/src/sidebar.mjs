@@ -87,6 +87,7 @@ export const sidebar = [
 			{ label: 'What a plugin is', slug: 'docs/plugins' },
 			{ label: 'Ask CLIO for one', slug: 'docs/plugins/ask-clio' },
 			{ label: 'Trust and safety', slug: 'docs/plugins/trust' },
+			{ label: 'A voice for CLIO', slug: 'docs/plugins/a-voice-for-clio' },
 			{ label: 'Write a plugin file', slug: 'docs/plugins/write-a-file' },
 			{
 				label: 'The parts',

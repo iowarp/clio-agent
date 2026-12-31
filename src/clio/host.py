@@ -124,6 +124,7 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
     Capability.calls: frozenset({"resolve", "field", "turn_calls", "query", "view_rows"}),
     Capability.tasks: frozenset({"query", "observe"}),
     Capability.artifacts: frozenset({"get", "query", "read"}),
+    Capability.settings: frozenset({"get"}),
     Capability.file: frozenset({"info", "companions", "read", "path", "linked"}),
     Capability.web: frozenset({"request"}),
 }
