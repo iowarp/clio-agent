@@ -198,7 +198,7 @@ def test_mcp_move_out_extracts_all_non_exempt_headers(tmp_path: Path, monkeypatc
 
 
 def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, monkeypatch) -> None:
-    """Signing out invokes RFC 7009 revocation and removes Vault entry + hosts.yml + grants."""
+    """Signing out invokes RFC 7009 revocation and removes Vault entry + the agent's GitHub account + grants."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLIO_SECRET_STORE", "file")
     reset_vault()
@@ -241,14 +241,14 @@ def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, mo
         assert not auth.account_connected("os-owner:alice", "clio_1", "google_drive")
         assert not (account_grants.grants_root() / "sample-plugin" / "google_drive.json").exists()
 
-        # Verify GitHub sign-out also removes hosts.yml.
+        # The agent's gh and Git lose the account with it.
         auth.seed_access_token(
             "os-owner:alice", "clio_1", "github", "ghu_test_signout_token", username="alice"
         )
-        github_cli_account.write_account("ghu_test_signout_token", "alice")
-        assert (github_cli_account.account_config_dir() / "hosts.yml").exists()
+        github_cli_account.hold_account("ghu_test_signout_token", "alice")
+        assert github_cli_account.linked_account() is not None
         auth.sign_out("os-owner:alice", "clio_1", "github")
-        assert not (github_cli_account.account_config_dir() / "hosts.yml").exists()
+        assert github_cli_account.linked_account() is None
         assert not auth.account_connected("os-owner:alice", "clio_1", "github")
     finally:
         reset_vault()

@@ -60,7 +60,10 @@ def _provider_keys() -> tuple[str, ...]:
 
     # The catalog names no variable for Argonne, whose tokens are read under these two.
     argonne = ("CLIO_ARGONNE_TOKEN", "ALCF_INFERENCE_TOKEN")
-    return ("CLIO_LM_API_KEY", *sorted(set(as_cloud_api_key_env().values())), *argonne)
+    # GitHub's, which Copilot takes too. CLIO adds it to what gh and Git send, outside.
+    github = ("GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN")
+    keys = sorted(set(as_cloud_api_key_env().values()))
+    return ("CLIO_LM_API_KEY", *keys, *argonne, *github)
 
 
 def is_credential(name: str) -> bool:

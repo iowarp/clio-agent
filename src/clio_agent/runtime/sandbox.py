@@ -176,7 +176,10 @@ class ConfinedSpawn:
             self.opened.release()
         child = str(self.result.details.get("net_child_id") or "")
         if child:
+            from clio_agent.runtime import github_forward  # noqa: PLC0415
             from clio_agent.runtime.net_chokepoint import close_child_channel  # noqa: PLC0415
+
+            github_forward.forget(child)
 
             close_child_channel(child)
 
@@ -762,6 +765,7 @@ def wrap_confined(
     handed: Sequence[Path] = (),
     cache: Path | None = None,
     runs_from: Sequence[Path] = (),
+    github: bool = False,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -793,6 +797,9 @@ def wrap_confined(
     ``runs_from`` are the folders the child's program is in. They are readable by the rules
     already; on Windows each is opened to the sandbox's accounts by itself
     (:mod:`.windows_read_access`).
+    ``github`` is a child that runs what the agent writes: its ``gh`` and Git use the GitHub
+    accounts CLIO keeps (:mod:`.github_forward`). Any other child without a ``read_profile``
+    has the person's own ``gh`` sign-in that way, whose file no fence lets it read.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -862,6 +869,12 @@ def wrap_confined(
             env_overlay.update(codex_home_env())
         from clio_agent.runtime.fence_forward import wrap_forwarding  # noqa: PLC0415
 
+        if read_profile is None:
+            from clio_agent.runtime import github_forward  # noqa: PLC0415 - import cycle
+
+            github_env = github_forward.route(net_child_id, agent=github)
+            env_overlay.update(github_env)
+            net_env = {**net_env, **github_env}
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
         cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
@@ -888,6 +901,14 @@ def wrap_confined(
             codex_layer = layer_hold(arg_list)
             if windows_read_access.used_by(resolved_state.details):
                 opened = windows_read_access.open_for_child(reads, roots, runs_from=runs_from)
+
+    elif github:
+        from clio_agent.runtime import github_forward  # noqa: PLC0415 - import cycle
+
+        cmd, arg_list, github_env, net_child_id = github_forward.without_fence(
+            cmd, arg_list, egress_root
+        )
+        env_overlay.update(github_env)
 
     # pdeathsig OUTERMOST (#974.5): the argv-prefix helper folds in last (passthrough sans setpriv).
     if pdeathsig:

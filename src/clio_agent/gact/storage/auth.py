@@ -697,7 +697,7 @@ class StorageAuth:
             self._write_entries(entries)
 
         if provider == "github":
-            github_cli_account.remove_account()
+            github_cli_account.drop_account()
         account_grants.remove_grants_for_provider(provider)
         self._changed()
         return outcomes
