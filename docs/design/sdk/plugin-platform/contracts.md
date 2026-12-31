@@ -625,8 +625,9 @@ keeps the answer in the part (`metadata.context_reference.delivery.described`): 
 the transcript read that, and the plugin is not asked again. What cannot be described is refused with
 422 `context_ref_invalid` and the plugin's words.
 
-CLIO's own use it like any other: `hdf5` for its files, and `orchestration` for the flows of the
-conversation, which it reads with `host.session.flows()`.
+CLIO's own use it like any other: `hdf5` for its files. A flow, a workflow and a subagent are not
+mentions but summonses (`gact/summon.py`): naming one asks for it to be started, so a deny rule
+refuses it at send, the person is recorded as its starter, and the answer says whether it started.
 
 ## Trust with nobody there
 

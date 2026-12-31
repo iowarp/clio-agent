@@ -27,38 +27,6 @@
  "peers": [],
  "workflow_state": null,
  "python_pending": false,
- "data": [
-  {
-   "attr": "find_flows",
-   "description": "The flows of the conversation's agent whose name or description has the typed text in it, names first.",
-   "id": "find-flows",
-   "module": "plugin.py"
-  },
-  {
-   "attr": "describe_flow",
-   "description": "What a flow is for, its steps, and what starts it.",
-   "id": "describe-flow",
-   "module": "plugin.py"
-  }
- ],
- "mentions": [
-  {
-   "describe": "describe-flow",
-   "files": [],
-   "find": "find-flows",
-   "icon": "workflow",
-   "id": "flow",
-   "title": "Flows",
-   "titles": {
-    "el": "Ροές",
-    "es": "Flujos",
-    "ja": "フロー"
-   }
-  }
- ],
- "capabilities": [
-  "session"
- ],
  "tools": [
   {
    "name": "run_flow",

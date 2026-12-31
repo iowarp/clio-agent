@@ -273,7 +273,7 @@ def build_run_flow_tool() -> Any:
         model: str = "",
     ) -> dict[str, Any]:
         flow_id = str(flow or "").strip()
-        return await start_flow(flow_id, input, options, model)
+        return await start_flow(flow_id, input, options, model, summoned=("flow", flow_id))
 
     return native_tool(
         run_flow,
