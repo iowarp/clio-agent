@@ -160,14 +160,15 @@ def _answer(
             "you what is there. Your answer holds for this file, in this conversation."
         ),
         "answers": ["allow", "deny"],
-        "consent": {"scope": "plugin_file", "plugin": title, "path": str(found)},
+        # Kept beyond the call: the card says Allow, and not once.
+        "consent": {"scope": "plugin_file", "plugin": title, "path": str(found), "lasting": True},
         "trust_question": True,
     }
     answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
         scope.app,
         scope.session_id,
         TOOL,
-        {"path": str(found), "named_by": holder, "plugin": scope.plugin, "view": view.opening.title},
+        {"path": str(found), "named_by": holder, "plugin": title, "view": view.opening.title},
         card,
         str(found),
         gate.script_grants.approval_mode(scope.state.sessions.get(scope.session_id)),
