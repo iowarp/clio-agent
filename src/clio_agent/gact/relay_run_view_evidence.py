@@ -21,8 +21,6 @@ __all__ = [
     "_entry_line",
     "_extract_card_software",
     "_extract_outputs",
-    "_extract_progress_info",
-    "_extract_pvserver_from_served_addresses",
     "_extract_pvserver_from_structured",
     "_extract_structured_software",
     "_extract_timesteps_from_view_result",
@@ -74,10 +72,7 @@ class RunViewEntry:
     frame_count: int = 0
     last_frame_at: str | None = None
     last_frame_epoch: float | None = None
-    last_revision: int | None = None
     last_size: int | None = None
-    last_visible_steps: int | None = None
-    last_observed_at: str | None = None
     last_mtime: str | None = None
     opened_at: str | None = None
     opened_epoch: float | None = None
@@ -618,58 +613,6 @@ def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | No
     return _extract_pvserver_from_endpoint(endpoint, service_hint=service_hint)
 
 
-def _extract_pvserver_from_served_addresses(app: Any, *, site: str) -> str | None:
-    from clio_agent.gact.routes._compute_operations import (  # noqa: PLC0415
-        _read_json_retry,
-        is_operation_terminal,
-        operation_store_dirs,
-    )
-
-    if site:
-        try:
-            for directory in operation_store_dirs(app):
-                for path in sorted(
-                    directory.glob("op_*.json"),
-                    key=lambda p: p.stat().st_mtime,
-                    reverse=True,
-                )[:30]:
-                    doc = _read_json_retry(path)
-                    if not isinstance(doc, Mapping):
-                        continue
-                    if str(doc.get("kind") or "").lower() != "serve":
-                        continue
-                    if str(doc.get("state") or "").lower() != "running":
-                        continue
-                    if str(doc.get("site") or "").strip().lower() != site.strip().lower():
-                        continue
-                    found = _extract_pvserver_from_structured(doc)
-                    if found:
-                        return found
-        except Exception:  # noqa: BLE001
-            pass
-
-    store = getattr(getattr(app, "state", None), "mcp_app_served_addresses", None)
-    if isinstance(store, Mapping):
-        for key, entry in store.items():
-            svc = str(getattr(entry, "service", "") or "").lower()
-            if "pvserver" not in svc and "paraview" not in svc:
-                continue
-            entry_op_id = str(getattr(entry, "operation_id", "") or key or "").strip()
-            if entry_op_id.startswith("op_") and is_operation_terminal(app, entry_op_id):
-                continue
-            ports = getattr(entry, "ports", None)
-            if isinstance(ports, Mapping):
-                for pname, addr in ports.items():
-                    if addr and (
-                        "pvserver" in str(pname).lower() or "paraview" in str(pname).lower()
-                    ):
-                        return str(addr)
-                for addr in ports.values():
-                    if addr:
-                        return str(addr)
-    return None
-
-
 def _extract_outputs(structured: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Merge ``outputs`` and ``result.progress.outputs``, preferring newer revisions."""
 
@@ -704,25 +647,6 @@ def _extract_outputs(structured: Mapping[str, Any]) -> list[Mapping[str, Any]]:
             ):
                 by_key[key] = item
     return list(by_key.values())
-
-
-def _extract_progress_info(structured: Mapping[str, Any]) -> tuple[int | None, str | None]:
-    """Return ``(visible_steps, latest_pace_at)`` from ``result.progress``."""
-
-    result = structured.get("result")
-    if not isinstance(result, Mapping):
-        return None, None
-    progress = result.get("progress")
-    if not isinstance(progress, Mapping):
-        return None, None
-    data = progress.get("data")
-    if not isinstance(data, Mapping):
-        return None, None
-    vis = data.get("visible_steps")
-    visible_steps = vis if isinstance(vis, int) and not isinstance(vis, bool) else None
-    pace = data.get("pace")
-    pace_at = str(pace.get("to_at") or "").strip() or None if isinstance(pace, Mapping) else None
-    return visible_steps, pace_at
 
 
 def _extract_timesteps_from_view_result(wire: Mapping[str, Any]) -> int:

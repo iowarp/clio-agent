@@ -54,9 +54,7 @@ __all__ = [
     "approval_modes",
     "remove_rule",
     "save_tool_settings",
-    "server_tools_view",
     "server_tools_view_async",
-    "tools_view",
     "tools_view_async",
 ]
 
@@ -363,57 +361,6 @@ def _server_defs_slice(defs: Mapping[str, Any], server: str) -> dict[str, Any]:
         if name.startswith(prefix):
             out[name] = definition
     return out
-
-
-def tools_view(app: Any, ref: str) -> dict[str, Any]:
-    """The tools page for the installed plugin ``ref`` (``marketplace/plugin``)."""
-    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
-        builtin_gateway_definitions,
-        describe_manifest_diff,
-        load_plugin_tools_manifest,
-    )
-
-    record = _plugin(app, ref)
-    live_defs = _mcp_definitions(app)
-    gateway_defs = builtin_gateway_definitions()
-    extra: dict[str, Any] = {}
-    manifest_diffs: dict[str, str] = {}
-    for server in sorted(record.mcp_servers):
-        manifest_defs, plugin_version = load_plugin_tools_manifest(record, server)
-        if not manifest_defs:
-            continue
-        server_live = _server_defs_slice(live_defs, server) or _server_defs_slice(
-            gateway_defs, server
-        )
-        if server_live:
-            diff = describe_manifest_diff(
-                server, manifest_defs, server_live, plugin_version=plugin_version
-            )
-            if diff:
-                manifest_diffs[server] = diff
-        else:
-            extra.update(manifest_defs)
-    return _view(
-        app,
-        ref,
-        record,
-        extra_definitions=extra or None,
-        server_manifest_diffs=manifest_diffs or None,
-    )
-
-
-def server_tools_view(app: Any, server: str) -> dict[str, Any]:
-    """The same page for one MCP server by name, whoever configured it.
-
-    A server the person or a workspace configured belongs to no plugin, so it has no
-    plugin defaults: its tools' permission and I/O come from their MCP annotations, the
-    deployment and the person's own choices. Until a conversation has loaded the server
-    its name is in ``servers_not_loaded``.
-    """
-    if not server.strip():
-        raise ValueError("server must name an MCP server")
-    record = SimpleNamespace(tools=(), mcp_servers=(server,), disclosure={})
-    return _view(app, server, record)
 
 
 async def _discover_missing_servers(

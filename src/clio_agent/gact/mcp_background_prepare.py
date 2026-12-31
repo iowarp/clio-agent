@@ -232,54 +232,6 @@ def failure_reason(namespace: str, exc: BaseException) -> str:
     return str(row.get("reason") or mcp_prepare.classify(exc, str(row.get("phase") or "")))
 
 
-def prepare_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> dict[str, str]:
-    """Join missing tool listings before the first request; return typed failures.
-
-    ``specs`` contains only namespaces whose definitions are not already known.
-    A listing persisted since the fleet was built is adopted without waiting. Start
-    every other preparation before joining any, so servers prepare concurrently, and
-    return as soon as each has its definitions (a server whose listing came from another
-    fleet's warm-up still connects in the background). A cold server must answer
-    tools/list; a grace period cannot safely substitute for its schemas. The
-    connection's existing progress limits bound a stalled server, and failures remain
-    visible through the normal readiness boundary.
-    """
-
-    if not specs:
-        return {}
-    from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
-
-    missing = {
-        ns: spec for ns, spec in specs.items() if not adopt_cached_listing(tool_executor, ns, spec)
-    }
-    futures = {ns: prepare_in_background(tool_executor, ns, spec) for ns, spec in missing.items()}
-    pending = dict(futures)
-    while pending:
-        if cancellation_requested():
-            # The conversation warm-up can be shared with another turn. Stop this
-            # waiter, not the shared connection it is still preparing.
-            raise CancellationError("Stopped while preparing MCP tools")
-        for namespace, future in list(pending.items()):
-            listed = getattr(future, _LISTED, None)
-            if future.done() or (listed is not None and listed.is_set()):
-                del pending[namespace]
-        if pending:
-            concurrent.futures.wait(
-                pending.values(), timeout=0.1, return_when=concurrent.futures.FIRST_COMPLETED
-            )
-    failures: dict[str, str] = {}
-    for namespace, future in futures.items():
-        if not future.done():
-            continue  # definitions adopted; its connection is still starting
-        # exception() joins the same connection/listing as the conversation warm-up.
-        exc = future.exception()
-        if isinstance(exc, (CancellationError, ConnectionClosing)):
-            raise exc
-        if exc is not None and not has_definitions(tool_executor, namespace):
-            failures[namespace] = failure_reason(namespace, exc)
-    return failures
-
-
 def schedule_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> set[str]:
     """Adopt any known tool definitions at once and prepare missing servers in the background.
 
@@ -430,7 +382,6 @@ __all__ = [
     "failure_reason",
     "has_definitions",
     "is_namespace_connected",
-    "prepare_for_turn",
     "prepare_in_background",
     "schedule_for_turn",
 ]

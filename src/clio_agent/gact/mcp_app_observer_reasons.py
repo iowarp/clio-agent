@@ -123,19 +123,6 @@ def record_observer_skip(reason: str, **fields: Any) -> dict[str, Any]:
     return payload
 
 
-def recorded_mcp_app_observer_skips() -> list[dict[str, Any]]:
-    """Return a snapshot of recorded MCP-App observer skip reasons (queryable audit).
-
-    Merges BOTH rings (the rare-reason ring and the high-volume
-    ``no_resource_uri`` ring, see module docstring) -- a caller never needs
-    to know the split exists.
-    """
-
-    with _MCP_APP_OBSERVER_SKIPS_LOCK:
-        return list(_MCP_APP_OBSERVER_SKIPS) + list(_NO_RESOURCE_URI_SKIPS)
-
-
 __all__ = [
     "record_observer_skip",
-    "recorded_mcp_app_observer_skips",
 ]

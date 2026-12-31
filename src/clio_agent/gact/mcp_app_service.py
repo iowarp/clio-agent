@@ -278,13 +278,6 @@ def record_service_reason(reason: str, **fields: Any) -> dict[str, Any]:
     return payload
 
 
-def recorded_service_reasons() -> list[dict[str, Any]]:
-    """Return a snapshot of the recorded service reasons."""
-
-    with _RECORDED_LOCK:
-        return list(_RECORDED)
-
-
 def refusal(reason: str, *, record: Any = None) -> ServiceRefusal:
     """The localized person-facing refusal for ``reason``."""
     if reason == "service_unreachable":
@@ -463,7 +456,6 @@ __all__ = [
     "ServiceConnections",
     "close_app_service",
     "record_service_reason",
-    "recorded_service_reasons",
     "refusal",
     "service_connections",
     "service_csp_sources",
