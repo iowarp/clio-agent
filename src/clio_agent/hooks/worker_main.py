@@ -4,7 +4,8 @@ The server (:mod:`clio_agent.hooks._worker`) starts it in the plugin's environme
 fence, and the two talk in :mod:`~clio_agent.hooks._worker_messages`. The code run here has the
 standard library, the plugin's packages, the part of ``clio`` a plugin is written with, and the
 plugin's own files. Nothing of the server can be imported: what this module needs of it is
-loaded first and then taken away (:class:`_ServerImports`).
+loaded first and then taken away (:class:`_ServerImports`). ``clio_agent.sdk`` is no part of the
+server: it is the earlier name of ``clio``, which plugins of older releases import.
 
 An ``async`` function runs on the one event loop of this process, so calls of a plugin run
 beside each other and can share a client; any other function gets a thread of its own. What the
@@ -35,6 +36,8 @@ from pathlib import Path
 from typing import Any
 
 _SERVER = "clio_agent"
+#: The name ``clio`` had before (:mod:`clio_agent.sdk`).
+_EARLIER = f"{_SERVER}.sdk"
 _HERE = Path(__file__).resolve().parents[1]
 
 
@@ -43,23 +46,31 @@ class NotForPluginsError(ImportError):
 
 
 class _ServerImports(MetaPathFinder):
-    """Refuses every import of the server's own code."""
+    """Refuses every import of the server's own code; :data:`_EARLIER` is ``clio``'s."""
 
     def find_spec(self, fullname: str, path: Any = None, target: Any = None) -> None:
         del path, target
+        if fullname == _EARLIER or fullname.startswith(f"{_EARLIER}."):
+            return
         if fullname == _SERVER or fullname.startswith(f"{_SERVER}."):
             raise NotForPluginsError(
                 f"`{fullname}` is not available to a plugin's code; use PluginHost.", name=fullname
             )
 
 
+def _bare_package(name: str) -> None:
+    """Put the server's package ``name`` in place without running its ``__init__``."""
+
+    package = types.ModuleType(name)
+    package.__path__ = [str(_HERE.joinpath(*name.split(".")[1:]))]
+    sys.modules[name] = package
+
+
 def _load_ours() -> types.SimpleNamespace:
     """The modules of the server this process shares, loaded without their packages."""
 
     for name in (_SERVER, *(f"{_SERVER}.{part}" for part in ("hooks", "plugin_host", "plugins"))):
-        package = types.ModuleType(name)
-        package.__path__ = [str(_HERE.joinpath(*name.split(".")[1:]))]
-        sys.modules[name] = package
+        _bare_package(name)
     from clio_agent.hooks import _actions, _events, _worker_messages  # noqa: PLC0415
     from clio_agent.plugin_host import _wire, remote  # noqa: PLC0415
     from clio_agent.plugins import _importing  # noqa: PLC0415
@@ -74,6 +85,7 @@ def _load_ours() -> types.SimpleNamespace:
     )
     for name in [name for name in sys.modules if name.partition(".")[0] == _SERVER]:
         del sys.modules[name]
+    _bare_package(_SERVER)  # empty: only the earlier name of ``clio`` can be imported from it
     sys.meta_path.insert(0, _ServerImports())
     return ours
 
