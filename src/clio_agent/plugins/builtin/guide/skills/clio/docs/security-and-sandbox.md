@@ -23,7 +23,7 @@ Provably read-only tools inside permitted folders run without interrupting you. 
    - **AI review / SPOTTER review** — Uses a reviewer to screen risky actions before running.
    - **Bypass checks** — Runs approved tools immediately inside the OS sandbox (web/literature first-time provider consent and explicit `deny` rules still apply). A new plugin the agent uses is accepted too, and recorded; the setting `trust.unattended` can refuse that (`refuse`) or ask you (`ask`). Leaving the sandbox or the workspace still asks.
 
-When CLIO asks for approval, you can choose **Allow once**, **Deny** (optionally with a comment explaining what to do instead), **Allow for session**, or **Allow for workspace**. For file-scoped actions, **Allow for session / workspace** scopes the grant to that folder and its subfolders.
+When CLIO asks for approval, you can choose **Approve once**, **Decline** (optionally with a comment explaining what to do instead), or, from the arrow beside **Approve once**, **Approve for this conversation** or **Approve for this workspace**. **Approve once** covers that one call, so the next command asks again. **Approve for this conversation** covers the same tool for the rest of the conversation, also when an agent it started uses it. For an action on a file, both of the longer answers cover that folder and its subfolders.
 
 ![Permission request card asking to allow access to a specific folder with Allow once, Allow for session, Allow for workspace, and Deny actions](plugin-asset://guide/captures/security-network-approval-50.webp)
 *Permission cards explain the exact action and folder scope before anything runs.*

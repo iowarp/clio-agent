@@ -75,6 +75,40 @@ What a tool can use, and the capability to list for it:
 
 Each is awaited. The [reference](docs/plugins/reference.md#pluginhost) has the rest.
 
+## Records that several agents share
+
+A subagent works in a conversation of its own, and a record belongs to the conversation that wrote it. `scope` says whose records you read:
+
+| `scope` | Whose records |
+|---|---|
+| `RecordScope.conversation` | This conversation's alone. The default of `query` |
+| `RecordScope.tree` | Those of the main conversation and all its subagents, the same from each of them |
+| `RecordScope.workspace` | Those of every conversation of the workspace |
+
+For one board among several, start a **group**: `append("board", {...}, group=OWN_GROUP)` starts it, and its id is that record's. Every agent writes to it with `group=board`, and `query(group=board)` reads all of it.
+
+Two agents may decide at the same moment. In [`task-board`](https://github.com/iowarp/clio-agent/tree/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/task-board), an agent claims a task only when nobody wrote to the board since it was read:
+
+```python title="task-board/plugin.py"
+    while True:
+        records, revision = await _read(host, board)
+        free = [row["task"] for row in _as_it_is(records)["tasks"] if not row["who"]]
+        if not free:
+            return "Every task is taken."
+        try:
+            # Written only when nobody wrote since the board was read: no task goes to two agents.
+            await host.records.append(
+                "claim", {"task": free[0], "who": who}, group=board, revision=revision
+            )
+        except HostError as error:
+            if error.reason != HostReason.records_changed:
+                raise
+            continue  # somebody was faster: read again, and decide again
+        return f"{free[0]} is yours."
+```
+
+`revision` comes with each page of `query`. A tab whose data function reads the group, or `RecordScope.tree`, follows what every subagent writes. `RecordScope`, `OWN_GROUP`, `HostError` and `HostReason` are in `clio.host`.
+
 ## Stand in for another tool
 
 `replaces=` has your tool run whenever the agent calls another one. `host.tools.original(...)` calls the tool it replaced:

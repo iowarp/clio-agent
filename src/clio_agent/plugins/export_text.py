@@ -20,6 +20,7 @@ __all__ = ["export_text"]
 _PARTS = {
     PartKind.hook: "a behavior",
     PartKind.data: "a function its pages read",
+    PartKind.mention: "something @ can name",
     PartKind.mcp_server: "an MCP server",
     PartKind.role: "a model its code asks",
     PartKind.sign_in: "a sign-in",

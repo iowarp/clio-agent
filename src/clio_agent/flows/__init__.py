@@ -10,3 +10,5 @@ from __future__ import annotations
 
 #: The default flow's id: the runtime provides it, whatever plugins an agent carries.
 REACT = "react"
+#: The flows nobody starts by name: the agent's own loop, and what runs a workflow.
+INTERNAL_FLOWS = frozenset({REACT, "workflow"})

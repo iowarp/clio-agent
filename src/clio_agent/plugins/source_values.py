@@ -62,6 +62,7 @@ SIGNATURES: Final[Mapping[str, str]] = {
     "McpServer.http": "name url * headers transport tools optional start_timeout timeout",
     "Tab": "id * title titles icon page resource server navigation",
     "Viewer": "id * title titles icon files companions page edits default",
+    "Mention": "id * title titles icon files find describe",
     "Secret": "value",
     "Secret.env": "name",
     "Secret.vault": "name",

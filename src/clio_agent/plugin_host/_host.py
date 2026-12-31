@@ -125,6 +125,7 @@ def host_for(
     original: Any = None,
     file: OpenedFile | None = None,
     opened: OpenedView | None = None,
+    asks: bool = True,
 ) -> ServerHost:
     """The host of one run of a plugin's code.
 
@@ -153,6 +154,7 @@ def host_for(
         original: The tool this one replaces.
         file: The file a viewer has open.
         opened: The view a data function runs for.
+        asks: ``False``: what would be a question to the person is refused.
 
     Raises:
         HostError: ``no_conversation`` when the conversation is gone.
@@ -193,6 +195,7 @@ def host_for(
         original=original,
         file=file,
         opened=opened,
+        asks=asks,
     )
     return ServerHost(scope, [Capability(str(name)) for name in capabilities])
 

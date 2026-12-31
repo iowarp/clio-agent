@@ -51,6 +51,7 @@ What it brings:
 | `hooks` | Functions called as the agent works (`@hook`) |
 | `instructions` | What the agent's work means, added to its prompt |
 | `mcp` | MCP servers of its own (`McpServer`) |
+| `mentions` | What `@` can name in the message box (`Mention`) |
 | `peers` | External agents it can delegate to, such as ClioCoder |
 | `reminders` | Texts the agent is given at a moment of its work |
 | `sign_ins` | Sign-ins CLIO adds to its requests, which its code never sees (`SignIn`) |
@@ -96,6 +97,7 @@ class LabChecks(Plugin):          # its id is lab-checks
 | List | Holds | Reference |
 | --- | --- | --- |
 | `tabs`, `viewers`, `data` | `Tab`, `Viewer`, `@view_data` functions | [Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer) |
+| `mentions` | `Mention(...)`: what `@` can name | `mention.md` |
 | `tools` | `@tool` functions | [Tool](#tool) |
 | `hooks` | `@hook` functions: behaviors | [Behavior](#behavior) |
 | `commands` | `@command` functions | [Command](#command) |

@@ -57,6 +57,7 @@ after the import. Only hooks have `powers`.
 | `TabPart` | `navigation`, `titles`, `icon`, and `page` or `resource` with `server` |
 | `ViewerPart` | `titles`, `icon`, `files`, `companions`, `page`, `edits`, `default` |
 | `DataPart` | Nothing |
+| `MentionPart` | `titles`, `icon`, `files`, and the names of two data functions, `find` and `describe` |
 | `KernelBindingPart` | `requires`, `host` |
 
 A reader fills `powers` of a hook written before `may=` with the powers released hooks have,
@@ -101,7 +102,9 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   "navigation": {"title": "Library", "page": "views/library.html"},
   "viewers": [{"id": "crystal", "title": "Crystal", "titles": {"es": "Cristal"}, "icon": "gem",
                "files": ["*.cif"], "companions": ["*.cube"], "page": "views/crystal.html", "edits": true, "default": false}],
-  "data": ["structures"],
+  "data": ["structures", "find-atoms", "describe-atom"],
+  "mentions": [{"id": "atom", "title": "Atoms", "titles": {"es": "Átomos"}, "icon": "gem", "files": ["*.cif"],
+                "find": "find-atoms", "describe": "describe-atom"}],
   "network": ["api.materialsproject.org"],
   "capabilities": ["records"],
   "requirements": ["pymatgen>=2026.1"],
@@ -121,6 +124,8 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   outside it.
 - `files` and `companions` are patterns over a file's name, ignoring case, with no folder and
   at most 100 characters.
+- `mentions` have ids of their own, unique among them; without `files` one names things of its own.
+  `find` and `describe` are in `data`, else `plugin_part_missing`.
 - `default` asks that the viewer opens its files before the person picks one. Any plugin may
   state it; the selection rule under "Views" heeds it only from CLIO's own.
 - `network` holds exact hosts, with no scheme, path or `*`: a name or an IPv4 address, with
@@ -175,6 +180,7 @@ A line has a `kind` and values, never a sentence. They come in this order:
 | `uses` | Uses a part of CLIO | `capability` |
 | `behavior` | What the author says, and every fact of one hook | `name`, `title`, `description`, `point`, `powers`, ... |
 | `view` | Adds a tab, page or viewer | `view`, `name`, `title`, `titles`, `files`, `companions` |
+| `names` | Adds to what `@` can name | `name`, `title`, `titles`, `files`. Its two data functions have no line of their own |
 | `adds` | Adds any other part | `part`, `name`, `title` |
 | `own_access` | Runs with your own access | `part`, `name`; null and empty for the whole plugin |
 | `project` | In this project, from its files | Nothing |
@@ -634,6 +640,48 @@ an extension. The server keeps it for the person, in the user `config.yaml` unde
 `gact.views.viewer_for`, read as one mapping because its keys have dots. The table of cases
 is `viewer-selection.json`.
 
+## What `@` can name
+
+A plugin's class lists `mentions = [Mention(...)]` (`src/clio/mentions.py`): a kind of thing of its
+own, or with `files` the places inside files of those types (`@run.h5::/entry/data`). Both are
+answered by two of its data functions (`@view_data`), so they run where a page's do: in the plugin's
+process, with its packages and its read access, stopped when the request goes. The server's side is
+`gact/mentions.py`.
+
+| Function | Its `request` | Gives | Seconds |
+| --- | --- | --- | --- |
+| `find` | `{"text"}`: what was typed after `@`, or after `::` | A list of `{"id", "title"?, "detail"?, "inside"?}`, best first; 1,000 at most | 10 |
+| `describe` | `{"id"}`: what was picked | `{"text", "title"?, "file"?}`; 4,000 characters of `text`; `file` is a path in the workspace | 20 |
+
+- With `files`, `host.file` is the file, and text and id are a place in it: a path that starts with `/`.
+- Starting the plugin's process and installing its packages does not count in the seconds.
+- They never ask the person (`HostScope.asks` is false): a host the card does not have is
+  `host_not_allowed`, a linked file elsewhere `path_outside`, a plugin nothing can confine is refused.
+- *Where one is there.* Places in files follow the rule of viewers: every accepted plugin that
+  applies, CLIO's own first when two name a type. A kind of its own is there where the
+  conversation's agent carries the plugin, as its tabs are.
+
+| Route | Answers |
+| --- | --- |
+| `GET /v1/workspaces/{ws}/mentions?session_id=` | `{mentions: [{id, plugin, plugin_title, title, titles, icon, files}]}`, `id` being `<plugin>/<mention>` |
+| `GET .../references?session_id=&mention=<id>&q=` | What `find` gave, as references of the kind `plugin_item` |
+| `GET .../references?session_id=&q=run.h5::/entry/da` | The same for places, of the kind `workspace_file`; `navigation` has `path`, `locator`, and `inside` when more is below |
+
+A failure is no error of the route: `references` is empty and `degradations` has
+`{reason, detail, mention, plugin_title}`, `reason` being `mention_failed`, `mention_timed_out` or
+`mention_unknown`. The app shows it as a line of the menu.
+
+**On a message.** A `context_ref` with `ref_kind: "plugin_item"` and
+`ref_id: "<plugin>/<mention>/<item>"` (clio-schemas `ContextReferenceKind`), or `workspace_file` with
+`ref_id: "run.h5::/entry/data"`. The server asks `describe` once, as the message is accepted, and
+keeps the answer in the part (`metadata.context_reference.delivery.described`): the turn, a retry and
+the transcript read that, and the plugin is not asked again. What cannot be described is refused with
+422 `context_ref_invalid` and the plugin's words.
+
+CLIO's own use it like any other: `hdf5` for its files. A flow, a workflow and a subagent are not
+mentions but summonses (`gact/summon.py`): naming one asks for it to be started, so a deny rule
+refuses it at send, the person is recorded as its starter, and the answer says whether it started.
+
 ## Trust with nobody there
 
 One rule, `gact/unattended_trust.py`, for every question of trust in a plugin (`TrustAbout`) in
@@ -680,6 +728,8 @@ else and runs a hook there.
 
 ### Names
 
+- `host.session.flows()` gives the flows the conversation's agent has, of every plugin: `FlowInfo`
+  with `id`, `plugin`, `description` and `shape`, the author's drawing of the steps.
 - `clio.Question` (what a set-up asks for) and `clio.Artifact` (a file of a finished run) keep
   their names. `host.questions.ask` takes its question as plain arguments and returns an
   `Answer`; an artifact of the host is an `ArtifactVersion`. The action `hook.answer` makes is

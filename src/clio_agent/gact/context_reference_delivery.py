@@ -207,10 +207,26 @@ def _workspace_path_block(part: Part, metadata: Mapping[str, Any]) -> str:
         "the user to upload it again merely because it is absent from that resource catalog."
     )
     if delivery.get("locator"):
-        # @file.h5::/path: the person pointed at one object inside the file.
+        # @run.h5::/entry/data: the person pointed at one place inside the file.
+        block += f"\nThe reference is to {delivery['locator']!r} inside this file."
+        if described := delivery.get("described"):
+            block += f" {described}"
+    return block
+
+
+def _described_block(part: Part, metadata: Mapping[str, Any]) -> str:
+    """A thing a plugin named, as the plugin described it when the message was accepted."""
+
+    delivery, source = metadata["delivery"], metadata["provenance"]
+    block = (
+        f"### {metadata['navigation'].get('group') or part.ref_kind}: {part.label} "
+        f"[{part.ref_id}]\nThe person named this with @. The {source.get('title')} plugin "
+        f"describes it:\n{delivery['described']}"
+    )
+    if delivery.get("agent_host_path"):
         block += (
-            f"\nThe reference is to the object {delivery['locator']!r} inside this HDF5 file: "
-            f"{json.dumps(delivery.get('object') or {}, ensure_ascii=False)}"
+            f"\nIt comes with the workspace file {delivery['workspace_path']!r} "
+            f"(agent_host_path={delivery['agent_host_path']!r})."
         )
     return block
 
@@ -220,6 +236,8 @@ def _reference_block(app: "FastAPI", workspace_id: str, part: Part) -> str:
         metadata, stale = _summary_delivery(app, workspace_id, part)
         return _summary_block(part, metadata, stale=stale)
     canonical, metadata = _resolve_part_sync(app, workspace_id, part, enforce_revision=True)
+    if metadata["delivery"]["mode"] == "described":
+        return _described_block(canonical, metadata)
     if metadata["delivery"]["mode"] == "inline_text":
         return _inline_block(app, workspace_id, canonical, metadata)
     if canonical.ref_kind == "workspace_file" and metadata["delivery"]["mode"] == "workspace_path":
@@ -293,6 +311,8 @@ def _delivered_block_tokens(part: Part, resolved: Mapping[str, Any]) -> int:
                 f"### {part.ref_kind}: {part.label} [{part.ref_id}@{part.revision}]\n```\n\n```"
             )
             return max(1, (len(header) + sent + len(suffix)) // 4)
+        if mode == "described":
+            return estimate_text_tokens(_described_block(part, resolved))
         if part.ref_kind == "workspace_file" and mode == "workspace_path":
             return estimate_text_tokens(_workspace_path_block(part, resolved))
         return estimate_text_tokens(_metadata_block(part, resolved))

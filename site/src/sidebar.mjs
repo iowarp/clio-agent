@@ -96,6 +96,7 @@ export const sidebar = [
 					{ label: 'A tab', slug: 'docs/plugins/tabs' },
 					{ label: 'A viewer', slug: 'docs/plugins/viewers' },
 					{ label: 'Commands and skills', slug: 'docs/plugins/commands-and-skills' },
+					{ label: 'What @ can name', slug: 'docs/plugins/mentions' },
 					{ label: 'Settings and secrets', slug: 'docs/plugins/settings-and-secrets' },
 					{ label: 'Packages and programs', slug: 'docs/plugins/packages-and-programs' },
 					{ label: 'Going online', slug: 'docs/plugins/going-online' },

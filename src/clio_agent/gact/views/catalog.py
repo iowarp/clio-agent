@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PLUGIN_NOT_TRUSTED",
     "FileViewers",
+    "applied_plugins",
     "carried_plugins",
     "navigation_row",
     "page_tabs",
@@ -216,8 +217,16 @@ def _elsewhere(app: Any, workspace_id: str, session_id: str) -> set[str]:
     return {ref.partition("/")[2] for ref in given}
 
 
+def applied_plugins(app: Any, workspace_id: str, session_id: str = "") -> list[PluginRecord]:
+    """:func:`viewer_plugins` without those that apply only in other conversations."""
+
+    elsewhere = _elsewhere(app, workspace_id, session_id)
+    found = viewer_plugins(app, workspace_id)
+    return [record for record in found.values() if record.id not in elsewhere]
+
+
 def _viewer_rows(app: Any, workspace_id: str, session_id: str = "") -> list[ViewerRow]:
-    store, elsewhere = _store(app), _elsewhere(app, workspace_id, session_id)
+    store = _store(app)
     return [
         ViewerRow(
             **_row(app, record, part),
@@ -229,8 +238,7 @@ def _viewer_rows(app: Any, workspace_id: str, session_id: str = "") -> list[View
             only_when_picked=store.only_when_picked(record.marketplace, record.id),
             workspace_id=workspace_id if store.project_of(record.marketplace) else None,
         )
-        for record in viewer_plugins(app, workspace_id).values()
-        if record.id not in elsewhere
+        for record in applied_plugins(app, workspace_id, session_id)
         for part in _views(record).viewers
     ]
 

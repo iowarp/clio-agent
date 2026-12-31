@@ -25,6 +25,7 @@ What it brings:
 | `hooks` | Functions called as the agent works (`@hook`) |
 | `instructions` | What the agent's work means, added to its prompt |
 | `mcp` | MCP servers of its own (`McpServer`) |
+| `mentions` | What `@` can name in the message box (`Mention`) |
 | `peers` | External agents it can delegate to, such as ClioCoder |
 | `reminders` | Texts the agent is given at a moment of its work |
 | `sign_ins` | Sign-ins CLIO adds to its requests, which its code never sees (`SignIn`) |
@@ -274,6 +275,33 @@ Bytes a data function returns with their type, or a part of something larger.
 | `media_type` | What they are, such as `image/png`. |
 | `start` | Where they start in the whole. |
 | `size` | The size of the whole, when they are a part of it. |
+
+### `Mention`
+
+```py
+Mention(
+    id: str,
+    *,
+    title: str,
+    find: DataSpec,
+    describe: DataSpec,
+    files: Sequence[str] = (),
+    icon: str = "",
+    titles: Mapping[str, str] = ...,
+)
+```
+
+A kind of thing `@` can name, or the places inside a type of file.
+
+| Argument | Meaning |
+|---|---|
+| `id` | Its name in the plugin: lowercase letters, digits and `-`, at most 32. |
+| `title` | What the group in the menu says, at most 40 characters. |
+| `find` | The data function that lists what fits the typed text. |
+| `describe` | The data function that says what the picked one is. |
+| `files` | The names of the files it finds places in, as patterns: `["*.h5"]`. |
+| `icon` | The name of an icon. |
+| `titles` | The title in other languages, such as `{"es": "Ejecuciones"}`. |
 
 ### `Skill`
 
@@ -635,6 +663,7 @@ Which conversation this is. Its values are plain attributes.
 | `turn()` | The turn that runs, or the last one; `None` before the first. |
 | `rewound_at()` | When the person last rewound or cleared this conversation; empty when never. |
 | `about(conversation: str)` | What a conversation is: one of this tree, or one that holds records of the plugin. |
+| `flows()` | The flows the conversation's agent has, of every plugin; not the agent's own loop. |
 
 ### `host.context`
 
@@ -848,6 +877,7 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `uses` | Works with CLIO to | `capabilities` | Uses a part of CLIO from its code. |
 | `behavior` | What its author says it does | `title=` and the docstring of a hook | One behavior, with the author's words and every fact about it. |
 | `view` | Shows you | `tabs` and `viewers` | Adds a tab, a page or a viewer. |
+| `names` | Adds | `mentions` | Adds to what @ can name in the message box. |
 | `adds` | Adds | Every part no other line names, such as a skill, a command or a setting | Adds any other part. |
 | `own_access` | Your own access | A flow, a peer's launcher or a `host_call` function; every part where this computer has no sandbox that can confine a plugin | Runs with the person's own access to this computer. |
 | `project` | Comes with | The place of the file: `.clio-agent/shared/plugins/` of a workspace | Arrived with the files of a project. |

@@ -149,6 +149,7 @@ SAID: dict[str, tuple[str, ...]] = {
         "tabs",
         "viewers",
         "data",
+        "mentions",
         "pages",
         "network",
         "capabilities",

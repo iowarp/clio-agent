@@ -23,6 +23,7 @@ from clio_agent.plugins.card import (
     HandsWorkLine,
     IdentityLine,
     InstallsLine,
+    NamesLine,
     OnlineLine,
     OwnAccessLine,
     ProjectLine,
@@ -224,6 +225,9 @@ def _line(line: CardLine) -> str:
         case ViewLine():
             files = f" for {', '.join(line.files)}" if line.files else ""
             return f"Adds a {line.view.value}: {_named(line.name, line.title)}{files}"
+        case NamesLine():
+            files = f" in {', '.join(line.files)}" if line.files else ""
+            return f"Adds to what @ can name: {_named(line.name, line.title)}{files}"
         case AddsLine():
             return f"Adds {_part(line.part)}: {_named(line.name, line.title)}"
         case OwnAccessLine():

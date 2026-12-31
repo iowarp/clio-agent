@@ -96,7 +96,8 @@ Write a three-line standup: yesterday, today, blockers. Yesterday: $ARGUMENTS
 
 1. Type `@`. Your workspace's files are listed; **Agents** (the subagents this agent can
    start), **Workflows** (with the inputs they take), **Flows** and **Tools** (its tool
-   servers) are collapsed, each with its count. Open one to browse it.
+   servers) are collapsed, each with its count. Open one to browse it. A plugin can add a
+   group of its own ([What @ can name](docs/plugins/mentions.md)).
 
 2. Keep typing: every category shows what matches. Press Enter, and the name becomes a
    chip in your message. You can add several.

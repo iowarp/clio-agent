@@ -24,7 +24,8 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class OpenedFile:
-    """The file a viewer has open and its companions, for a data function."""
+    """The file a viewer has open and its companions, or the one ``@`` names a place in, for a
+    data function."""
 
     #: The name the page knows each by, and where it is; the open file first.
     files: Mapping[str, Path]
@@ -91,6 +92,8 @@ class HostScope:
         original: The tool this one replaces.
         file: The file a viewer has open.
         opened: The view a data function runs for.
+        asks: Whether the person may be asked for what the run may not do by itself. What lists
+            something while they type never asks: it is refused.
     """
 
     app: Any
@@ -109,6 +112,7 @@ class HostScope:
     original: Any = None
     file: OpenedFile | None = None
     opened: OpenedView | None = None
+    asks: bool = True
 
     @property
     def state(self) -> Any:

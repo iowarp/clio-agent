@@ -30,7 +30,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -51,11 +51,10 @@ from clio_agent.gact.views.protocol import (
 if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
     from clio_agent.plugin_host import ServerHost
-    from clio_agent.plugin_host._reads import Read
     from clio_agent.plugin_host._scope import OpenedView, PersonWaits
     from clio_agent.plugins.declaration import PluginDeclaration
 
-__all__ = ["DATA_SECONDS", "data_host", "plugin_declaration", "read_data"]
+__all__ = ["DATA_SECONDS", "DataRun", "data_host", "plugin_declaration", "read_data"]
 
 logger = logging.getLogger(__name__)
 
@@ -159,17 +158,32 @@ async def _within(work: Coroutine[Any, Any, Any], seconds: float, waits: PersonW
             await asyncio.gather(task, return_exceptions=True)
 
 
-class _Run:
+class DataRun:
     """One run of a data function, where its plugin's code runs. It is waited for on a loop of
     its own, so what it holds up is no one else, and can be stopped from another thread."""
 
-    def __init__(self, app: Any, view: OpenView, asked: DataParams, seconds: float) -> None:
-        self._app, self._view, self._asked, self._seconds = app, view, asked, seconds
+    def __init__(
+        self,
+        host: Callable[[], ServerHost],
+        name: str,
+        request: Mapping[str, Any],
+        seconds: float,
+        waits: PersonWaits | None = None,
+    ) -> None:
+        """Make the run.
+
+        Args:
+            host: Makes the host it runs with; it reads stores.
+            name: The function's name.
+            request: What it is asked with.
+            seconds: Its time, without what starting its plugin takes.
+            waits: How long a person was waited for, which does not count.
+        """
+        self._host, self._name, self._request = host, name, dict(request)
+        self._seconds, self._waits = seconds, waits
         self._lock = threading.Lock()
         self._stopped = False
         self._task: asyncio.Task[Any] | None = None
-        #: What the function read.
-        self.reads: tuple[Read, ...] = ()
 
     def stop(self) -> None:
         """Stop it: nobody waits for the answer any more."""
@@ -180,7 +194,8 @@ class _Run:
             with contextlib.suppress(RuntimeError):  # it ended just now, and its loop with it
                 task.get_loop().call_soon_threadsafe(task.cancel)
 
-    async def _call(self, opened: OpenedView) -> Any:
+    async def _call(self) -> Any:
+        from clio_agent.plugin_host._scope import PersonWaits  # noqa: PLC0415
         from clio_agent.plugins.declaration import PartKind  # noqa: PLC0415
         from clio_agent.plugins.running import ready_to_run, run_part  # noqa: PLC0415
 
@@ -188,69 +203,69 @@ class _Run:
             self._task = asyncio.current_task()
             if self._stopped:
                 raise asyncio.CancelledError
-        name = self._asked.name
-        host = data_host(self._app, opened, name)
+        host = self._host()
         await ready_to_run(host)
-        work = run_part(host, PartKind.data, name, {"request": dict(self._asked.args)})
-        return await _within(work, self._seconds, opened.waits)
+        work = run_part(host, PartKind.data, self._name, {"request": self._request})
+        return await _within(work, self._seconds, self._waits or PersonWaits())
 
-    def result(self) -> tuple[bytes, dict[str, str]]:
-        """The answer's body and headers."""
-        from clio_agent.plugin_host._scope import OpenedView  # noqa: PLC0415
+    def value(self) -> Any:
+        """What the function returned. Not for an event loop's thread.
 
-        _check_declared(self._view, self._asked.name)
-        opened = OpenedView(self._view)
+        Raises:
+            TimeoutError: It took longer than its time.
+            Exception: As :func:`~clio_agent.plugins.running.run_part`.
+        """
+        return asyncio.run(self._call())
+
+    async def answered(self) -> Any:
+        """:meth:`value` for an event loop. Cancelling this stops the function."""
         try:
-            result = asyncio.run(self._call(opened))
-        except (ViewProtocolError, asyncio.CancelledError):
+            # Its own context: a data function runs in no turn.
+            return await asyncio.to_thread(contextvars.Context().run, self.value)
+        except asyncio.CancelledError:
+            self.stop()
             raise
-        except Exception as exc:
-            raise self._refusal(exc) from exc
-        self.reads = opened.reads.all()
-        return _encoded(self._asked.name, result)
 
-    def _refusal(self, exc: Exception) -> ViewProtocolError:
-        """What the page reads of a function that gave nothing."""
-        from clio.host import HostError, HostReason  # noqa: PLC0415
-        from clio_agent.hooks._worker import WorkerProblem  # noqa: PLC0415
-        from clio_agent.hooks._worker_messages import ErrorReason  # noqa: PLC0415
-        from clio_agent.plugins.code import PluginCodeError  # noqa: PLC0415
-        from clio_agent.plugins.running import PartFailed, WorkerUnavailable  # noqa: PLC0415
 
-        name, reasons = self._asked.name, ViewErrorReason
-        if isinstance(exc, TimeoutError):
-            return ViewProtocolError(
-                reasons.timed_out, f"{name} did not answer within {self._seconds:g} seconds."
-            )
-        where = exc.where if isinstance(exc, PartFailed) else ""
-        logger.warning(
-            "view data failed view=%s name=%s at=%s", self._view.opening.view, name, where,
-            exc_info=exc,
-        )  # fmt: skip
-        if isinstance(exc, WorkerUnavailable):
-            died = exc.problem is WorkerProblem.plugin_worker_died
-            reason = reasons.plugin_stopped if died else reasons.plugin_failed
-            return ViewProtocolError(reason, f"{name}: {exc}")
-        if isinstance(exc, PartFailed) and exc.reason is ErrorReason.too_large:
-            return ViewProtocolError(
-                reasons.too_large, f"{name}: {exc}, with clio.ViewBytes(..., start=, size=)."
-            )
-        host = exc.code if isinstance(exc, PartFailed) and exc.reason is ErrorReason.host else ""
-        host = str(exc.reason) if isinstance(exc, HostError) else host
-        if host == HostReason.read_only:
-            return ViewProtocolError(
-                reasons.read_only,
-                f"{name}: {exc}. Give the plugin a tool for it, and call that from the page.",
-            )
-        if host or isinstance(exc, PluginCodeError):
-            return ViewProtocolError(reasons.plugin_failed, f"{name}: {exc}")
-        if isinstance(exc, PartFailed):
-            said = f" failed: {exc.code}: {exc}" if exc.reason is ErrorReason.raised else f": {exc}"
-            return ViewProtocolError(reasons.plugin_failed, f"{name}{said}")
-        # The plugin's own words; the traceback is for the log.
+def _refusal(view: OpenView, name: str, exc: Exception) -> ViewProtocolError:
+    """What the page reads of a function that gave nothing."""
+    from clio.host import HostError, HostReason  # noqa: PLC0415
+    from clio_agent.hooks._worker import WorkerProblem  # noqa: PLC0415
+    from clio_agent.hooks._worker_messages import ErrorReason  # noqa: PLC0415
+    from clio_agent.plugins.code import PluginCodeError  # noqa: PLC0415
+    from clio_agent.plugins.running import PartFailed, WorkerUnavailable  # noqa: PLC0415
+
+    reasons = ViewErrorReason
+    if isinstance(exc, TimeoutError):
         return ViewProtocolError(
-            reasons.plugin_failed, f"{name} failed: {type(exc).__name__}: {exc}"
+            reasons.timed_out, f"{name} did not answer within {DATA_SECONDS:g} seconds."
         )
+    where = exc.where if isinstance(exc, PartFailed) else ""
+    logger.warning(
+        "view data failed view=%s name=%s at=%s", view.opening.view, name, where, exc_info=exc
+    )
+    if isinstance(exc, WorkerUnavailable):
+        died = exc.problem is WorkerProblem.plugin_worker_died
+        reason = reasons.plugin_stopped if died else reasons.plugin_failed
+        return ViewProtocolError(reason, f"{name}: {exc}")
+    if isinstance(exc, PartFailed) and exc.reason is ErrorReason.too_large:
+        return ViewProtocolError(
+            reasons.too_large, f"{name}: {exc}, with clio.ViewBytes(..., start=, size=)."
+        )
+    host = exc.code if isinstance(exc, PartFailed) and exc.reason is ErrorReason.host else ""
+    host = str(exc.reason) if isinstance(exc, HostError) else host
+    if host == HostReason.read_only:
+        return ViewProtocolError(
+            reasons.read_only,
+            f"{name}: {exc}. Give the plugin a tool for it, and call that from the page.",
+        )
+    if host or isinstance(exc, PluginCodeError):
+        return ViewProtocolError(reasons.plugin_failed, f"{name}: {exc}")
+    if isinstance(exc, PartFailed):
+        said = f" failed: {exc.code}: {exc}" if exc.reason is ErrorReason.raised else f": {exc}"
+        return ViewProtocolError(reasons.plugin_failed, f"{name}{said}")
+    # The plugin's own words; the traceback is for the log.
+    return ViewProtocolError(reasons.plugin_failed, f"{name} failed: {type(exc).__name__}: {exc}")
 
 
 async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: str) -> Response:
@@ -268,19 +283,27 @@ async def read_data(app: Any, view: OpenView, name: str, body: Any, *, known: st
             ``read_only`` (it tried to change something), ``plugin_stopped`` (its process
             ended) or ``plugin_failed``, with a message for a person.
     """
+    from clio_agent.plugin_host._scope import OpenedView  # noqa: PLC0415
+
     fields = body if isinstance(body, dict) else {}
     asked = read_model(DataParams, "clio/data", {**fields, "name": name})
-    run = _Run(app, view, asked, DATA_SECONDS)
+    opened = OpenedView(view)
+
+    def host() -> ServerHost:
+        _check_declared(view, name)
+        return data_host(app, opened, name)
+
     try:
-        # Its own context: a data function runs in no turn.
-        data, said = await asyncio.to_thread(contextvars.Context().run, run.result)
-    except asyncio.CancelledError:
-        run.stop()
+        result = await DataRun(host, name, asked.args, DATA_SECONDS, opened.waits).answered()
+    except ViewProtocolError:
         raise
+    except Exception as exc:
+        raise _refusal(view, name, exc) from exc
+    data, said = await asyncio.to_thread(_encoded, name, result)
     tag = f'"{hashlib.sha256(json.dumps(said).encode() + data).hexdigest()}"'
     headers = {"ETag": tag, "Cache-Control": "no-store", **said}
     if asked.follow:
-        headers["X-Clio-Follow"] = followed(app).keep(view, asked, run.reads)
+        headers["X-Clio-Follow"] = followed(app).keep(view, asked, opened.reads.all())
     if known == tag:
         return Response(status_code=304, headers=headers)
     return Response(data, media_type="application/octet-stream", headers=headers)

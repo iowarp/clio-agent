@@ -1695,12 +1695,6 @@ KEY_NOTES: dict[str, str] = {
         "partial."
     ),
     "fs.search_line_chars": ("Characters of one matching line a content search returns."),
-    "hdf5.summary_attributes": (
-        "Attributes an @file.h5::/path reference summary carries, such as NX_class and units."
-    ),
-    "hdf5.summary_text_chars": (
-        "Characters of one text attribute in an HDF5 reference summary; a longer value is cut."
-    ),
     "lm.sent_prompt_sessions": (
         "Sessions whose last request to the model is kept in memory for the exact prompt "
         "view; the least recently active is dropped first."

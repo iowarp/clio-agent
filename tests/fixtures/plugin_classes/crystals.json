@@ -25,7 +25,7 @@
       "description": "",
       "powers": [],
       "file": "plugin.py",
-      "line": 36,
+      "line": 49,
       "attr": "",
       "kind": "tab",
       "navigation": false,
@@ -41,7 +41,7 @@
       "description": "",
       "powers": [],
       "file": "plugin.py",
-      "line": 37,
+      "line": 50,
       "attr": "",
       "kind": "tab",
       "navigation": true,
@@ -57,7 +57,7 @@
       "description": "",
       "powers": [],
       "file": "plugin.py",
-      "line": 40,
+      "line": 53,
       "attr": "",
       "kind": "viewer",
       "titles": {
@@ -75,13 +75,52 @@
       "default": false
     },
     {
+      "name": "atom",
+      "title": "Atoms",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 64,
+      "attr": "",
+      "kind": "mention",
+      "titles": {
+        "es": "Átomos"
+      },
+      "icon": "",
+      "files": [
+        "*.cif"
+      ],
+      "find": "find-atoms",
+      "describe": "describe-atom"
+    },
+    {
       "name": "structures",
       "title": "",
       "description": "The structures of the conversation.",
       "powers": [],
       "file": "plugin.py",
-      "line": 20,
+      "line": 21,
       "attr": "structures",
+      "kind": "data"
+    },
+    {
+      "name": "find-atoms",
+      "title": "",
+      "description": "The atoms of the open file that have the typed text.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 27,
+      "attr": "find_atoms",
+      "kind": "data"
+    },
+    {
+      "name": "describe-atom",
+      "title": "",
+      "description": "What one atom is.",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 33,
+      "attr": "describe_atom",
       "kind": "data"
     },
     {
@@ -107,7 +146,7 @@
       "description": "How to report a structure.",
       "powers": [],
       "file": "plugin.py",
-      "line": 52,
+      "line": 75,
       "attr": "",
       "kind": "skill",
       "path": "skills/report",
@@ -119,7 +158,7 @@
       "description": "",
       "powers": [],
       "file": "plugin.py",
-      "line": 53,
+      "line": 76,
       "attr": "",
       "kind": "subagent",
       "prompt": "",
@@ -140,7 +179,7 @@
       "description": "Says how humid the lab is.",
       "powers": [],
       "file": "plugin.py",
-      "line": 25,
+      "line": 38,
       "attr": "Weather",
       "kind": "peer",
       "protocol": "a2a",

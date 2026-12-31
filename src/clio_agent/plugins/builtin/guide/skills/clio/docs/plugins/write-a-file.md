@@ -149,6 +149,7 @@ A file with a mistake changes nothing: the version from before stays in use, and
 - [A tab](docs/plugins/tabs.md): A page beside the conversation, and the data it follows.
 - [A viewer](docs/plugins/viewers.md): A page that opens a type of file.
 - [Commands, skills and reminders](docs/plugins/commands-and-skills.md): Ways to start work, and what the agent reads.
+- [What @ can name](docs/plugins/mentions.md): Point the agent at a sample, a run or a place inside a file.
 - [Settings and secrets](docs/plugins/settings-and-secrets.md): Values the person chooses, and keys your code never has.
 - [Packages and programs](docs/plugins/packages-and-programs.md): Python packages, and what CLIO installs for you.
 - [Going online](docs/plugins/going-online.md): Name the hosts, and what happens with another.

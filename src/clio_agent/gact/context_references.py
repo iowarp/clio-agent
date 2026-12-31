@@ -37,7 +37,7 @@ from clio_agent.gact.context_reference_file_io import (
 from clio_agent.gact.context_reference_file_io import (
     sha256_file as _sha256_file,
 )
-from clio_agent.gact.context_reference_hdf5 import LocatorError, locator_summary, split_locator
+from clio_agent.gact.mentions import PLUGIN_ITEM, describe_item, describe_place, split_place
 from clio_agent.gact.types import Message, Part
 
 if TYPE_CHECKING:
@@ -237,10 +237,15 @@ def _agent_run_summary(app: "FastAPI", task: Any) -> dict[str, Any]:
 
 
 def _resolve_file(
-    app: "FastAPI", workspace_id: str, part: Part, *, enforce_revision: bool
+    app: "FastAPI",
+    workspace_id: str,
+    part: Part,
+    *,
+    enforce_revision: bool,
+    session: _WorkspaceSession | None,
 ) -> tuple[Part, dict[str, Any]]:
     root = _workspace_root(app, workspace_id)
-    file_id, locator = split_locator(root, part.ref_id)
+    file_id, locator = split_place(root, part.ref_id)
     _root, path = _contained_file(app, workspace_id, file_id)
     requested = part.revision
     try:
@@ -250,7 +255,6 @@ def _resolve_file(
         # revision is the file's stat (mtime + size), and the record says so.
         by_stat = size > max_hashable_bytes()
         actual_sha = "" if by_stat else _sha256_file(path)
-        summary = locator_summary(root, path, locator) if locator else None
     except OSError as exc:
         raise _failure(
             status_code=404,
@@ -262,17 +266,6 @@ def _resolve_file(
             recoverable=True,
             operation="read",
             original_error=type(exc).__name__,
-        ) from exc
-    except LocatorError as exc:
-        raise _failure(
-            status_code=exc.status,
-            error="context_ref_invalid",
-            message=f"{locator} cannot be referenced in {path.name}: {exc}",
-            ref_kind="workspace_file",
-            ref_id=part.ref_id,
-            workspace_id=workspace_id,
-            recoverable=True,
-            reason=exc.code,
         ) from exc
     actual_revision = stat_revision if by_stat else f"sha256:{actual_sha}"
     if enforce_revision and requested and requested not in {stat_revision, actual_revision}:
@@ -302,7 +295,12 @@ def _resolve_file(
         delivery["sha256"] = actual_sha
     if locator:
         navigation["locator"] = delivery["locator"] = locator
-        delivery["object"] = summary
+        # Asked of the plugin once, as the message is accepted: delivery reads what was kept.
+        delivery["described"] = (
+            describe_place(app, workspace_id, session.id, path, part.ref_id, locator)
+            if session is not None
+            else _kept_delivery(part).get("described", "")
+        )
     metadata = {
         "kind": "workspace_file",
         "ref_id": part.ref_id,
@@ -322,6 +320,64 @@ def _resolve_file(
         }
     )
     return resolved, metadata
+
+
+def _kept_delivery(part: Part) -> dict[str, Any]:
+    """The delivery record admission wrote on ``part``."""
+
+    kept = part.metadata.get("context_reference")
+    delivery = kept.get("delivery") if isinstance(kept, dict) else None
+    return dict(delivery) if isinstance(delivery, dict) else {}
+
+
+def _resolve_plugin_item(
+    app: "FastAPI", workspace_id: str, part: Part, session: _WorkspaceSession | None
+) -> tuple[Part, dict[str, Any]]:
+    """What a plugin says of the thing it named, asked once and kept with the message: the
+    message stays deliverable when the plugin or the thing is gone."""
+
+    if session is None:
+        kept = part.metadata.get("context_reference")
+        if not isinstance(kept, dict) or kept.get("ref_id") != part.ref_id:
+            raise _failure(
+                status_code=422,
+                error="context_ref_invalid",
+                message="the message holds no description of this reference",
+                ref_kind=part.ref_kind,
+                ref_id=part.ref_id,
+            )
+        return part, dict(kept)
+    found = describe_item(app, workspace_id, session.id, part.ref_id)
+    delivery: dict[str, Any] = {"mode": "described", "described": found.said.text}
+    navigation = {
+        "workspace_id": workspace_id,
+        "mention": found.mention,
+        "item": found.item,
+        "group": found.group,
+        "icon": found.icon,
+    }
+    if found.said.file:
+        root, path = _contained_file(app, workspace_id, found.said.file)
+        navigation["path"] = delivery["workspace_path"] = path.relative_to(root).as_posix()
+        delivery["agent_host_path"] = str(path)
+    metadata = {
+        "kind": PLUGIN_ITEM,
+        "ref_id": part.ref_id,
+        "workspace_id": workspace_id,
+        "requested_revision": "",
+        "resolved_revision": "",
+        "media_type": "text/plain",
+        "navigation": navigation,
+        "delivery": delivery,
+        "provenance": {"source": "plugin", "plugin": found.plugin, "title": found.plugin_title},
+    }
+    return part.model_copy(
+        update={
+            "label": found.said.title or found.item,
+            "revision": "",
+            "metadata": {**dict(part.metadata), "context_reference": metadata},
+        }
+    ), metadata
 
 
 def _artifact_path(app: "FastAPI", record: Any, version: Any) -> Path | None:
@@ -675,8 +731,19 @@ def resource_part_from_reference(app: "FastAPI", workspace_id: str, part: Part) 
 
 
 def _resolve_part_sync(
-    app: "FastAPI", workspace_id: str, part: Part, *, enforce_revision: bool
+    app: "FastAPI",
+    workspace_id: str,
+    part: Part,
+    *,
+    enforce_revision: bool,
+    session: _WorkspaceSession | None = None,
 ) -> tuple[Part, dict[str, Any]]:
+    """One reference, checked against the store it is in.
+
+    ``session`` is the conversation a message is being accepted in. Without it the message was
+    accepted before, and what a plugin said of the reference then is read from it.
+    """
+
     if part.ref_kind not in CONTEXT_REFERENCE_KINDS:
         raise _failure(
             status_code=400,
@@ -697,7 +764,11 @@ def _resolve_part_sync(
             recoverable=True,
         )
     if part.ref_kind == "workspace_file":
-        return _resolve_file(app, workspace_id, part, enforce_revision=enforce_revision)
+        return _resolve_file(
+            app, workspace_id, part, enforce_revision=enforce_revision, session=session
+        )
+    if part.ref_kind == PLUGIN_ITEM:
+        return _resolve_plugin_item(app, workspace_id, part, session)
     if part.ref_kind == "artifact":
         return _resolve_artifact(app, workspace_id, part)
     if part.ref_kind == "session":
@@ -726,6 +797,7 @@ def authorize_context_reference_parts_sync(
                 session.workspace_id,
                 part,
                 enforce_revision=True,
+                session=session,
             )
         except ContextReferenceError as exc:
             raise exc.http_exception() from exc
