@@ -95,11 +95,6 @@ def get_deployment_capabilities(key: DeploymentKey) -> DeploymentCapabilities | 
     return _deployment_records.get(key)
 
 
-def invalidate_model(model_key: ModelKey) -> None:
-    """Drop one model record (e.g. an overlay/HF/catalog version changed)."""
-    _model_records.pop(model_key, None)
-
-
 def invalidate_endpoint(key: EndpointKey) -> None:
     """Drop one endpoint record AND every deployment record under it.
 
@@ -119,12 +114,6 @@ def invalidate_endpoint(key: EndpointKey) -> None:
         ]
         for dep_key in stale_deployments:
             _deployment_records.pop(dep_key, None)
-
-
-def invalidate_deployment(key: DeploymentKey) -> None:
-    """Drop one deployment record (e.g. the loaded model changed)."""
-    with _STORE_LOCK:
-        _deployment_records.pop(key, None)
 
 
 def invalidate_provider(provider_id: str) -> None:
@@ -156,9 +145,7 @@ __all__ = [
     "get_deployment_capabilities",
     "get_endpoint_capabilities",
     "get_model_capabilities",
-    "invalidate_deployment",
     "invalidate_endpoint",
-    "invalidate_model",
     "invalidate_provider",
     "record_deployment_capabilities",
     "record_endpoint_capabilities",

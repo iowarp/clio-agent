@@ -31,7 +31,6 @@ from typing import Any
 from clio_agent.providers.capabilities.dialects import vllm
 from clio_agent.providers.capabilities.records import (
     DeploymentCapabilities,
-    EndpointCapabilities,
     Fact,
     task_fact,
 )
@@ -41,13 +40,6 @@ logger = logging.getLogger(__name__)
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-#: Field names an ALCF ``/jobs`` row might name its own per-job vLLM endpoint
-#: under. Tried in order; the first present non-empty string wins. Kept as a
-#: named constant (not inlined) so a confirmed real field name is a one-line
-#: fix, not a re-read of this whole module.
-_JOB_ENDPOINT_FIELDS: tuple[str, ...] = ("endpoint", "url", "api_base", "Endpoint")
 
 
 #: ALCF gateway ``framework`` -> the task that serving framework proves.
@@ -133,47 +125,9 @@ def parse_gateway_model_row(
     )
 
 
-def job_endpoint_url(job: Mapping[str, Any]) -> str | None:
-    """The job's own vLLM endpoint URL, when the ``/jobs`` row names one."""
-    for field_name in _JOB_ENDPOINT_FIELDS:
-        value = job.get(field_name)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
-
-
-async def probe_job_endpoint(
-    client: Any, job: Mapping[str, Any], *, provider_id: str, model_id: str
-) -> tuple[EndpointCapabilities, DeploymentCapabilities] | None:
-    """Best-effort: probe one running job's OWN vLLM endpoint for richer facts.
-
-    Returns ``None`` (never raises) when the job names no endpoint of its own,
-    or when reaching it fails -- the caller keeps whatever the gateway's own
-    ``/models``/``/jobs`` rows already established via
-    :class:`clio_agent.providers.handshake.argonne.ArgonneHandshake`.
-    """
-    base = job_endpoint_url(job)
-    if base is None:
-        return None
-    try:
-        models_payload = await vllm.fetch_models(client, base)
-        row = vllm.find_model_row(models_payload, model_id)
-        if row is None:
-            return None
-        deployment = vllm.parse_models_row(row, provider_id=provider_id, api_base=base)
-        version = await vllm.fetch_version(client, base)
-        endpoint = vllm.build_endpoint_capabilities(provider_id, base, model_id, version=version)
-        return endpoint, deployment
-    except Exception as exc:  # noqa: BLE001 - best-effort, mirrors _discover_hot_models
-        logger.debug("alcf: per-job vLLM probe failed for %s: %s", base, exc)
-        return None
-
-
 __all__ = [
     "FRAMEWORK_TASKS",
     "gateway_task_fact",
     "gateway_row_identity",
-    "job_endpoint_url",
     "parse_gateway_model_row",
-    "probe_job_endpoint",
 ]

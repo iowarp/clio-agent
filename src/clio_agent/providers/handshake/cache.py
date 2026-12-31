@@ -12,7 +12,6 @@ slash, a spelled-out default port) never misses when it should hit.
 from __future__ import annotations
 
 import time
-from collections.abc import Awaitable, Callable
 
 from clio_agent.providers.handshake.model import HandshakeReport
 from clio_agent.providers.identity import EndpointKey, endpoint_key
@@ -62,20 +61,3 @@ def invalidate_provider(provider_id: str) -> int:
     for key in stale:
         _cache.pop(key, None)
     return len(stale)
-
-
-async def cached_or_run(
-    key: EndpointKey,
-    runner: Callable[[], Awaitable[HandshakeReport]],
-    *,
-    ttl_s: float = DEFAULT_TTL_S,
-    force: bool = False,
-) -> HandshakeReport:
-    """Return a cached report or await ``runner`` and cache its result."""
-    if not force:
-        hit = get_cached(key, ttl_s=ttl_s)
-        if hit is not None:
-            return hit
-    report = await runner()
-    put_cached(key, report)
-    return report

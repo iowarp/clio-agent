@@ -96,18 +96,6 @@ async def fetch_version(client: Any, api_base: str) -> str | None:
     return str(version) if version else None
 
 
-def find_model_row(payload: Any, model_id: str) -> Mapping[str, Any] | None:
-    """Return the ``/v1/models`` row matching ``model_id``, or the sole row when only one exists."""
-    rows = payload.get("data") if isinstance(payload, Mapping) else payload
-    if not isinstance(rows, list):
-        return None
-    matches = [r for r in rows if isinstance(r, Mapping)]
-    exact = next((r for r in matches if r.get("id") == model_id), None)
-    if exact is not None:
-        return exact
-    return matches[0] if len(matches) == 1 else None
-
-
 def parse_models_row(
     row: Mapping[str, Any],
     *,
@@ -183,7 +171,6 @@ __all__ = [
     "deployment_fingerprint_from_row",
     "fetch_models",
     "fetch_version",
-    "find_model_row",
     "fingerprint_from_version",
     "parse_models_row",
 ]
