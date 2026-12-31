@@ -185,9 +185,12 @@ def _write_stamp(target: Path, archive: Path) -> None:
 
 
 def _safe_extract_tar(archive: Path, dest_dir: Path) -> None:
-    """Extract ``archive`` into ``dest_dir`` safely across Python 3.12-3.14."""
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    """Extract ``archive`` into ``dest_dir`` safely across Python 3.12-3.14.
+
+    The folder ``dest_dir`` is in has to be there: a runtime that was removed is not made again.
+    """
     with tarfile.open(archive, "r:*") as tf:
+        dest_dir.mkdir(exist_ok=True)
         if hasattr(tarfile, "data_filter"):
             tf.extractall(dest_dir, filter="tar")
         else:
