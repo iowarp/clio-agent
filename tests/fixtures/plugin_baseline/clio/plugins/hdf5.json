@@ -20,7 +20,6 @@
  "host": {
   "title": "HDF5"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": null,
  "python_pending": false,

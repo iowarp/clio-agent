@@ -7,6 +7,7 @@ from typing import Any
 
 from clio_agent.gact.external_agents import script_peers
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.plugins.resolve import Resolution
 
 
@@ -123,7 +124,13 @@ def peer_binding(
 ) -> dict[str, Any]:
     """Refuse changed ownership, missing plugins and unavailable transports before dispatch."""
 
-    selected = [row for row in resolution.plugins if row.get("peer", {}).get("id") == peer_id]
+    selected = [
+        (plugin, peer)
+        for plugin in resolution.plugins
+        if plugin.get("marketplace") != SCRIPT_MARKETPLACE
+        for peer in plugin.get("peers", ())
+        if peer["id"] == peer_id
+    ]
     if own := script_peers.find(resolution, peer_id):
         if selected or (alias and alias != own[1]["subagent"]["id"]):
             raise ValueError(f"This conversation has two peers with the id {peer_id!r}")
@@ -138,12 +145,17 @@ def peer_binding(
     decl = manager.get_declaration(peer_id)
     if len(selected) != 1 or decl is None or not decl.trusted:
         raise ValueError(f"Peer {peer_id!r} needs one trusted plugin in this conversation")
-    plugin = selected[0]
+    ((plugin, peer),) = selected
+    if (plugin["marketplace"], plugin["id"]) != (decl.marketplace, decl.plugin_id):
+        raise PeerUnavailable(
+            peer_id,
+            "peer_id_taken",
+            f"the installed plugin {decl.marketplace}/{decl.plugin_id} has a peer with the same "
+            f"id, and is the one CLIO uses. Uninstall it, or give one of the two another id",
+        )
     if (
-        plugin["id"] != decl.plugin_id
-        or plugin["marketplace"] != decl.marketplace
-        or plugin["root"] != decl.plugin_root
-        or plugin["peer"]["protocol"] != decl.protocol
+        plugin["root"] != decl.plugin_root
+        or peer["protocol"] != decl.protocol
         or (alias and alias != decl.subagent_id)
     ):
         raise ValueError(f"The plugin that owns peer {peer_id!r} changed")

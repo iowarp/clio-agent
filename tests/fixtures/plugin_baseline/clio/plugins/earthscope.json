@@ -26,7 +26,6 @@
  "host": {
   "title": "EarthScope"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": {
   "artifact_extensions": [

@@ -1184,7 +1184,11 @@ Python files beside it, and what those import of the plugin.
   `attr` runs a function; a `SkillRecord` with no `path` has its `text`.
 - Every `Diagnostic` of a plugin's files has `file`, `line` and `fix`. Each finding of the
   reader is an error, but a released part in the folder of another kind, which is used.
-- A plugin brings one peer. A second is an error until the peers' manager takes several.
+- A plugin brings any number of peers, each a peer of its own by its id: listed, started, given an
+  address and a token, and refused with its own reason. Two of one plugin cannot have one id or one
+  subagent name. A plugin is unavailable as a whole only when every peer it brings is.
+- An A2A peer is where the person says (`peers.<id>` in the user's configuration), else at the
+  `card` its class gives.
 
 ## My plugins and a project's plugins
 

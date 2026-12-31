@@ -1,13 +1,16 @@
-"""Journey: a peer the person added is a subagent of the conversations that have it.
+"""Journeys: a peer is a subagent of the conversations that have it.
 
 The agent offers it like any plugin the person has, and once added can hand work to it. The
-person names it with @, edits it and removes it: each next turn has it as it is now.
+person names it with @, edits it and removes it: each next turn has it as it is now. A plugin
+may bring several: each is listed, given an address, handed work and refused by itself.
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -170,3 +173,131 @@ def test_a_peer_is_offered_named_edited_and_removed(
         timeout=60,
     )
     assert refused.json()["error"]["error"] == "summon_unknown_target", refused.text
+
+
+LAB = """from clio import A2aExternalAgent, AcpExternalAgent, Plugin
+
+
+class Weather(A2aExternalAgent):
+    'Knows the forecast.'
+
+    title = 'Weather'
+    card = {card!r}
+
+
+class Notebook(AcpExternalAgent):
+    'Keeps the notes.'
+
+    title = 'Notebook'
+    command = {python!r}
+    args = ('-I', '-B', {script!r})
+
+
+class Plotter(AcpExternalAgent):
+    'Draws.'
+
+    title = 'Plotter'
+    command = 'no-such-plotter'
+
+
+class Lab(Plugin):
+    'The agents of the lab.'
+
+    title = 'Lab'
+    peers = [Weather, Notebook, Plotter]
+"""
+
+
+@pytest.mark.timeout(600)  # one real server, three turns and two peers
+def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
+    own_clio: Callable[..., Clio],
+    station: Station,
+    sent: list[dict[str, Any]],
+    tmp_path: Path,
+) -> None:
+    clio = own_clio()
+    clio.start()
+    script = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "acp_notebook.py"
+    folder = tmp_path / "lab"
+    folder.mkdir()
+    text = LAB.format(card=station.url, python=sys.executable, script=str(script))
+    (folder / "plugin.py").write_text(text, encoding="utf-8")
+
+    def of_the_lab() -> dict[str, Any]:
+        rows = clio.get("/v1/external-agents")["agents"]
+        return {row["id"]: row for row in rows if row["plugin_id"] == "lab"}
+
+    def plugin() -> dict[str, Any]:
+        (row,) = [row for row in clio.get("/v1/plugins")["plugins"] if row["id"] == "lab"]
+        return dict(row)
+
+    # The card names each before the person trusts it; then each is listed with its own state.
+    market = clio.post("/v1/plugins/marketplaces", {"source": str(folder)})["marketplace"]
+    review = json.dumps(clio.get(f"/v1/plugins/{market}/review"))
+    assert all(f'"name": "{name}"' in review for name in ("weather", "notebook", "plotter"))
+    assert of_the_lab() == {}
+    assert {row["unavailable"]["reason"] for row in plugin()["peers"]} == {"plugin_not_trusted"}
+    clio.post(f"/v1/plugins/marketplaces/{market}/trust")
+    listed = of_the_lab()
+    assert {key: row["available"] for key, row in listed.items()} == {
+        "weather": True,
+        "notebook": True,
+        "plotter": False,
+    }
+    missing = listed["plotter"]["unavailable"]
+    assert missing["reason"] and "no-such-plotter" in missing["message"]
+    row = plugin()
+    assert row["unavailable"] is None  # two of three can be used
+    assert [(peer["id"], (peer["unavailable"] or {}).get("reason")) for peer in row["peers"]] == [
+        ("weather", None),
+        ("notebook", None),
+        ("plotter", missing["reason"]),
+    ]
+
+    # The person sets the address of one: the others are as they were.
+    path = "/v1/external-agents/weather"
+    moved = _call(clio, "PATCH", path, {"card": f"{station.url}/.well-known/agent-card.json"})
+    assert moved["agent"]["card"].endswith("agent-card.json") and moved["agent"]["available"]
+    assert of_the_lab()["notebook"] == listed["notebook"]
+    assert _call(clio, "PATCH", path, {"card": ""})["agent"]["card"] == station.url
+
+    # Added to a conversation, the agent is offered each and asks one after the other.
+    sid = clio.post("/v1/sessions", {"title": "Lab", "approval_mode": "bypass"})["id"]
+    _call(clio, "PATCH", f"/v1/sessions/{sid}/agent", {"add": [f"{market}/lab"]})
+    targets = clio.get(f"/v1/sessions/{sid}/summon-targets")
+    assert {"weather", "notebook", "plotter"} <= {row["id"] for row in targets["subagents"]}
+
+    asked: set[str] = set()
+
+    def ask(agent: str, task: str) -> dict[str, Any]:
+        call = {"agent": agent, "task": task}
+        clio.model.play(tool_turn(task, "spawn_agent_task", call, say="Asking.", then="Sent."))
+        _say(clio, sid, f"Please: {task}")
+        (row,) = wait_for(
+            lambda: [
+                row
+                for row in clio.get(f"/v1/sessions/{sid}/agent-tasks")["tasks"]
+                if row["status"] == "completed" and row["child_session_id"] not in asked
+            ],
+            120,
+            f"the answer of {agent}",
+        )
+        asked.add(row["child_session_id"])
+        _settled(clio, sid)
+        bound = clio.get(f"/v1/sessions/{row['child_session_id']}")["metadata"]["external_agent"]
+        return dict(bound)
+
+    weather, notebook = ask("weather", "Oslo forecast"), ask("notebook", "List notes")
+    assert (weather["id"], weather["protocol"]) == ("weather", "a2a")
+    assert (notebook["id"], notebook["protocol"]) == ("notebook", "acp")
+    assert weather["plugin_id"] == notebook["plugin_id"] == "lab"
+    assert station.messages[-1]["text"].startswith("Oslo forecast")
+    wait_for(lambda: "Two notes" in json.dumps(sent[-1]["messages"]), 120, "the notebook's report")
+    _settled(clio, sid)
+    offered = _spawn_text(sent[-1])
+    assert "- weather: Knows the forecast." in offered
+    assert "- notebook: Keeps the notes." in offered
+
+    # Without the plugin there is none of them.
+    _call(clio, "DELETE", f"/v1/plugins/marketplaces/{market}")
+    assert of_the_lab() == {}

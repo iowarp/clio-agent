@@ -21,7 +21,7 @@ when the person has set it up (:mod:`clio_agent.gact.plugin_join`).
   conversation's server set declares, and its skills load with ``load_skill`` from the
   agent's next step (:mod:`clio_agent.gact.agents.skill_join`). A plugin that is a peer
   the person added (:mod:`clio_agent.plugins.person_peers`) brings an agent to hand work
-  to, and the answer names the call. Its own tools join the
+  to, and the answer names the call, as it does for each peer of any other plugin. Its own tools join the
   running turn as the card's ``apply`` choice says (now, compact or note;
   :mod:`clio_agent.gact.agents.turn_rebuild`); only when that join cannot run do they
   arrive with the next message (typed ``plugin_tools_next_message``). Not now is the typed
@@ -42,6 +42,7 @@ from clio_agent.errors import ClioError
 from clio_agent.gact import unattended
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.plugins import authored
+from clio_agent.plugins.person_peers import PEER_MARKETPLACE
 from clio_agent.runtime import trace
 
 TOOL_NAME = "offer_plugin"
@@ -113,15 +114,14 @@ def library(app: Any) -> list[Any]:
     ] + person_peers.records(installed)
 
 
-def _peer(record: Any) -> dict[str, str]:
-    """``{agent, title}`` of the peer a person's peer plugin is; ``{}`` for any other."""
+def _peers(record: Any) -> list[dict[str, str]]:
+    """``{agent, title}`` of each peer the plugin brings that work can be handed to."""
 
-    from clio_agent.plugins.person_peers import PEER_MARKETPLACE  # noqa: PLC0415
-
-    if record.marketplace != PEER_MARKETPLACE:
-        return {}
-    peer = record.external_agent
-    return {"agent": str(peer["subagent"]["id"]), "title": str(peer["title"])}
+    return [
+        {"agent": str(peer["subagent"]["id"]), "title": str(peer["title"])}
+        for peer in record.peers
+        if peer.get("subagent")
+    ]
 
 
 def _here(app: Any, session_id: str) -> set[str] | None:
@@ -237,8 +237,8 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
             "name": record.id,
             "marketplace": record.marketplace,
             "summary": summary(record.description),
-            "about": " ".join(filter(None, (peer.get("title"), record.description))),
-            **({"peer": True} if peer else {}),
+            "about": " ".join([*(peer["title"] for peer in _peers(record)), record.description]),
+            **({"peer": True} if record.marketplace == PEER_MARKETPLACE else {}),
             "category": record.category,
             "keywords": list(record.keywords),
             # What its servers last said they reach: a search finds the plugin by it.
@@ -246,7 +246,6 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
         }
         for record in library(app)
         if record.id not in here
-        for peer in (_peer(record),)
     ]
     plugins.sort(
         # The peers first: each is one the person set up by hand.
@@ -406,8 +405,8 @@ def _match(app: Any, wanted: str, session_id: str) -> tuple[str, Any]:
             if record in offered:
                 return "plugin", record
     for record in offered:
-        peer = _peer(record)
-        if peer and key in {record.id, _ref(record), peer["title"].casefold()}:
+        titles = {peer["title"].casefold() for peer in _peers(record)}
+        if titles and key in {record.id, _ref(record), *titles}:
             return "plugin", record
     from clio_agent.gact.authored_trust import find_record, needs_trust  # noqa: PLC0415
 
@@ -523,14 +522,20 @@ def _joined(
         else f"The person added the plugin {record.id} to this conversation"
     )
     parts = [said]
-    peer = _peer(record)
-    if peer:
+    agents = [peer["agent"] for peer in _peers(record)]
+    if agents:
+        what = (
+            "it is an agent outside CLIO"
+            if record.marketplace == PEER_MARKETPLACE
+            else f"it brings {'an agent' if len(agents) == 1 else f'{len(agents)} agents'} "
+            "outside CLIO"
+        )
+        named = " or ".join(f'agent="{agent}"' for agent in agents)
         parts.append(
-            "it is an agent outside CLIO you can hand work to from your next step: "
-            f'spawn_agent_task with agent="{peer["agent"]}"'
+            f"{what} you can hand work to from your next step: spawn_agent_task with {named}"
             if "spawn_agent_task" in resolution.tool_names
-            else "it is an agent outside CLIO, and this conversation has no plugin that hands "
-            "work to an agent (delegation)"
+            else f"{what}, and this conversation has no plugin that hands work to an agent "
+            "(delegation)"
         )
     if skills:
         parts.append(
@@ -555,7 +560,7 @@ def _joined(
         "description": summary(record.description),
         "already_here": already,
         "skills": skills,
-        **({"agent": peer["agent"]} if peer else {}),
+        **({"agents": agents} if agents else {}),
         "tools": sorted(tools),
         "message": "; ".join(parts) + ".",
     }

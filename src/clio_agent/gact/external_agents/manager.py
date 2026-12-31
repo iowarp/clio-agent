@@ -1,7 +1,7 @@
 """Runtime coordinator for external agents (ACP & A2A).
 
 CLIO core never imports any specific coding agent package. Every external agent
-is discovered from installed plugins declaring ``ai.iowarp.clio.external_agent``, from
+is discovered from the installed plugins that declare peers, each of which may bring several, from
 the ones a person added (:mod:`clio_agent.plugins.person_peers`) or from the script whose
 session uses it (:mod:`.script_peers`), instantiated through
 :data:`_PROTOCOL_REGISTRY`, and driven through the same
@@ -15,7 +15,7 @@ import contextlib
 import logging
 import subprocess
 import threading
-from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -32,8 +32,8 @@ from clio_agent.gact.external_agents import coder_provider, listing, script_peer
 from clio_agent.gact.external_agents.a2a import A2aExternalAgent
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.availability import (
-    check_plugin_availability_sync,
-    declaration_from_plugin,
+    check_peer_availability_sync,
+    declarations_from_plugin,
 )
 from clio_agent.gact.external_agents.elicitation import relay_elicitation
 from clio_agent.gact.external_agents.lifetime import (
@@ -305,20 +305,27 @@ class ExternalAgentManager:
             raise ExternalAgentError(
                 "Could not read installed external agents", reason="plugin_store_unavailable"
             ) from exc
-        found: dict[str, ExternalAgentDeclaration] = {}
-        for rec, trusted in records:
-            decl = declaration_from_plugin(rec, trusted=trusted)
-            if decl is not None:
-                found[decl.id] = decl
-        return revision, found | self._scripts.declared()
+        return revision, self._by_id(records) | self._scripts.declared()
+
+    @staticmethod
+    def _by_id(
+        records: list[tuple[PluginRecord, bool]],
+    ) -> dict[str, ExternalAgentDeclaration]:
+        """Every peer the trusted plugins bring, each by its own id."""
+
+        return {
+            decl.id: decl
+            for record, trusted in records
+            for decl in declarations_from_plugin(record, trusted=trusted)
+        }
 
     @staticmethod
     def _known_plugins(store: Any) -> list[tuple[PluginRecord, bool]]:
-        """The plugins that declare a peer, and whether each is trusted: the installed ones,
+        """The plugins that declare peers, and whether each is trusted: the installed ones,
         and one CLIO builds for each peer a person added."""
 
         records = store.records()
-        installed = [(rec, store.trusted(rec)) for rec in records if rec.external_agent]
+        installed = [(rec, store.trusted(rec)) for rec in records if rec.peers]
         return [*installed, *((rec, True) for rec in person_peers.records(records))]
 
     def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
@@ -343,19 +350,6 @@ class ExternalAgentManager:
     def get_declaration(self, agent_id: str) -> ExternalAgentDeclaration | None:
         found = self.discover_declarations()
         return found.get(agent_id)
-
-    def find_subagent_declaration(self, subagent_id: str) -> ExternalAgentDeclaration | None:
-        """Find an external agent whose declared ``subagent.id`` matches ``subagent_id``."""
-        target = subagent_id.strip()
-        if not target:
-            return None
-        for decl in self.discover_declarations().values():
-            sub = decl.subagent
-            if isinstance(sub, Mapping) and str(sub.get("id") or "").strip() == target:
-                return decl
-            if decl.id == target and sub is not None:
-                return decl
-        return None
 
     def get_agent(self, agent_id: str) -> ExternalAgent:
         return self._bind(agent_id, *self._declaration_snapshot())
@@ -514,38 +508,14 @@ class ExternalAgentManager:
                 message=str(exc),
                 route="unavailable",
             )
-        for rec, trusted in records:
-            decl = declaration_from_plugin(rec, trusted=trusted)
-            if decl is not None and decl.id == agent_id:
-                return check_plugin_availability_sync(rec, trusted=trusted)
+        if (decl := self._by_id(records).get(agent_id)) is not None:
+            return check_peer_availability_sync(decl)
         return ExternalAgentAvailability(
             available=False,
             reason="external_agent_not_found",
             message=f"External agent {agent_id!r} is not installed",
             route="unavailable",
         )
-
-    def delegable_external_subagents(
-        self, *, allowed_plugins: Collection[str] | None = None
-    ) -> list[dict[str, str]]:
-        """List external-agent subagent roles opted into by ``allowed_plugins``."""
-        allowed = set(allowed_plugins) if allowed_plugins is not None else None
-        rows: list[dict[str, str]] = []
-        for decl in self.discover_declarations().values():
-            if allowed is not None and decl.plugin_id not in allowed:
-                continue
-            sub = decl.subagent
-            if not isinstance(sub, Mapping):
-                continue
-            sub_id = str(sub.get("id") or decl.id).strip()
-            if not sub_id:
-                continue
-            avail = self.check_availability_sync(decl.id)
-            if not avail.available:
-                continue
-            desc = str(sub.get("description") or decl.description or decl.title).strip()
-            rows.append({"id": sub_id, "plugin": decl.plugin_id, "description": desc})
-        return rows
 
     def session_binding(self, session_id: str) -> dict[str, Any] | None:
         session = self._app.state.sessions.get(session_id)

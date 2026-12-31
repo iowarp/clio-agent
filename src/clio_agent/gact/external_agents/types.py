@@ -1,8 +1,7 @@
 """Core abstraction for external agents (ACP, A2A, and future protocols).
 
 CLIO core talks to external agents solely through :class:`ExternalAgent` and the
-plain-data records in this module. Plugins declare external-agent connections in
-``plugin.json`` under ``extensions["ai.iowarp.clio"]["external_agent"]``; core
+plain-data records in this module. Plugins declare theirs as classes in ``peers``; core
 never imports a concrete agent package such as ``clio_coder``.
 """
 
@@ -388,7 +387,7 @@ class ExternalAgentLauncher(Protocol):
 
 @dataclass(frozen=True)
 class ExternalAgentDeclaration:
-    """Normalized ``extensions["ai.iowarp.clio"]["external_agent"]`` plugin declaration."""
+    """One peer, as a plugin, the person or a script declares it."""
 
     id: str
     plugin_id: str

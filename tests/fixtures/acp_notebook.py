@@ -102,6 +102,8 @@ class Notebook(Agent):
             else:
                 assert (printed, copied) == ("no", "yes")
                 await self.say(f"Copy only: {session_id}")
+        elif text == "List notes":
+            await self.say("Two notes")
         elif text == "Wait":
             Path("waiting").write_text(session_id, encoding="utf-8")
             await self.say("Watching notes")

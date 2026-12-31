@@ -29,7 +29,6 @@
  "host": {
   "title": "Desktop control"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": null,
  "python_pending": false,

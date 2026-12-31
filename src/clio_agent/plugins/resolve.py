@@ -36,6 +36,7 @@ from clio_agent.plugins.records import (
     FragmentRecord,
     PluginRecord,
     SubagentRecord,
+    stored_peers,
 )
 from clio_agent.plugins.replacing import with_replacements
 from clio_agent.plugins.resolution_digest import resolution_digest
@@ -156,10 +157,19 @@ class Resolution:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Resolution":
-        """Read a pinned resolution, one of a ``bare`` agent as what it means now."""
+        """Read a pinned resolution, one of a ``bare`` agent as what it means now, and one
+        whose plugins brought a single peer each with that peer in a list."""
 
         if (data.get("agent") or {}).get("bare"):
             data = _pinned_bare(data)
+        if any("peer" in row for row in data.get("plugins") or ()):
+            rows = [
+                {**{key: row[key] for key in row if key != "peer"}, "peers": stored_peers(row)}
+                if "peer" in row
+                else row
+                for row in data["plugins"]
+            ]
+            data = {**data, "plugins": rows}
         return cls(**{key: data[key] for key in cls.__dataclass_fields__ if key in data})
 
     @property
@@ -640,17 +650,9 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "description": skill.description,
                 }
             )
-        if peer := record.external_agent.get("subagent"):
-            alias = peer["id"]
-            if alias in sub_owner:
-                builder.error(
-                    "subagent_collision",
-                    f"subagent {alias!r} is defined by both {sub_owner[alias]} and {record.id}",
-                    record.id,
-                )
-            sub_owner[alias] = record.id
         for peer in record.peers:
-            alias = peer["subagent"]["id"]
+            if not (alias := (peer.get("subagent") or {}).get("id")):
+                continue
             if alias in sub_owner:
                 builder.error(
                     "subagent_collision",
@@ -788,21 +790,7 @@ def _finish(
                 "follows": entry.record.follows,
                 **({"runtimes": list(runtimes)} if (runtimes := entry.record.runtimes) else {}),
                 **({"requirements": list(needs)} if (needs := entry.record.requirements) else {}),
-                **(
-                    {
-                        "peer": {
-                            "id": peer["id"],
-                            "protocol": peer["protocol"],
-                            "subagent": peer.get("subagent", {}),
-                        }
-                    }
-                    if (peer := entry.record.external_agent)
-                    else {}
-                ),
-                # A script's own peers, whole: the session reads them from its resolution.
-                **(
-                    {"peers": [dict(row) for row in peers]} if (peers := entry.record.peers) else {}
-                ),
+                **({"peers": _peer_rows(entry.record)} if entry.record.peers else {}),
             }
             for entry in entries
         ],
@@ -942,13 +930,22 @@ def peer_targets(resolution: Resolution) -> list[dict[str, str]]:
     """The peer aliases in this exact plugin selection, not every installed peer."""
 
     return [
-        {**alias, "plugin": plugin["id"], "peer_id": plugin["peer"]["id"]}
-        for plugin in resolution.plugins
-        if (alias := plugin.get("peer", {}).get("subagent"))
-    ] + [
-        {**peer["subagent"], "plugin": plugin["id"], "peer_id": peer["id"]}
+        {**alias, "plugin": plugin["id"], "peer_id": peer["id"]}
         for plugin in resolution.plugins
         for peer in plugin.get("peers", ())
+        if (alias := peer.get("subagent"))
+    ]
+
+
+def _peer_rows(record: PluginRecord) -> list[dict[str, Any]]:
+    """The peers of a plugin in a resolution. A script's own are whole, as the session reads
+    them from there; of the others the server has the rest."""
+
+    if record.marketplace == SCRIPT_MARKETPLACE:
+        return [dict(peer) for peer in record.peers]
+    return [
+        {"id": peer["id"], "protocol": peer["protocol"], "subagent": peer.get("subagent", {})}
+        for peer in record.peers
     ]
 
 

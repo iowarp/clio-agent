@@ -11,6 +11,7 @@ Such a ``module`` starts in the folder the plugin's Python is in
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -324,6 +325,19 @@ class KernelBindingRecord:
     host: str = ""
 
 
+def stored_peers(row: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The peers of a saved plugin: an installed one's record, or its row in a resolution a
+    conversation is pinned to.
+
+    One saved while a plugin brought a single peer has it alone, as ``external_agent`` in the
+    record and ``peer`` in the resolution. It is read here, and the file stays as it is.
+    """
+
+    if peers := row.get("peers"):
+        return list(peers)
+    return [one] if (one := row.get("external_agent") or row.get("peer")) else []
+
+
 @dataclass(frozen=True)
 class PluginRecord:
     """Everything a plugin contributes, as data."""
@@ -389,10 +403,8 @@ class PluginRecord:
     pages: tuple[str, ...] = ()
     #: Host OS platforms this plugin supports (empty = all platforms).
     platforms: tuple[str, ...] = ()
-    #: Optional external agent declaration (``protocol``: ``acp`` | ``a2a``).
-    external_agent: dict[str, Any] = field(default_factory=dict)
-    #: The peers a script defines, in the script's own plugin
-    #: (:func:`clio_agent.plugins.script_declarations.peer_record`).
+    #: The external agents it brings, as :meth:`clio.ExternalAgent.declaration` says each. A
+    #: script's own are complete (:func:`clio_agent.plugins.script_declarations.peer_record`).
     peers: tuple[dict[str, Any], ...] = ()
 
     def __post_init__(self) -> None:
@@ -428,8 +440,8 @@ class PluginRecord:
             or any(command.attr for command in self.commands)
             or self.python_pending
         )
-        peers = self.external_agent or self.peers
-        return bool(self.mcp_servers or hooks or self.flows or python or peers or self.pages)
+        parts = (self.mcp_servers, hooks, self.flows, python, self.peers, self.pages)
+        return any(map(bool, parts))
 
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
@@ -515,6 +527,5 @@ class PluginRecord:
             host=dict(data.get("host") or {}),
             pages=tuple(data.get("pages") or ()),
             platforms=tuple(data.get("platforms") or ()),
-            external_agent=dict(data.get("external_agent") or {}),
-            peers=tuple(dict(row) for row in data.get("peers") or ()),
+            peers=tuple(map(dict, stored_peers(data))),
         )

@@ -26,27 +26,28 @@
  "host": {
   "title": "Claude Code (ACP)"
  },
- "external_agent": {
-  "client_capabilities": {},
-  "description": "Delegate repository changes to the locally installed Claude Code CLI in an isolated Git worktree using its own sign-in and approval prompts.",
-  "id": "claude-code",
-  "launcher": {
-   "attr": "ClaudeLauncher",
-   "module": "launchers/claude.py"
-  },
-  "mcp_bridge": false,
-  "model_proxy": false,
-  "profile": "generic",
-  "protocol": "acp",
-  "subagent": {
+ "peers": [
+  {
+   "client_capabilities": {},
    "description": "Delegate repository changes to the locally installed Claude Code CLI in an isolated Git worktree using its own sign-in and approval prompts.",
-   "id": "claude-code"
-  },
-  "surfaces": [],
-  "title": "Claude Code (ACP)",
-  "workspace_mode": "worktree"
- },
- "peers": [],
+   "id": "claude-code",
+   "launcher": {
+    "attr": "ClaudeLauncher",
+    "module": "launchers/claude.py"
+   },
+   "mcp_bridge": false,
+   "model_proxy": false,
+   "profile": "generic",
+   "protocol": "acp",
+   "subagent": {
+    "description": "Delegate repository changes to the locally installed Claude Code CLI in an isolated Git worktree using its own sign-in and approval prompts.",
+    "id": "claude-code"
+   },
+   "surfaces": [],
+   "title": "Claude Code (ACP)",
+   "workspace_mode": "worktree"
+  }
+ ],
  "workflow_state": null,
  "python_pending": false,
  "tools": [],

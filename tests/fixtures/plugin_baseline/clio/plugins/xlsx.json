@@ -24,7 +24,6 @@
  "host": {
   "title": "Spreadsheets"
  },
- "external_agent": {},
  "peers": [],
  "workflow_state": null,
  "python_pending": false,

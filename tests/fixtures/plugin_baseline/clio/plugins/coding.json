@@ -27,33 +27,34 @@
  "host": {
   "title": "Coding Agent (clio-coder)"
  },
- "external_agent": {
-  "args": [
-   "acp"
-  ],
-  "client_capabilities": {},
-  "command": "clio-coder",
-  "description": "Implement repository changes in an isolated Git worktree and report the changed files and verification commands.",
-  "id": "clio-coder",
-  "launcher": {
-   "attr": "CoderLauncher",
-   "module": "clio_coder.launcher"
-  },
-  "mcp_bridge": true,
-  "model_proxy": false,
-  "profile": "clio-coder",
-  "protocol": "acp",
-  "subagent": {
+ "peers": [
+  {
+   "args": [
+    "acp"
+   ],
+   "client_capabilities": {},
+   "command": "clio-coder",
    "description": "Implement repository changes in an isolated Git worktree and report the changed files and verification commands.",
-   "id": "coder"
-  },
-  "surfaces": [
-   "code"
-  ],
-  "title": "CLIO Coder",
-  "workspace_mode": "worktree"
- },
- "peers": [],
+   "id": "clio-coder",
+   "launcher": {
+    "attr": "CoderLauncher",
+    "module": "clio_coder.launcher"
+   },
+   "mcp_bridge": true,
+   "model_proxy": false,
+   "profile": "clio-coder",
+   "protocol": "acp",
+   "subagent": {
+    "description": "Implement repository changes in an isolated Git worktree and report the changed files and verification commands.",
+    "id": "coder"
+   },
+   "surfaces": [
+    "code"
+   ],
+   "title": "CLIO Coder",
+   "workspace_mode": "worktree"
+  }
+ ],
  "workflow_state": null,
  "python_pending": false,
  "tools": [],

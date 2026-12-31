@@ -228,7 +228,7 @@ def test_a_peer_is_described_by_the_card_it_was_added_with(
         ref = client._agent_ref(Desk)
         plan: Any = client._request("GET", "/v1/agents/resolve", params={"ref": ref}).json()
         (row,) = [row for row in plan["plugins"] if row["id"] == "station"]
-        return str(row["peer"]["subagent"]["description"])
+        return str(row["peers"][0]["subagent"]["description"])
 
     added = client.peers.add("station", card=station.url)
     assert added.title == "Weather station" and added.title_source == PeerTextSource.card
