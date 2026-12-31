@@ -6,9 +6,9 @@ hands it :data:`ROUTE_VARIABLE`: nothing in it is a sign-in. :func:`prepare` tur
 * a configuration folder for ``gh`` (``GH_CONFIG_DIR``) in the child's temporary folder. Its
   ``hosts.yml`` has a placeholder for a token, and its ``http_unix_socket`` names a socket
   this module listens on, so ``gh`` sends its requests there unencrypted;
-* settings for Git (``GIT_CONFIG_COUNT``), for GitHub's addresses alone: a proxy on a loopback
-  port of this module, the certificate CLIO answers with, and a sign-in that is the
-  placeholder.
+* settings for Git, for GitHub's addresses alone: a proxy on a loopback port of this module, the
+  certificate CLIO answers with, and a sign-in that is the placeholder. They are in a file in
+  that folder, which one setting in the environment includes (``GIT_CONFIG_COUNT``).
 
 Both carry each connection to CLIO in a tunnel to :data:`GITHUB_AUTHORITY` through the child's
 own proxy, as :mod:`net_udp_client` does for UDP. CLIO answers it (:mod:`github_forward`).
@@ -132,7 +132,8 @@ class Endpoint:
                 authority = self.folder / "clio.pem"
                 authority.write_text(str(route["certificate"]), encoding="ascii")
                 address = f"http://{PROXY_USER}:{self._key}@127.0.0.1:{port.getsockname()[1]}"
-                _tell_git(environment, names, address, authority, str(route["placeholder"]))
+                placeholder = str(route["placeholder"])
+                _tell_git(environment, names, address, authority, placeholder, self.folder / "git")
             for name, text in (("config.yml", settings), ("hosts.yml", str(route["hosts"]))):
                 (self.folder / name).write_text(text, encoding="utf-8")
                 (self.folder / name).chmod(0o600)
@@ -201,8 +202,13 @@ def _tell_git(
     proxy: str,
     authority: Path,
     placeholder: str,
+    file: Path,
 ) -> None:
-    """Add Git's settings for GitHub's addresses to the ones the environment has already."""
+    """Add Git's settings for GitHub's addresses to the ones the environment has already.
+
+    They go in ``file``: one of them is empty, and PowerShell gives a program no variable
+    that is.
+    """
     rows: list[tuple[str, str]] = []
     if certificates := environment.pop("GIT_SSL_CAINFO", ""):
         # It would win over the certificate named for one address below.
@@ -224,15 +230,25 @@ def _tell_git(
             ]
     text = environment.get("GIT_CONFIG_COUNT", "")
     count = int(text) if text.isdigit() else 0
-    for number, (key, value) in enumerate(rows, start=count):
-        environment[f"GIT_CONFIG_KEY_{number}"] = key
-        environment[f"GIT_CONFIG_VALUE_{number}"] = value
-    environment["GIT_CONFIG_COUNT"] = str(count + len(rows))
+    with file.open("w", encoding="utf-8", newline="\n") as settings:
+        for key, value in rows:
+            section, _, rest = key.partition(".")
+            place, _, name = rest.rpartition(".")
+            head = f"{section} {_quoted(place)}" if place else section
+            settings.write(f"[{head}]\n{name} = {_quoted(value)}\n")
+    environment[f"GIT_CONFIG_KEY_{count}"] = "include.path"
+    environment[f"GIT_CONFIG_VALUE_{count}"] = file.as_posix()
+    environment["GIT_CONFIG_COUNT"] = str(count + 1)
     for variable in ("NO_PROXY", "no_proxy"):  # Git would go straight to a host named there
         if kept := environment.get(variable, ""):
             environment[variable] = ",".join(
                 entry for entry in kept.split(",") if not _covers(entry.strip(), names)
             )
+
+
+def _quoted(text: str) -> str:
+    """``text`` as a value or a subsection in a file of Git's settings."""
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 #: Git's sign-in for GitHub: the placeholder, which CLIO replaces.
