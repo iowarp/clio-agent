@@ -35,11 +35,9 @@ process-local (like #897): the process that performed the recycle surfaces it.
 from __future__ import annotations
 
 import logging
-import threading
 from collections.abc import Mapping
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Callable, Optional, Protocol, runtime_checkable
+from typing import Any, Optional, Protocol, runtime_checkable
 
 logger = logging.getLogger(__name__)
 
@@ -54,10 +52,6 @@ class _DaemonProcess(Protocol):
 
     def num_threads(self) -> int: ...
 
-
-# Typed reason code for a policy-driven daemon recycle. Named in the #897 vocabulary
-# style so operators read one consistent language across clio-core degradations.
-CLIO_CORE_DAEMON_RECYCLED = "clio_core_daemon_recycled"
 
 # Default RSS thresholds (bytes). A daemon above the warn line is ``elevated``; above
 # the critical line it is ``critical`` (recycle-eligible when idle). Config-resolvable
@@ -111,40 +105,6 @@ class DaemonMemorySnapshot:
         return details
 
 
-@dataclass(frozen=True)
-class DaemonRecycleOutcome:
-    """The typed result of a :func:`maybe_recycle_idle_daemon` call (never silent)."""
-
-    recycled: bool
-    reason: str  # "disabled" | "no_daemon" | "not_owned" | "not_critical" | "live_clients_present" | "recycled"
-    before_rss_bytes: Optional[int] = None
-    live_client_count: Optional[int] = None
-    pid: Optional[int] = None
-
-
-@dataclass(frozen=True)
-class ClioCoreDaemonRecycle:
-    """A recorded policy-driven daemon recycle (#891), mirroring the #897 record."""
-
-    reason: str  # CLIO_CORE_DAEMON_RECYCLED
-    before_rss_bytes: int
-    before_committed_bytes: int
-    thread_count: int
-    pid: int
-    port: int
-
-    def to_details(self) -> dict[str, object]:
-        """JSON-safe detail payload."""
-        return {
-            "reason": self.reason,
-            "before_rss_bytes": self.before_rss_bytes,
-            "before_committed_bytes": self.before_committed_bytes,
-            "thread_count": self.thread_count,
-            "pid": self.pid,
-            "port": self.port,
-        }
-
-
 # --------------------------------------------------------------------------- #
 # Config resolution
 # --------------------------------------------------------------------------- #
@@ -194,30 +154,6 @@ def _resolve_daemon_rss_thresholds() -> tuple[int, int]:
         )
         return _DEFAULT_DAEMON_RSS_WARN_BYTES, _DEFAULT_DAEMON_RSS_CRITICAL_BYTES
     return warn, critical
-
-
-def _resolve_recycle_enabled() -> bool:
-    """Resolve the opt-in recycle switch (default OFF); fail-safe to OFF.
-
-    Reads ``arc.clio_core.daemon_recycle_enabled`` / ``CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE``.
-    A malformed value must NOT silently enable a daemon-killing action, so it falls back
-    to OFF with a WARNING.
-    """
-    from clio_agent import conf  # noqa: PLC0415 - avoid import cycle at module load
-
-    try:
-        return conf.resolve(
-            "arc.clio_core.daemon_recycle_enabled",
-            env="CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE",
-            default=False,
-            cast=conf.as_bool,
-        )
-    except ValueError as exc:
-        logger.warning(
-            "ignoring unparseable CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE (reason=%s); recycle stays OFF",
-            exc,
-        )
-        return False
 
 
 def classify_daemon_rss(
@@ -430,161 +366,3 @@ def _live_client_pids_safe() -> list[int]:
 # --------------------------------------------------------------------------- #
 # Recycle (opt-in, default OFF) + typed reason record
 # --------------------------------------------------------------------------- #
-
-_reason_lock = threading.Lock()
-_last_recycle: ClioCoreDaemonRecycle | None = None
-
-
-def record_clio_core_daemon_recycle(snapshot: DaemonMemorySnapshot) -> ClioCoreDaemonRecycle:
-    """Record a policy-driven daemon recycle + emit the loud log line (#891).
-
-    Mirrors :func:`clio_agent.arc.init_degradation.record_arc_init_degradation`: a typed
-    process-local record other in-process code (and the trace) can read, never a silent
-    restart.
-    """
-    record = ClioCoreDaemonRecycle(
-        reason=CLIO_CORE_DAEMON_RECYCLED,
-        before_rss_bytes=snapshot.rss_bytes,
-        before_committed_bytes=snapshot.committed_bytes,
-        thread_count=snapshot.thread_count,
-        pid=snapshot.pid,
-        port=snapshot.port,
-    )
-    with _reason_lock:
-        global _last_recycle
-        _last_recycle = record
-    logger.warning(
-        "recycled the shared clio-core daemon under policy (reason=%s pid=%d "
-        "before_rss=%d before_committed=%d threads=%d): it was CRITICAL with zero live "
-        "clients; the next ARC client spawns a fresh, capped daemon. This is a LOUD, "
-        "policy-driven recycle (#891), not a silent restart.",
-        record.reason,
-        record.pid,
-        record.before_rss_bytes,
-        record.before_committed_bytes,
-        record.thread_count,
-    )
-    return record
-
-
-def clio_core_daemon_recycle_snapshot() -> ClioCoreDaemonRecycle | None:
-    """Return the most-recent recorded recycle in this process, or None."""
-    with _reason_lock:
-        return _last_recycle
-
-
-def reset_clio_core_daemon_recycle() -> None:
-    """Clear the recorded recycle (test seam; not used in production)."""
-    with _reason_lock:
-        global _last_recycle
-        _last_recycle = None
-
-
-def maybe_recycle_idle_daemon(
-    *,
-    env: Mapping[str, str] | None = None,
-    snapshot: Optional[DaemonMemorySnapshot] = None,
-    enabled: Optional[bool] = None,
-    config_path: str = "",
-    log_level: str = "error",
-    live_pids_fn: Optional[Callable[[], list[int]]] = None,
-    stop_daemon: Optional[Callable[[], None]] = None,
-    lock: Optional[AbstractContextManager[None]] = None,
-) -> DaemonRecycleOutcome:
-    """Recycle the shared daemon iff CRITICAL **and** zero LIVE clients (opt-in, OFF).
-
-    The live-client guard is the invariant: a daemon with **any** attached live client
-    is NEVER recycled (that would rip the store out from under a running turn). The
-    live-client check is taken fresh under the runtime spawn lock (serialised against a
-    concurrent client attach/release, exactly like ``storage.release_runtime_client``),
-    not read from ``snapshot`` — so a client that attached after the snapshot still
-    blocks the recycle.
-
-    Args:
-        env: Environment mapping forwarded to the snapshot/threshold resolution.
-        snapshot: A pre-taken memory snapshot; gathered fresh when ``None``.
-        enabled: Force the opt-in switch (test seam); resolved from config when ``None``.
-        config_path: clio-core config path forwarded to the teardown.
-        log_level: log level forwarded to the teardown.
-        live_pids_fn: Live-client PID provider (test seam); defaults to
-            ``storage._live_client_pids``.
-        stop_daemon: Teardown callable (test seam); defaults to
-            ``storage._stop_runtime_daemon``.
-        lock: Serialising context manager (test seam); defaults to the runtime spawn lock.
-
-    Returns:
-        A typed :class:`DaemonRecycleOutcome` describing exactly what happened (never a
-        silent no-op).
-    """
-    if enabled is None:
-        enabled = _resolve_recycle_enabled()
-    if not enabled:
-        logger.debug("clio-core daemon recycle is disabled (opt-in, default OFF); skipping")
-        return DaemonRecycleOutcome(recycled=False, reason="disabled")
-
-    if snapshot is None:
-        snapshot = collect_daemon_memory_snapshot(env=env, config_path=config_path)
-    if snapshot is None:
-        return DaemonRecycleOutcome(recycled=False, reason="no_daemon")
-    if snapshot.pid_source == "port_scan":
-        # Found by port, not by this home's pidfile: another home's daemon, never stopped.
-        return DaemonRecycleOutcome(recycled=False, reason="not_owned", pid=snapshot.pid)
-
-    status = classify_daemon_rss(snapshot.rss_bytes)
-    if status != "critical":
-        return DaemonRecycleOutcome(
-            recycled=False,
-            reason="not_critical",
-            before_rss_bytes=snapshot.rss_bytes,
-            pid=snapshot.pid,
-        )
-
-    if live_pids_fn is None:
-        live_pids_fn = _live_client_pids_safe
-    if lock is None:
-        from clio_agent.arc import storage  # noqa: PLC0415
-
-        lock = storage._runtime_spawn_lock()
-
-    with lock:
-        live = live_pids_fn()
-        if live:
-            # INVARIANT: never recycle out from under a live client.
-            logger.info(
-                "clio-core daemon is CRITICAL (rss=%d) but %d live client(s) are "
-                "attached; refusing to recycle",
-                snapshot.rss_bytes,
-                len(live),
-            )
-            return DaemonRecycleOutcome(
-                recycled=False,
-                reason="live_clients_present",
-                before_rss_bytes=snapshot.rss_bytes,
-                live_client_count=len(live),
-                pid=snapshot.pid,
-            )
-
-        if stop_daemon is None:
-            stop_daemon = _default_stop_daemon(config_path, log_level)
-        stop_daemon()
-        # Prune the now-certainly-stale registry entries (all clients were dead).
-        live_pids_fn()
-        record_clio_core_daemon_recycle(snapshot)
-        return DaemonRecycleOutcome(
-            recycled=True,
-            reason="recycled",
-            before_rss_bytes=snapshot.rss_bytes,
-            live_client_count=0,
-            pid=snapshot.pid,
-        )
-
-
-def _default_stop_daemon(config_path: str, log_level: str) -> Callable[[], None]:
-    """Bind the storage clean-stop teardown (pidfile-fallback) as a zero-arg callable."""
-
-    def _stop() -> None:
-        from clio_agent.arc import storage  # noqa: PLC0415
-
-        storage._stop_runtime_daemon(config_path or storage._active_config_path, log_level)
-
-    return _stop
