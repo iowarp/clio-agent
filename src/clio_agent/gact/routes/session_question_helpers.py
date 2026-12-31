@@ -30,8 +30,6 @@ __all__ = [
     "answer_question_response",
     "normalize_question_options",
     "pending_user_questions",
-    "question_already_resolved",
-    "question_not_found",
     "question_surface_ids",
 ]
 
@@ -60,38 +58,6 @@ def answer_question_response(
                 ).model_dump(exclude_none=True),
             ) from error
         raise HTTPException(status, "Question answer was not accepted: " + str(error)) from error
-
-
-def question_not_found(sid: str, question_id: str) -> HTTPException:
-    """404 for a question id that names nothing in this session."""
-
-    return HTTPException(
-        status_code=404,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(
-                error="not_found",
-                message=f"user question not found: {question_id}",
-                details={"session_id": sid, "question_id": question_id},
-                recoverable=False,
-            )
-        ).model_dump(exclude_none=True),
-    )
-
-
-def question_already_resolved(sid: str, question_id: str) -> HTTPException:
-    """409: the question left ``pending`` before this write (concurrent settle)."""
-
-    return HTTPException(
-        status_code=409,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(
-                error="bad_request",
-                message="user question is already resolved",
-                details={"session_id": sid, "question_id": question_id},
-                recoverable=False,
-            )
-        ).model_dump(exclude_none=True),
-    )
 
 
 def normalize_question_options(req: CreateUserQuestionRequest) -> list[UserQuestionOption]:

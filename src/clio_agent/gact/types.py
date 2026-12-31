@@ -28,9 +28,6 @@ from clio_agent.gact.health_types import (
     IntegrationProgressComponent as IntegrationProgressComponent,
 )
 from clio_agent.gact.interaction_types import (
-    AnswerUserQuestionRequest as AnswerUserQuestionRequest,
-)
-from clio_agent.gact.interaction_types import (
     CreateUserQuestionRequest as CreateUserQuestionRequest,
 )
 from clio_agent.gact.interaction_types import PendingInteraction as PendingInteraction

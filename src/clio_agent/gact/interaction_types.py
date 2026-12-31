@@ -6,8 +6,6 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
-from clio_agent.gact.parts import Part
-
 
 class UserQuestionOption(BaseModel):
     """One selectable answer to a user question."""
@@ -109,15 +107,6 @@ class CreateUserQuestionRequest(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class AnswerUserQuestionRequest(BaseModel):
-    """Answer payload for a native question."""
-
-    answer: str = ""
-    selected_options: list[str] = Field(default_factory=list)
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    parts: list[Part] = Field(default_factory=list)
-
-
 class PendingInteractionSource(BaseModel):
     """Protocol and producer correlation for one pending interaction."""
 
@@ -178,7 +167,6 @@ class RespondInteractionRequest(BaseModel):
 
 
 __all__ = [
-    "AnswerUserQuestionRequest",
     "CreateUserQuestionRequest",
     "PendingInteraction",
     "PendingInteractionSource",

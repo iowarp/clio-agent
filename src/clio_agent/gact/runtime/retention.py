@@ -216,15 +216,6 @@ def _terminal_turn_attempt(row: Any) -> bool:
     return str(status or "") in {"completed", "failed", "cancelled", "denied", "error"}
 
 
-def _terminal_user_question(row: Any) -> bool:
-    """A user question is terminal once it is no longer awaiting a human."""
-
-    status = getattr(row, "status", None)
-    if status is None and isinstance(row, Mapping):
-        status = row.get("status")
-    return str(status or "pending") in {"answered", "cancelled", "expired"}
-
-
 def _terminal_shared_token(row: Any) -> bool:
     """A share token is terminal once its TTL has elapsed."""
 
