@@ -270,6 +270,20 @@ class DataRecord:
 
 
 @dataclass(frozen=True)
+class MentionRecord:
+    """What ``@`` can name: places in ``files``, or with none things of its own."""
+
+    id: str
+    title: str
+    #: The data functions that list what fits, and say what the picked one is.
+    find: str
+    describe: str
+    files: tuple[str, ...] = ()
+    titles: dict[str, str] = field(default_factory=dict)
+    icon: str = ""
+
+
+@dataclass(frozen=True)
 class WorkflowRecord:
     """A declared workflow (``ai.iowarp.clio/workflows/<id>.json``, :mod:`.workflows`)."""
 
@@ -334,6 +348,7 @@ class PluginRecord:
     tabs: tuple[TabRecord, ...] = ()
     viewers: tuple[ViewerRecord, ...] = ()
     data: tuple[DataRecord, ...] = ()
+    mentions: tuple[MentionRecord, ...] = ()
     #: The hosts its code and pages may reach; empty: none.
     network: tuple[str, ...] = ()
     #: What its code uses of ``PluginHost``, the Python packages it needs (PEP 508) and the
@@ -475,6 +490,7 @@ class PluginRecord:
             tabs=rows("tabs", TabRecord),
             viewers=rows("viewers", ViewerRecord),
             data=rows("data", DataRecord),
+            mentions=rows("mentions", MentionRecord),
             network=tuple(data.get("network") or ()),
             capabilities=tuple(data.get("capabilities") or ()),
             requirements=tuple(data.get("requirements") or ()),

@@ -1703,16 +1703,6 @@ fs.search_max_bytes: 33554432
 # found, marked partial.
 fs.search_timeout_s: 0.0
 
-# CLIO_HDF5_SUMMARY_ATTRIBUTES  (int)  <- src/clio_agent/gact/hdf5_objects.py
-# Attributes an @file.h5::/path reference summary carries, such as NX_class
-# and units.
-hdf5.summary_attributes: 20
-
-# CLIO_HDF5_SUMMARY_TEXT_CHARS  (int)  <- src/clio_agent/gact/hdf5_objects.py
-# Characters of one text attribute in an HDF5 reference summary; a longer
-# value is cut.
-hdf5.summary_text_chars: 200
-
 # CLIO_TOOLS_CALL_WORKERS  (int)  <- src/clio_agent/gact/agents/tool_concurrency.py
 # Threads one step's tool calls, or one run_code script's calls, run on.
 # CLIO does not bound or order the calls to one server; each server orders

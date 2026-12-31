@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from clio_agent.flows import INTERNAL_FLOWS
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.runtime import trace
 
@@ -74,8 +75,6 @@ OUTCOME_KEY = "summons_outcome"
 SERVER_SUMMON_SOURCE = "summon_server"
 #: Session metadata on a child the person started.
 STARTED_BY_PERSON = {"kind": "person"}
-#: Flows that are not offered on their own (the agent loop, and the workflow runner).
-INTERNAL_FLOWS = frozenset({"react", "workflow"})
 
 
 def _refuse(status: int, error: str, message: str, **details: Any) -> HTTPException:
@@ -157,6 +156,7 @@ def _known(app: "FastAPI", sid: str) -> tuple[Any, dict[str, list[dict[str, Any]
                 "id": str(row["id"]),
                 "plugin": str(row.get("plugin") or ""),
                 "description": str(row.get("description") or ""),
+                "shape": str(row.get("shape") or ""),
             }
             for row in getattr(resolution, "flows", None) or []
             if row.get("id") not in INTERNAL_FLOWS
@@ -409,7 +409,12 @@ def summon_injections(app: "FastAPI", sid: str, summons_metadata: Any) -> list[t
         )
         text = render(
             f"summon_{kind}",
-            {"name": name, "description": row.get("description") or "", "inputs": inputs},
+            {
+                "name": name,
+                "description": row.get("description") or "",
+                "inputs": inputs,
+                "steps": row.get("shape") or "",
+            },
             app=app,
             session_id=sid,
         )

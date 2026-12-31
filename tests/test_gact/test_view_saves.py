@@ -6,6 +6,7 @@ the person's click and the agent's next step are gact-tui's ``journey-view-save.
 
 from __future__ import annotations
 
+import importlib
 import os
 import stat
 from collections.abc import Iterator
@@ -175,10 +176,12 @@ def test_files_are_saved_together_or_not_at_all(
     link = os.link
 
     def full(source: Any, target: Any, **more: Any) -> None:
-        if target == "run.log":
+        if os.path.basename(target) == "run.log":
             raise OSError(28, "No space left on device")
         link(source, target, **more)
 
+    # Loaded before the disk is made to fail: the module decides once, at import, how it moves files.
+    importlib.import_module("clio_agent.tools.fs_replace")
     with monkeypatch.context() as disk:
         disk.setattr(os, "link", full)
         failed = bench.save(opening, review)

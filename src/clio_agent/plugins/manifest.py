@@ -75,6 +75,7 @@ _EXTENSION_FIELDS = (
     "platforms",
     "viewers",
     "data",
+    "mentions",
     "network",
     "capabilities",
     "requirements",

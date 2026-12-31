@@ -39,6 +39,7 @@ ContextReferenceKind = Literal[
     "context_frame",
     "diff",
     "plan",
+    "plugin_item",
 ]
 ReferenceSearchKind = Literal[
     "workspace_file",
@@ -62,9 +63,14 @@ CONTEXT_REFERENCE_KINDS: frozenset[str] = frozenset(
         "context_frame",
         "diff",
         "plan",
+        "plugin_item",
     }
 )
-REFERENCE_SEARCH_KINDS: frozenset[str] = frozenset({*CONTEXT_REFERENCE_KINDS, "resource"})
+#: Kinds the search over CLIO's own stores serves. A ``plugin_item`` is found by the plugin that
+#: names it (:mod:`clio_agent.gact.mentions`).
+REFERENCE_SEARCH_KINDS: frozenset[str] = frozenset(
+    {*CONTEXT_REFERENCE_KINDS - {"plugin_item"}, "resource"}
+)
 
 #: Kinds delivered to the model as a bounded SUMMARY rather than file bytes. Four
 #: of them (evidence_source / context_frame / diff / plan) are snapshots of state
@@ -73,7 +79,7 @@ REFERENCE_SEARCH_KINDS: frozenset[str] = frozenset({*CONTEXT_REFERENCE_KINDS, "r
 SUMMARY_REFERENCE_KINDS: frozenset[str] = frozenset(
     {"session", "agent_run", "evidence_source", "context_frame", "diff", "plan"}
 )
-#: Which message part each SEARCHABLE kind becomes once attached. Eight kinds ride
+#: Which message part each SEARCHABLE kind becomes once attached. Nine kinds ride
 #: the ``context_ref`` part; a picked ``resource`` is admitted as the ``resource_ref``
 #: part the composer already delivers (its own custody record, revision check and
 #: per-model delivery planning) rather than as a second, parallel mechanism.
@@ -105,6 +111,7 @@ CONTEXT_REFERENCE_CAPABILITY: dict[str, Any] = {
     "kinds": sorted(CONTEXT_REFERENCE_KINDS),
     "search_kinds": sorted(REFERENCE_SEARCH_KINDS),
     "search_route": "/v1/workspaces/{workspace_id}/references",
+    "mentions_route": "/v1/workspaces/{workspace_id}/mentions",
     "part_type_by_kind": dict(REFERENCE_PART_TYPE_BY_KIND),
     "alternate_mechanisms": {
         name: dict(detail) for name, detail in REFERENCE_ALTERNATE_MECHANISMS.items()

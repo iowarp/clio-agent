@@ -429,7 +429,7 @@
   {
    "id": "capture",
    "description": "Make a plugin for the person, or change one - a new tab or page in CLIO, a viewer for a file type, a rule CLIO must keep, a command, a tool, a skill. Use when they ask for a part of CLIO that is not there (\"make me a tab for my notes\", \"show my .cif files in 3D\", \"plot the loss live beside the chat\", \"ask me before you delete anything\", \"add a button that...\", \"never write to raw/\"), for /capture and /optimize, and when work of a session should be reusable - \"make this reusable\", \"I want to do this again next week\", \"teach CLIO this\", \"save this as a tool\", \"next time do it this way\".",
-   "content": "bd7ca4e9a0e875b9"
+   "content": "443e7fafd17e8f5c"
   }
  ],
  "commands": [

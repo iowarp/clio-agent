@@ -41,9 +41,9 @@ def _own_folder(scope: HostScope) -> Path | None:
 
     from clio_agent.gact.views.contract import WorkspaceFileSource  # noqa: PLC0415
 
-    if scope.file is None or scope.opened is None:
+    if scope.file is None:
         return None
-    if not isinstance(scope.opened.view.file, WorkspaceFileSource):
+    if scope.opened is not None and not isinstance(scope.opened.view.file, WorkspaceFileSource):
         return None
     return next(iter(scope.file.files.values())).resolve().parent
 
@@ -118,7 +118,7 @@ def linked_file(
     refused = HostError(
         HostReason.path_outside, f"{shown}, outside the workspace, and nobody allowed reading it"
     )
-    if not ask:
+    if not ask or not scope.asks:
         raise refused
     waits = scope.opened.waits if scope.opened is not None else None
     if waits is None:

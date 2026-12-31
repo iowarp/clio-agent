@@ -38,6 +38,7 @@ One row is enough, the closest to what they asked for: what another example show
 | The same computation again | Tool | `references/tool.md`, `examples/beam_profile.py` |
 | A procedure the person walked the agent through | Skill | `references/skill.md` |
 | Something the agent needs to know every time | Instructions, reminder | `references/instructions.md` |
+| Naming things of theirs with `@` in a message, or a place inside a file | Mention | `references/mention.md`, `examples/sample_log.py` |
 | A way to start it by typing `/name` | Command | `references/command.md` |
 | Work handed to a specialist | Subagent | `references/subagent.md` |
 | A fixed sequence with fan-out, checks or loops | Flow | `references/flow.md` |

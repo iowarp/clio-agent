@@ -69,6 +69,45 @@
       "kind": "data"
     },
     {
+      "name": "find-atoms",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 12,
+      "attr": "find_atoms",
+      "kind": "data"
+    },
+    {
+      "name": "describe-atom",
+      "title": "",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 18,
+      "attr": "describe_atom",
+      "kind": "data"
+    },
+    {
+      "name": "atom",
+      "title": "Atoms",
+      "description": "",
+      "powers": [],
+      "file": "plugin.py",
+      "line": 30,
+      "attr": "",
+      "kind": "mention",
+      "titles": {
+        "es": "\u00c1tomos"
+      },
+      "icon": "",
+      "files": [
+        "*.cif"
+      ],
+      "find": "find-atoms",
+      "describe": "describe-atom"
+    },
+    {
       "name": "docs",
       "title": "",
       "description": "",

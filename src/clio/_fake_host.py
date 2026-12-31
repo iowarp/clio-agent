@@ -51,6 +51,7 @@ from clio.host import (
     ConversationInfo,
     ConversationOrigin,
     FileInfo,
+    FlowInfo,
     HostError,
     HostReason,
     NewRecord,
@@ -156,7 +157,7 @@ class FakeHost(GuardedHost):
         given: What the conversation holds, by capability:
 
             - ``session``: a mapping with any of ``agent``, ``owner``, ``mode``,
-              ``is_unattended``, ``plugin_source``, ``plan`` and ``turn``.
+              ``is_unattended``, ``plugin_source``, ``plan``, ``turn`` and ``flows``.
             - ``context``: a :class:`~clio.hooks.view.ModelView`.
             - ``calls``: :class:`CallRecord` values. :meth:`record_call` makes one.
             - ``tools``: a function for each tool, by its name.
@@ -429,6 +430,9 @@ class _Session:
 
     async def rewound_at(self) -> str:
         return self._host._here.rewound_at
+
+    async def flows(self) -> tuple[FlowInfo, ...]:
+        return tuple(self._given.get("flows") or ())
 
     async def about(self, conversation: str) -> ConversationInfo:
         return self._host._reach(conversation).info

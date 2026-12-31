@@ -2,6 +2,7 @@
 
 from clio import (
     A2aExternalAgent,
+    Mention,
     Plugin,
     PluginHost,
     PromptFile,
@@ -20,6 +21,18 @@ from .flows import SecondLook
 async def structures(request: dict, host: PluginHost):
     """The structures of the conversation."""
     return request
+
+
+@view_data("find-atoms")
+async def find_atoms(request: dict, host: PluginHost):
+    """The atoms of the open file that have the typed text."""
+    return []
+
+
+@view_data("describe-atom")
+async def describe_atom(request: dict, host: PluginHost):
+    """What one atom is."""
+    return {"text": request["id"]}
 
 
 class Weather(A2aExternalAgent):
@@ -47,7 +60,17 @@ class Crystals(Plugin):
             edits=True,
         )
     ]
-    data = [structures]
+    mentions = [
+        Mention(
+            "atom",
+            title="Atoms",
+            titles={"es": "Átomos"},
+            files=["*.cif"],
+            find=find_atoms,
+            describe=describe_atom,
+        )
+    ]
+    data = [structures, find_atoms, describe_atom]
     tools = [bond_lengths]
     skills = [Skill.dir("skills/report")]
     subagents = [Subagent("reader", prompt=PromptFile("prompt/reader.md"))]

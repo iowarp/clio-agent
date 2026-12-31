@@ -283,6 +283,7 @@ def mounted_servers(app: Any, session_id: str, current: Resolution) -> dict[str,
 def plugin_change_note(app: Any, session_id: str) -> str:
     """The note that tells the model about plugin changes its prompt lacks ("" if none)."""
 
+    from clio_agent.flows import INTERNAL_FLOWS  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         session_is_delegated,
@@ -291,7 +292,6 @@ def plugin_change_note(app: Any, session_id: str) -> str:
         session_resolution,
         spawn_targets,
     )
-    from clio_agent.gact.summon import INTERNAL_FLOWS  # noqa: PLC0415 - import cycle
     from clio_agent.plugins.compose_final import fragment_reaches  # noqa: PLC0415
     from clio_agent.plugins.workflows import resolution_workflows  # noqa: PLC0415
 

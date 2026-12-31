@@ -27,6 +27,7 @@ from clio_agent.plugins.declaration import (
     Capability,
     Connection,
     DataPart,
+    MentionPart,
     RoleKind,
     RolePart,
     RuntimeId,
@@ -51,6 +52,7 @@ _VIEWER_FIELDS = (
     "edits",
     "default",
 )
+_MENTION_FIELDS = ("id", "title", "titles", "icon", "files", "find", "describe")
 _ROLE_FIELDS = ("title", "description", "kind", "prefers")
 _SETTING_FIELDS = ("name", "title", "description", "default")
 _SIGN_IN_FIELDS = ("name", "title", "description", "connection", "hosts", "header", "scheme")
@@ -74,6 +76,7 @@ class ManifestParts(BaseModel):
     tabs: tuple[TabPart, ...] = ()
     viewers: tuple[ViewerPart, ...] = ()
     data: tuple[DataPart, ...] = ()
+    mentions: tuple[MentionPart, ...] = ()
     roles: tuple[RolePart, ...] = ()
     settings: tuple[SettingPart, ...] = ()
     sign_ins: tuple[SignInPart, ...] = ()
@@ -107,6 +110,7 @@ def parse_parts(ext: Mapping[str, Any], where: str, navigation_id: str) -> Manif
             for index, row in enumerate(_list(ext, "viewers", where))
         ),
         data=tuple(DataPart(name=name, file=MANIFEST_FILE) for name in _names(ext, "data", where)),
+        mentions=_mentions(_list(ext, "mentions", where), f"{where}.mentions"),
         roles=_roles(ext.get("roles", {}), f"{where}.roles"),
         settings=_settings(_list(ext, "settings", where), f"{where}.settings"),
         sign_ins=_sign_ins(_list(ext, "sign_ins", where), f"{where}.sign_ins"),
@@ -141,7 +145,7 @@ def check_object(value: Any, fields: tuple[str, ...], where: str) -> dict[str, A
 
 
 def check_id(value: Any, where: str, seen: set[str]) -> str:
-    """``value`` if it is the id of a view that no other view in ``seen`` has; adds it."""
+    """``value`` if it is an id that no other one in ``seen`` has; adds it."""
 
     if not isinstance(value, str) or not _VIEW_ID.fullmatch(value) or value in seen:
         raise ManifestError(f"{where}.id must be a unique id of a-z, 0-9 and '-'")
@@ -235,6 +239,29 @@ def _viewer(row: Any, where: str, seen: set[str]) -> ViewerPart:
         default=entry.get("default", False),
         file=MANIFEST_FILE,
     )
+
+
+def _mentions(rows: list[Any], where: str) -> tuple[MentionPart, ...]:
+    mentions: list[MentionPart] = []
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        at = f"{where}[{index}]"
+        entry = check_object(row, _MENTION_FIELDS, at)
+        if not isinstance(entry.get("icon", ""), str):
+            raise ManifestError(f"{at}.icon must be an icon name")
+        mentions.append(
+            MentionPart(
+                name=check_id(entry.get("id"), at, seen),
+                title=check_title(entry.get("title"), f"{at}.title"),
+                titles=check_titles(entry.get("titles"), f"{at}.titles"),
+                icon=entry.get("icon", ""),
+                files=_patterns(entry.get("files", []), f"{at}.files"),
+                find=_name(entry.get("find"), f"{at}.find"),
+                describe=_name(entry.get("describe"), f"{at}.describe"),
+                file=MANIFEST_FILE,
+            )
+        )
+    return tuple(mentions)
 
 
 def _patterns(value: Any, where: str) -> tuple[str, ...]:

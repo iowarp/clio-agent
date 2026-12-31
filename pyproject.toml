@@ -95,6 +95,8 @@ dependencies = [
     # explicitly now that first-party code imports it directly.
     "packaging>=26.1",
     "requests>=2.31.0",
+    # For the agent's own code: run_code runs in this environment, and the hdf5 skill has it
+    # read with h5py. CLIO itself opens no HDF5 file; the hdf5 plugin does, with a copy of its own.
     "h5py>=3.10.0",
     # The in-app browser (gact/browser/): imported only when the service starts. Its
     # Chromium build is downloaded into CLIO's cache by the install step or, when a server
@@ -411,6 +413,6 @@ exclude = ['src/clio_agent/plugins/builtin/[^/]+/(ai\.iowarp\.clio|skills)/']
 
 [tool.uv.sources]
 clio-kit = { git = "https://github.com/iowarp/clio-kit.git", rev = "ae64370b33cf87822804310aab8c132c78b2f941" }
-clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "fcfd806672420b1819478985a1a8bda04f8c0f4b" }
+clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "6995660a4249c73ca715d92be6de1e4fdab4b156" }
 
 

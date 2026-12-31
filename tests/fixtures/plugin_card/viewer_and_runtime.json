@@ -107,6 +107,17 @@
       ]
     },
     {
+      "kind": "names",
+      "name": "atom",
+      "title": "Atoms",
+      "titles": {
+        "es": "\u00c1tomos"
+      },
+      "files": [
+        "*.cif"
+      ]
+    },
+    {
       "kind": "adds",
       "part": "data",
       "name": "structures",

@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from clio.host import Capability, PluginHost
     from clio.marketplace.sources import Marketplace, MarketplaceNotInstalled
     from clio.mcp_server import McpServer, PluginData, PluginRoot, Transport
+    from clio.mentions import Mention
     from clio.model import Prefers, Requires
     from clio.names import (
         Access,
@@ -133,6 +134,7 @@ _HOMES: dict[str, str] = {
     "clio.host": "Capability PluginHost",
     "clio.marketplace.sources": "Marketplace MarketplaceNotInstalled",
     "clio.mcp_server": "McpServer PluginData PluginRoot Transport",
+    "clio.mentions": "Mention",
     "clio.model": "Prefers Requires",
     "clio.names": "Access Action ChangeKind InputKind Status TaskKind TaskOrder TaskStatus",
     "clio.plugin": "Pack Plugin",

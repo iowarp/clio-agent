@@ -77,6 +77,14 @@ PEER_BASES: Mapping[str, tuple[type, PeerProtocol]] = {
     "AcpExternalAgent": (AcpExternalAgent, PeerProtocol.acp),
     "A2aExternalAgent": (A2aExternalAgent, PeerProtocol.a2a),
 }
+#: Where the manifest has what each of these makes.
+_KEYS = {
+    "Tab": "tabs",
+    "Viewer": "viewers",
+    "Mention": "mentions",
+    "Setting": "settings",
+    "SignIn": "sign_ins",
+}
 _FLOW_FIELDS = ("id", "description", "shape")
 
 
@@ -971,16 +979,17 @@ class PartMaker:
     # --------------------------------------------------------- what the manifest checks
 
     def view(self, made: Made) -> Part:
-        """``Tab(...)``, ``Viewer(...)``, ``Setting(...)`` or ``SignIn(...)``, by the manifest's
-        rules."""
+        """``Tab(...)``, ``Viewer(...)``, ``Mention(...)``, ``Setting(...)`` or ``SignIn(...)``, by
+        the manifest's rules."""
 
-        keys = {"Tab": "tabs", "Viewer": "viewers", "Setting": "settings", "SignIn": "sign_ins"}
-        key = keys[made.path]
+        key = _KEYS[made.path]
         _Arguments(made).word("connection", Connection)
         row = {name: value for name, value in made.arguments.items() if value is not None}
         for name, value in row.items():
             if isinstance(value, tuple):
                 row[name] = list(value)
+            elif key == "mentions" and name in ("find", "describe"):
+                row[name] = self._data_function(value, made, name)
         navigation = _Arguments(made).flag("navigation")
         row.pop("navigation", None)
         parts = self.checked(
@@ -992,6 +1001,19 @@ class PartMaker:
             if not self.path(page, made.module, node).is_file():
                 raise made.module.missing(node, f"There is no file `{page}` in the plugin.")
         return part.model_copy(update={"file": made.module.file, "line": made.line})
+
+    def _data_function(self, value: Any, made: Made, name: str) -> str:
+        """The name of the data function a ``Mention`` was given."""
+
+        if isinstance(value, Definition) and decorator_of(value) == "view_data":
+            part = self.function(value)
+            assert part is not None
+            return part.name
+        raise made.module.unreadable(
+            made.nodes[name],
+            f"`{name}` takes a function with @view_data, not {describe(value)}.",
+            f"Write the function in this plugin, and {name}=<its name>.",
+        )
 
     def role(self, name: Any, value: Any, module: SourceModule, node: ast.AST) -> Part:
         """One entry of ``roles``: a name and its ``Role(...)``."""

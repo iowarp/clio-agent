@@ -39,6 +39,7 @@ from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import (
     DataPart,
     McpServerPart,
+    MentionPart,
     Part,
     PluginDeclaration,
     PluginKind,
@@ -100,6 +101,7 @@ CLASS_KEYS = (
     "navigation",
     "viewers",
     "data",
+    "mentions",
     "roles",
     "settings",
     "sign_ins",
@@ -509,6 +511,7 @@ def _extension(
         "navigation": next((_row(tab, _TAB_KEYS) for tab in tabs if tab.navigation), {}),
         "viewers": [_row(part, _VIEWER_KEYS) for part in stated.of(ViewerPart)],
         "data": [part.name for part in stated.of(DataPart)],
+        "mentions": [_row(part, _MENTION_KEYS) for part in stated.of(MentionPart)],
         "roles": {part.name: _role(part) for part in stated.of(RolePart)},
         "settings": [
             {**_row(part, _SETTING_KEYS), "default": part.default}
@@ -543,6 +546,15 @@ _VIEWER_KEYS = {
     "page": "page",
     "edits": "edits",
     "default": "default",
+}
+_MENTION_KEYS = {
+    "name": "id",
+    "title": "title",
+    "titles": "titles",
+    "icon": "icon",
+    "files": "files",
+    "find": "find",
+    "describe": "describe",
 }
 _SETTING_KEYS = {"name": "name", "title": "title", "description": "description"}
 

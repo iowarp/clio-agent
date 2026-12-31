@@ -95,6 +95,7 @@ _LISTS: Mapping[str, tuple[PartKind, str]] = {
     "mcp": (PartKind.mcp_server, "McpServer.http(...) or McpServer.stdio(...)"),
     "tabs": (PartKind.tab, "Tab(...)"),
     "viewers": (PartKind.viewer, "Viewer(...)"),
+    "mentions": (PartKind.mention, "Mention(...)"),
     "settings": (PartKind.setting, "Setting(...)"),
     "sign_ins": (PartKind.sign_in, "SignIn(...)"),
 }
@@ -453,6 +454,7 @@ class _Class(Reader):
             (PartKind.mcp_server, "McpServer.stdio"): self.maker.server,
             (PartKind.tab, "Tab"): self.maker.view,
             (PartKind.viewer, "Viewer"): self.maker.view,
+            (PartKind.mention, "Mention"): self.maker.view,
             (PartKind.setting, "Setting"): self.maker.view,
             (PartKind.sign_in, "SignIn"): self.maker.view,
         }

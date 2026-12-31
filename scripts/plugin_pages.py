@@ -51,7 +51,7 @@ SOURCE = "https://github.com/iowarp/clio-agent/blob/develop"
 
 #: Public names of ``clio`` this page has in place of the Python reference.
 VALUES = (
-    "Tab Viewer ViewBytes Skill Reminder Setting Role SignIn Subagent PromptFile McpServer Pack "
+    "Tab Viewer ViewBytes Mention Skill Reminder Setting Role SignIn Subagent PromptFile McpServer Pack "
     "native_tool host_call"
 ).split()
 DECORATORS = "tool hook command view_data".split()
@@ -80,6 +80,7 @@ CARD_LINES: Mapping[str, tuple[str, str]] = {
     "uses": ("Works with CLIO to", "`capabilities`"),
     "behavior": ("What its author says it does", "`title=` and the docstring of a hook"),
     "view": ("Shows you", "`tabs` and `viewers`"),
+    "names": ("Adds", "`mentions`"),
     "adds": ("Adds", "Every part no other line names, such as a skill, a command or a setting"),
     "own_access": ("Your own access", "A flow, a peer's launcher or a `host_call` function; every part where this computer has no sandbox that can confine a plugin"),
     "project": ("Comes with", "The place of the file: `.clio-agent/shared/plugins/` of a workspace"),
