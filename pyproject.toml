@@ -95,6 +95,8 @@ dependencies = [
     # explicitly now that first-party code imports it directly.
     "packaging>=26.1",
     "requests>=2.31.0",
+    # For the agent's own code: run_code runs in this environment, and the hdf5 skill has it
+    # read with h5py. CLIO itself opens no HDF5 file; the hdf5 plugin does, with a copy of its own.
     "h5py>=3.10.0",
     # The in-app browser (gact/browser/): imported only when the service starts. Its
     # Chromium build is downloaded into CLIO's cache by the install step or, when a server

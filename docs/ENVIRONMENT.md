@@ -187,8 +187,6 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_GACT_MEDIA_CACHE_BYTES` | `gact.media_cache_bytes` | int | `67108864` | `src/clio_agent/gact/agents/media_cache.py` |
 | `CLIO_GACT_TURN_TIMEOUT_S` | `limits.turn_timeout_s` | float | `900.0` | `src/clio_agent/gact/_params.py` |
 | `CLIO_GOAL_JUDGE_MODEL` | `goal.judge_model` | str | _(unset)_ | `src/clio_agent/gact/goal.py` |
-| `CLIO_HDF5_SUMMARY_ATTRIBUTES` | `hdf5.summary_attributes` | int | `20` | `src/clio_agent/gact/hdf5_objects.py` |
-| `CLIO_HDF5_SUMMARY_TEXT_CHARS` | `hdf5.summary_text_chars` | int | `200` | `src/clio_agent/gact/hdf5_objects.py` |
 | `CLIO_HOOKS` | `hooks.mode` | str | `on` | `src/clio_agent/hooks/_mode.py` |
 | `CLIO_HOOKS_ALLOW_MANAGED_ONLY` | `hooks.allow_managed_only` | bool | `false` | `src/clio_agent/hooks/engine.py` |
 | `CLIO_HOOKS_CONFIG` | `hooks.config` | str | _(unset)_ | `src/clio_agent/hooks/engine.py` |

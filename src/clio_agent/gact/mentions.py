@@ -307,7 +307,12 @@ async def find_items(
             detail=item.detail,
             media_type="text/plain",
             revision="",
-            navigation={"mention": mention.id, "item": item.id, "group": mention.title},
+            navigation={
+                "mention": mention.id,
+                "item": item.id,
+                "group": mention.title,
+                "icon": mention.part.icon,
+            },
         )
 
     return await _found(mention, text, None, row)
@@ -418,6 +423,7 @@ class DescribedItem:
     plugin_title: str
     #: What the plugin calls the kind.
     group: str
+    icon: str
     item: str
     said: Described
 
@@ -440,6 +446,7 @@ def describe_item(app: Any, workspace_id: str, session_id: str, ref_id: str) -> 
         plugin=plugin,
         plugin_title=plugin_title(mention.record),
         group=mention.part.title,
+        icon=mention.part.icon,
         item=item,
         said=_describe(mention, item, None, refuse),
     )

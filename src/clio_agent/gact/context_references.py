@@ -354,6 +354,7 @@ def _resolve_plugin_item(
         "mention": found.mention,
         "item": found.item,
         "group": found.group,
+        "icon": found.icon,
     }
     if found.said.file:
         root, path = _contained_file(app, workspace_id, found.said.file)
