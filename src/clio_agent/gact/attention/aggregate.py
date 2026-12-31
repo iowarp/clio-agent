@@ -98,19 +98,6 @@ def mass_from_steps(
     )
 
 
-def mass_from_summary(summary: AttentionSummary) -> Mass | None:
-    """Whole-response totals from ``attn_sum`` / ``attn_peak`` (every position, nothing dropped)."""
-    if summary.decode_steps <= 0:
-        return None
-    return Mass(
-        mean=summary.attn_sum / summary.decode_steps,
-        peak=summary.attn_peak,
-        residual=0.0,
-        steps=summary.decode_steps,
-        exact_totals=True,
-    )
-
-
 def section_shares(sections: list[Section], mass: Mass) -> list[float]:
     """Mass per section (a fraction of one step's attention, averaged over steps)."""
     import numpy as np

@@ -63,13 +63,6 @@ class Encoded:
         hi = bisect_left(starts, char_end, lo=lo)
         return lo, max(lo, hi)
 
-    def char_span(self, token_lo: int, token_hi: int) -> tuple[int, int]:
-        """Char span of tokens ``[token_lo, token_hi)`` (empty span when empty)."""
-        if token_hi <= token_lo or token_lo >= len(self.offsets):
-            edge = self.offsets[token_lo][0] if token_lo < len(self.offsets) else len(self.text)
-            return edge, edge
-        return self.offsets[token_lo][0], self.offsets[min(token_hi, len(self.offsets)) - 1][1]
-
 
 class ChatRenderer:
     """A model's tokenizer + chat template, rendering requests as vLLM does."""
