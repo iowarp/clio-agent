@@ -24,3 +24,12 @@
   flex: 1;
   min-height: 0;
 }
+#viewport {
+  height: 100%;
+  width: 100%;
+}
+#readout {
+  left: var(--space-3);
+  position: absolute;
+  top: var(--space-2);
+}

@@ -98,6 +98,8 @@ def test_a_page_loads_the_kit_from_its_own_address(lab: _Lab) -> None:
         ("view-kit.css", "text/css"),
         ("view-kit-react.js", "text/javascript"),
         ("view-kit-react.css", "text/css"),
+        ("view-kit-mesh.js", "text/javascript"),
+        ("draco/draco_decoder.wasm", "application/wasm"),
     ):
         kit = lab.client.get(f"{page}/@clio/{name}", headers={"Origin": "null"})
         assert (kit.status_code, kit.headers["content-type"].split(";")[0]) == (200, kind), name
