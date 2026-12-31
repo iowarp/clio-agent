@@ -185,13 +185,6 @@ def last_lost_put_write_ever() -> ClioCorePutFailure | None:
         return _last_lost_write
 
 
-def _reset_put_write_health_for_tests() -> None:
-    """Reset the process-local write-health state for isolated tests."""
-    global _lost_write, _last_lost_write
-    with _failure_lock:
-        _lost_write = _last_lost_write = None
-
-
 def put_blob_with_retry(
     tag: Any,
     name: str,

@@ -155,11 +155,6 @@ def pinned_state_dir() -> Path | None:
     return pinned
 
 
-def _config_known(record: object) -> bool:
-    config = str(getattr(record, "config_path", "") or "")
-    return bool(config) and Path(config).is_file()
-
-
 def _live(state: Path) -> bool:
     from clio_agent.arc.clio_core_effective_runtime import read_daemon_pid  # noqa: PLC0415
 

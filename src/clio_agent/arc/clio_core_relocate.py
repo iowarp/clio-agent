@@ -226,15 +226,6 @@ def _params_strings(params: bytes, needle: bytes, name: str) -> list[tuple[int, 
     return spans
 
 
-def wal_texts(data: bytes, name: str = "wal") -> list[str]:
-    """The compose YAML strings of a pool log (each params string naming a ``path:``)."""
-    texts: list[str] = []
-    for _head, (_pool, _chimod, params) in wal_records(data, name):
-        for start, end in _params_strings(params, b"path:", name):
-            texts.append(params[start + 8 : end].decode("utf-8"))
-    return texts
-
-
 def rewrite_wal(
     data: bytes, needle: bytes, transform: Callable[[str], str], name: str = "wal"
 ) -> bytes:

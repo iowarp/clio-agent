@@ -303,13 +303,6 @@ def config_adoption_snapshot() -> ConfigAdoption | None:
         return _last_adoption
 
 
-def reset_config_adoption() -> None:
-    """Clear the recorded config adoption (test seam; production never resets)."""
-    global _last_adoption
-    with _adoption_lock:
-        _last_adoption = None
-
-
 def resolve_effective_config(
     state_dir: Path,
     requested_config_path: str,

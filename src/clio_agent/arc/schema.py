@@ -673,23 +673,3 @@ def decode_variant_record(data: bytes) -> VariantRecord:
         VariantRecord object
     """
     return msgspec.msgpack.decode(data, type=VariantRecord)
-
-
-def encode_segment(seg: Segment) -> bytes:
-    """Encode a Segment to msgpack bytes."""
-    return msgspec.msgpack.encode(seg)
-
-
-def decode_segment(data: bytes) -> Segment:
-    """Decode msgpack bytes to a Segment."""
-    return msgspec.msgpack.decode(data, type=Segment)
-
-
-def encode_segments(segments: List[Segment]) -> bytes:
-    """Encode a list of Segments to msgpack bytes (one record per scope)."""
-    return msgspec.msgpack.encode(segments)
-
-
-def decode_segments(data: bytes) -> List[Segment]:
-    """Decode msgpack bytes to a list of Segments."""
-    return msgspec.msgpack.decode(data, type=List[Segment])

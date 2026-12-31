@@ -149,13 +149,6 @@ def attach_state_snapshot() -> ClioCoreAttachState:
         return _state
 
 
-def reset_attach_state() -> None:
-    """Return to ``idle`` (test seam; production never resets)."""
-    global _state
-    with _lock:
-        _state = _IDLE
-
-
 class ClioCoreAttachError(RuntimeError):
     """The native clio-core client could not attach to a daemon that IS listening.
 

@@ -58,7 +58,6 @@ __all__ = [
     "LaneReplaceError",
     "current_base",
     "current_generation",
-    "erase_lane",
     "generation_base",
     "pointer_scope",
     "replace_lane",
@@ -267,23 +266,3 @@ def replace_lane(
         except Exception as exc:  # re-raised typed: every stage names what readers see
             raise LaneReplaceError(session_id, base, stage, current, target, exc) from exc
         return target
-
-
-def erase_lane(store: "SegmentStore", session_id: str, base: str) -> None:
-    """Erase lane ``base`` whole: replace it with nothing, then remove the pointer.
-
-    The replace leaves only empty generations, so removing the pointer (back to
-    generation 0, itself empty) never makes stale content current.
-
-    Raises:
-        LaneReplaceError: The replace failed (see :func:`replace_lane`).
-    """
-
-    with store._lock_for(session_id, base):
-        generation = replace_lane(store, session_id, base, lambda _new_base: None)
-        try:
-            store.drop_scope(session_id, pointer_scope(base))
-        except Exception as exc:  # re-raised typed: the lane already reads as empty
-            raise LaneReplaceError(
-                session_id, base, "retire", generation - 1, generation, exc
-            ) from exc

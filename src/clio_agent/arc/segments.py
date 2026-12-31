@@ -714,35 +714,6 @@ class SegmentStore(ScopeCache, PlainContextRestore):
         with self._lock_for(session_id, scope):
             return bool(self._segs(session_id, scope))
 
-    def locate_segment_ids(
-        self,
-        session_id: str,
-        scope: str,
-        *,
-        lt_min: int | None = None,
-        lt_max: int | None = None,
-    ) -> list[str]:
-        """Locate a scope's segment ids via the O(log N) per-scope index, in
-        creation-``logical_time`` order, optionally restricted to the inclusive
-        ``[lt_min, lt_max]`` clock window.
-
-        This is the index READ surface (additive). It is NOT yet wired into render/op
-        — those still scan — so the index is built+validated here without changing any
-        behavior. Ensures the scope is loaded so a cold index is populated first.
-        """
-        with self._lock_for(session_id, scope):
-            self._segs(session_id, scope)  # ensure cold-load (populates the index)
-            return self._index.locate_ids(session_id, scope, lt_min=lt_min, lt_max=lt_max)
-
-    def _index_matches_scan(self, session_id: str, scope: str) -> bool:
-        """Parallel-consistency check: the id SET the index locates equals the id set
-        the scan (the in-memory scope list, all statuses) holds. Used by the
-        index-consistency tests to assert the locator never diverges from the scan."""
-        with self._lock_for(session_id, scope):
-            scan_ids = {s.id for s in self._segs(session_id, scope)}
-            index_ids = set(self._index.locate_ids(session_id, scope))
-            return scan_ids == index_ids
-
     def supports_search(self) -> bool:
         """Whether the backend does real BM25 ranking (clio-core) vs the naive fallback."""
         fn = getattr(self._store, "supports_search", None)

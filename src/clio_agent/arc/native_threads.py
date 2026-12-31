@@ -28,7 +28,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from typing import TypeVar
 
-__all__ = ["mark_native_thread", "native_thread_count", "run_on_native_thread"]
+__all__ = ["mark_native_thread", "run_on_native_thread"]
 
 T = TypeVar("T")
 
@@ -49,12 +49,6 @@ def _is_native_thread() -> bool:
     return getattr(_persistent, "native", False) or threading.current_thread() is (
         threading.main_thread()
     )
-
-
-def native_thread_count() -> int:
-    """How many pool workers exist (each entered the native runtime at most once)."""
-    with _lock:
-        return _workers
 
 
 def _worker() -> None:
