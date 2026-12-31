@@ -1327,7 +1327,7 @@ or leaves hears `session.updated` with `reason: plugin_updated`.
 ## Who may write where plugins live
 
 `runtime/plugin_places.py` is the one list: CLIO's configuration folder (My plugins, the plugin store,
-approvals, hook trust, settings) but `plugins/data`, `plugins/handoff` and the person's own `agents`,
+approvals, hook trust, settings) but `plugins/data` and the person's own `agents`,
 `commands`, `hooks`, `prompts` and `skills`; and `.clio-agent/shared/plugins` of the workspace and of
 every project whose plugins the store knows. `place_of(path, roots)` says which one a path is in.
 
