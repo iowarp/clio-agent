@@ -381,7 +381,7 @@ async def _flow_for_run(
         await asyncio.to_thread(
             record_trusted, app, session_id, found["plugin"], marketplace=found["marketplace"]
         )
-        run_trust.end_with_run(app, run)
+        run_trust.end_with_turn(app, run)
     return result
 
 

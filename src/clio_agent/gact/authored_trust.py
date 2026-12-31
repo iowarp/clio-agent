@@ -435,7 +435,7 @@ def _trust_for_run(app: Any, session_id: str, store: Any, record: Any) -> dict[s
     trust_plugin(store, trust_row(store, record), reason=run_trust.REASON, run=run)
     installed_changed(app)
     unattended.record_trusted(app, session_id, record.id, marketplace=record.marketplace)
-    run_trust.end_with_run(app, run)
+    run_trust.end_with_turn(app, run)
     return {
         "trusted": True,
         "plugin": record.id,

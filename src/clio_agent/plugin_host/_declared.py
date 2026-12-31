@@ -41,8 +41,12 @@ def declared_by(row: Mapping[str, Any]) -> PluginDeclaration:
 
 
 def declaration_of(record: Any) -> PluginDeclaration:
-    """What the installed plugin of ``record`` declares."""
+    """What the installed plugin of ``record`` declares. One without files, as a peer the person
+    added, has its name alone: no part, no sign-in."""
 
+    if not record.root:
+        title = str(record.host.get("title") or "")
+        return PluginDeclaration(id=record.id, title=title, description=record.description)
     if record.format == "claude-code":
         from clio_agent.plugins.claude_declaration import claude_declaration  # noqa: PLC0415
 
