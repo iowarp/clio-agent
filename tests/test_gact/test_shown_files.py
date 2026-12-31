@@ -41,10 +41,13 @@ def test_what_the_model_was_shown_is_served_and_nothing_else(tmp_path: Path) -> 
     (scratch / "zoom.png").write_bytes(png)
     (scratch / "unseen.png").write_bytes(png + b"0")
 
+    # A script names the folder by its TMPDIR, which is a short link where the path is long.
+    link = tmp_path / "short"
+    link.symlink_to(scratch, target_is_directory=True)
     token = context.set_session_id(one)
     with tool_workspace_context(str(root)):
         block = viewed_file_block(
-            {**_descriptor(str(scratch / "zoom.png")), "attached_to_model": True}, "attached-1"
+            {**_descriptor(str(link / "zoom.png")), "attached_to_model": True}, "attached-1"
         )
         _where, page = viewed_media.snapshot(b"<!doctype html><script>1</script>", ".html")
     context.reset(token)
