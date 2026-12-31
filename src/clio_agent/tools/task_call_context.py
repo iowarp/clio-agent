@@ -107,13 +107,14 @@ TASK_CALL: ContextVar[TaskCall] = ContextVar("clio_task_call", default=_EMPTY_CA
 def permission_snapshot(app: Any, sid: str) -> dict[str, Any]:
     """Capture current session posture and only policies relevant to this owner."""
     from clio_agent.gact.planning import active_playbook_allowed_tools
+    from clio_agent.gact.runtime.conversation_rules import rules_for
 
     session = app.state.sessions.get(sid)
     if session is None:
         raise RuntimeError("Task permission owner is absent")
     policies = [
         row
-        for row in getattr(app.state, "permission_policies", [])
+        for row in rules_for(app, sid)
         if row.get("scope", "global") == "global"
         or row.get("scope") == "session"
         and (not row.get("scope_id") or row.get("scope_id") == sid)

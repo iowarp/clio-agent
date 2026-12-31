@@ -33,6 +33,7 @@ from typing import Any
 
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.gate_decision import GateDecision
+from clio_agent.gact.runtime.conversation_rules import rules_for
 from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING
 from clio_agent.tools.argument_check import native_schema, problem_with
 
@@ -103,7 +104,7 @@ def person_rule(app: Any, session: Any | None, session_id: str, name: str, path:
     return resolve(
         "tool",
         name,
-        policies=getattr(app.state, "permission_policies", []),
+        policies=rules_for(app, session_id),
         session_id=session_id,
         workspace_id=str(getattr(session, "workspace_id", "") or "") if session else "",
         path=path,

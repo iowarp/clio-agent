@@ -41,6 +41,13 @@ answered with it. Other folders still ask. The pending row and its interaction
 carry `standing_scope.folder`, the folder such an answer covers, before the
 person answers.
 
+"For this conversation" is one conversation as the person sees it: the agents it starts are
+part of it. An answer covers them, those already at work included, and an answer on the card
+of one of them is kept for the conversation, for the same tool in the same workspace. An agent
+that works in another workspace is not covered by what was allowed, and is still held to what
+was denied or set to ask. "Approve once" covers that one call. A branch is a conversation of
+its own (`gact/runtime/conversation_rules.py`).
+
 Policy updates are atomic. `PUT /v1/policies` rejects malformed rows with a
 structured `422 invalid_request` and leaves the previous policy set unchanged;
 the backend never silently drops typoed scopes/actions or stores rules that it

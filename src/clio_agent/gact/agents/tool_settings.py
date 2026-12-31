@@ -154,6 +154,7 @@ def declared_permission(
 def _person_denies(name: str) -> bool:
     """Whether a person's rule in this session's scope denies exactly ``name``."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.gact.runtime.conversation_rules import rules_for  # noqa: PLC0415
     from clio_agent.gact.runtime.grant_resolver import resolve  # noqa: PLC0415
 
     app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
@@ -161,7 +162,7 @@ def _person_denies(name: str) -> bool:
         return False
     policies = [
         row
-        for row in getattr(app.state, "permission_policies", []) or []
+        for row in rules_for(app, session_id)
         if isinstance(row, Mapping)
         and row.get("tool_name_pattern") == name
         and not row.get("path_pattern")

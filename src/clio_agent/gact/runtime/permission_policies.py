@@ -40,6 +40,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.runtime.conversation_rules import conversation_for
 from clio_agent.gact.runtime.default_network_rules import SEEDED_KEY, read_seeded
 from clio_agent.gact.runtime.egress_group import listed_hosts
 from clio_agent.gact.runtime.grant_resolver import (
@@ -446,9 +447,10 @@ def _append_permission_policy_from_resolution(
     args: Mapping[str, Any] = raw_args if isinstance(raw_args, Mapping) else {}
     session = app.state.sessions.get(session_id) if session_id else None
     workspace_id = str(getattr(session, "workspace_id", "") or "")
+    scope_id = conversation_for(app, session_id) if action == "allow_session" else workspace_id
     policy = {
         "scope": "session" if action == "allow_session" else "workspace",
-        "scope_id": session_id if action == "allow_session" else workspace_id,
+        "scope_id": scope_id,
         "tool_name_pattern": tool_name,
         "action": "allow",
         "created_from_permission_id": str(row.get("id") or ""),
