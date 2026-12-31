@@ -69,7 +69,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 ## Plugins
 
 - `docs/plugins/index.md`: **What a plugin is**. A plugin adds something to CLIO, such as a tab, a tool, a rule or a viewer for a file type. What it can add, where each part shows up in the app, and the two forms a plugin has.
-- `docs/plugins/ask-clio.md`: **Ask CLIO for a plugin**. Describe what is missing in your own words. CLIO writes the plugin, checks it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it.
+- `docs/plugins/ask-clio.md`: **Ask CLIO for a plugin**. Describe what is missing in your own words. CLIO writes the plugin, tries it, and shows you a card of what it can do. How to read the card, where the plugin applies, and how to change or undo it.
 - `docs/plugins/trust.md`: **Trust and safety**. For the person who decides whether to accept a plugin. What the card promises, what holds a plugin to it on your computer, what happens when nobody is there, and how to take a permission back.
 - `docs/plugins/write-a-file.md`: **Write a plugin file**. The smallest plugin, where to save it, what CLIO reads from it, when it needs a folder, and what happens when you change it.
 - `docs/plugins/tools.md`: **Add a tool**. Turn a Python function into a tool the agent can call. What the agent sees of it, when it asks, and how it returns results and errors.

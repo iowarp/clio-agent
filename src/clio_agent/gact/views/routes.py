@@ -49,7 +49,7 @@ from clio_agent.gact.views.viewer_routes import register_viewer_routes
 from clio_agent.plugin_host.reach import Reach
 from clio_agent.plugins.view_pages import view_file
 
-__all__ = ["register_view_routes"]
+__all__ = ["media_type", "register_view_routes"]
 
 #: What a browser checks before it runs or applies a file; the computer's own table may
 #: call these something else.
@@ -152,7 +152,9 @@ async def _json(request: Request) -> Any:
         raise _error(422, "invalid_request", "The body is not JSON.") from exc
 
 
-def _media_type(path: Path) -> str:
+def media_type(path: Path) -> str:
+    """What a file of a page is served as."""
+
     return _MEDIA_TYPES.get(path.suffix.lower()) or (
         mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     )
@@ -337,4 +339,4 @@ def register_view_routes(app: FastAPI) -> None:
         )
         if target is None:
             return Response("Not found", status_code=404, headers=headers)
-        return FileResponse(target, media_type=_media_type(target), headers=headers)
+        return FileResponse(target, media_type=media_type(target), headers=headers)

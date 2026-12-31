@@ -28,6 +28,7 @@ _NONE: Sequence[str] = ()
 from clio_agent.gact.agents import toolset_inventory
 from clio_agent.gact.browser.tools import BROWSER_TOOLS
 from clio_agent.gact.builder.tools import BUILDER_TOOLS
+from clio_agent.gact.builder.try_page import build_try_plugin_page_tool
 from clio_agent.gact.science_log.tools import SCIENCE_LOG_TOOLS
 from clio_agent.gact.streams.tools import STREAM_TOOLS
 from clio_agent.gact.task_declarations import (
@@ -490,6 +491,8 @@ def build_native_tools(
             if name not in available:
                 withheld[name] = "knowledge_source_not_connected"
     singles = _singles(agent_def)
+    # A model without images still reads what a page said and what went wrong in it.
+    singles["try_plugin_page"] = lambda: build_try_plugin_page_tool(pictures=supports_vision)
     for name in sorted(wanted & _SINGLE_NAMES):
         available[name] = singles[name]()
     for name in available:

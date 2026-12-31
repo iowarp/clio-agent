@@ -20,7 +20,7 @@ from clio_agent.tools.request_locale import localized
 if TYPE_CHECKING:
     from clio_agent.plugins.records import PluginRecord
 
-__all__ = ["PageSource", "PageSourceError", "is_on", "page_source"]
+__all__ = ["PageSource", "PageSourceError", "is_on", "page_source", "source_of"]
 
 
 class PageSourceError(Exception):
@@ -133,15 +133,25 @@ def page_source(
             "it. Add it to the conversation's agent, then open the view again.",
         )
     part = _find(record, name, placement)
-    network = declared_views(record).network
     if part is None:
         raise missing
-    root = Path(record.root)
-    if page_file(root, part.page) is None:
+    if page_file(Path(record.root), part.page) is None:
         raise PageSourceError(
             ViewOpeningRefusal.view_page_missing,
             f"The {plugin} plugin has no page {part.page}. Update the plugin, or install it again.",
         )
+    return source_of(record, part, workspace_id, carrier)
+
+
+def source_of(
+    record: PluginRecord,
+    part: TabPart | ViewerPart,
+    workspace_id: str,
+    session_id: str | None,
+) -> PageSource:
+    """The page of one view of a version of a plugin, whether or not it may run."""
+
+    root = Path(record.root)
     page = PurePosixPath(part.page)
     top = page.parts[0] if len(page.parts) > 1 else "."
     viewer = part if isinstance(part, ViewerPart) else None
@@ -150,11 +160,11 @@ def page_source(
         files=viewer.files if viewer else (),
         companions=viewer.companions if viewer else (),
         edits=viewer.edits if viewer else False,
-        network=network,
+        network=declared_views(record).network,
         plugin_title=plugin_title(record),
         plugin_version=record.version or record.executable_digest,
         plugin=(record.marketplace, record.id),
-        session_id=carrier,
+        session_id=session_id,
         root=root,
         workspace_id=workspace_id,
         folder=(plugin_folder(root) / top).resolve(),

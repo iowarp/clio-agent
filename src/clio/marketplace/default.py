@@ -147,6 +147,7 @@ builder = MarketplacePlugin(
         "optimize_scope",
         "plugin_files",
         "session_record",
+        "try_plugin_page",
     ),
     subagent_names=(
         "capture-reviewer",

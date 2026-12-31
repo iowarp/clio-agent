@@ -80,6 +80,7 @@
   "optimize_report_shown",
   "make_plugin",
   "plugin_files",
+  "try_plugin_page",
   "clio_search",
   "clio_search_read",
   "list_models",
@@ -857,6 +858,16 @@
    "plugin": "builder"
   },
   {
+   "name": "try_plugin_page",
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "read_only": false,
+   "title": "",
+   "kind": "native",
+   "plugin": "builder"
+  },
+  {
    "name": "clio_search",
    "defer": null,
    "callers": null,
@@ -1448,7 +1459,7 @@
      "id": "capture-reviewer.identity",
      "section": "identity",
      "reaches": {},
-     "text": "5339443b77e1b05d"
+     "text": "f709b1327d3a3498"
     },
     {
      "id": "core.finish_opus",

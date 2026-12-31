@@ -16,12 +16,14 @@ from clio_agent.gact.builder import presentation
 from clio_agent.gact.builder.records import write_records
 from clio_agent.gact.builder.scope import ScopeRefused, build_scope, report_shown
 
-#: Every builder tool name a plugin may claim (``make_plugin`` is registered on its own).
+#: Every builder tool name a plugin may claim (``make_plugin`` and ``try_plugin_page`` are
+#: registered on their own).
 BUILDER_TOOLS: tuple[str, ...] = (
     "session_record",
     "optimize_scope",
     "optimize_report_shown",
     "plugin_files",
+    "try_plugin_page",
 )
 
 
@@ -73,11 +75,11 @@ async def optimize_report_shown(declined: list[dict[str, Any]] | None = None) ->
         return _refusal(exc, recorded=False)
 
 
-async def plugin_files(plugin: str) -> dict[str, Any]:
+async def plugin_files(plugin: str, file: str = "", line: int = 1) -> dict[str, Any]:
     from clio_agent.gact.builder.plugin_files import plugin_files_of  # noqa: PLC0415
 
     app, session_id = _active()
-    return await asyncio.to_thread(plugin_files_of, app, session_id, plugin)
+    return await asyncio.to_thread(plugin_files_of, app, session_id, plugin, file, line)
 
 
 def _native(func: Any, presentation: Any, **declaration: Any) -> Any:
@@ -123,11 +125,15 @@ def build_plugin_files_tool() -> Any:
         desc=(
             "The files of one of the person's own plugins, as written: each file's path and "
             "text (plugin.py, pages, skills). For changing it with make_plugin, or reviewing "
-            "it from what it says, not from a description of it. A file "
-            "longer than 60,000 characters is cut and named in cut_at_chars; files that are "
+            "it from what it says, not from a description of it. What does not fit one result is "
+            "in more, with the file and line to ask for next; files that are "
             "not text are named in not_text. plugin_not_found when there is no such plugin."
         ),
-        args={"plugin": {"type": "string", "description": "The plugin's name."}},
+        args={
+            "plugin": {"type": "string", "description": "The plugin's name."},
+            "file": {"type": "string", "default": "", "description": "One file; empty: all."},
+            "line": {"type": "integer", "default": 1, "description": "With file: start here."},
+        },
         presentation=presentation.plugin_files,
         read_only=True,
     )

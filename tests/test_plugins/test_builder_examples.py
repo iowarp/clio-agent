@@ -1,6 +1,6 @@
 """The builder's examples are plugins that work, and its references name them as they are.
 
-The model copies what the references show, ``make_plugin``'s description has the tab, and
+The model copies what the references show, and
 ``clio-agent plugin new`` starts a plugin from one.
 """
 

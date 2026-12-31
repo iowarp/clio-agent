@@ -54,6 +54,7 @@ __all__ = [
     "ViewLooks",
     "build_look_at_view_tool",
     "decode_snapshot_png",
+    "keep_picture",
     "look_table",
     "publish_look",
     "view_context_lines",
@@ -559,7 +560,9 @@ def _model_text(view: ViewIdentity, context: list[str], snapshot: Mapping[str, A
     return "\n".join(lines)
 
 
-def _save(app: Any, sid: str, png: bytes, call_id: str) -> dict[str, Any]:
+def keep_picture(
+    app: Any, sid: str, png: bytes, call_id: str, designation: str = "app_view_look"
+) -> dict[str, Any]:
     """Keep the image: a session snapshot the history reads, and an artifact the person
     can open from the transcript."""
     from clio_agent import paths  # noqa: PLC0415
@@ -597,7 +600,7 @@ def _save(app: Any, sid: str, png: bytes, call_id: str) -> dict[str, Any]:
         evidence=ingested.evidence,
         kind=ArtifactKind.IMAGE,
         mechanism=Mechanism.HARNESS,
-        producer={"designation": "app_view_look", "purpose": "verification", "session_id": sid},
+        producer={"designation": designation, "purpose": "verification", "session_id": sid},
         custody=ingested.custody,
         path=str(target),
         ingested=ingested,
@@ -695,7 +698,7 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         )
     png, width_px, height_px = decode_snapshot_png(str(answer["image"]))
     context, context_sha = _context_for(app, sid, chosen, answer)
-    saved = _save(app, sid, png, look.call_id)
+    saved = keep_picture(app, sid, png, look.call_id)
     model_text = _model_text(chosen, context, answer)
     descriptor = {
         "type": VIEW_IMAGE_DESCRIPTOR_TYPE,

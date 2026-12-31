@@ -163,7 +163,7 @@ def _makes(trigger: str, files: dict[str, str], name: str = "bench") -> list[dic
     return tool_turn(
         trigger,
         "make_plugin",
-        {"name": name, "files": files},
+        {"name": name, "files": files, "ask": True},
         say="Writing it.",
         # The model repeats what it was told: the state, and what that means.
         then="{{tool_json:state}}: {{tool_json:message}}",
@@ -182,6 +182,7 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
         code = BENCH.format(says=says, more=more, listed=listed)
         return {"plugin.py": code, "pages/runs.html": PAGE}
 
+    tally = notes("Tally", "I tally").replace("count_notes", "count_tally")
     counting = tool_turn(
         "count them", "count_runs", {"text": "run, run"}, say="Counting.", then="Done."
     )
@@ -193,6 +194,23 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
             "count my notes",
             {"plugin.py": notes("Notes", "I see")},
             name="notes",
+        ),
+        *tool_turn(
+            "draft a tally",
+            "make_plugin",
+            {"name": "tally", "files": {"plugin.py": tally}},
+            say="Writing it.",
+            then="{{tool_json:state}}: {{tool_json:message}}",
+        ),
+        *tool_turn(
+            "count otherwise",
+            "make_plugin",
+            {
+                "name": "tally",
+                "changes": [{"path": "plugin.py", "old_string": "I tally", "new_string": "I add"}],
+            },
+            say="Changing it.",
+            then="{{tool_json:state}}: {{tool_json:message}}",
         ),
         *counting,
     ]
@@ -307,6 +325,24 @@ def test_clio_makes_a_tab_and_the_person_accepts_it_on_its_card(
     assert said.startswith("declined:") and "I like it as it is" in said, said
     assert "There are 2" in talk.results("Please count them.", "2")[-1]
 
+    # A turn that ends before CLIO asked: the person is asked then. The next change is on the same
+    # card, and a yes to the version that was there is not one to this.
+    with talk.watched():
+        talk.say("Please draft a tally.")
+        talk.ended()
+        first = talk.question()
+        seen = first["tool_call"]["input"]["version_id"]
+        talk.say("Please count otherwise.")
+        talk.ended()
+        moved = talk.question()
+        assert moved["id"] == first["id"] and "shows this version now" in told(talk)
+        now = moved["tool_call"]["input"]["version_id"]
+        assert now != seen
+        with pytest.raises(httpx.HTTPStatusError, match="409"):
+            talk.answer(moved, action="allow", input={"version_id": seen})
+        talk.answer(moved, action="allow", input={"version_id": now})
+        wait_for(lambda: "count_tally" in talk.tools(), 60, "the tally to be there")
+
     # On bypass, what CLIO writes runs in that conversation with no question, and in no other.
     free = Talk(clio, mode="bypass")
     with free.watched() as heard:
@@ -412,7 +448,11 @@ def test_a_person_keeps_applying_their_changes(own_clio: Callable[..., Clio]) ->
     rewrites = tool_turn(
         "rewrite my plugin",
         "make_plugin",
-        {"name": "lab-notes", "files": {"plugin.py": notes("LabNotes", "CLIO counts")}},
+        {
+            "name": "lab-notes",
+            "files": {"plugin.py": notes("LabNotes", "CLIO counts")},
+            "ask": True,
+        },
         say="Writing it.",
         then="{{tool_json:state}}: {{tool_json:message}}",
     )

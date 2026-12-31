@@ -23,6 +23,7 @@ from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.permission_delivery import attended_session_id, permission_title
 from clio_agent.gact.permission_gate import GRANTOR_USER, resolve_permission
 from clio_agent.gact.permission_timeout import REASON_PERMISSION_CANCELLED
+from clio_agent.gact.plugin_questions import QuestionMoved
 from clio_agent.gact.question_surface import question_row
 from clio_agent.gact.question_titles import question_asker, question_title
 from clio_agent.gact.routes.interaction_surface_projection import (
@@ -762,17 +763,20 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
             # defer may carry the modify/synthesize the approval decides. Dropping it
             # here made the normalized responder a strictly weaker door for the same
             # decision — an approve-with-modified-args arrived as a plain allow.
-            updated_permission = await run_off_loop(
-                lambda: resolve_permission(
-                    app,
-                    permission_id,
-                    action,
-                    grantor=GRANTOR_USER,
-                    intercept=_permission_intercept(request.metadata),
-                    comment=request.answer,  # the person's comment, passed to the agent
-                    choices=choices,
+            try:
+                updated_permission = await run_off_loop(
+                    lambda: resolve_permission(
+                        app,
+                        permission_id,
+                        action,
+                        grantor=GRANTOR_USER,
+                        intercept=_permission_intercept(request.metadata),
+                        comment=request.answer,  # the person's comment, passed to the agent
+                        choices=choices,
+                    )
                 )
-            )
+            except QuestionMoved as moved:
+                raise _error(409, "plugin_question_moved", str(moved)) from moved
             if updated_permission is None:
                 raise _error(409, "interaction_resolved", "interaction is already resolved")
             return {

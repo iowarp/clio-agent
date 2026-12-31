@@ -1,12 +1,20 @@
 """``make_plugin``, and running a flow whose plugin is not trusted yet.
 
 ``make_plugin`` (claimed by the ``builder`` plugin) takes a plugin file: ``plugin.py`` with a
-``Plugin`` class, and the files the class names. It checks it as ``clio-agent plugin check``
+``Plugin`` class, and the files the class names, and after that only what is to change
+(:mod:`clio_agent.plugins.authored_changes`). It checks it as ``clio-agent plugin check``
 does, running none of it: what is wrong goes back to the model with its file, line and fix, and
-nothing is saved. A plugin without a mistake is written among the person's own
-(:mod:`clio_agent.plugins.authored`), and the person is asked on its card whether to use it, and
-where (:mod:`clio_agent.gact.authored_trust`): in this conversation unless they choose more. Its result says what the store has then: accepted and
-in effect from the next message, declined with the person's words, or waiting. Writing the name of a
+nothing is saved, but the version is held, so that the mistake is corrected with a change. A plugin
+without a mistake is written among the person's own (:mod:`clio_agent.plugins.authored`).
+
+With ``ask`` the person is asked on its card whether to use it, and
+where (:mod:`clio_agent.gact.authored_trust`): in this conversation unless they choose more. Until
+then CLIO tries it (:mod:`clio_agent.gact.builder.try_page`) and corrects it. A plugin nobody was
+asked about when the turn ends is asked about then (:mod:`clio_agent.gact.plugin_questions`), and a
+card that is open always shows the version written last. A fix written after the person's yes, in
+the same turn, needs no second one while its card says the same
+(:mod:`clio_agent.gact.plugin_follow_up`). The result says what the store has then: written,
+accepted and in effect from the next message, declined with the person's words, or waiting. Writing the name of a
 plugin Clio wrote makes its next version, with the diff recorded, and so does that of
 one the person wrote, whose files are put back when they say no. A plugin of another marketplace
 is changed only as the person's variation under a new name (``variation_of``).
@@ -20,12 +28,19 @@ and the flow starts.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from clio_agent.flows.outcomes import FlowNotTrusted
-from clio_agent.gact import authored_trust, plugin_scope, session_warmup
+from clio_agent.gact import (
+    authored_trust,
+    plugin_follow_up,
+    plugin_questions,
+    plugin_scope,
+    session_warmup,
+)
 from clio_agent.gact.agents import prompt_basis
 from clio_agent.gact.agents.resolution import (
     AGENT_RESOLUTION_KEY,
@@ -38,10 +53,10 @@ from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.authored_trust import PluginState
 from clio_agent.gact.off_loop import schedule_off_loop
 from clio_agent.gact.views import made_viewers
-from clio_agent.plugins import authored
+from clio_agent.plugins import authored, authored_changes
 from clio_agent.plugins.applies_to import AppliesTo
+from clio_agent.plugins.authored_changes import PluginChange
 from clio_agent.plugins.check import check
-from clio_agent.plugins.examples import Example, example_files
 from clio_agent.plugins.personal import PersonalPlugins, PluginFileRow
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.records import Diagnostic
@@ -53,6 +68,8 @@ from clio_agent.tools.tool_settings import self_gated
 
 if TYPE_CHECKING:
     from clio_agent.gact.views.contract import ViewEngine
+
+logger = logging.getLogger(__name__)
 
 
 def _untrusted_records(store: Any, project: str | None) -> list[Any]:
@@ -384,30 +401,75 @@ def _taken_elsewhere(store: Any, name: str) -> str:
     return ""
 
 
+class _Written(NamedTuple):
+    """What a call wrote: where it is, the version's record, and how much of it was there."""
+
+    folder: Path
+    version: dict[str, Any]
+    #: Of files that were sent whole: their characters, and those that were the same before.
+    sent: int = 0
+    unchanged: int = 0
+
+
 def _write(
     files: PersonalPlugins,
     name: str,
     texts: dict[str, str],
+    changes: list[PluginChange],
     session_id: str,
     variation_of: str,
     checked: Callable[[Path], None],
-) -> tuple[Path, dict[str, Any]]:
+) -> _Written | None:
+    """Write a version: ``texts`` whole, or ``changes`` made to what CLIO holds. ``None``: neither
+    was given, and the version written last stands."""
+
     store = files.store
     files.refresh()  # what the person has there now
     with store.lock:
         row = _row_of(files, name)
-        folder, version = authored.write(
-            store.root,
-            name,
-            texts,
-            session_id,
-            variation_of=variation_of,
-            taken_elsewhere=_taken_elsewhere(store, name),
-            where=row.path if row else None,
-            market=row.ref.partition("/")[0] if row else authored.PRIVATE_MARKETPLACE,
-            checked=checked,
-        )
-    return folder, version
+        market = row.ref.partition("/")[0] if row else authored.PRIVATE_MARKETPLACE
+        recorded = authored.record_name(market, name)
+        saved = row.path if row else None
+        held = authored_changes.held_files(store.root, recorded, session_id, saved)
+        before = held.files
+        variation_of = variation_of or held.variation_of
+        if texts and changes:
+            raise authored.AuthoredError(
+                "files_and_changes",
+                "Give files for a whole plugin, or changes to the one there is. A change with "
+                "content adds a file or writes one anew.",
+            )
+        if not texts and not changes and before and not held.draft:
+            return None
+        if not texts and not before:
+            raise authored.AuthoredError(
+                "plugin_not_written",
+                f"There is no plugin {name!r} yet. Give each of its files in files.",
+            )
+        after = texts or authored_changes.applied(before, changes)
+        try:
+            folder, version = authored.write(
+                store.root,
+                name,
+                after,
+                session_id,
+                variation_of=variation_of,
+                taken_elsewhere=_taken_elsewhere(store, name),
+                where=saved,
+                market=market,
+                checked=checked,
+            )
+        except authored.AuthoredError as exc:
+            if exc.reason in ("check_failed", "plugin_class_missing"):
+                authored_changes.hold_draft(
+                    store.root, recorded, session_id, saved, after, variation_of
+                )
+            raise
+        authored_changes.drop_draft(store.root, recorded)
+        if not texts or not before:
+            return _Written(folder, version)
+        same = authored_changes.unchanged_characters(before, texts)
+        return _Written(folder, version, sum(map(len, texts.values())), same)
 
 
 def _finding(row: Diagnostic) -> dict[str, Any]:
@@ -444,8 +506,8 @@ def _no_mistake(folder: Path, name: str, service: PluginService) -> list[dict[st
     if mistakes:
         raise authored.AuthoredError(
             "check_failed",
-            "Nothing was saved. Correct each finding, then call make_plugin again with every "
-            "file, the correct ones too.",
+            "Nothing was saved, but CLIO holds what you sent. Correct each finding with changes in "
+            "make_plugin: do not send the files again.",
             findings=mistakes,
         )
     return [_finding(row) for row in rows if row.severity == "warning"]
@@ -492,7 +554,7 @@ def _of_others(app: Any, session_id: str, files: PersonalPlugins, name: str) -> 
         "error": f"{name} is a plugin of the person's that this conversation does not use: "
         f"{made} Nothing was written. For another plugin pick another name. To change that one "
         f"for them, add it here first with offer_plugin(plugin={row.ref!r}), read it with "
-        "plugin_files, and write it again.",
+        "plugin_files, and send the changes.",
     }
 
 
@@ -509,7 +571,22 @@ def _version_view(version: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") -> dict[str, Any]:
+def _refused(exc: Exception) -> dict[str, Any]:
+    """What the model reads of a plugin that was not written."""
+
+    if isinstance(exc, authored.AuthoredError):
+        return {"installed": False, "reason": exc.reason, "error": str(exc), **exc.details}
+    reason = exc.code if isinstance(exc, StoreError) else "plugin_files_unreadable"
+    return {"installed": False, "reason": reason, "error": str(exc)}
+
+
+async def make_plugin(
+    name: str,
+    files: dict[str, str] | None = None,
+    changes: list[dict[str, Any]] | None = None,
+    ask: bool = False,
+    variation_of: str = "",
+) -> dict[str, Any]:
     from clio_agent.gact.flow_tools import _runtime  # noqa: PLC0415
     from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
 
@@ -528,14 +605,21 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
         remarks.extend(_no_mistake(folder, name, service))
 
     try:
-        folder, version = await asyncio.to_thread(
-            _write, there, name, files, caller.session_id, variation_of.strip(), checked
+        written = await asyncio.to_thread(
+            _write,
+            there,
+            name,
+            files or {},
+            authored_changes.read_changes(changes or []),
+            caller.session_id,
+            variation_of.strip(),
+            checked,
         )
-    except authored.AuthoredError as exc:
-        return {"installed": False, "reason": exc.reason, "error": str(exc), **exc.details}
-    except (StoreError, OSError) as exc:
-        reason = exc.code if isinstance(exc, StoreError) else "plugin_files_unreadable"
-        return {"installed": False, "reason": reason, "error": str(exc)}
+    except (authored.AuthoredError, StoreError, OSError) as exc:
+        return _refused(exc)
+    if written is None:
+        return await _asked_again(app, caller.session_id, there, name, ask)
+    folder, version = written.folder, written.version
 
     def noticed() -> PluginFileRow | None:
         there.refresh()
@@ -544,8 +628,7 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
     try:
         row = await asyncio.to_thread(noticed)
     except (StoreError, OSError) as exc:
-        reason = exc.code if isinstance(exc, StoreError) else "plugin_files_unreadable"
-        return {"installed": False, "reason": reason, "error": str(exc)}
+        return _refused(exc)
     installed_changed(app)
     version_view = _version_view(version)
     record = None
@@ -565,7 +648,7 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
     recorded = authored.record_name(record.marketplace, name)
     await asyncio.to_thread(authored.note_installed, store.root, recorded, record.executable_digest)
     review = await asyncio.to_thread(authored.review, folder)
-    standing = await _standing(app, caller.session_id, record, row, name)
+    standing = await _standing(app, caller.session_id, there, record, row, name, ask)
     now = await asyncio.to_thread(there.find, name)  # in the project's folder by now, maybe
     return {
         "installed": True,
@@ -576,18 +659,65 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
         **version_view,
         # Where the files are, so a reviewer reads them itself, not a retelling.
         "folder": str(now or folder),
-        "files": sorted(files),
+        "files": sorted(review["files"]),
         "flows": [flow["id"] for flow in review["flows"]],
         "tools": [tool["name"] for tool in review["tools"]],
         "hooks": [hook["id"] for hook in review["hooks"]],
         "executable": bool(record.has_executable_parts),
         "warnings": remarks,
+        **_sent_again(written),
+        **standing,
+    }
+
+
+def _sent_again(written: _Written) -> dict[str, Any]:
+    """What the model reads when it wrote files anew of which most was there: the cost of that."""
+
+    if written.unchanged * 2 < written.sent or not written.unchanged:
+        return {}
+    return {
+        "sent_again": f"{written.unchanged:,} of the {written.sent:,} characters you sent were there "
+        "already. Next time send only what changes, with changes."
+    }
+
+
+async def _asked_again(
+    app: Any, session_id: str, files: PersonalPlugins, name: str, ask: bool
+) -> dict[str, Any]:
+    """The version written last, with nothing new of it: ask about it now, or say how it stands."""
+
+    row = await asyncio.to_thread(
+        lambda: next((it for it in files.listed() if it.plugin == name), None)
+    )
+    record = None
+    if row is not None:
+        record = await asyncio.to_thread(authored_trust.find_record, app, row.ref, session_id)
+    if row is None or record is None:
+        problems = [_finding(problem) for problem in row.diagnostics] if row else []
+        return {
+            "installed": False,
+            "reason": "plugin_not_read",
+            "error": f"{name} could not be read",
+            "findings": problems,
+        }
+    standing = await _standing(app, session_id, files, record, row, name, ask)
+    return {
+        "installed": True,
+        "plugin": record.id,
+        "ref": row.ref,
+        "marketplace": str(standing.get("ref") or row.ref).partition("/")[0],
+        "executable": bool(record.has_executable_parts),
         **standing,
     }
 
 
 #: What the model reads of each state, so that it says of the plugin what is so.
 _STATE_MESSAGES = {
+    PluginState.written: (
+        "{plugin} is saved and passed the check. The person was not asked about it{card}, and "
+        "nothing of this version runs{before}. Try its pages with try_plugin_page and correct what "
+        "is wrong with changes. When it is right, call make_plugin with only name and ask: true."
+    ),
     PluginState.accepted: (
         "{plugin} is accepted. It is in effect from the next message, {where}. In this turn its "
         "tools cannot be called and its tabs, hooks and skills are not there yet, so do not say that they are. CLIO's app opens a tab it adds by itself "
@@ -607,6 +737,13 @@ _STATE_MESSAGES = {
     ),
     PluginState.refused: "{plugin} cannot be used: {error}. Nothing of this version runs{before}.",
 }
+#: Why a version runs that the person was not asked about: they said yes to its card before.
+_SAME_CARD = (
+    " The person was not asked again: they accepted version {version} in this turn, and what its "
+    "card says is the same."
+)
+#: What a version changes that has an open card.
+_ON_THE_CARD = " by you, but the card that is open for it shows this version now"
 #: Where an accepted plugin is used, by ``AppliesTo``: what is said of it to the person has to
 #: agree.
 _WHERE = {
@@ -635,22 +772,41 @@ _TEXT_ONLY = (
 
 
 async def _standing(
-    app: Any, session_id: str, record: Any, row: PluginFileRow, name: str
+    app: Any,
+    session_id: str,
+    files: PersonalPlugins,
+    record: Any,
+    row: PluginFileRow,
+    name: str,
+    ask: bool,
 ) -> dict[str, Any]:
-    """Ask the person about the version just written, and say what became of it: ``state``
-    (:class:`~.authored_trust.PluginState`), ``trusted``, ``message`` and their ``comment``."""
+    """Ask the person about the version just written, when it is time, and say what became of it:
+    ``state`` (:class:`~.authored_trust.PluginState`), ``trusted``, ``message`` and their
+    ``comment``."""
 
-    store = plugin_service(app).store
-    if row.waiting is None and row.running is not None:
-        if not record.has_executable_parts and row.applies_to is AppliesTo.here:
+    store = files.store
+    taken, card = 0, ""
+    permit: dict[str, Any]
+    if row.waiting is not None:
+        try:
+            taken = await asyncio.to_thread(plugin_follow_up.take, app, session_id, files, row)
+        except StoreError as exc:  # it is asked about, and what is wrong is on the card
+            logger.warning("plugin fix not taken reason=%s ref=%s: %s", exc.code, row.ref, exc)
+    if taken or (row.waiting is None and row.running is not None):
+        if not taken and not record.has_executable_parts and row.applies_to is AppliesTo.here:
             message = _TEXT_ONLY.format(plugin=record.id)
             return {"state": PluginState.waiting.value, "trusted": True, "message": message}
-        permit: dict[str, Any] = {
+        permit = {
             "trusted": True,
             "state": PluginState.accepted.value,
             "ref": row.ref,
             "applies_to": row.applies_to.value,
         }
+    elif not ask:
+        await asyncio.to_thread(plugin_questions.settle, app)
+        if plugin_questions.open_question(app, row.ref, session_id) is not None:
+            card = _ON_THE_CARD
+        permit = {"state": PluginState.written.value}
     else:
         permit = await authored_trust.permit_plugin(
             app,
@@ -660,6 +816,8 @@ async def _standing(
             call={"name": name},
             where="this conversation",
         )
+        if permit.get("state") == PluginState.accepted:
+            await asyncio.to_thread(_note_yes, app, files, str(permit["ref"]), session_id)
     state = PluginState(permit.get("state") or PluginState.accepted)
     applies_to = AppliesTo(permit.get("applies_to") or row.applies_to)
     keys = ("reason", "comment", "error", "applies_to", "ref")
@@ -671,7 +829,11 @@ async def _standing(
         before="; the version from before goes on" if row.running else "",
         said=f"They said: {comment}. " if comment else "",
         error=str(permit.get("error") or "").rstrip("."),
+        card=card,
     )
+    if taken:
+        said["accepted_with_version"] = taken
+        message += _SAME_CARD.format(version=taken)
     if permit.get("trusted") and applies_to is AppliesTo.here:
         # Accepting it added it: this says why when it could not.
         if why := await asyncio.to_thread(plugin_scope.use_in, app, session_id, permit["ref"]):
@@ -686,6 +848,13 @@ async def _standing(
         **said,
         "message": message,
     }
+
+
+def _note_yes(app: Any, files: PersonalPlugins, ref: str, session_id: str) -> None:
+    """Keep that the person accepted the version that runs, for a fix in the same turn."""
+
+    if (record := authored_trust.find_record(app, ref, session_id)) is not None:
+        plugin_follow_up.note_yes(files, record, session_id)
 
 
 def _opening(opens: list[str], all_types: list[str]) -> str:
@@ -705,27 +874,22 @@ def _opening(opens: list[str], all_types: list[str]) -> str:
     return said
 
 
-def _description() -> str:
-    """What the model reads of the tool, with one whole plugin: the builder's own example."""
-
-    example = "\n\n".join(
-        f"{path}\n{text.strip()}" for path, text in example_files(Example.tab).items()
-    )
-    return (
-        "Make a plugin of the person's own, or change one: a tab, a viewer for a file type, a "
-        "tool, a behavior that asks or refuses, a command, a skill. A plugin is one plugin.py "
-        "with a Plugin class that lists what it brings, and beside it the files the class names "
-        "(views/*.html with their scripts and styles, skills/<name>/SKILL.md, Python modules). "
-        "It is read, never run, before the person accepts it. A mistake comes back in findings "
-        "with its file, line and fix, and nothing is saved: correct it and call again. Otherwise "
-        "the person is asked on a card that says what the plugin can do. A new plugin is for this "
-        "conversation unless they choose this project or all of theirs there. state says what they "
-        "answered and applies_to where it is used, from the next message.\n"
-        "To change a plugin, read it with plugin_files and give every file it is to have. One "
-        "of a marketplace is never edited: write a variation under a new name, with "
-        "variation_of. The capture skill's references have the other parts.\n\n"
-        f"A whole plugin, a tab whose page follows a data function:\n\n{example}"
-    )
+_DESCRIPTION = """\
+Make a plugin of the person's own, or change one: a tab, a viewer for a file type, a tool, a \
+behavior that asks or refuses, a command, a skill. A plugin is one plugin.py with a Plugin class \
+that lists what it brings, and beside it the files the class names (views/*.html with their scripts \
+and styles, skills/<name>/SKILL.md, Python modules). Load the capture skill first: it says how the \
+class is written, and has a whole plugin for each kind to start from.
+1. Write it once: name and files. It is read, never run. A mistake comes back in findings with its \
+file, line and fix.
+2. After that send changes, never the files again, for a finding too: CLIO holds what you sent.
+3. Try a tab or a viewer with try_plugin_page, and correct what is wrong.
+4. Then ask the person, once: ask: true, with the last changes or with name alone. They read a \
+card that says what the plugin can do, and choose where it is used: in this conversation unless \
+they choose more. A plugin without a page can be written and asked about in one call.
+state says what became of it, applies_to where it is used, from the next message. A fix after \
+their yes, in the same turn, asks again only if the card would say something else.
+A plugin of a marketplace is never edited: write a variation under a new name, with variation_of."""
 
 
 def build_make_plugin_tool() -> Any:
@@ -737,7 +901,7 @@ def build_make_plugin_tool() -> Any:
             name="make_plugin",
             domain="agents",
             title="Make plugin",
-            desc=_description(),
+            desc=_DESCRIPTION,
             args={
                 "name": {
                     "type": "string",
@@ -747,8 +911,34 @@ def build_make_plugin_tool() -> Any:
                 "files": {
                     "type": "object",
                     "additionalProperties": {"type": "string"},
-                    "description": "Every file of the plugin: its path, such as plugin.py or "
+                    "default": {},
+                    "description": "The first version: every file's path, such as plugin.py or "
                     "views/notes.html, mapped to its whole text. plugin.py is always there.",
+                },
+                "changes": {
+                    "type": "array",
+                    "default": [],
+                    "description": "Changes to the version there is, made in order. Each has a "
+                    "path, and one of: old_string and new_string, an exact replacement as "
+                    "fs_edit_file makes it; content, a new file or one written anew; remove: true.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "old_string": {"type": "string"},
+                            "new_string": {"type": "string"},
+                            "replace_all": {"type": "boolean"},
+                            "content": {"type": "string"},
+                            "remove": {"type": "boolean"},
+                        },
+                        "required": ["path"],
+                    },
+                },
+                "ask": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Ask the person now whether to use it, and wait for their "
+                    "answer. Leave it out while you still try and correct it.",
                 },
                 "variation_of": {
                     "type": "string",

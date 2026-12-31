@@ -13,8 +13,11 @@ keeps running, and nothing of a new one does.
   in the conversation it was made in.
 * What CLIO wrote is asked about by the tool that wrote it (:mod:`.authored_trust`). Only when
   that turn ended without an answer is it asked about here.
-* An answer given elsewhere (My plugins, a file that is gone or changed again) settles the
-  question (:func:`settle`).
+* One question is about one plugin, not about one version: while it is open and the file changes,
+  the question is brought to the version that waits now (:func:`settle`, ``permission.updated``).
+  An answer names the version the person saw (``version_id`` of its ``input``), and one about a
+  version that is not there any more is refused (:func:`check_seen`).
+* An answer given elsewhere (My plugins, a file that is gone) settles the question.
 
 In a conversation on bypass nobody is asked: its setting answers
 (:mod:`clio_agent.gact.unattended_trust`).
@@ -28,6 +31,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -35,6 +39,7 @@ from typing import Any
 from clio.settings import UnattendedTrust
 from clio_agent.gact import plugin_scope, unattended_trust
 from clio_agent.gact.gate_decision import GateDecision
+from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime.app_state import per_app_dict
 from clio_agent.gact.runtime.grants import GRANTOR_USER
 from clio_agent.gact.trust_question import (
@@ -97,6 +102,7 @@ def ask_waiting(app: Any, session_id: str) -> None:
 
     if not _asks_in(app, session_id):
         return
+    settle(app)  # an open question is about what waits now, before another is asked
     files = session_plugins(app, session_id)
     waiting = [row for row in files.waiting() if _applies(app, session_id, files, row)]
     if not waiting:
@@ -314,9 +320,13 @@ def decided(
     Raises:
         StoreError: The version cannot be accepted, as
             :meth:`~clio_agent.plugins.personal.PersonalPlugins.accept` says.
+
+    The question is taken as it was when they answered: it may have been brought to a newer version
+    since it was asked.
     """
 
     row = answered_row(app, question.question_id) or {}
+    question = asked_now(app, question)
     by_person = row.get("grantor") == GRANTOR_USER
     if answer != "allow":
         if by_person:
@@ -438,9 +448,84 @@ def _payloads(app: Any) -> Iterator[dict[str, Any]]:
             yield held
 
 
+def asked_now(app: Any, question: PluginQuestion) -> PluginQuestion:
+    """A question as it stands on its card: with the version it was last brought to."""
+
+    row = answered_row(app, question.question_id)
+    return question if row is None else _question_of(row)
+
+
+def _question_of(row: Mapping[str, Any]) -> PluginQuestion:
+    held = _payload(row)
+    return PluginQuestion.model_validate(
+        {key: held[key] for key in PluginQuestion.model_fields if key in held}
+    )
+
+
+class QuestionMoved(ValueError):
+    """The answer is about a version of a plugin that the card does not show any more."""
+
+
+def check_seen(row: Mapping[str, Any], answer: Mapping[str, Any] | None) -> None:
+    """Refuse an answer about a version of a plugin that is not the one on the card now.
+
+    Raises:
+        QuestionMoved: With what the person reads on the card.
+    """
+
+    seen = str((answer or {}).get("version_id") or "")
+    held = _payload(row)
+    if seen and held.get("question_id") and seen != held.get("version_id"):
+        raise QuestionMoved(
+            "The plugin changed while you were looking at it. The card shows the new version now: "
+            "look at it, and answer again."
+        )
+
+
+def open_question(app: Any, ref: str, session_id: str) -> dict[str, Any] | None:
+    """The open permission request about a plugin file in a conversation, if there is one."""
+
+    return next(
+        (
+            row
+            for row in list(app.state.permissions.values())
+            if row.get("status") == "pending"
+            and row.get("session_id") == session_id
+            and _payload(row).get("place")
+            and _payload(row).get("ref") == ref
+        ),
+        None,
+    )
+
+
+def await_answer(app: Any, files: PersonalPlugins, row: dict[str, Any]) -> PluginRecord | None:
+    """Wait for the answer to a question that was open already, and is not this call's own.
+
+    What asked it (:func:`ask_waiting`) does what the person answers; this waits until that is done.
+    A turn that is stopped stops waiting, and leaves the question open.
+
+    Returns:
+        The version that runs, as :func:`decided`.
+    """
+
+    from clio_agent.gact.approval_wait_timing import track_approval_wait  # noqa: PLC0415
+    from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
+    from clio_agent.runtime.commitment_activity import track  # noqa: PLC0415
+
+    ref = str(_payload(row)["ref"])
+    with track(True, session_id=str(row["session_id"])), track_approval_wait(row):
+        # Its thread ends once the answer was carried out, and asks again when it could not be.
+        while row.get("status") == "pending" or ref in _open(app):
+            if cancellation_requested():
+                return None
+            time.sleep(0.1)
+    return accepted_already(files, _question_of(row))
+
+
 def settle(app: Any) -> None:
-    """Close the questions about plugin files that were answered elsewhere: accepted or
-    declined in My plugins, or the file is gone or another by now."""
+    """Bring the open questions about plugin files up to date: one whose file changed is about the
+    version that waits now, and one that was answered elsewhere (accepted or declined in My plugins,
+    or the file is gone) is closed."""
 
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.permission_gate import resolve_permission  # noqa: PLC0415
@@ -455,25 +540,82 @@ def settle(app: Any) -> None:
         market, _, plugin = str(held.get("ref") or "").partition("/")
         entry = state["marketplaces"].get(market)
         waits = personal_state.candidate(state, entry, plugin) if entry else None
-        if entry and waits is not None and version_id(waits.root) == held["version_id"]:
-            if not personal_state.is_aside(entry, plugin, waits.root):
+        if entry and waits is not None and not personal_state.is_aside(entry, plugin, waits.root):
+            if version_id(waits.root) == held["version_id"] or _bring(app, row):
                 continue
         accepted = _running(state, f"{market}/{plugin}", str(held.get("content"))) is not None
         row["reason"] = row["settled_by"] = SETTLED_ELSEWHERE
         resolve_permission(app, pid, "allow" if accepted else "deny", grantor="system")
 
 
+def _bring(app: Any, row: dict[str, Any]) -> bool:
+    """Have an open question be about the version that waits now; whether one does."""
+
+    from clio_agent.gact.folder_access import FOLDER_RESOLUTION_LOCK  # noqa: PLC0415
+    from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
+
+    session_id, before = str(row["session_id"]), _question_of(row)
+    files = session_plugins(app, session_id)
+    waiting = next((it for it in files.waiting() if it.ref == before.ref), None)
+    record = candidate(files, before.ref)
+    if waiting is None or record is None:
+        return False
+    session = app.state.sessions.get(session_id)
+    question = placed_question(
+        files,
+        waiting,
+        record,
+        workspace_id=str(getattr(session, "workspace_id", "") or ""),
+        where=before.where,
+        question_id=before.question_id,
+        trust_kind=before.trust_kind,
+        flow=before.flow,
+        file=before.file,
+    )
+    shown = gate_card(question)
+    with FOLDER_RESOLUTION_LOCK:  # an answer is about the version before, or about this one
+        if row.get("status") != "pending":
+            return True
+        call = {k: v for k, v in _payload(row).items() if k not in PluginQuestion.model_fields}
+        row["tool_call"]["input"] = {**question.encode(), **call}
+        row["summary"], row["title"] = shown["summary"], shown["permission_title"]
+    with _LOCK:
+        if (mine := _open(app).get(before.ref)) is not None:
+            mine.version = question.version_id
+    logger.info(
+        "plugin question brought to another version ref=%s from=%s to=%s",
+        *(before.ref, before.version_id, question.version_id),
+    )
+    publish_permission_event(
+        app,
+        "permission.updated",
+        owner_session_id=session_id,
+        payload={
+            "permission_id": row["id"],
+            "question_id": question.question_id,
+            "session_id": session_id,
+            "version_id": question.version_id,
+        },
+    )
+    return True
+
+
 __all__ = [
     "MAX_OPEN",
     "SETTLED_ELSEWHERE",
     "TOOL",
+    "QuestionMoved",
     "accept_alone",
     "accepted_already",
     "answered_row",
     "ask_waiting",
+    "asked_now",
+    "await_answer",
     "candidate",
+    "check_seen",
     "decided",
     "gate_card",
     "notice",
+    "open_question",
     "settle",
 ]

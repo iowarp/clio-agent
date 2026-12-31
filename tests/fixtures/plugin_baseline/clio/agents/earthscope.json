@@ -105,6 +105,7 @@
   "optimize_report_shown",
   "make_plugin",
   "plugin_files",
+  "try_plugin_page",
   "fs_read_file",
   "fs_list_directory",
   "fs_search_text",
@@ -1236,6 +1237,16 @@
   },
   {
    "name": "plugin_files",
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "read_only": false,
+   "title": "",
+   "kind": "native",
+   "plugin": "builder"
+  },
+  {
+   "name": "try_plugin_page",
    "defer": null,
    "callers": null,
    "permission": null,
@@ -2652,7 +2663,7 @@
      "id": "capture-reviewer.identity",
      "section": "identity",
      "reaches": {},
-     "text": "5339443b77e1b05d"
+     "text": "f709b1327d3a3498"
     },
     {
      "id": "core.finish_opus",
@@ -3044,6 +3055,7 @@
     "optimize_report_shown",
     "make_plugin",
     "plugin_files",
+    "try_plugin_page",
     "fs_read_file",
     "fs_list_directory",
     "fs_search_text",
@@ -3679,6 +3691,7 @@
     "optimize_report_shown",
     "make_plugin",
     "plugin_files",
+    "try_plugin_page",
     "fs_read_file",
     "fs_list_directory",
     "fs_search_text",
@@ -4314,6 +4327,7 @@
     "optimize_report_shown",
     "make_plugin",
     "plugin_files",
+    "try_plugin_page",
     "fs_read_file",
     "fs_list_directory",
     "fs_search_text",

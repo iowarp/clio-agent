@@ -24,24 +24,24 @@ works across all recent sessions.
 3. **Falling through to capture.** When the evidence shows a procedure the plugin does
    not cover at all, not a fix to what it does, say so and ask whether to grow this
    plugin or start a new one. Either way that piece goes through steps 3 to 5 of the
-   capture procedure (constants and variables, the parts plan, the detail questions)
+   capture procedure in `session.md` (constants and variables, the parts plan, the detail questions)
    before anything is written.
-4. **Propose the changes** as in step 4 of capture: per change, the evidence (sessions
+4. **Propose the changes** as in step 4 of `session.md`: per change, the evidence (sessions
    linked, what happened) and the part it changes.
 5. **Write.** One of the person's own plugins: read it with `plugin_files`, then
-   `make_plugin` with the same name and every file makes its next version. One that is still a
+   `make_plugin` with the same name and the changes makes its next version. One that is still a
    `plugin.json` with folders becomes a `plugin.py` with the same id and parts. A plugin from any other marketplace (including
    CLIO's own, such as `core`): the person's variation under a new name, with
    `variation_of="<marketplace>/<plugin>"`. The original is never edited. When the
    original brings tools or servers, a copy would collide with it: the variation then
    requires the original and adds only the change, and still names it in
    `variation_of`.
-6. **Review** as in step 7 of capture.
+6. **Try and ask** as "Write, try, ask" of `SKILL.md` says.
 7. **Trial: old against new.** The tasks come from the sessions where the current
    version fell short. Run each with the current version and with the new one, side by
-   side: before `make_plugin` for the current one, after the person accepted it for the
+   side: before you ask about the change for the current one, after the person accepted it for the
    new one.
-8. **Hand over** as in step 9 of capture.
+8. **Hand over** as in step 8 of `session.md`.
 
 ## /optimize (no plugin): the global run
 
@@ -79,6 +79,6 @@ works across all recent sessions.
    declined finding is not proposed again unless it recurs in new sessions.
 6. **Act.** Each picked plugin goes through `/optimize <plugin>` above with the findings
    already gathered (skip its own scope and reading). Each picked gap goes through
-   capture from step 2, with the grouped sessions as its record. Drafts can be prepared
+   `session.md` from step 2, with the grouped sessions as its record. Drafts can be prepared
    by children in parallel, but questions reach the person one plugin or gap at a time.
    A finding against `core` or any other built-in becomes the person's variation.

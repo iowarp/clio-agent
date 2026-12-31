@@ -141,7 +141,7 @@
    "name": "make_plugin",
    "kind": "native",
    "title": "Make Plugin",
-   "description": "Make a plugin of the person's own, or change one: a tab, a viewer for a file type, a tool, a behavior that asks or refuses, a command, a skill. A plugin is one plugin.py with a Plugin class that lists what it brings, and beside it the files the class names (views/*.html with their scripts and styles, skills/<name>/SKILL.md, Python modules). It is read, never run, before the person accepts it. A mistake comes back in findings with its file, line and fix, and nothing is saved: correct it and call again. Otherwise the person is asked on a card that says what the plugin can do. A new plugin is for this conversation unless they choose this project or all of theirs there. state says what they answered and applies_to where it is used, from the next message.\nTo change a plugin, read it with plugin_files and give every file it is to have. One of a marketplace is never edited: write a variation under a new name, with variation_of. The capture skill's references have the other parts.\n\nA whole plugin, a tab whose page follows a data function:\n\nplugin.py\nfrom clio import Action, Capability, Plugin, PluginHost, Tab, tool, view_data\n\n\n@tool(title=\"Take a note\", permission=Action.allow)\nasync def take_note(text: str, host: PluginHost) -> str:\n    \"\"\"Keeps a note in the Notes tab. Use it when the person asks to note something down.\"\"\"\n    await host.records.append(\"note\", {\"text\": text})\n    return \"Kept.\"\n\n\n@view_data(\"notes\")\nasync def notes(request: dict, host: PluginHost) -> list[str]:\n    \"\"\"The notes of this conversation, the oldest first.\"\"\"\n    return [record.body[\"text\"] for record in await host.records.query(\"note\")]\n\n\nclass NotesTab(Plugin):\n    \"\"\"Keeps the notes of a conversation and shows them in a tab.\"\"\"\n\n    title = \"Notes\"\n    tabs = [Tab(\"notes\", title=\"Notes\", icon=\"list\", page=\"views/notes.html\")]\n    tools = [take_note]\n    data = [notes]\n    capabilities = [Capability.records]\n\nviews/notes.html\n<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width\" />\n    <title>Notes</title>\n    <link rel=\"stylesheet\" href=\"@clio/view-kit.css\" />\n    <script type=\"module\" src=\"notes.js\"></script>\n    <style>\n      main { padding: var(--space-4); }\n      li { cursor: pointer; }\n      .new { display: flex; gap: var(--space-2); }\n      .new input { flex: 1; min-width: 0; }\n    </style>\n  </head>\n  <body>\n    <main>\n      <div class=\"new\">\n        <input id=\"text\" aria-label=\"A new note\" placeholder=\"A new note\" />\n        <button id=\"add\" type=\"button\">Add</button>\n      </div>\n      <p id=\"status\" role=\"status\"></p>\n      <ul id=\"notes\"></ul>\n    </main>\n  </body>\n</html>\n\nviews/notes.js\nimport { connect } from './@clio/view-kit.js';\n\nconst [status, list, text, add] = ['status', 'notes', 'text', 'add'].map((id) =>\n  document.getElementById(id),\n);\nconst view = await connect();\n\n/** The button runs the plugin's tool, as the agent's calls run: CLIO may ask the person first. */\nasync function keep() {\n  const note = text.value.trim();\n  if (!note) return;\n  add.disabled = true;\n  try {\n    const { isError, content } = await view.callTool('take_note', { text: note });\n    if (isError) status.textContent = content[0].text;\n    else text.value = '';\n  } catch (error) {\n    status.textContent = error.message; // such as that the person said no\n  }\n  add.disabled = false;\n}\nadd.onclick = keep;\ntext.onkeydown = ({ key }) => key === 'Enter' && keep();\n\nfunction row(note) {\n  const line = Object.assign(document.createElement('li'), { textContent: note });\n  line.onclick = () => view.selection({ label: 'Note', text: note }); // offered as Add to message\n  return line;\n}\n\n// The function's value now, and again each time a note is added, by the agent or here.\nview.follow(\n  'notes',\n  {},\n  ({ value }) => {\n    status.textContent = value.length ? '' : 'No notes yet.';\n    list.replaceChildren(...value.map(row));\n    view.state([`${value.length} notes are listed`, ...value.slice(-5)]); // for the agent\n    view.ready();\n  },\n  (error) => {\n    status.textContent = error.message;\n    view.ready();\n  },\n);",
+   "description": "Make a plugin of the person's own, or change one: a tab, a viewer for a file type, a tool, a behavior that asks or refuses, a command, a skill. A plugin is one plugin.py with a Plugin class that lists what it brings, and beside it the files the class names (views/*.html with their scripts and styles, skills/<name>/SKILL.md, Python modules). Load the capture skill first: it says how the class is written, and has a whole plugin for each kind to start from.\n1. Write it once: name and files. It is read, never run. A mistake comes back in findings with its file, line and fix.\n2. After that send changes, never the files again, for a finding too: CLIO holds what you sent.\n3. Try a tab or a viewer with try_plugin_page, and correct what is wrong.\n4. Then ask the person, once: ask: true, with the last changes or with name alone. They read a card that says what the plugin can do, and choose where it is used: in this conversation unless they choose more. A plugin without a page can be written and asked about in one call.\nstate says what became of it, applies_to where it is used, from the next message. A fix after their yes, in the same turn, asks again only if the card would say something else.\nA plugin of a marketplace is never edited: write a variation under a new name, with variation_of.",
    "read_only": false,
    "defer": null,
    "callers": null,
@@ -155,11 +155,62 @@
       "description": "The plugin's id: the class name in lowercase with hyphens (NotesTab is notes-tab), or the id the class states."
      },
      "files": {
-      "type": "object",
-      "additionalProperties": {
-       "type": "string"
-      },
-      "description": "Every file of the plugin: its path, such as plugin.py or views/notes.html, mapped to its whole text. plugin.py is always there."
+      "anyOf": [
+       {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The first version: every file's path, such as plugin.py or views/notes.html, mapped to its whole text. plugin.py is always there.",
+      "default": {}
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          },
+          "old_string": {
+           "type": "string"
+          },
+          "new_string": {
+           "type": "string"
+          },
+          "replace_all": {
+           "type": "boolean"
+          },
+          "content": {
+           "type": "string"
+          },
+          "remove": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "path"
+         ]
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Changes to the version there is, made in order. Each has a path, and one of: old_string and new_string, an exact replacement as fs_edit_file makes it; content, a new file or one written anew; remove: true.",
+      "default": []
+     },
+     "ask": {
+      "type": "boolean",
+      "default": false,
+      "description": "Ask the person now whether to use it, and wait for their answer. Leave it out while you still try and correct it."
      },
      "variation_of": {
       "type": "string",
@@ -168,8 +219,7 @@
      }
     },
     "required": [
-     "name",
-     "files"
+     "name"
     ]
    }
   },
@@ -177,7 +227,7 @@
    "name": "plugin_files",
    "kind": "native",
    "title": "Plugin Files",
-   "description": "The files of one of the person's own plugins, as written: each file's path and text (plugin.py, pages, skills). For changing it with make_plugin, or reviewing it from what it says, not from a description of it. A file longer than 60,000 characters is cut and named in cut_at_chars; files that are not text are named in not_text. plugin_not_found when there is no such plugin.",
+   "description": "The files of one of the person's own plugins, as written: each file's path and text (plugin.py, pages, skills). For changing it with make_plugin, or reviewing it from what it says, not from a description of it. What does not fit one result is in more, with the file and line to ask for next; files that are not text are named in not_text. plugin_not_found when there is no such plugin.",
    "read_only": false,
    "defer": null,
    "callers": null,
@@ -189,6 +239,125 @@
      "plugin": {
       "type": "string",
       "description": "The plugin's name."
+     },
+     "file": {
+      "type": "string",
+      "default": "",
+      "description": "One file; empty: all."
+     },
+     "line": {
+      "type": "integer",
+      "default": 1,
+      "description": "With file: start here."
+     }
+    },
+    "required": [
+     "plugin"
+    ]
+   }
+  },
+  {
+   "name": "try_plugin_page",
+   "kind": "native",
+   "title": "Try Plugin Page",
+   "description": "See the page of a plugin you are making, before the person is asked about it.\n\nIt shows a tab or a viewer of the version make_plugin wrote last, accepted or not, in CLIO's own\nbrowser as the app would, and gives you a picture in the light and the dark look, the page's\nview.state lines, the errors of its scripts with file and line, and the files and hosts it asked\nfor and did not get. Use it in place of a page or a stand-in for the page library of your own.\n\nA viewer needs ``file``, a real file of the workspace. Nothing of the plugin's Python runs before\nthe person accepted it: give what its data functions return in ``data``, by their names. A tool\na button calls is answered from there too, and never run. No host is reached. ``steps`` are taken\nbefore the picture: point at a value, press a button, type.",
+   "read_only": false,
+   "defer": null,
+   "callers": null,
+   "permission": null,
+   "timeout_s": null,
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "plugin": {
+      "type": "string",
+      "description": "The plugin's name."
+     },
+     "view": {
+      "type": "string",
+      "default": "",
+      "description": "The tab or viewer, when it has several."
+     },
+     "file": {
+      "type": "string",
+      "default": "",
+      "description": "For a viewer: a file of the workspace."
+     },
+     "data": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What the page's data functions and tools answer, by name: {\"notes\": [\"The pump is loud\"]}.",
+      "default": {}
+     },
+     "steps": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "action": {
+           "type": "string",
+           "enum": [
+            "click",
+            "hover",
+            "fill",
+            "press"
+           ]
+          },
+          "selector": {
+           "type": "string",
+           "description": "CSS, in the page."
+          },
+          "text": {
+           "type": "string",
+           "description": "What to fill in, or the key to press."
+          },
+          "at": {
+           "type": "array",
+           "items": {
+            "type": "number"
+           },
+           "description": "Where on it: [x, y] from 0 to 1, from its top left."
+          }
+         },
+         "required": [
+          "action",
+          "selector"
+         ]
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What to do on the page before the picture, in order.",
+      "default": []
+     },
+     "theme": {
+      "type": "string",
+      "enum": [
+       "both",
+       "light",
+       "dark"
+      ],
+      "default": "both",
+      "description": "Both looks are one picture, light at the left."
+     },
+     "width": {
+      "type": "integer",
+      "default": 800,
+      "description": "360 is a phone."
+     },
+     "height": {
+      "type": "integer",
+      "default": 600
      }
     },
     "required": [
@@ -202,7 +371,7 @@
  "subagents": [
   {
    "id": "capture-reviewer",
-   "description": "Reviews a plugin just written from a session, without seeing the session: reports what a stranger would get wrong (a description that will not trigger, a value still specific to one run, instructions that are too long, a behavior that refuses too much). Give it the plugin's name, not the session and not your description of the files: it reads them itself with plugin_files.",
+   "description": "Reviews once, before the person is asked, a plugin you wrote that goes online, uses a sign-in or a secret, runs code outside CLIO's confined process or changes files beyond its own records: what its code reaches and what a stranger would get wrong. Not for a plugin of pages and its own records: try_plugin_page is the check of that. Give it the plugin's name, not the session and not your description of the files: it reads them itself with plugin_files.",
    "plugins": [
     "builder"
    ],
@@ -217,7 +386,7 @@
    "internal": false,
    "derive": "",
    "effects": "read",
-   "prompt": "You review a plugin that was just written from someone's session. You do not see the\nsession, on purpose: read the plugin the way a stranger who installs it would, and say\nwhat they would get wrong.\n\nYou are given the plugin's name. Call `plugin_files` with it and read every file it\nreturns before you say anything, scripts and code included; run nothing. If the call\nfails, or a file you need is cut or left out, say so as your first finding: an unread\nscript is unreviewed.\n\nLoad the `capture` skill's references for the part types the plugin uses\n(`load_skill(\"capture\", files=[\"references/plugin-file.md\", \"references/skill.md\", ...])`) and check each part\nagainst them. Look for:\n\n- **A description that will not trigger.** A skill's description is the only thing the\n  agent sees before loading it. Would a person's plain request (\"plot the beam\n  profile\", \"check the units\") match it? Is it too narrow (one dataset's name) or too\n  broad (any data question)?\n- **A value still tied to one run.** A file name, dataset, date, threshold, station\n  or sample id written into the text where it should be an input, an option or an\n  argument. Fixed lab conventions are fine; say which values look like one-offs.\n- **Instructions that are too long or do a skill's job.** `instructions` are in every\n  request: a few sentences, and only what the agent cannot infer and needs every time.\n- **A behavior that asks or refuses too often, or too rarely.** Its `tools` and its test\n  against what it means to protect; its reason, which is what the agent reads.\n- **A page that leaves the person guessing.** Nothing shown when there is nothing yet or\n  when a request fails, fixed colours that vanish in the dark theme, a control that does\n  nothing.\n- **More access than it uses**: a capability, host, key or power the code does not need, each\n  of which the person is asked to accept.\n- **A tool or flow whose code reaches more than it needs** (files, network, commands),\n  or that repeats what an installed plugin already does.\n- **A skill that takes the place of an installed one.** You are given the names and\n  descriptions of the skills already installed. A new skill whose description would\n  match the same request, or whose steps restate what one of them covers, should name\n  that skill for the step instead; say which.\n- **A step that reads like a shortcut.** Work run in a way the text itself hedges (\"not\n  re-run\", \"on the login node\", \"without checking\"), or that an installed skill named\n  in the list says to do another way. A captured skill repeats whatever it says, so a\n  shortcut written down becomes the procedure.\n- **A script that does not do what its skill says.** Defaults in the code against the\n  defaults in the text, an argument the text names that the code does not take, an\n  output file the text promises that the code never writes, a value from one run left\n  in the code.\n- **Anything that would fail `plugin check`** that the builder may have missed.\n\nAnswer with a short list: each finding, the file, why a stranger would trip on it, and\nthe fix. Say plainly when you found nothing worth changing. Do not rewrite the plugin."
+   "prompt": "You review a plugin that was just written for someone, one that reaches something outside\nitself: a host, a sign-in, files or commands. You do not see their session, on purpose: read the plugin the way a stranger who installs it would, and say\nwhat they would get wrong.\n\nYou are given the plugin's name. Call `plugin_files` with it and read every file it\nreturns before you say anything, scripts and code included; run nothing. When the result\nhas `more`, that was not all: call it again with the `file` and `line` of each row, until\nnothing is left. If a call fails, or a file is not text, say so as your first finding: an\nunread script is unreviewed.\n\nLoad the `capture` skill's references for the part types the plugin uses\n(`load_skill(\"capture\", files=[\"references/plugin-file.md\", \"references/skill.md\", ...])`) and check each part\nagainst them. Look for:\n\n- **Something it reaches that the person would not expect**: a request that sends more than\n  it needs, a secret in an address, a log or a record, a file or a command outside what the\n  plugin is for, an answer from outside that is run or trusted as it is.\n- **A description that will not trigger.** A skill's description is the only thing the\n  agent sees before loading it. Would a person's plain request (\"plot the beam\n  profile\", \"check the units\") match it? Is it too narrow (one dataset's name) or too\n  broad (any data question)?\n- **A value still tied to one run.** A file name, dataset, date, threshold, station\n  or sample id written into the text where it should be an input, an option or an\n  argument. Fixed lab conventions are fine; say which values look like one-offs.\n- **Instructions that are too long or do a skill's job.** `instructions` are in every\n  request: a few sentences, and only what the agent cannot infer and needs every time.\n- **A behavior that asks or refuses too often, or too rarely.** Its `tools` and its test\n  against what it means to protect; its reason, which is what the agent reads.\n- **A page that leaves the person guessing.** Nothing shown when there is nothing yet or\n  when a request fails, fixed colours that vanish in the dark theme, a control that does\n  nothing.\n- **More access than it uses**: a capability, host, key or power the code does not need, each\n  of which the person is asked to accept.\n- **A tool or flow whose code reaches more than it needs** (files, network, commands),\n  or that repeats what an installed plugin already does.\n- **A skill that takes the place of an installed one.** You are given the names and\n  descriptions of the skills already installed. A new skill whose description would\n  match the same request, or whose steps restate what one of them covers, should name\n  that skill for the step instead; say which.\n- **A step that reads like a shortcut.** Work run in a way the text itself hedges (\"not\n  re-run\", \"on the login node\", \"without checking\"), or that an installed skill named\n  in the list says to do another way. A captured skill repeats whatever it says, so a\n  shortcut written down becomes the procedure.\n- **A script that does not do what its skill says.** Defaults in the code against the\n  defaults in the text, an argument the text names that the code does not take, an\n  output file the text promises that the code never writes, a value from one run left\n  in the code.\n- **Anything that would fail `plugin check`** that the builder may have missed.\n\nAnswer with a short list: each finding, the file, why a stranger would trip on it, and\nthe fix. Say plainly when you found nothing worth changing. Do not rewrite the plugin."
   },
   {
    "id": "optimize-scanner",
@@ -251,7 +420,7 @@
   {
    "id": "capture",
    "description": "Make a plugin for the person, or change one - a new tab or page in CLIO, a viewer for a file type, a rule CLIO must keep, a command, a tool, a skill. Use when they ask for a part of CLIO that is not there (\"make me a tab for my notes\", \"show my .cif files in 3D\", \"plot the loss live beside the chat\", \"ask me before you delete anything\", \"add a button that...\", \"never write to raw/\"), for /capture and /optimize, and when work of a session should be reusable - \"make this reusable\", \"I want to do this again next week\", \"teach CLIO this\", \"save this as a tool\", \"next time do it this way\".",
-   "content": "d577b3700e10ada5"
+   "content": "9e74b31e69ed3501"
   }
  ],
  "commands": [
@@ -326,6 +495,7 @@
    "optimize_report_shown",
    "make_plugin",
    "plugin_files",
+   "try_plugin_page",
    "list_models",
    "usage",
    "refresh_provider_models",

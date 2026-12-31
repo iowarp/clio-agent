@@ -42,6 +42,7 @@ __all__ = [
     "ViewOpenings",
     "file_facts",
     "on_disk",
+    "open_file",
     "open_view",
     "opened_name",
     "view_openings",
@@ -248,9 +249,14 @@ async def opened_name(app: Any, workspace_id: str, file: ArtifactSource | Resour
     return _resource(app, workspace_id, file).name
 
 
-async def _open_file(
+async def open_file(
     app: Any, workspace_id: str, file: FileSource, source: PageSource
 ) -> tuple[OpenedFile, list[OpenedFile], bool]:
+    """The file a view is opened on, its companions, and whether CLIO may write it.
+
+    Raises:
+        PageSourceError: It is gone, or the view opens no such file.
+    """
     companions: list[OpenedFile] = []
     writable = False
     if isinstance(file, ArtifactSource):
@@ -283,7 +289,7 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
     )
     file = request.file
     opened, companions, writable = (
-        (None, [], False) if file is None else await _open_file(app, workspace_id, file, source)
+        (None, [], False) if file is None else await open_file(app, workspace_id, file, source)
     )
     from clio_agent.gact.views.catalog import carried_plugins  # noqa: PLC0415
     from clio_agent.gact.views.hosts import approved_hosts  # noqa: PLC0415 - hosts needs this
