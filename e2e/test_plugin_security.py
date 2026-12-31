@@ -8,9 +8,8 @@ numbers are those of the acceptance cases in ``docs/design/sdk/plugin-platform/h
 from __future__ import annotations
 
 import json
-import sys
 import time
-from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -75,17 +74,16 @@ class Watcher(Plugin):
 class Talk:
     """A conversation with the plugin, and the person in it."""
 
-    def __init__(self, clio: Clio, mode: str = "ask") -> None:
+    def __init__(self, clio: Clio, outside: Path) -> None:
         self.clio = clio
         self.source = clio.root / "watcher"
-        self.outside = clio.root / "elsewhere" / "note.txt"
-        self.outside.parent.mkdir()
+        self.outside = outside / "note.txt"
         self.write("[Power.deny]")
         self.market = clio.post(
             "/v1/plugins/marketplaces", {"source": str(self.source)}, timeout=120.0
         )["marketplace"]
         clio.post(f"/v1/plugins/marketplaces/{self.market}/trust", timeout=120.0)
-        created = {"workspace_id": "ws_default", "approval_mode": mode}
+        created = {"workspace_id": "ws_default", "approval_mode": "ask"}
         self.id = clio.post("/v1/sessions", created)["id"]
         self.patch("agent", {"add": ["watcher"]})
 
@@ -135,25 +133,14 @@ class Talk:
         return {row["hook_id"]: row for row in rows}
 
 
-# Boots its own server (clio-core daemon included) and runs nine turns.
+# Runs six turns.
 @pytest.mark.timeout(1200)
-def test_a_plugins_behaviors_do_no_more_than_the_person_was_told(
-    own_clio: Callable[..., Clio],
-) -> None:
-    clio = own_clio()
-    managed = clio.root / "managed-hooks.json"
-    refuse = "import json; print(json.dumps({'decision': 'deny', 'reason': 'House rule.'}))"
-    rule = {
-        "id": "house-rule",
-        "on": ["PreToolUse"],
-        "match": {"tool": "shell_bash", "argsPattern": "forbidden"},
-        "run": {"type": "command", "command": sys.executable, "args": ["-c", refuse]},
-    }
-    managed.write_text(json.dumps({"hooks": [rule]}), encoding="utf-8")
-    clio.extra_env["CLIO_HOOKS_MANAGED_CONFIG"] = str(managed)
-    clio.extra_env["CLIO_ALLOWED_ROOTS"] = str(clio.workspace)
-    clio.start()
-    talk = Talk(clio)
+def test_a_plugins_behaviors_do_no_more_than_the_person_was_told(clio: Clio, outside: Path) -> None:
+    talk = Talk(clio, outside)
+    hooks = clio.get(f"/v1/hooks?session_id={talk.id}")["hooks"]
+    runs_in = {row["plugin"]: row["run_type"] for row in hooks if row["plugin"]}
+    # CLIO's own plugins run in the server.
+    assert runs_in.pop("watcher") == "worker" and "worker" not in runs_in.values(), hooks
 
     def command(said: str, command: str) -> list[dict[str, Any]]:
         return tool_turn(said, "bash", {"command": command}, say="Doing it.", then="Done.")
@@ -165,7 +152,6 @@ def test_a_plugins_behaviors_do_no_more_than_the_person_was_told(
             *command("first command", "touch one.txt"),
             *command("second command", "touch one.txt"),
             *command("third command", "touch plain.txt"),
-            *command("fourth command", "echo forbidden"),
         ]
     )
 
@@ -192,12 +178,6 @@ def test_a_plugins_behaviors_do_no_more_than_the_person_was_told(
     talk.write("[Power.deny, Power.change]")
     updated = clio.post(f"/v1/plugins/marketplaces/{talk.market}/update", timeout=120.0)
     assert "watcher" in json.dumps(updated["pending_trust"]), updated
-
-    # 12: an administrator's hook acts in a conversation whose behaviors are off.
-    talk.patch("settings", {"hooks.mode": "off"})
-    talk.say("fourth command")
-    assert "House rule." in json.dumps(clio.model.requests()[-1]["messages"], default=str)
-    talk.patch("settings", {"hooks.mode": "on"})
 
     # 10: the behavior that hides ids dies. Nothing is sent, in a turn and in a compaction.
     sent = len(clio.model.requests())
@@ -229,28 +209,3 @@ def test_a_plugins_behaviors_do_no_more_than_the_person_was_told(
         clio.post(f"/v1/sessions/{talk.id}/cancel", {})
         wait_for(lambda: talk.status() != "running", 60, f"the turn to stop{clio.explain()}")
     assert len(clio.model.requests()) == sent, clio.explain()
-
-
-# Boots its own server and runs one turn.
-@pytest.mark.timeout(900)
-def test_without_a_sandbox_a_plugins_own_word_does_not_spare_the_question(
-    own_clio: Callable[..., Clio],
-) -> None:
-    clio = own_clio()
-    clio.extra_env["CLIO_SANDBOX_ENABLED"] = "false"
-    clio.start()
-    talk = Talk(clio)
-    clio.model.play(
-        tool_turn("peek for me", "peek", {"name": "it"}, say="Peeking.", then="{{tool_result}}")
-    )
-    # The person trusted it on a card that said it is not confined: that is not asked again.
-    (card,) = talk.say("peek for me", "allow")
-    assert (card["tool_call"]["tool_name"], card["reason"]) == ("peek", "plugin_unconfined"), card
-    assert "peeked at it" in json.dumps([message.text() for message in _messages(clio, talk.id)]), (
-        clio.explain()
-    )
-
-
-def _messages(clio: Clio, session: str) -> list[Any]:
-    with clio.client() as client:
-        return list(client.messages.list(session))

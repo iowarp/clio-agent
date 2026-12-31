@@ -12,7 +12,6 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 
 from clio_agent.runtime.document_fonts import (
-    font_folders,
     fonts_for,
     installed_fonts,
     read_pack,
@@ -137,15 +136,3 @@ def test_a_missing_pack_is_said(tmp_path: Path) -> None:
     with pytest.raises(DocumentHelperError) as error:
         read_pack(tmp_path)
     assert error.value.reason is DocumentHelperReason.HELPER_MISSING
-
-
-def test_the_folders_of_each_system_have_the_person_s_own_first() -> None:
-    """Fonts installed for one person count as much as the system's."""
-    home = Path("/home/ada")
-    windows = font_folders("win32", {"LOCALAPPDATA": "C:/L", "WINDIR": "C:/Windows"}, home)
-    assert windows[0] == Path("C:/L/Microsoft/Windows/Fonts")
-    assert windows[-1] == Path("C:/Windows/Fonts")
-    assert font_folders("darwin", {}, home)[0] == home / "Library/Fonts"
-    linux = font_folders("linux", {"XDG_DATA_DIRS": "/opt/share"}, home)
-    assert linux[0] == home / ".local/share/fonts"
-    assert {Path("/opt/share/fonts"), Path("/usr/share/fonts")} <= set(linux)

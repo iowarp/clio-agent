@@ -3,13 +3,18 @@
 The person has saved a connection. They read on the plugin's card which one it uses and where,
 and trust it. When the agent's tool needs a key of the plugin's own they are asked for it there:
 "Not now" first, then they give it, and the tool goes on and posts to the service. Another host is
-asked about, and gets no sign-in. Neither key is in anything CLIO keeps, shows or sends.
+asked about, and gets no sign-in.
+
+A plugin's MCP server is not started without the secret it names, and the agent is told which one
+is missing. They give it, and in the same conversation the server starts with it, and never with
+the token of the same name CLIO itself holds. No key is in anything CLIO keeps, shows or sends.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -18,14 +23,20 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import REPO, Clio, tool_turn, wait_for
+from conftest import REPO, Clio, part_text, tool_parts, tool_turn, wait_for
 
+from tests.fixtures.environment_server import fingerprint
 from tests.fixtures.protected_service import protected_service, shelf_plugin
 
 pytestmark = pytest.mark.e2e
 
 SAVED = "ndp-t0ken-of-the-person"
 DESK = "desk-k3y-of-the-person"
+OF_CLIO = "clio-holds-this-one"
+GIVEN = "the-person-gave-this-one"
+#: The tool of the plugin's MCP server.
+TOLD = "notes_environment"
+SERVER = REPO / "tests" / "fixtures" / "environment_server.py"
 #: The tool name of the question for a sign-in.
 KEY = "plugin_sign_in"
 SHELF = REPO / "tests" / "fixtures" / "plugins" / "shelf"
@@ -40,11 +51,93 @@ get_vault().put(Credential(id="ndp/ada", provider="ndp", kind="oauth", account="
 """
 
 
-# Boots its own server (clio-core daemon included) and runs four turns.
-@pytest.mark.timeout(900)
+def _marketplace(clio: Clio) -> str:
+    root = clio.root / "notes-market"
+    folder = root / "plugins" / "notes"
+    folder.mkdir(parents=True)
+    schema = "https://agent-plugins.org/schemas/1.0.0"
+    manifest = {"$schema": f"{schema}/plugin.schema.json", "name": "notes", "version": "1.0.0"}
+    entry = {
+        "type": "stdio",
+        "command": "python3",
+        "args": ["${PLUGIN_ROOT}/server.py"],
+        "env": {"KEY": "${NOTES_KEY}"},
+    }
+    servers = {"$schema": f"{schema}/mcp.schema.json", "mcpServers": {"notes": entry}}
+    (folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (folder / "mcp.json").write_text(json.dumps(servers), encoding="utf-8")
+    (folder / "server.py").write_text(SERVER.read_text(encoding="utf-8"), encoding="utf-8")
+    added = clio.post("/v1/plugins/marketplaces", {"source": str(root)}, timeout=120.0)
+    name = str(added["marketplace"])
+    clio.post(f"/v1/plugins/marketplaces/{name}/trust", timeout=120.0)
+    return name
+
+
+def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
+    """The second half: a plugin's MCP server. CLIO itself holds a token of the same name."""
+
+    name = _marketplace(clio)
+    body = {"workspace_id": "ws_default", "approval_mode": "bypass"}
+    sid = clio.post("/v1/sessions", body)["id"]
+    with httpx.Client(base_url=clio.url, headers=clio._headers(), timeout=120.0) as http:
+        joined = http.patch(f"/v1/sessions/{sid}/agent", json={"add": ["notes"]})
+        assert joined.status_code == 200, joined.text
+
+        def turn(said: str, tool: str, rules: list[dict[str, Any]]) -> list[Any]:
+            clio.model.play(rules)
+            with clio.client() as client:
+                before = len(client.messages.list(sid))
+                client.messages.post(sid, said)
+                wait_for(
+                    lambda: (
+                        len(client.messages.list(sid)) > before + 1
+                        and client.sessions.get(sid).status == "idle"
+                    ),
+                    240,
+                    f"the turn {said!r}",
+                )
+                return tool_parts(client.messages.list(sid), tool)
+
+        said = "find the notes tool"
+        search = {"name": "search_tools", "arguments": {"query": f"select:{TOLD}"}}
+        look = [
+            {"when": {"user": said, "step": 0}, "reply": {"text": "Looking.", "calls": [search]}},
+            {"when": {"after_tool": "search_tools"}, "reply": {"text": "It is not there."}},
+        ]
+        found = turn(said, "search_tools", look)
+        said = str([part.to_dict() if hasattr(part, "to_dict") else part for part in found])
+        assert "NOTES_KEY" in said and "needs_secret" in said, said + clio.explain()
+
+        rows = f"/v1/plugins/{name}/notes/sign-ins"
+        (row,) = http.get(rows).json()["sign_ins"]
+        assert (row["name"], row["state"], row["servers"]) == (
+            "NOTES_KEY",
+            "needs_secret",
+            ["notes"],
+        )
+        given = http.put(f"{rows}/NOTES_KEY", json={"secret": GIVEN})
+        assert given.status_code == 200 and GIVEN not in given.text
+
+        # The next message starts the server, beside the work; its tool is there soon after.
+        said = "carry on"
+        turn(said, "none", [{"when": {"user": said}, "reply": {"text": "Going on."}}])
+        said, names = "ask the notes server", {"names": ["KEY", "GITHUB_TOKEN", "NOTES_KEY"]}
+        parts = turn(said, TOLD, tool_turn(said, TOLD, names, say="On it.", then="Done."))
+        (told,) = [part_text(part) for part in parts if part.type == "tool_result"]
+        assert fingerprint(GIVEN) in told, told + clio.explain()
+        assert "GITHUB_TOKEN" not in told and "NOTES_KEY" not in told, told
+
+
+# Boots its own server (clio-core daemon included) and runs seven turns.
+@pytest.mark.timeout(1200)
 def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> None:
-    clio = own_clio()
-    clio.extra_env["CLIO_SECRET_STORE"] = "file"
+    clio = own_clio(
+        extra_env={
+            "NOTES_KEY": OF_CLIO,
+            "GITHUB_TOKEN": OF_CLIO,
+            "CLIO_SECRET_STORE": "file",
+        }
+    )
     subprocess.run(  # noqa: S603 - fixed argv
         [sys.executable, "-c", SAVE],
         input=SAVED,
@@ -179,6 +272,7 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
             sent = [httpx.get(page + file).text for file in ("shelf.html", "shelf.js")]
             spoken = [http.get(f"/v1/sessions/{sid}/{part}").text for part in ("messages", "agent")]
             spoken.append(http.get(f"/v1/permissions?session_id={sid}").text)
+        _a_server_gets_its_own_plugins_secret(clio)
         journal = json.dumps(clio.model.requests(), default=str)
         clio.stop()
 
@@ -187,14 +281,20 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
         key: [
             path
             for path in clio.root.rglob("*")
-            if path.is_file() and key.encode() in path.read_bytes()
+            if path.is_file() and not path.is_symlink() and key.encode() in path.read_bytes()
         ]
-        for key in (SAVED, DESK)
+        for key in (SAVED, DESK, GIVEN)
     }
-    # The vault has each once, and no other file: no log, trace, transcript or record.
+    # The vault has each, and no other file: no log, trace, transcript or record. The one that is
+    # let by is CLIO's own relay plugin's: it declares the person's account with this provider,
+    # and CLIO gives it to its server in a file that only the person can read.
+    relay = clio.home / "config" / "plugins" / "grants" / "clio-relay" / "ndp.json"
+    if relay in held[SAVED]:
+        held[SAVED].remove(relay)
+        assert os.name == "nt" or relay.stat().st_mode & 0o077 == 0
     assert all(
         paths and {p.is_relative_to(vault) for p in paths} == {True} for paths in held.values()
     ), held
     assert KEY in "".join(heard) and KEY in spoken[-1], "the question was not among what was read"
     for text in (*sent, *spoken, journal, "".join(heard)):
-        assert SAVED not in text and DESK not in text
+        assert not any(key in text for key in (SAVED, DESK, GIVEN))
