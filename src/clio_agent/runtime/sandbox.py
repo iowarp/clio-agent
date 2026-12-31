@@ -638,7 +638,19 @@ def _linux_reads(
     between folders, or one opened file while the writable territory holds the denied
     folder) is denied entry by entry instead: a file CLIO then replaces is readable, so the
     spawn is not ``enforced``.
+
+    The program Codex starts a child with is reopened too when the Codex home is closed
+    (:func:`.sandbox_codex_probe.codex_helper_folders`). The home stays closed as a folder,
+    not by the names of its secrets: Codex replaces ``auth.json`` and adds files.
     """
+    from clio_agent.runtime.sandbox_codex_probe import codex_helper_folders  # noqa: PLC0415
+
+    helper = [
+        str(folder)
+        for folder in codex_helper_folders()
+        if any(folder.is_relative_to(path) for path in spec.denied)
+    ]
+    spec = replace(spec, reopened=(*spec.reopened, *helper))
     if not spec.reopened:
         return spec, [], True
     probe = sandbox_landlock.probe_landlock()
@@ -655,14 +667,18 @@ def _linux_reads(
             )
     if own:
         # The caller is told; what it asked to keep readable stays so.
-        denied = [d for d in spec.denied if not any(path.is_relative_to(d) for path in opened)]
-        return replace(spec, denied=tuple(denied), reopened=()), [], False
+        asked = [path for path in opened if str(path) not in helper]
+        denied = [d for d in spec.denied if not any(path.is_relative_to(d) for path in asked)]
+        inside: Sequence[str] = helper
+    else:
+        denied, inside = list(spec.denied), spec.reopened
     entries = [
-        Path(entry)
-        for path in spec.denied
-        for entry in landlock_exec.readable_beside(str(path), spec.reopened)
+        Path(entry) for path in denied for entry in landlock_exec.readable_beside(str(path), inside)
     ]
-    return replace(spec, denied=tuple(entries), reopened=()), [], False
+    # A Block rule closes its folder in Codex's profile too, where it would hide the opened one.
+    split = [d for d in denied if any(Path(path).is_relative_to(d) for path in inside)]
+    handed = (*spec.handed, *split)
+    return replace(spec, denied=tuple(entries), reopened=(), handed=handed), [], False
 
 
 def _compose_fence_prefix(

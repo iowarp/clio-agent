@@ -90,6 +90,20 @@ def codex_home_env() -> dict[str, str]:
     return {"CODEX_HOME": str(codex_home_dir())}
 
 
+def codex_helper_folders() -> tuple[Path, ...]:
+    """Where Codex puts the program that starts a child inside its Linux fence.
+
+    Every launch makes a folder ``<codex home>/tmp/arg0*/codex-arg0*`` with a link named
+    ``codex-linux-sandbox`` to Codex itself. With a bubblewrap before 0.9, which has no
+    ``--argv0``, the fence starts that link from inside, so a child whose read rules close the
+    Codex home cannot start unless these folders stay open. They hold links and lock files
+    only. A newer bubblewrap, and the one Codex brings for a computer without any, start Codex
+    from an open file and need no link; Codex makes none either when its home is in the
+    temporary folder. A machine like that does not show what Ubuntu 22.04 does.
+    """
+    return tuple(p.resolve() for p in codex_home_dir().glob("tmp/arg0*") if p.is_dir())
+
+
 def run_probe(argv: Sequence[str], *, timeout: float, creationflags: int = 0) -> ProbeRun:
     """Run ``argv`` with no stdout, stderr captured to a file, and a hard deadline."""
     with tempfile.TemporaryFile("w+b") as stderr:
@@ -228,6 +242,7 @@ __all__ = [
     "STDERR_TAIL_CHARS",
     "EnforcementVerdict",
     "ProbeRun",
+    "codex_helper_folders",
     "kill_tree",
     "mxc_summary",
     "probe_codex_linux_fence",
