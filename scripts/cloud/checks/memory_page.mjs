@@ -4,7 +4,7 @@
 // Set MEMORY_DOC to a document name (user/<category>/<slug>) to open that one.
 export default async function memoryPage(page, shot) {
   const base = new URL(page.url()).origin;
-  await page.goto(`${base}/settings/memory`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/settings/memory`, { waitUntil: "load" });
   await page.getByRole("heading", { name: /^Memory/, level: 1 }).waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   await shot("page");
@@ -13,7 +13,7 @@ export default async function memoryPage(page, shot) {
   const doc = process.env.MEMORY_DOC;
   if (doc) {
     await page.goto(`${base}/settings/memory?doc=${encodeURIComponent(doc)}`, {
-      waitUntil: "networkidle",
+      waitUntil: "load",
     });
     await page.getByRole("dialog").waitFor({ timeout: 15000 });
     await page.waitForTimeout(800);
@@ -32,7 +32,7 @@ export default async function memoryPage(page, shot) {
   await page.waitForTimeout(800);
   await shot("import");
   await page.keyboard.press("Escape");
-  await page.goto(`${base}/settings/runtime`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/settings/runtime`, { waitUntil: "load" });
   await page.waitForTimeout(1500);
   await shot("execution-history");
 }

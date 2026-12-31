@@ -7,7 +7,7 @@ export default async function memoryEdit(page, shot) {
   const from = process.env.MEMORY_FROM;
   const to = process.env.MEMORY_TO;
   await page.goto(`${base}/settings/memory?doc=${encodeURIComponent(doc)}`, {
-    waitUntil: "networkidle",
+    waitUntil: "load",
   });
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ timeout: 20000 });

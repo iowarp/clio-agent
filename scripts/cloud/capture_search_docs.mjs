@@ -140,7 +140,7 @@ async function settle(page, sid, minutes, onFirst, progress) {
 // 1. Settings, desktop and phone.
 for (const [label, size] of [["", {}], ["-phone", { width: 390, height: 844, mobile: true }]]) {
   const { browser, page } = await openUi({ height: 900, ...size });
-  await page.goto(new URL("/settings/web-search", page.url()).href, { waitUntil: "networkidle" });
+  await page.goto(new URL("/settings/web-search", page.url()).href, { waitUntil: "load" });
   await page.waitForTimeout(2500);
   await shot(page, `settings-web${label}`);
   if (!label) {

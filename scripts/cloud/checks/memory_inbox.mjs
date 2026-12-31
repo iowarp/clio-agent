@@ -8,7 +8,7 @@ const REJECT = process.env.INBOX_REJECT ?? "A. Patel";
 
 export default async function memoryInbox(page, shot) {
   const base = new URL(page.url()).origin;
-  await page.goto(`${base}/settings/memory`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/settings/memory`, { waitUntil: "load" });
   const inbox = page.getByRole("list", { name: "Proposed changes" });
   await inbox.waitFor({ timeout: 30000 });
   await inbox.scrollIntoViewIfNeeded();
