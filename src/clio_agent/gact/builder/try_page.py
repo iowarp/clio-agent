@@ -164,7 +164,7 @@ async def _opened(app: Any, session_id: str, asked: _Asked, kept: Path) -> tuple
         open_file,
     )
     from clio_agent.gact.views.page_source import PageSourceError, source_of  # noqa: PLC0415
-    from clio_agent.gact.views.protocol import ViewPlacement  # noqa: PLC0415
+    from clio_agent.gact.views.protocol import PageCapability, ViewPlacement  # noqa: PLC0415
     from clio_agent.plugins.declaration import ViewerPart  # noqa: PLC0415
 
     record, accepted = await _version(app, session_id, asked, kept)
@@ -217,6 +217,7 @@ async def _opened(app: Any, session_id: str, asked: _Asked, kept: Path) -> tuple
         session_id=session_id,
         file=opened,
         companions=companions,
+        allowed=[PageCapability(one) for one in source.capabilities],
         off=requests_off(
             ViewScope.conversation, placement, edits=source.edits, file_writable=writable
         ),

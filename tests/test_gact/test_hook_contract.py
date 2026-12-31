@@ -35,7 +35,7 @@ from clio.hooks.words import (
     TurnStatus,
     Unattended,
 )
-from clio.host import CAPABILITIES, READ_ONLY, Capability, PluginHost
+from clio.host import CAPABILITIES, FOR_PAGES, READ_ONLY, Capability, PluginHost
 from clio.testing import HookDidNotCount, run_hook
 from clio_agent.hooks import POINTS, accepts, point_of
 from clio_agent.hooks._actions import (
@@ -500,8 +500,8 @@ def test_what_is_not_data_or_not_a_message_is_refused() -> None:
 
 
 def test_every_capability_has_a_protocol_and_reads_what_it_says() -> None:
-    assert set(CAPABILITIES) == set(Capability)
-    assert all(hasattr(PluginHost, capability) for capability in Capability)
+    assert set(CAPABILITIES) == set(Capability) - FOR_PAGES
+    assert all(hasattr(PluginHost, capability) for capability in CAPABILITIES)
     for capability, methods in READ_ONLY.items():
         assert all(hasattr(CAPABILITIES[capability], method) for method in methods)
 

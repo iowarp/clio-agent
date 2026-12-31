@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Voice</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <link rel="stylesheet" href="talk.css" />
+    <script type="module" src="talk.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="face" id="face" aria-hidden="true"><i></i><i></i><b></b></div>
+      <p class="says" id="says">Ask something, by hand or aloud.</p>
+      <p class="thinks" id="thinks"></p>
+      <p class="buttons" id="buttons">
+        <button id="cover" type="button">Whole view</button>
+        <button id="hear" type="button">Hear me</button>
+      </p>
+      <ul>
+        <li>Sound: <output id="sound">not yet</output></li>
+        <li>Live connection: <output id="live">not yet</output></li>
+        <li>Microphone: <output id="level">off</output></li>
+        <li>What you said: <output id="heard">nothing yet</output></li>
+      </ul>
+    </main>
+  </body>
+</html>

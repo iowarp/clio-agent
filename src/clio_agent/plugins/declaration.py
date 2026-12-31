@@ -117,7 +117,7 @@ class Shows(StrEnum):
 
 
 class Capability(StrEnum):
-    """The parts of ``PluginHost`` a plugin's code can use."""
+    """What a plugin's code and pages use of CLIO (``clio.host.Capability``)."""
 
     session = "session"
     context = "context"
@@ -134,6 +134,13 @@ class Capability(StrEnum):
     web = "web"
     #: In a viewer's data function only: the open file and its companions.
     file = "file"
+    #: In a page, as those after it: connections that go to any computer (WebRTC).
+    live_connections = "live_connections"
+    microphone = "microphone"
+    camera = "camera"
+    answer = "answer"
+    thinking = "thinking"
+    send_messages = "send_messages"
 
 
 class RuntimeId(StrEnum):

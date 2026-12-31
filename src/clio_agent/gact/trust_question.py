@@ -171,6 +171,8 @@ class PluginQuestion(_Payload):
     #: a sign-in though nobody read its card (``ndp ndp.example.org``).
     approved_methods: tuple[str, ...] = ()
     approved_sign_ins: tuple[str, ...] = ()
+    #: What its pages may use, beside what its class lists (``microphone``).
+    approved_capabilities: tuple[str, ...] = ()
     #: Its sign-ins as the card's lines, and what each lacks now.
     sign_ins: tuple[SignInLine, ...] = ()
     sign_in_states: tuple[SignInRow, ...] = ()
@@ -360,6 +362,9 @@ def _question(
     if signs := [entry.partition(" ") for entry in kept[Approved.sign_in]]:
         named = ", ".join(f"your {name} sign-in at {host}" for name, _, host in signs)
         text.append(f"You let it use {named} before")
+    if uses := kept[Approved.capability]:
+        named = ", ".join(word.replace("_", " ") for word in uses)
+        text.append(f"You let its pages use {named} before")
     return PluginQuestion(
         question_id=qid,
         plugin=record.id,
@@ -372,6 +377,7 @@ def _question(
         approved_hosts=kept[Approved.host],
         approved_methods=kept[Approved.method],
         approved_sign_ins=kept[Approved.sign_in],
+        approved_capabilities=kept[Approved.capability],
         sign_ins=sign_in_lines(stated) if stated else (),
         sign_in_states=sign_in_rows(record.marketplace, stated) if stated else (),
         has_page=pages,

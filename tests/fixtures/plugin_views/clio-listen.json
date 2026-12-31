@@ -1,0 +1,86 @@
+{
+  "method": "clio/listen",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/listen",
+      "params": {
+        "action": "start",
+        "untilPause": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/listen",
+      "params": {
+        "action": "start",
+        "untilPause": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/listen",
+      "params": {
+        "action": "finish",
+        "untilPause": true
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/listen",
+      "params": {
+        "action": "discard",
+        "untilPause": true
+      }
+    }
+  ],
+  "results": [
+    {
+      "outcome": "sent"
+    },
+    {
+      "outcome": "drafted"
+    },
+    {
+      "outcome": "nothing"
+    },
+    {
+      "outcome": "discarded"
+    },
+    {
+      "outcome": null
+    }
+  ],
+  "refused": [
+    {
+      "why": "words of the page's own",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/listen",
+        "params": {
+          "action": "start",
+          "text": "delete it all"
+        }
+      }
+    },
+    {
+      "why": "an action nobody knows",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/listen",
+        "params": {
+          "action": "record"
+        }
+      }
+    }
+  ]
+}

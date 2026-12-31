@@ -10,6 +10,7 @@ import json
 import os
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -333,7 +334,10 @@ def test_a_blocked_host_is_asked_about_and_added(views: _Views) -> None:
             "view.host.settled",
             {"opening": opening["id"], "host": "data.example.net", "method": "", "sign_in": ""},
         ),
-        ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"]}),
+        (
+            "view.reload",
+            {"opening": opening["id"], "approved": ["data.example.net"], "allowed": []},
+        ),
     ]
     script = views.client.get(f"/v1/views/{opening['id']}/page/crystal.js")
     assert "https://data.example.net" in _policy(script)["connect-src"]
@@ -401,8 +405,53 @@ def test_in_a_conversation_the_question_is_a_permission(views: _Views) -> None:
     while not _events(views) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert _events(views) == [
-        ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"]})
+        ("view.reload", {"opening": opening["id"], "approved": ["data.example.net"], "allowed": []})
     ]
+
+
+def test_a_capability_the_plugin_does_not_list_is_asked_about(views: _Views) -> None:
+    opening = views.open()
+    asks = f"{views.openings}/{opening['id']}/capabilities"
+    page = f"/v1/views/{opening['id']}/page/crystal.js"
+
+    def answered(capability: str, *, allow: bool) -> bool:
+        """What the page is told, after the person answered the question above it."""
+        before = len(_events(views))
+        with ThreadPoolExecutor(1) as pool:
+            told = pool.submit(views.client.post, f"{asks}/{capability}")
+            deadline = time.monotonic() + 10
+            while len(_events(views)) == before and time.monotonic() < deadline:
+                time.sleep(0.05)
+            kind, asked = _events(views)[before]
+            assert (kind, asked["capability"]) == ("view.access.requested", capability)
+            answer = {"allow": allow, "capability": capability}
+            reply = views.client.post(f"{views.openings}/{opening['id']}/access", json=answer)
+            assert reply.status_code == 204, reply.text
+            return bool(told.result().json()["allowed"])
+
+    assert views.client.post(f"{asks}/sound").status_code == 422, "every page may play sound"
+    assert not answered("camera", allow=False)
+    before = len(_events(views))
+    assert views.client.post(f"{asks}/camera").json() == {"allowed": False}, "asked once"
+    assert len(_events(views)) == before
+
+    served = views.client.get(page)
+    assert _policy(served)["webrtc"] == ["'block'"]
+    assert not served.headers["connection-allowlist"].endswith("webrtc=allow")
+    assert answered("live_connections", allow=True)
+    kind, reload = _events(views)[-1]
+    assert (kind, reload["allowed"]) == ("view.reload", ["live_connections"])
+    served = views.client.get(page)
+    assert _policy(served)["webrtc"] == ["'allow'"]
+    assert served.headers["connection-allowlist"].endswith(";webrtc=allow")
+    again = views.open()
+    assert (again["allowed"], again["containment"]) == (["live_connections"], "requests_only")
+
+    ref = f"{views.market}/crystals"
+    back = {"ref": ref, "capability": "live_connections"}
+    reply = views.client.request("DELETE", "/v1/plugins/approved-hosts", params=back)
+    assert reply.json()["approved_capabilities"] == []
+    assert _policy(views.client.get(page))["webrtc"] == ["'block'"]
 
 
 def test_this_computer_and_the_local_network_are_asked_about_too(views: _Views) -> None:

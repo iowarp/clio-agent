@@ -54,8 +54,9 @@ inside each call's ``arguments``:
 
 ``delay_s`` holds the reply, which keeps a turn in flight for interrupt and restart journeys.
 
-``typing_s`` has a streamed reply write the arguments of its calls over that many seconds, in
-small pieces cut anywhere, as a model writes a long file; without it they come at once. A
+``typing_s`` has a streamed reply write the arguments of its calls, or its text when it makes
+none, over that many seconds, in small pieces cut anywhere, as a model writes; without it they
+come at once. ``thinking`` is text the model thinks aloud before its reply. A
 call's ``arguments`` given as text are sent as that text, whatever it is, for a call whose
 JSON is broken.
 
@@ -654,8 +655,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         chunk({"role": "assistant", "content": ""})
-        for start in range(0, len(text), 24):
-            chunk({"content": text[start : start + 24]})
+        if thinking := reply.get("thinking"):
+            chunk({"reasoning_content": thinking})
+        if reply.get("typing_s") and not tool_calls:
+            for piece in _typed(text, reply, 1):
+                chunk({"content": piece})
+        else:
+            for start in range(0, len(text), 24):
+                chunk({"content": text[start : start + 24]})
         for index, call in enumerate(tool_calls):
             function = call["function"]
             if not reply.get("typing_s"):

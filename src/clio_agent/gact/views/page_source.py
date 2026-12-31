@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from clio.host import FOR_PAGES, Capability
 from clio_agent.gact.views.catalog import carried_plugins, plugin_title, viewer_plugins
 from clio_agent.gact.views.contract import ViewOpeningRefusal
 from clio_agent.gact.views.protocol import ViewPlacement
@@ -42,6 +43,8 @@ class PageSource:
     companions: tuple[str, ...]
     edits: bool
     network: tuple[str, ...]
+    #: What the class lists of :data:`clio.host.FOR_PAGES`.
+    capabilities: tuple[Capability, ...]
     plugin_title: str
     plugin_version: str
     #: Identifies the installed plugin: its marketplace and id.
@@ -161,6 +164,9 @@ def source_of(
         companions=viewer.companions if viewer else (),
         edits=viewer.edits if viewer else False,
         network=declared_views(record).network,
+        capabilities=tuple(
+            one for one in Capability if one in FOR_PAGES and one in record.capabilities
+        ),
         plugin_title=plugin_title(record),
         plugin_version=record.version or record.executable_digest,
         plugin=(record.marketplace, record.id),

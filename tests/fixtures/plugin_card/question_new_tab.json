@@ -91,6 +91,7 @@
   "approved_hosts": [],
   "approved_methods": [],
   "approved_sign_ins": [],
+  "approved_capabilities": [],
   "sign_ins": [
     {
       "kind": "sign_in",

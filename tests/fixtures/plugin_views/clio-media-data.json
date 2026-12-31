@@ -1,0 +1,43 @@
+{
+  "method": "clio/media/data",
+  "from": "clio",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "method": "clio/media/data",
+      "params": {
+        "request": 1,
+        "bytes": {
+          "$bytes": "AAAAAAAAgD8="
+        }
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "no request",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/media/data",
+        "params": {
+          "bytes": {
+            "$bytes": "AAAAAA=="
+          }
+        }
+      }
+    },
+    {
+      "why": "text for bytes",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "clio/media/data",
+        "params": {
+          "request": 1,
+          "bytes": "AAAA"
+        }
+      }
+    }
+  ]
+}

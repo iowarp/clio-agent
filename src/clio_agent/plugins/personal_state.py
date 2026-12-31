@@ -14,7 +14,8 @@ record has no commit and no snapshot of the whole; beside what every marketplace
     keep_applying    by plugin: true
     opens            by plugin: the types of file its viewers open by the person's yes, each with
                      the view and when (:mod:`clio_agent.gact.views.made_viewers`)
-    only_when_picked, own_access, approved_hosts, approved_methods, approved_sign_ins
+    only_when_picked, own_access, approved_hosts, approved_methods, approved_sign_ins,
+    approved_capabilities
                      as for any marketplace
 
 The version that runs is the plugin's row in ``plugins``; one that waits is in ``pending``. A
@@ -158,6 +159,7 @@ SETTINGS = (
     "approved_hosts",
     "approved_methods",
     "approved_sign_ins",
+    "approved_capabilities",
     "unseen_cards",
     "only_when_picked",
     "keep_applying",

@@ -25,6 +25,7 @@ from clio_agent.gact.views.protocol import (
     FileName,
     FileTarget,
     OffRequest,
+    PageCapability,
     ProposalState,
     Summary,
     ViewOffReason,
@@ -72,7 +73,7 @@ __all__ = [
 ]
 
 #: Requests that act on a conversation or speak to its agent.
-_AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft")
+_AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft", "clio/answer", "clio/listen")
 #: Requests about the file a viewer was opened on.
 _FILE_REQUESTS = ("clio/file/propose", "clio/unsupported")
 
@@ -332,6 +333,9 @@ class ViewOpening(_Row):
     network: list[NetworkHost] = []
     #: The hosts the person approved for this plugin, apart from what it declares.
     approved: list[NetworkHost] = []
+    #: What its page may use beyond sound and video: stated on its class, or allowed by the
+    #: person (:mod:`clio_agent.gact.views.capabilities`).
+    allowed: list[PageCapability] = []
     #: Requests answered with ``off``, for the page's ``ui/initialize``.
     off: list[OffRequest] = []
 
@@ -407,7 +411,8 @@ class ViewAccessRequested(_Row):
     """The plugin of a view needs the person's word for what it may reach on this computer.
 
     With a ``file``, the open one names that file, which is outside the workspace, and the plugin
-    is to read it. Without one the plugin has to start where nothing can confine it: with the
+    is to read it. With a ``capability``, its page wants to use that, and the plugin does not list
+    it. Without either the plugin has to start where nothing can confine it: with the
     person's yes its code can read and change anything they can, and go online anywhere.
 
     Sent for a view with no conversation; in one it is a permission request. The answer goes to
@@ -421,6 +426,7 @@ class ViewAccessRequested(_Row):
     title: Text
     #: The path of the file it is to read, on the computer the agent runs on.
     file: str = ""
+    capability: PageCapability | Literal[""] = ""
 
 
 class ViewAccessSettled(_Row):
@@ -430,20 +436,22 @@ class ViewAccessSettled(_Row):
 
 
 class ViewAccessAnswer(_Strict):
-    """What the person answered. A yes to a plugin's own access is kept with their trust of it; one
-    to a file holds in the workspace while the server runs."""
+    """What the person answered. A yes to a plugin's own access or to a capability is kept with
+    their trust of it; one to a file holds in the workspace while the server runs."""
 
     allow: bool
     #: As in the question.
     file: str = ""
+    capability: PageCapability | Literal[""] = ""
 
 
 class ViewReload(_Row):
     """The app is to load the frame of this opening again: its policy has changed."""
 
     opening: Text
-    #: As :attr:`ViewOpening.approved`, now.
+    #: As in :class:`ViewOpening`, now.
     approved: list[NetworkHost]
+    allowed: list[PageCapability] = []
 
 
 class ViewChanged(_Row):

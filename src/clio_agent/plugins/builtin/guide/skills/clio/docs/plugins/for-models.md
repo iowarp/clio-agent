@@ -313,7 +313,7 @@ view.ready();                                 // it has drawn: takes the loading
 
 Handlers of `connect`, all optional: `control({ id, value })`, `focus(locator)`,
 `fileChanged()`, `export(id)` giving `{name, mimeType, bytes}`, `contents()` giving text for
-Copy, `context()` after a change of theme. `view.context` has `locale` and `theme`; `view.file`
+Copy, `context()` after a change of theme, of `enlarged` or of `allowed`. `view.context` has `locale` and `theme`; `view.file`
 the name and size.
 
 ### A data function
@@ -384,6 +384,38 @@ async function save() {
 - Write the format as you read it: the same separators, line ends and order, so that only the edit differs.
 - When Python writes the format, use a data function that returns the new file as `bytes`, and offer those.
 
+### A tab that talks and listens
+
+Sound and video just work: `new Audio(url).play()`, a `<video autoplay>`, an `AudioContext`. Nothing is
+listed for them. For the rest, list what the page uses in `capabilities` on the class; what is left out
+is asked about when the page first needs it.
+
+| `Capability` | In the page |
+| --- | --- |
+| `answer`, `thinking` | `view.followAnswer(({ id, text, added, ended }) => {...}, { thinking: true })`: the agent's answer as it writes it. `added` is what is new, to speak. Another `id` is a new answer; with `revised`, start again from `text` |
+| `send_messages` | What the person says is sent as their message. Without it, it waits in the message box |
+| `live_connections` | `RTCPeerConnection`, also inside a library. The service's web hosts still go in `network` |
+| `microphone`, `camera` | `navigator.mediaDevices.getUserMedia({ audio: true })` or `view.media('microphone')`. Only for a service that has to hear the person itself |
+
+```text
+
+document.body.append(talkButton(view, {        // CLIO listens, with its own dictation
+  start: () => face.stopSpeaking(),
+  heard: (outcome) => {},                      // sent, drafted, nothing or discarded
+  failed: (message) => { status.textContent = message; },
+}));
+await view.enlarge(true);                      // over the conversation; false goes back
+```
+
+- To talk with CLIO, use `talkButton` or `view.listen()`, not the microphone: CLIO shows that it listens,
+  and the page never has the words. They come back as the agent's answer.
+- The voice waits for whole sentences of `added`, and stops when the person talks.
+- An answer that was `ended` when the page opened is an old one: show it, do not read it aloud.
+- A key of the service stays in the vault: a `SignIn` on the class, and a `@view_data` function that
+  makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about.
+- The Linux desktop app has no live connections. Check `'RTCPeerConnection' in window`, and say it.
+- `try_plugin_page` has no microphone and no answer: it shows the page as it is before both.
+
 ### A chart
 
 Draw it as SVG, in a viewer too; no library is needed. Take its colours from CSS, so that both looks
@@ -442,6 +474,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 | In the class | What it gives | On the card |
 | --- | --- | --- |
 | `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Keeps records of its own. They are the plugin's and no other's: nothing of the conversation is read. `calls`, `context`, `tasks`, `artifacts` and `session` read the conversation, which the card lists under "Can see" |
+| `capabilities = [Capability.live_connections]` | For a page: `RTCPeerConnection`, as a service with live video needs. The others for pages are `microphone`, `camera`, `answer`, `thinking` and `send_messages` ([Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer)). Sound and video need none | Connects to any computer; hears, sees, reads or sends |
 | `network = ["api.example.org"]` | Its pages and code may reach that host: `fetch`, a library, a map. Exact names, no `https://` or `*`; `localhost:8888` for this computer | Goes online |
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |
@@ -451,7 +484,8 @@ something on it. State what the plugin uses and nothing more: each addition is a
 | `@hook(..., may=[...])` | What the behavior may do | Can see, change, stop or ask |
 | `mcp = [McpServer...]` | A server and its tools | Starts a program, or goes online |
 
-A host nobody listed is not lost: the person is asked when the code first tries it.
+A host nobody listed is not lost: the person is asked when the code first tries it. So is a
+capability of a page.
 
 ### A service with a key
 

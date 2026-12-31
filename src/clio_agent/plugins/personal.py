@@ -171,6 +171,8 @@ class PluginFileRow:
     approved_methods: tuple[str, ...]
     #: ``ndp ndp.example.org``: where it may use a sign-in, beside what they connected.
     approved_sign_ins: tuple[str, ...]
+    #: ``microphone``: what its pages may use, beside what its class lists.
+    approved_capabilities: tuple[str, ...]
     #: There is an earlier version to go back to.
     can_undo: bool
     #: The types of file its viewers open by the person's yes to it.
@@ -480,6 +482,7 @@ class PersonalPlugins:
             approved_hosts=self.store.approved_hosts(market, plugin),
             approved_methods=self.store.approved(market, plugin, Approved.method),
             approved_sign_ins=self.store.approved(market, plugin, Approved.sign_in),
+            approved_capabilities=self.store.approved(market, plugin, Approved.capability),
             can_undo=current is not None and any(it["root"] != current.root for it in kept),
             opens=tuple(sorted((entry.get("opens") or {}).get(plugin) or ())),
         )

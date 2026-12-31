@@ -2,7 +2,8 @@
   "rows": [
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
-      "approved": ["api.example.org", "beamline-7:8443"]
+      "approved": ["api.example.org", "beamline-7:8443"],
+      "allowed": ["live_connections"]
     }
   ],
   "refused": [

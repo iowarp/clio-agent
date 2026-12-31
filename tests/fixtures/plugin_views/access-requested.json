@@ -5,14 +5,24 @@
       "plugin": "crystals",
       "plugin_title": "Crystals",
       "title": "Structures",
-      "file": ""
+      "file": "",
+      "capability": ""
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
       "plugin": "crystals",
       "plugin_title": "Crystals",
       "title": "Structures",
-      "file": "/data/shared/raw.h5"
+      "file": "/data/shared/raw.h5",
+      "capability": ""
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "file": "",
+      "capability": "microphone"
     }
   ],
   "refused": [
@@ -22,6 +32,16 @@
         "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
         "plugin": "crystals",
         "plugin_title": "Crystals"
+      }
+    },
+    {
+      "why": "a capability nobody knows",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "capability": "screen"
       }
     },
     {

@@ -239,14 +239,19 @@ show first, the remembered settings, and the requests that are `off`.
 | `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` after a reload, for this file or tab while the app runs. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
 | `clio/open {target}`, `clio/draft {text}` | `{}` |
 | `clio/link {url}` | `{opened}`, after the person's click |
+| `clio/enlarge {enlarged}` | `{enlarged}`. The canvas's own control: the person undoes it with the same button or Escape |
+| `clio/allow {capability}` | `{allowed}`. The person is asked when the plugin does not list it and nobody said |
+| `clio/media {kind}` (`microphone`, `camera`) | `{mimeType, rate?, width?, height?}`, then `clio/media/data {request, bytes}` until the page cancels it or `clio/media/ended` comes |
+| `clio/answer {thinking}` | `{answer: {id, parts, ended} or null}`, then `clio/answer/changed {request, id, parts, ended}`. A part is `{id, kind, start, text}`: all of its text after `start` |
+| `clio/listen {action, untilPause}` | For `start`, `{outcome}` once it is over: `sent`, `drafted`, `nothing` or `discarded`. For `finish` and `discard`, `{outcome: null}` |
 | `clio/a2ui/action {catalogId, message}` | The reply of an action on any surface |
 | `clio/unsupported {message}` | `{}`. CLIO opens the next viewer that fits and says why |
 | `clio/leave` | None. The person pressed Escape: the keyboard goes back to CLIO. Other keys stay the page's own, and CLIO's shortcuts do not work while it has the keyboard |
 
 | CLIO sends | Answer |
 | --- | --- |
-| `ui/notifications/host-context-changed {theme?, locale?, timeZone?}` | None |
-| `notifications/progress`, `clio/data/changed`, `clio/file/changed`, `clio/file/proposal`, `clio/control` | None |
+| `ui/notifications/host-context-changed {theme?, locale?, timeZone?, allowed?, enlarged?}` | None |
+| `notifications/progress`, `clio/data/changed`, `clio/file/changed`, `clio/file/proposal`, `clio/control`, `clio/answer/changed`, `clio/media/data`, `clio/media/ended` | None |
 | `clio/focus {locator}` | `{found}` |
 | `clio/look {maxSide, scale}` | `{image, width, height, scale, skipped, lines}`, `image` a PNG |
 | `clio/export {id}` | `{name, mimeType, bytes}`, for a format in `clio/controls` |
@@ -520,7 +525,7 @@ is an event on `GET /v1/events`, with `file` empty for the first:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.access.requested` | `{opening, plugin, plugin_title, title, file}` | Asks above the view, and posts `{allow, file}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
+| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability}` | Asks above the view, and posts `{allow, file, capability}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
 | `view.access.settled` | `{opening}` | Takes the question away |
 
 The question about its own access says what the permission request says: this computer has no sandbox that can
@@ -567,6 +572,57 @@ not affected: it reaches a remote agent through a forward on this computer. Chro
 ask, or refuse, before a page from another computer reaches this one (local network access);
 that is not proven here.
 
+### Sound, live connections, the microphone and the answer
+
+**Sound and video just work.** Every page may start sound and video by itself, show its video on the
+whole screen, or in a small window (`FRAME_ALLOWS` in `gact/views/frame_document.py`; the app's
+frame passes on the same). Nothing is listed, and no card says so. A browser starts no sound before the
+person has used the app once.
+
+**What is listed, or asked for** (`gact/views/capabilities.py`). `clio.host.FOR_PAGES` are the members of
+`Capability` for a plugin's pages; they are no attribute of `PluginHost`. The class lists them in
+`capabilities`, beside `network`, and each is a `uses` line of the card.
+
+| `Capability` | What the page gets |
+| --- | --- |
+| `live_connections` | WebRTC, for audio, video and data. Neither header can hold one to `network`, so the card says that it reaches any computer. The page's headers get `webrtc 'allow'` and `;webrtc=allow` after the `Connection-Allowlist`, and the opening is `requests_only` |
+| `microphone`, `camera` | `clio/media`. No browser gives either to a page, which has no origin, so CLIO opens it and passes on what it gives |
+| `answer`, `thinking` | `clio/answer`: the text the agent writes, and its visible thinking. Never a tool's call or result: those need `calls`, in a data function |
+| `send_messages` | What the person said to `clio/listen` is sent as their message |
+
+A page that needs one its plugin does not list is not refused: the person is asked. The app calls `POST
+.../views/openings/{opening}/capabilities/{capability}`, which answers `{allowed}` once they have. In a
+conversation it is a permission request (`plugin_view_capability`, `consent.scope`
+`plugin_capability`); without one, `view.access.requested` with `capability`. `trust.unattended`
+answers where nobody is there (`TrustAbout.capability`). A yes is kept with the plugin's trust as
+`approved_capabilities`, and taken back with `DELETE /v1/plugins/approved-hosts?ref=&capability=`. A
+no holds for that plugin in that conversation or workspace while the server runs. A yes to
+`live_connections` sends `view.reload`, because the page has its policy from when it was loaded.
+`send_messages` is not asked about by itself: without it the words wait in the message box.
+
+`allowed` of the opening, of `view.reload` and of the page's context is what holds now. The app has a
+row above the page, in words, with a switch for the microphone, the camera and `send_messages`. A switch
+is kept on the device for that view, and turning one off ends what runs at once, with no reload.
+
+**The answer as it is written.** The app passes on what its live stream gives, with one message for
+each frame it draws. While a page follows, the stream stays open when the window is behind another.
+Measured in `journey-voice-tab`,
+from the time the server gave the delta to the time the page had it: a median of 18 ms and at most 62
+ms over 348 deltas. On the same 4-core machine at a load average of 20, each delta took a median of
+148 ms, at most 433 ms.
+
+**Listening.** `clio/listen` starts the dictation of the conversation's own message box, so the words, the
+engine, its set-up and its errors are the ones the person knows. While it runs, the app shows above the
+page that it listens, with the level meter, the time, Discard and Done. With `untilPause` it is over 1.8
+seconds after the last new word. The page never has the microphone or the words. Where dictation is not set
+up it fails with `unavailable`, and the view goes back beside the conversation, where the message box
+has the set-up.
+
+**The kit.** `allow`, `media`, `followAnswer`, `listen`, `stopListening`, `enlarge` and `talkButton`. As it
+loads, it also has `navigator.mediaDevices.getUserMedia` answer with what CLIO opens, and asks for
+`live_connections` when a page or a library makes an `RTCPeerConnection`, so a library needs no change.
+A track cloned from the microphone's does not end CLIO's capture; stopping the first one does.
+
 **Lease.** `POST .../openings/{opening}/renew` gives another `lease_seconds`; `DELETE
 .../openings/{opening}` closes, and closing twice is no fault. Every other route of an opening
 that has ended answers 404 `view_closed`.
@@ -580,7 +636,7 @@ person presses it.
 
 | Request | Conversation | Left-bar page | No conversation |
 | --- | --- | --- | --- |
-| `clio/state`, `clio/selection`, `clio/draft` | on | off | off |
+| `clio/state`, `clio/selection`, `clio/draft`, `clio/answer`, `clio/listen` | on | off | off |
 | `tools/call`, `clio/a2ui/action` | on, when it has the plugin | on, in the page's own context session | off |
 | `clio/file/propose` | a viewer with `edits`, on a file CLIO may write | off | as in a conversation |
 
@@ -1278,7 +1334,7 @@ it by `tool_call.input.trust_kind` (`add_plugin`, or `run_flow` with `flow` and 
 | `card`, `difference` | The typed lines. With a `difference` the app shows that alone, and when it is empty says that only code (`code_changed`) or text changed |
 | `files`, `changes_url`, `review_url` | The files changed, by path; the text of the change; what each part does, read from the files |
 | `packages`, `packages_bytes` | What it installs, once looked up; accepting looks it up |
-| `approved_hosts`, `approved_methods`, `approved_sign_ins` | What the person let it do before, apart from the card's: hosts, methods of code that only reads (`POST api.example.org`) and sign-ins at an address (`ndp ndp.example.org`). The review's `cards` have the three too |
+| `approved_hosts`, `approved_methods`, `approved_sign_ins`, `approved_capabilities` | What the person let it do before, apart from the card's: hosts, methods of code that only reads (`POST api.example.org`) and sign-ins at an address (`ndp ndp.example.org`), and what its pages may use (`microphone`). The review's `cards` have the four too |
 | `sign_ins`, `sign_in_states` | The card's lines of its sign-ins, and what each lacks |
 | `can_confine` | This computer can confine its code |
 | `has_page`, `containment` | It has a page; how well the app's engine keeps it in (below) |

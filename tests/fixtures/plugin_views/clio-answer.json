@@ -1,0 +1,73 @@
+{
+  "method": "clio/answer",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/answer",
+      "params": {
+        "thinking": false
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/answer",
+      "params": {
+        "thinking": true
+      }
+    }
+  ],
+  "results": [
+    {
+      "answer": null
+    },
+    {
+      "answer": {
+        "id": "msg_1",
+        "parts": [
+          {
+            "id": "b1",
+            "kind": "text",
+            "start": 0,
+            "text": "The dune is"
+          }
+        ],
+        "ended": false
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "what the tools returned",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/answer",
+        "params": {
+          "calls": true
+        }
+      }
+    },
+    {
+      "why": "a tool's part",
+      "reason": "invalid_request",
+      "result": {
+        "answer": {
+          "id": "msg_1",
+          "parts": [
+            {
+              "id": "b1",
+              "kind": "tool",
+              "start": 0,
+              "text": "The dune is"
+            }
+          ],
+          "ended": false
+        }
+      }
+    }
+  ]
+}

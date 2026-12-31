@@ -20,9 +20,11 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from clio.host import Capability
 from clio_agent.gact.views.containment import containment_of
 from clio_agent.gact.views.contract import (
     ArtifactSource,
+    Containment,
     FileSource,
     OpenedFile,
     ResourceSource,
@@ -34,6 +36,7 @@ from clio_agent.gact.views.contract import (
     requests_off,
 )
 from clio_agent.gact.views.page_source import PageSource, PageSourceError, is_on, page_source
+from clio_agent.gact.views.protocol import PageCapability
 from clio_agent.gact.views.selection import matches_file_pattern
 
 __all__ = [
@@ -291,6 +294,7 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
     opened, companions, writable = (
         (None, [], False) if file is None else await open_file(app, workspace_id, file, source)
     )
+    from clio_agent.gact.views.capabilities import page_capabilities  # noqa: PLC0415
     from clio_agent.gact.views.catalog import carried_plugins  # noqa: PLC0415
     from clio_agent.gact.views.hosts import approved_hosts  # noqa: PLC0415 - hosts needs this
 
@@ -300,13 +304,20 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
         else await asyncio.to_thread(carried_plugins, app, request.session_id)
     )
 
+    may = await asyncio.to_thread(
+        page_capabilities, app, source.plugin, source.capabilities, request.session_id
+    )
     key = secrets.token_urlsafe(24)
     view = OpenView(
         ViewOpening(
             id=key,
             frame=f"/v1/views/{key}/frame",
             lease_seconds=LEASE_SECONDS,
-            containment=containment_of(request.engine),
+            containment=(
+                Containment.requests_only
+                if Capability.live_connections in may
+                else containment_of(request.engine)
+            ),
             view=request.view,
             placement=request.placement,
             title=source.title,
@@ -319,6 +330,7 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
             companions=companions,
             network=list(source.network),
             approved=list(await asyncio.to_thread(approved_hosts, app, *source.plugin)),
+            allowed=[PageCapability(one) for one in may],
             off=requests_off(
                 scope,
                 request.placement,

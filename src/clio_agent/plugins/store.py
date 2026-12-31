@@ -112,6 +112,8 @@ class Approved(StrEnum):
     method = "approved_methods"
     #: A sign-in at an endpoint they did not connect, as ``ndp ndp.example.org``.
     sign_in = "approved_sign_ins"
+    #: A capability for its pages that its class does not list, as ``microphone``.
+    capability = "approved_capabilities"
 
 
 class StoreError(RuntimeError):

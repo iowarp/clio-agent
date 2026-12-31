@@ -308,6 +308,7 @@ These questions go by it. Each is asked where a person is there.
 | `own_access` | A plugin's process where nothing on this computer can confine it |
 | `host` | A host a plugin's code or page tries and its card does not name |
 | `method` | Another request than `GET` and `HEAD` from a data function or a read-only tool |
+| `capability` | What a plugin's page wants that the plugin does not list: live connections, the microphone, the camera, the agent's answer or thinking |
 | `sign_in` | The person's sign-in at an endpoint they did not connect, used by a plugin whose card nobody has read. Accepting a card approves the endpoints it names |
 | `file` | In a script's run: reading a path a read rule asks about, CLIO's own files included, and a file tool's write where plugins and CLIO's settings are |
 

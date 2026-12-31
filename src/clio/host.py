@@ -37,7 +37,11 @@ from clio.hooks.words import CallStatus, PromptSource, Unattended
 
 
 class Capability(StrEnum):
-    """What a plugin's code can use of CLIO, for ``capabilities`` on its class."""
+    """What a plugin uses of CLIO, for ``capabilities`` on its class.
+
+    Those of :data:`FOR_PAGES` are for its pages; each other is an attribute of
+    :class:`PluginHost`, for its code.
+    """
 
     #: Which conversation this is, its plan, and the plugin's status line.
     session = "session"
@@ -65,7 +69,33 @@ class Capability(StrEnum):
     web = "web"
     #: The file a viewer has open.
     file = "file"
+    #: In a page: live audio, video and data connections (WebRTC). They go to any computer:
+    #: no browser can hold them to ``network``.
+    live_connections = "live_connections"
+    #: In a page: the person's microphone.
+    microphone = "microphone"
+    #: In a page: the person's camera.
+    camera = "camera"
+    #: In a page: the agent's answer in the conversation, as it is written.
+    answer = "answer"
+    #: In a page: the agent's visible thinking, beside its answer.
+    thinking = "thinking"
+    #: In a page: send what the person said to CLIO as their message, when they stop talking.
+    send_messages = "send_messages"
 
+
+#: What a plugin's pages use, and not its code. A page that needs one its plugin does not list
+#: has the person asked.
+FOR_PAGES = frozenset(
+    {
+        Capability.live_connections,
+        Capability.microphone,
+        Capability.camera,
+        Capability.answer,
+        Capability.thinking,
+        Capability.send_messages,
+    }
+)
 
 #: What a data function may call, by capability. It changes nothing.
 READ_ONLY: Mapping[Capability, frozenset[str]] = {
@@ -1204,7 +1234,8 @@ class OpenFile(Protocol):
 
 @runtime_checkable
 class PluginHost(Protocol):
-    """What a plugin's code can use of CLIO: one attribute per :class:`Capability`."""
+    """What a plugin's code can use of CLIO: one attribute per :class:`Capability` that is
+    not for pages alone (:data:`FOR_PAGES`)."""
 
     @property
     def session(self) -> Session: ...
@@ -1249,7 +1280,7 @@ class PluginHost(Protocol):
     def file(self) -> OpenFile: ...
 
 
-#: The protocol of each capability.
+#: The protocol of each capability of ``PluginHost``.
 CAPABILITIES: Mapping[Capability, type[Any]] = {
     Capability.session: Session,
     Capability.context: Context,
@@ -1295,6 +1326,7 @@ def host_parameter(function: Callable[..., Any]) -> str:
 
 __all__ = [
     "CAPABILITIES",
+    "FOR_PAGES",
     "FREE_FOR_DATA",
     "OWN_GROUP",
     "READ_ONLY",

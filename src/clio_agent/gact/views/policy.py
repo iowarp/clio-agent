@@ -14,8 +14,12 @@ A page is untrusted code. It runs in a frame inside a frame:
 Two headers carry that. The content policy decides every request. It says nothing of a peer
 connection, or of a connection a browser opens ahead of a request it then blocks, and either
 carries data out in what it sends or in the name it looks up. ``Connection-Allowlist`` closes
-those in Chromium; the desktop app closes them in WebKitGTK by turning the features off. Which
-engine keeps what in is :mod:`clio_agent.gact.views.containment`.
+those in Chromium; the desktop app closes them in WebKitGTK by turning the features off. A page
+whose plugin may open live connections has them in both. Which engine keeps what in is
+:mod:`clio_agent.gact.views.containment`.
+
+Sound that starts by itself, video, fullscreen and a video in a window of its own are open to every
+page (:data:`~clio_agent.gact.views.frame_document.FRAME_ALLOWS`): they carry nothing out.
 
 Both have an opaque origin: the ``sandbox`` directive applies however the document is opened,
 so an address opened in a browser tab has no authority over CLIO's origin either.
@@ -102,9 +106,11 @@ def report_address(service: str, opening: str) -> str:
     return f"{service}/v1/views/{quote(opening, safe='')}/report"
 
 
-def _allowlist(*patterns: str) -> str:
-    """The ``Connection-Allowlist`` of URL patterns a document may connect to at all."""
-    return f"({' '.join(json.dumps(pattern) for pattern in patterns)})"
+def _allowlist(*patterns: str, live: bool = False) -> str:
+    """The ``Connection-Allowlist`` of URL patterns a document may connect to at all. It closes
+    peer connections, which have no address to match, unless they are ``live``."""
+    listed = f"({' '.join(json.dumps(pattern) for pattern in patterns)})"
+    return f"{listed};webrtc=allow" if live else listed
 
 
 def frame_headers(address: str, *, report: str, script: str, style: str) -> dict[str, str]:
@@ -140,7 +146,9 @@ def _schemes(host: str, plain: str) -> list[str]:
     return [secure] if place_of(host) is HostPlace.internet else [plain, secure]
 
 
-def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[str, str]:
+def page_headers(
+    address: str, network: Sequence[str], *, report: str, live: bool = False
+) -> dict[str, str]:
     """The headers of every file of a page.
 
     Code built from strings is allowed: it adds no reach to a document without an origin,
@@ -152,6 +160,8 @@ def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[s
         network: The hosts the plugin may reach
             (:func:`clio_agent.gact.views.hosts.reachable_hosts`).
         report: Where to report, from :func:`report_address`.
+        live: It may open live connections (WebRTC), which go anywhere: neither header can hold
+            one to ``network``.
     """
     hosts = [f"{scheme}://{host}" for host in network for scheme in _schemes(host, "http")]
     sockets = [f"{scheme}://{host}" for host in network for scheme in _schemes(host, "ws")]
@@ -168,7 +178,7 @@ def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[s
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",
-        "webrtc 'block'",
+        f"webrtc '{'allow' if live else 'block'}'",
         "sandbox allow-scripts",
         f"report-uri {report}",
     ]
@@ -176,7 +186,7 @@ def page_headers(address: str, network: Sequence[str], *, report: str) -> dict[s
         **_COMMON,
         "Content-Security-Policy": "; ".join(policy),
         "Connection-Allowlist": _allowlist(
-            f"{address}*", report, *(f"{host}/*" for host in [*hosts, *sockets])
+            f"{address}*", report, *(f"{host}/*" for host in [*hosts, *sockets]), live=live
         ),
         # A document without an origin loads its modules and WebAssembly across origins.
         "Access-Control-Allow-Origin": "*",
