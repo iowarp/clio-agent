@@ -1,7 +1,7 @@
 """CLIO's default marketplace: its agents, plugins and packs, by name.
 
 Do not edit: ``scripts/generate_marketplace_module.py`` writes this file from commit
-``afb1ab04c6bc723e95557142a4cbb1d630072069``
+``a2bc9b6a2982b91e9d82d64f7b172c60dae15a4e``
 of the ``clio`` marketplace (``external/clio-agent-marketplace``) and from CLIO's
 built-in plugins. CI fails when it is stale.
 

@@ -1,6 +1,6 @@
 {
  "id": "coding-claude",
- "version": "0.1.0",
+ "version": "0.1.1",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",

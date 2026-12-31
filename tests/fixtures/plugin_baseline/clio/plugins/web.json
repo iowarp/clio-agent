@@ -1,6 +1,6 @@
 {
  "id": "web",
- "version": "2.0.1",
+ "version": "2.0.2",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",

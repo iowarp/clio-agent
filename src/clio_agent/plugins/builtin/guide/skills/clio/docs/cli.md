@@ -97,6 +97,7 @@ When protected execution (the OS sandbox) is off, the agent's tools can change a
 | `clio-agent plugin new NAME` | Starts a plugin of your own from a working one, in My plugins, or in this folder with `--here`. `--tab`, `--viewer EXT` and `--behavior` choose what it starts as; without one it has a tool. |
 | `clio-agent plugin check PATH` | Prints what a plugin file, folder or package can do and every mistake in it, and runs nothing of it. It also checks a marketplace folder, and `--installed NAME` checks an installed one. |
 | `clio-agent plugin export PATH --out DIR` | Writes a plugin as a package, to [share it](docs/plugins/share.md). `--version`, `--author` and `--license` give what the class does not. |
+| `clio-agent plugin export PATH...` | Without `--out`: writes what the classes of packages in a repository make now, in place. With `--check`: writes nothing, and fails where a file differs. |
 
 > **Note**
 >

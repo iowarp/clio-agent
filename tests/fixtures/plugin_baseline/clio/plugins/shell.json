@@ -1,6 +1,6 @@
 {
  "id": "shell",
- "version": "1.0.2",
+ "version": "1.0.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",

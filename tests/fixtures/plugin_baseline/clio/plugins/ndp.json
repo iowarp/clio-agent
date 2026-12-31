@@ -1,6 +1,6 @@
 {
  "id": "ndp",
- "version": "3.2.2",
+ "version": "3.2.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",

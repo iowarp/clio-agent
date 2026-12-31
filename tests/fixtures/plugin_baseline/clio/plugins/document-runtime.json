@@ -1,6 +1,6 @@
 {
  "id": "document-runtime",
- "version": "1.0.3",
+ "version": "1.0.4",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
