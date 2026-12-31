@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import mimetypes
@@ -107,21 +108,21 @@ class HostArtifacts:
         """:meth:`clio.host.Artifacts.create_table`."""
 
         def written() -> bytes:
-            import pyarrow.csv as arrow_csv  # noqa: PLC0415
+            found = [dict(row) for row in rows]
+            if name.lower().endswith(".csv"):
+                text = io.StringIO(newline="")
+                writer = csv.DictWriter(
+                    text, list(dict.fromkeys(key for row in found for key in row))
+                )
+                writer.writeheader()
+                writer.writerows(found)
+                return text.getvalue().encode()
             import pyarrow.parquet as arrow_parquet  # noqa: PLC0415
 
             from clio_agent.gact.data_sources import rows_table  # noqa: PLC0415
 
             out = io.BytesIO()
-            table = rows_table([dict(row) for row in rows])
-            if name.lower().endswith(".parquet"):
-                arrow_parquet.write_table(table, out)
-            else:
-                arrow_csv.write_csv(
-                    table,
-                    out,
-                    arrow_csv.WriteOptions(quoting_style="needed", quoting_header="needed"),
-                )
+            arrow_parquet.write_table(rows_table(found), out)
             return out.getvalue()
 
         check_table(name, rows)

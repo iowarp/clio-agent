@@ -1195,7 +1195,6 @@ clio_agent/gact/routes/storage_ndp_endpoints.py
 clio_agent/gact/routes/storage_obsidian.py
 clio_agent/gact/routes/storage_sftp.py
 clio_agent/gact/routes/streams.py
-clio_agent/gact/routes/study_sources.py
 clio_agent/gact/routes/system.py
 clio_agent/gact/routes/table_route_shared.py
 clio_agent/gact/routes/tasks.py

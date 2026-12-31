@@ -2,10 +2,8 @@
 
 Before a write runs, its file's previous content is kept (``pop_previous_content``);
 once it completes, the file change is recorded with its undo state (:mod:`file_changes`), and a
-plugin record row (``_meta["ai.iowarp.clio/ui_event"]``) changes the study's
-``records/<view>`` source, so the study's sessions are told (``science.record``) and a
-view reading that source re-reads it, with no polling (taskable run_code plan, Part 3).
-A published dashboard is told the same way (``science.view``): it may be a study's view.
+row for a plugin's view (``_meta["ai.iowarp.clio/ui_event"]``) is said on the conversation's
+stream, so that a view of those rows reads them again.
 """
 
 from __future__ import annotations
@@ -22,41 +20,28 @@ from clio_agent.gact.file_changes import (
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-#: The bus event a study's sessions get when a record row of one of its views lands.
-SCIENCE_RECORD_EVENT = "science.record"
-#: The bus event a study's sessions get when one of its sessions publishes a dashboard
-#: (a study view is a dashboard; its owner revises it by publishing again).
-SCIENCE_VIEW_EVENT = "science.view"
+#: What a conversation's stream says when a call gave rows for a plugin's view by name.
+VIEW_ROWS_EVENT = "call.view_rows"
 
 
-def notify_study(app: "FastAPI", sid: str, event_type: str, payload: dict[str, Any]) -> str:
-    """Publish ``event_type`` to every session of ``sid``'s study and its tree root, so a
-    tab open on any of them re-reads what changed; the study, or ``""`` when none."""
+def notify_view_rows(app: "FastAPI", sid: str, result: Any) -> str | None:
+    """Say on the streams of ``sid`` and of the conversation it works for that a view's rows
+    changed; the view's name, or ``None``."""
 
-    bus = getattr(app.state, "bus", None)
-    if bus is None or not sid:
-        return ""
     from clio_agent.gact.events import Event  # noqa: PLC0415
-    from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
-
-    log = science_log(app)
-    study = log.study_of(sid)
-    if not study:
-        return ""
-    root = log.history.index.session_root(sid)
-    body = {"study": study, **payload, "session_id": sid}
-    for member in dict.fromkeys((sid, root, *log.study_sessions(study))):
-        bus.publish(Event(type=event_type, session_id=member, payload=body))
-    return study
-
-
-def notify_record_change(app: "FastAPI", sid: str, result: Any) -> str | None:
-    """Tell the study of ``sid`` that a record view changed; the view's name, or ``None``."""
 
     event = result.get("uiEvent") if isinstance(result, Mapping) else None
     view = str(event.get("view") or "") if isinstance(event, Mapping) else ""
-    if not view or not notify_study(app, sid, SCIENCE_RECORD_EVENT, {"view": view}):
+    bus = getattr(app.state, "bus", None)
+    if not view or not sid or bus is None:
         return None
+    root = app.state.task_history.index.session_root(sid)
+    for reader in dict.fromkeys((sid, root)):
+        bus.publish(
+            Event(
+                type=VIEW_ROWS_EVENT, session_id=reader, payload={"view": view, "session_id": sid}
+            )
+        )
     return view
 
 
@@ -93,15 +78,13 @@ def record_call_effects(
 
     record_file_change(app, sid, name, call_id, error, result, previous, agent_id)
     if error is None:
-        notify_record_change(app, sid, result)
+        notify_view_rows(app, sid, result)
 
 
 __all__ = [
-    "SCIENCE_RECORD_EVENT",
-    "SCIENCE_VIEW_EVENT",
+    "VIEW_ROWS_EVENT",
     "effects_result",
-    "notify_record_change",
-    "notify_study",
+    "notify_view_rows",
     "pop_previous_content",
     "record_call_effects",
 ]

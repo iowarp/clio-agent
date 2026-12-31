@@ -192,12 +192,9 @@ def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
 def register_science_log_routes(app: FastAPI) -> None:
     """Register the read and report routes the Science log tab and its views use."""
 
-    from clio_agent.gact.routes.study_sources import register_study_source_routes  # noqa: PLC0415
     from clio_agent.gact.science_log.report import generate_study_report  # noqa: PLC0415
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
     from clio_agent.gact.types import ErrorEnvelope, ErrorInfo  # noqa: PLC0415
-
-    register_study_source_routes(app)
 
     def _error(status: int, code: str, message: str, sid: str) -> HTTPException:
         return HTTPException(

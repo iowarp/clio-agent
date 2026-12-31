@@ -565,34 +565,32 @@ def _check_dataset_columns(
     return None
 
 
-def _validate_study_source(
+def _validate_data_source(
     app: "FastAPI",
     component: dict[str, Any],
     name: str,
     data_uri: str,
     notes: list[dict[str, str]] | None,
 ) -> dict[str, Any] | None:
-    """A ``study://`` source (Addendum B): the study exists, it feeds a chart, table or
-    map, and the component's field names are columns the source has now.
+    """An address of a plugin's own (:mod:`clio_agent.gact.data_sources`): a plugin gives its
+    rows, it feeds a chart, table or map, and the component's fields are columns of them.
 
-    A source with no rows yet has no columns to check against; its names are accepted
-    and ``notes`` gains a ``study_source_empty`` row for the tool result, because the
-    columns appear with the first entries.
+    With no rows yet there are no columns to check against; the names are accepted and
+    ``notes`` gains a ``data_source_empty`` row for the tool result.
     """
 
-    from clio_agent.gact.science_log.entries import EntryRejected  # noqa: PLC0415
-    from clio_agent.gact.science_log.sources import parse_study_uri, source_rows  # noqa: PLC0415
+    from clio_agent.gact.context import active_session_id  # noqa: PLC0415
+    from clio_agent.gact.data_sources import DataSourceError, read_rows_now  # noqa: PLC0415
 
     component_id = str(component.get("id") or "")
     if name not in _TABULAR_COMPONENTS:
         return refusal(
             "a2ui_data_reference_unsupported_format",
-            detail=f"component {component_id!r}: a study source feeds a chart, table or map",
+            detail=f"component {component_id!r}: a plugin's rows feed a chart, table or map",
         )
     try:
-        study, source, view = parse_study_uri(data_uri)
-        rows = source_rows(app, study, source, view)
-    except EntryRejected as exc:
+        rows = read_rows_now(app, active_session_id() or "", data_uri)
+    except DataSourceError as exc:
         return refusal(
             "a2ui_data_reference_not_found",
             detail=f"component {component_id!r} dataUri {data_uri!r}: {exc}",
@@ -600,20 +598,18 @@ def _validate_study_source(
     if not rows:
         if notes is not None:
             notes.append(
-                {"component": component_id, "dataUri": data_uri, "reason": "study_source_empty"}
+                {"component": component_id, "dataUri": data_uri, "reason": "data_source_empty"}
             )
         return None
-    field_props = _TABULAR_FIELD_PROPERTIES.get(name, ())
-    wanted_fields = {
-        prop: component[prop]
-        for prop in field_props
-        if isinstance(component.get(prop), str) and component[prop]
-    }
     return _check_dataset_columns(
         list(dict.fromkeys(key for row in rows for key in row)),
         data_uri,
         component_id=component_id,
-        wanted_fields=wanted_fields,
+        wanted_fields={
+            prop: component[prop]
+            for prop in _TABULAR_FIELD_PROPERTIES.get(name, ())
+            if isinstance(component.get(prop), str) and component[prop]
+        },
         data_query=component.get("dataQuery"),
     )
 
@@ -630,10 +626,10 @@ def validate_component_data_references(
         app: The GACT app (the artifact registry lives on ``app.state``).
         components: The producer call's components, after the export boundary
             has already turned workspace paths into ``artifact://`` refs.
-        notes: When given, gains one row per study source accepted without a
-            column check because it has no rows yet (``study_source_empty``).
+        notes: When given, gains one row per plugin's rows accepted without a
+            column check because there are none yet (``data_source_empty``).
         bindings: When given, gains one row per chart, table or map data source:
-            ``live`` for a study source or a named artifact at ``@latest`` (the view
+            ``live`` for a plugin's rows or a named artifact at ``@latest`` (the view
             follows it), ``pinned`` for an artifact id (one fixed version).
 
     Returns:
@@ -642,6 +638,8 @@ def validate_component_data_references(
         typed refusal dict (see :func:`clio_agent.gact.a2ui_producer._refusal.
         refusal`), never raised.
     """
+
+    from clio_agent.gact.data_sources import scheme_of  # noqa: PLC0415
 
     for component in components:
         if not isinstance(component, dict):
@@ -656,8 +654,8 @@ def validate_component_data_references(
         if not isinstance(name, str) or not isinstance(data_uri, str) or not data_uri:
             continue
         component_id = str(component.get("id") or "")
-        if data_uri.startswith("study://"):
-            outcome = _validate_study_source(app, component, name, data_uri, notes)
+        if scheme_of(data_uri):
+            outcome = _validate_data_source(app, component, name, data_uri, notes)
             if outcome is not None:
                 return outcome
             if name in _TABULAR_COMPONENTS:

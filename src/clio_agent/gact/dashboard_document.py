@@ -95,8 +95,8 @@ def compile_dashboard_surface(
     if reference_error:
         raise ValueError(json.dumps(reference_error))
     if source_notes:
-        # Live study sources with no rows yet: said, not accepted silently (a study view).
-        export_report["study_sources_unchecked"] = source_notes
+        # A plugin's rows, when there are none yet: said, not accepted silently.
+        export_report["data_sources_unchecked"] = source_notes
     if data_bindings:
         # Which views follow their source (live) and which show one version (pinned).
         export_report["data_bindings"] = data_bindings

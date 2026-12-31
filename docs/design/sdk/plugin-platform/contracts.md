@@ -236,7 +236,7 @@ show first, the remembered settings, and the requests that are `off`.
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
 | `clio/controls {buttons, modes, menu, facts, exports, contents, title?}` | `{}`, then `clio/control` on a click |
 | `clio/state {lines}`, `clio/selection {selection}` | `{}` |
-| `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` after a reload, for this file or tab while the app runs. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
+| `clio/memory {value, everywhere}` | `{}`. Comes back in `hostContext.memory` when the page loads again, for this file or tab in this window, also after the window was reloaded. With `everywhere` it is the person's settings of the view on this device, for every file, and comes back in `hostContext.settings` |
 | `clio/open {target}`, `clio/draft {text}` | `{}` |
 | `clio/link {url}` | `{opened}`, after the person's click |
 | `clio/enlarge {enlarged}` | `{enlarged}`. The canvas's own control: the person undoes it with the same button or Escape |
