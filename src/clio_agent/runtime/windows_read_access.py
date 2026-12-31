@@ -38,7 +38,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -85,16 +85,13 @@ def same_for_all(reads: FenceReadSpec) -> FenceReadSpec:
     keeps a sign-in of its own is not denied either: its server would lose it.
     """
 
-    from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415 - import cycle
-        plugin_data_root,
-        plugin_sign_in_folders,
-    )
+    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.protected_folders import clio_closed, clio_folders  # noqa: PLC0415
 
     closed = {folder.resolve() for folder in clio_closed()[0]}
     needed = {folder for folder in clio_folders() if folder not in closed}
-    if plugin_data_root().resolve() in reads.denied:
-        needed |= {folder.resolve() for folder in plugin_sign_in_folders()}
+    if (data := plugin_data_root().resolve()) in reads.denied:
+        needed |= {path for path in reads.denied if data in path.parents}
     inside = [folder for folder in closed if folder.exists()]
     denied = [path for path in reads.denied if path not in needed]
     if len(denied) < len(reads.denied):  # a folder closed whole: close its private parts
@@ -130,6 +127,32 @@ def paths_to_open(
         or (path in writes and nearest(path, reads.denied))
         or nearest(path, writes) < nearest(path, reads.denied)
     )
+
+
+#: What children like the last ones are opened: they come many times with the same rules, and
+#: working it out looks at a hundred paths.
+_PLANS: dict[Hashable, tuple[tuple[Path, ...], list[Path]]] = {}
+
+
+def _plan(
+    reads: FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], runs_from: Sequence[Path]
+) -> tuple[tuple[Path, ...], list[Path]]:
+    """:func:`paths_to_open` and :func:`_on_the_way`, kept while the folders have the same entries."""
+
+    def changed(path: str) -> int:
+        try:
+            return os.stat(path).st_mtime_ns
+        except OSError:
+            return 0
+
+    marks = tuple(changed(path) for path in reads.reopened)
+    key = (reads, tuple(map(str, write_roots)), tuple(runs_from), marks)
+    if key not in _PLANS:
+        if len(_PLANS) >= 64:
+            _PLANS.clear()
+        wanted = paths_to_open(reads, write_roots, runs_from)
+        _PLANS[key] = (wanted, _on_the_way(reads, wanted, write_roots))
+    return _PLANS[key]
 
 
 def _on_the_way(
@@ -226,8 +249,8 @@ def open_for_child(
     failed: list[Path] = []
     shared: list[Path] = []
     with _LOCK:
-        wanted = paths_to_open(reads, write_roots, runs_from)
-        for folder in _on_the_way(reads, wanted, write_roots):
+        wanted, way = _plan(reads, write_roots, runs_from)
+        for folder in way:
             stat = folder.stat() if folder.is_dir() else None
             if stat is None or _LISTED.get(folder) == (stat.st_dev, stat.st_ino):
                 continue

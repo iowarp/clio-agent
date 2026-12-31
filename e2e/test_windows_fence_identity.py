@@ -1,15 +1,20 @@
-"""What tells two fenced programs apart on Windows without MXC: facts, printed for a decision.
+"""Whether fenced programs can run under accounts of CLIO's own on Windows: facts for a decision.
 
-Temporary: it proves nothing about CLIO. Every program Codex starts there runs under one of two
-accounts. The plan is to give each its own access entries by its logon session, which Windows puts
-in the access token of what it logs on. This prints whether that holds, and what Codex's own entries
-are and how long they stay. The proof of the finished fence replaces this file.
+Temporary. The first run showed that all programs of Codex's elevated fence have one account, one
+logon session and each other's memory open, so no access entry can tell two of them apart. This
+gives Codex a home of its own for each of two new accounts and prints what then holds. It needs an
+administrator, so it runs in CI alone, and removes the accounts. The proof of the finished fence
+replaces this file.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import secrets
+import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -24,7 +29,10 @@ from clio_agent.runtime.read_rules import ReadProfile
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.timeout(600),
-    pytest.mark.skipif(os.name != "nt", reason="the accounts of Codex's fence are Windows only"),
+    pytest.mark.skipif(
+        os.name != "nt" or not os.environ.get("CI"),
+        reason="makes accounts, so only on a Windows computer that is thrown away",
+    ),
 ]
 
 CHILD = r"""
@@ -118,20 +126,14 @@ for who, pid in pids.items():
         for right, mask in (("memory", 0x0410), ("write", 0x0028), ("handles", 0x0040), ("dacl", 0x40000)):
             h = k.OpenProcess(mask, False, pid)
             out["other process"][who + " " + right] = "opened" if h else "error %d" % ct.get_last_error()
-luid = (ct.c_byte * 8)()
-out["found privilege"] = bool(a.LookupPrivilegeValueW(None, "SeChangeNotifyPrivilege", ct.byref(luid)))
-new = (ct.c_byte * 16)()
-new[0] = 1
-new[4:12] = luid[:]
-new[12] = 4  # SE_PRIVILEGE_REMOVED
-ct.set_last_error(0)
-done = a.AdjustTokenPrivileges(token, False, ct.byref(new), 0, None, None)
-out["dropped the bypass of folder checks"] = [bool(done), ct.get_last_error()]
-out["without it"] = look()
-again = subprocess.run(
-    [sys.executable, "-I", "-S", "-c", "print('a child runs')"], capture_output=True, text=True
-)
-out["a child without it"] = [again.returncode, again.stdout, again.stderr[-300:]]
+import socket
+address, port = os.environ["PROBE_HOST"].split(",")
+try:
+    socket.create_connection((address, int(port)), 3).close()
+    out["around the proxy"] = "connected"
+except OSError as e:
+    out["around the proxy"] = repr(e)
+out["proxies"] = {k: v for k, v in os.environ.items() if "PROXY" in k.upper()}
 tell("done")
 """
 
@@ -148,28 +150,89 @@ def _until(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else "it said nothing"
 
 
-def test_what_tells_two_fenced_programs_apart(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+ACCOUNTS = {"one": "ClioFenceA", "two": "ClioFenceB"}
+GROUP = "ClioFenceWorkers"
+
+
+def _shell(script: str, **variables: str) -> str:
+    done = subprocess.run(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, **variables},
+    )
+    return (done.stdout + done.stderr).strip()
+
+
+def _make(account: str, home: Path, codex: Path) -> Any:
+    """An account in Codex's group, and a home in which Codex has it for its own two."""
+    password = secrets.token_urlsafe(24) + "aA1!"
+    made = _shell(
+        "$p = ConvertTo-SecureString $env:P -AsPlainText -Force;"
+        "New-LocalUser -Name $env:A -Password $p -PasswordNeverExpires | Out-Null;"
+        "Add-LocalGroupMember -Group 'CodexSandboxUsers' -Member $env:A;"
+        "Add-LocalGroupMember -SID S-1-5-32-545 -Member $env:A;"
+        "Add-Type -AssemblyName System.Security;"
+        "$b = [Text.Encoding]::UTF8.GetBytes($env:P);"
+        "$x = [Security.Cryptography.ProtectedData]::Protect($b, $null, 'LocalMachine');"
+        "'BLOB ' + [Convert]::ToBase64String($x)",
+        A=account,
+        P=password,
+    )
+    blob = made.rpartition("BLOB ")[2].strip()
+    home.mkdir(parents=True)
+    for name in (".sandbox", ".sandbox-bin", ".sandbox-secrets"):
+        shutil.copytree(codex / name, home / name)
+    file = home / ".sandbox-secrets" / "sandbox_users.json"
+    users = json.loads(file.read_text(encoding="utf-8"))
+    for kind in ("offline", "online"):
+        users[kind].update(username=account, password=blob)
+    file.write_text(json.dumps(users), encoding="utf-8")
+    return made.replace(blob, f"<{len(blob)} characters>")
+
+
+def _shape(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: "<hidden>" if "pass" in k.lower() else _shape(v) for k, v in value.items()}
+    return value
+
+
+def test_programs_run_under_accounts_of_clio(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = sandbox.install_sandbox()
     assert state.active and state.details["codex"]["implementation"] == "elevated", state
-    home = tmp_path / "home"
-    folders = {
-        name: home / name
-        for name in ("work", "closed/of-one", "closed/of-two", "keys", "plain", "by-one", "not-two")
-    }
+    codex = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    said: dict[str, Any] = {"files": {}}
+    for name in (
+        ".sandbox-secrets/sandbox_users.json",
+        ".sandbox/setup_marker.json",
+        ".sandbox/deny_read_acl_state.json",
+        "cap_sid",
+    ):
+        with contextlib.suppress(OSError, ValueError):
+            said["files"][name] = _shape(json.loads((codex / name).read_text(encoding="utf-8")))
+    said["codex log"] = [
+        line[:300]
+        for log in (codex / ".sandbox").glob("*.log")
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-60:]
+    ]
+    names = ("work", "closed/of-one", "closed/of-two", "by-one", "not-two", "not-workers", "keys")
+    folders = {name: tmp_path / "home" / name for name in names}
     for name, folder in folders.items():
         folder.mkdir(parents=True)
         (folder / "file").write_text(name, encoding="utf-8")
-    work = folders["work"]
+    work, closed = folders["work"], tmp_path / "home" / "closed"
     paths = {name: str(folder / "file") for name, folder in folders.items() if name != "work"}
     (work / "paths.json").write_text(json.dumps(paths), encoding="utf-8")
+    listener = socket.create_server(("0.0.0.0", 0))
+    host = socket.gethostbyname(socket.gethostname())
+    monkeypatch.setenv("PROBE_HOST", f"{host},{listener.getsockname()[1]}")
 
-    def listed() -> dict[str, str]:
-        rows = {name: _icacls(str(folder)) for name, folder in folders.items()}
-        return {**rows, "closed": _icacls(str(home / "closed"))}
-
-    def start(name: str, writes: list[Path], denied: tuple[Path, ...]) -> Any:
+    def start(name: str, home: Path, writes: list[Path], managed: bool = False) -> Any:
+        monkeypatch.setenv("CODEX_HOME", str(home))
+        began = time.monotonic()
         spawn = sandbox.wrap_confined(
             sys.executable,
             ["-I", "-S", "-c", CHILD, str(work), name],
@@ -177,59 +240,65 @@ def test_what_tells_two_fenced_programs_apart(
             profile=sandbox.PROFILE_SHELL,
             state=state,
             cwd=work,
-            read_profile=ReadProfile(denied=denied, roots=tuple(writes)),
+            read_profile=ReadProfile(denied=(closed,), roots=tuple(writes)),
         )
+        if managed:  # Codex's own proxy, which CLIO has it use with MXC and on Linux
+            (layer,) = [arg for arg in spawn.args if arg.startswith("clio-sb-")]
+            file = home / f"{layer}.config.toml"
+            text = file.read_text(encoding="utf-8")
+            file.write_text("[features]\nnetwork_proxy = true\n\n" + text, encoding="utf-8")
         process = subprocess.Popen(
             [spawn.command, *spawn.args],
             cwd=work,
-            env=spawn.launch_env(os.environ),
+            env={**spawn.launch_env(os.environ), "PROBE_HOST": os.environ["PROBE_HOST"]},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             **spawn.popen_kwargs,
         )
+        said[f"{name} is up"] = _until(work / f"{name}-up.json")
+        said[f"{name} took"] = round(time.monotonic() - began, 1)
         return spawn, process
 
-    said: dict[str, Any] = {"at first": listed()}
-    closed = home / "closed"
-    one = start("one", [folders["closed/of-one"]], (closed,))
-    said["one is up"] = _until(work / "one-up.json")
-    said["with one"] = listed()
-    # The second closes the keys too, which the first may read.
-    two = start("two", [folders["closed/of-two"]], (closed, folders["keys"]))
-    said["two is up"] = _until(work / "two-up.json")
-    said["with two"] = listed()
-    # Entries by logon session: one folder for the first alone, one for all but the second.
-    ups = {name: said[f"{name} is up"] for name in ("one", "two")}
-    logons = {name: up["logon"][0][0] for name, up in ups.items() if isinstance(up, dict)}
-    said["logons"] = logons
-    if len(logons) == 2:
-        by_one, not_two = str(folders["by-one"]), str(folders["not-two"])
-        said["made"] = [
-            _icacls(by_one, "/inheritance:r", "/grant", f"{os.environ['USERNAME']}:(OI)(CI)(F)"),
-            _icacls(by_one, "/grant", f"*{logons['one']}:(OI)(CI)(M)"),
-            _icacls(not_two, "/deny", f"*{logons['two']}:(OI)(CI)(RX)"),
+    ran = {}
+    try:
+        said["made"] = {
+            name: _make(account, tmp_path / f"codex-{name}", codex)
+            for name, account in ACCOUNTS.items()
+        }
+        said["group"] = _shell(
+            f"New-LocalGroup {GROUP} | Out-Null; Add-LocalGroupMember {GROUP} {ACCOUNTS['two']}"
+        )
+        said["entries"] = [
+            _icacls(
+                *(str(folders["by-one"]), "/inheritance:r", "/grant"),
+                *(f"{os.environ['USERNAME']}:(OI)(CI)(F)", f"{ACCOUNTS['one']}:(OI)(CI)(RX)"),
+            ),
+            _icacls(str(folders["not-two"]), "/deny", f"{ACCOUNTS['two']}:(OI)(CI)(RX)"),
+            _icacls(str(folders["not-workers"]), "/deny", f"{GROUP}:(OI)(CI)(RX)"),
         ]
-        pids = {name: up["pid"] for name, up in ups.items()}
+        ran["one"] = start("one", tmp_path / "codex-one", [folders["closed/of-one"]])
+        ran["two"] = start("two", tmp_path / "codex-two", [folders["closed/of-two"]])
+        ran["codex"] = start("codex", codex, [])
+        ran["managed"] = start("managed", codex, [], managed=True)
+        ups = {name: said[f"{name} is up"] for name in ran}
+        pids = {name: up["pid"] for name, up in ups.items() if isinstance(up, dict)}
         (work / "pids.json").write_text(json.dumps(pids), encoding="utf-8")
-        said["with entries"] = {name: _icacls(str(folders[name])) for name in ("by-one", "not-two")}
         (work / "entries-made").write_text("", encoding="utf-8")
-        for name in logons:
+        for name in pids:
             said[f"{name} is done"] = _until(work / f"{name}-done.json")
-    for name, (spawn, process) in {"one": one, "two": two}.items():
-        try:
-            said[f"{name} printed"] = process.communicate(timeout=60)[0][-2000:]
-        except subprocess.TimeoutExpired:
-            process.kill()
-        spawn.release()
-    said["when both ended"] = listed()
-    codex = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    said["codex home"] = sorted(str(p.relative_to(codex)) for p in codex.rglob("*"))[:200]
-    said["accounts"] = subprocess.run(
-        ["net", "localgroup", "CodexSandboxUsers"], capture_output=True, text=True, check=False
-    ).stdout
-    said["profile"] = _icacls(str(Path.home()))
-    with capsys.disabled():
-        print("\n=== WINDOWS FENCE FACTS ===\n" + json.dumps(said, indent=1) + "\n=== END ===")
-    assert len(logons) == 2, said
+        said["listed"] = {name: _icacls(str(folder)) for name, folder in folders.items()}
+    finally:
+        for name, (spawn, process) in ran.items():
+            try:
+                said[f"{name} printed"] = process.communicate(timeout=30)[0][-2000:]
+            except subprocess.TimeoutExpired:
+                process.kill()
+            spawn.release()
+        said["removed"] = _shell(
+            f"Remove-LocalUser {ACCOUNTS['one']},{ACCOUNTS['two']}; Remove-LocalGroup {GROUP}"
+        )
+        listener.close()
+        with capsys.disabled():
+            print("\n=== WINDOWS FENCE FACTS ===\n" + json.dumps(said, indent=1) + "\n=== END ===")
