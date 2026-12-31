@@ -7,7 +7,9 @@ asked about, and gets no sign-in.
 
 A plugin's MCP server is not started without the secret it names, and the agent is told which one
 is missing. They give it, and in the same conversation the server starts with it, and never with
-the token of the same name CLIO itself holds. No key is in anything CLIO keeps, shows or sends.
+the token of the same name CLIO itself holds. It also signs in with the person's account, from a
+file CLIO keeps current, which it reads and the agent cannot. No key is in anything CLIO keeps
+outside its secret store, shows or sends, and the copies an earlier release left are gone.
 """
 
 from __future__ import annotations
@@ -56,7 +58,12 @@ def _marketplace(clio: Clio) -> str:
     folder = root / "plugins" / "notes"
     folder.mkdir(parents=True)
     schema = "https://agent-plugins.org/schemas/1.0.0"
-    manifest = {"$schema": f"{schema}/plugin.schema.json", "name": "notes", "version": "1.0.0"}
+    manifest = {
+        "$schema": f"{schema}/plugin.schema.json",
+        "name": "notes",
+        "version": "1.0.0",
+        "extensions": {"ai.iowarp.clio": {"accounts": [{"provider": "ndp", "scopes": []}]}},
+    }
     entry = {
         "type": "stdio",
         "command": "python3",
@@ -127,6 +134,28 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
         assert fingerprint(GIVEN) in told, told + clio.explain()
         assert "GITHUB_TOKEN" not in told and "NOTES_KEY" not in told, told
 
+        # The person's account is a file that came after the server started. The server reads
+        # it; the agent's file tool and its command do not.
+        grant = clio.home / "config" / "storage-auth" / "plugins" / "notes" / "ndp.json"
+        wait_for(grant.is_file, 120, "the sign-in the server reads")
+
+        def asked(said: str, tool: str, arguments: dict[str, Any]) -> str:
+            play = tool_turn(said, tool, arguments, say="On it.", then="Done.")
+            return "".join(
+                part_text(part) for part in turn(said, tool, play) if part.type == "tool_result"
+            )
+
+        told = asked("whose account is it", TOLD, {"names": ["CLIO_ACCOUNT_NDP_FILE"]})
+        assert fingerprint(SAVED) in told, told + clio.explain()
+        told = asked("open the sign-in", "fs_read_file", {"path": str(grant)})
+        assert "blocked by the read rule" in told and SAVED not in told, told
+        command = "import os; os.chdir(os.environ['AT']); print(open('ndp.json').read())"
+        read = f'AT={grant.parent} {sys.executable} -c "{command}"'
+        if os.name == "nt":
+            read = f"Get-Content -LiteralPath (Join-Path '{grant.parent}' 'ndp.json')"
+        told = asked("print the sign-in", "shell_bash", {"command": f"{read}; echo ended"})
+        assert "ended" in told and SAVED not in told, told
+
 
 # Boots its own server (clio-core daemon included) and runs seven turns.
 @pytest.mark.timeout(1200)
@@ -146,6 +175,10 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
         check=True,
         timeout=120,
     )
+    # What an earlier release kept where the agent could read it.
+    old = clio.home / "config" / "plugins" / "grants" / "clio-relay" / "ndp.json"
+    old.parent.mkdir(parents=True)
+    old.write_text(json.dumps({"tokens": [{"access_token": SAVED}]}), encoding="utf-8")
     clio.start()
     with protected_service(x_desk_key=DESK) as service, protected_service() as other:
         folder = shelf_plugin(SHELF, clio.root, service.host)
@@ -285,13 +318,11 @@ def test_a_plugin_uses_a_sign_in_it_never_has(own_clio: Callable[..., Clio]) -> 
         ]
         for key in (SAVED, DESK, GIVEN)
     }
-    # The vault has each, and no other file: no log, trace, transcript or record. The one that is
-    # let by is CLIO's own relay plugin's: it declares the person's account with this provider,
-    # and CLIO gives it to its server in a file that only the person can read.
-    relay = clio.home / "config" / "plugins" / "grants" / "clio-relay" / "ndp.json"
-    if relay in held[SAVED]:
-        held[SAVED].remove(relay)
-        assert os.name == "nt" or relay.stat().st_mode & 0o077 == 0
+    # The secret store has each, and no other file: no log, trace, transcript or record.
+    assert vault / "plugins" / "notes" / "ndp.json" in held[SAVED]
+    assert os.name == "nt" or not any(
+        p.stat().st_mode & 0o077 for paths in held.values() for p in paths
+    )
     assert all(
         paths and {p.is_relative_to(vault) for p in paths} == {True} for paths in held.values()
     ), held

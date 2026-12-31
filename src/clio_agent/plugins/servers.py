@@ -54,6 +54,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from clio_agent.plugins.server_limits import gateway_limits
 from clio_agent.run_secrets import RUN_KEY
 
@@ -92,6 +94,10 @@ _SETS: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
 #: The key of a server's row and of its gateway declaration that says whose names it has
 #: (:mod:`.server_variables`).
 OWNER_KEY = "plugin_variables"
+
+#: The key of a gateway declaration that lists the folders of stored secrets its server reads
+#: (:mod:`clio_agent.runtime.clear_secrets`). CLIO alone writes it: one in a file is dropped.
+HANDED_KEY = "handed_folders"
 
 #: The marker between a server set's hash and its connector-values variant.
 VARIANT_MARK = "~cv-"
@@ -173,6 +179,31 @@ def _account_files(plugin: str, host: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _handed(
+    plugin: str, accounts: Mapping[str, str], spec: Mapping[str, Any], supplied: Mapping[str, str]
+) -> list[str]:
+    """The folders of stored secrets one server reads: its plugin's accounts, which must be
+    there when it starts for its fence to open it, and the settings of the provenance
+    databases, for a server that is given CLIO's provenance configuration."""
+
+    from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415
+        plugin_folder,
+        plugin_folders_root,
+        private_folder,
+    )
+
+    folders: list[str] = []
+    if accounts:
+        private_folder(plugin_folders_root())
+        folders.append(str(private_folder(plugin_folder(plugin))))
+    if PROVENANCE_CONFIG_VAR in supplied and references_variable(spec, PROVENANCE_CONFIG_VAR):
+        document = yaml.safe_load(Path(supplied[PROVENANCE_CONFIG_VAR]).read_text("utf-8"))
+        store = document["provenance"]["agentic"].get("flowcept") or {}
+        if settings := store.get("settings_path"):
+            folders.append(str(Path(settings).parent))
+    return folders
+
+
 def _variables_owner(row: Mapping[str, Any], plugin: str) -> dict[str, Any]:
     """Whose names the server's ``${NAME}`` are, so that nothing else fills one. A row pinned
     by an earlier CLIO does not say, and its server gets no value."""
@@ -227,6 +258,8 @@ def server_declarations(
             }
             env.update({"PLUGIN_ROOT": root, "PLUGIN_DATA": data})
             env.update(accounts)
+            if handed := _handed(str(row["plugin"]), accounts, spec, values):
+                extra[HANDED_KEY] = handed
             env.update(
                 {key: value for key, value in values.items() if references_variable(spec, key)}
             )

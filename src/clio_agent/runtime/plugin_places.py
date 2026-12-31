@@ -4,8 +4,7 @@ They are CLIO's configuration folder (My plugins, the plugin store with its snap
 versions and the drafts CLIO writes, approvals, hook trust, settings, stored secrets) and a
 project's ``.clio-agent/shared/plugins``. The agent changes a plugin through ``make_plugin``,
 which shows the person the change. Open inside the configuration folder are what a plugin keeps
-(``plugins/data``), the handoffs of its servers, and the folders the person writes for their
-agents (:data:`OPEN_IN_CONFIG`).
+(``plugins/data``) and the folders the person writes for their agents (:data:`OPEN_IN_CONFIG`).
 
 Three things hold it, in this order:
 
@@ -37,8 +36,8 @@ PROJECT_PLACE = (".clio-agent", "shared", "plugins")
 #: In CLIO's configuration folder: what the person writes for their agents, and the other
 #: folders of a home that has all of CLIO's in one.
 OPEN_IN_CONFIG = ("agents", "commands", "hooks", "prompts", "skills", "data", "state", "cache")
-#: In the plugin store: what a plugin's own processes keep and hand over.
-OPEN_IN_STORE = ("data", "handoff")
+#: In the plugin store: what a plugin's own processes keep.
+OPEN_IN_STORE = ("data",)
 #: The typed reason of a write that nobody allowed.
 REASON = "plugin_place_protected"
 #: How long a yes waits for the call it was given to.

@@ -2,7 +2,9 @@
 
 Its tool ``environment`` returns its arguments, and its environment variables with a
 fingerprint of each value, so that a test which looks for a secret in what CLIO keeps does not
-find the answer of this server. ``names`` limits it to those variables.
+find the answer of this server. ``names`` limits it to those variables. For the file of an
+account (``CLIO_ACCOUNT_..._FILE``) it is the fingerprint of the token in the file, or why the
+file could not be read.
 """
 
 import hashlib
@@ -24,6 +26,17 @@ def fingerprint(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()[:16]
 
 
+def seen(name: str) -> str:
+    value = os.environ[name]
+    if not name.startswith("CLIO_ACCOUNT_"):
+        return fingerprint(value)
+    try:
+        with open(value, encoding="utf-8") as stream:
+            return fingerprint(json.load(stream)["tokens"][0]["access_token"])
+    except OSError as error:
+        return type(error).__name__
+
+
 def answer(method: str, params: dict) -> dict:
     if method == "initialize":
         return {
@@ -35,8 +48,8 @@ def answer(method: str, params: dict) -> dict:
         return {"tools": [TOOL]}
     if method == "tools/call":
         wanted = (params.get("arguments") or {}).get("names") or list(os.environ)
-        seen = {name: fingerprint(os.environ[name]) for name in wanted if name in os.environ}
-        told = {"environment": seen, "arguments": sys.argv[1:]}
+        found = {name: seen(name) for name in wanted if name in os.environ}
+        told = {"environment": found, "arguments": sys.argv[1:]}
         return {"content": [{"type": "text", "text": json.dumps(told)}]}
     return {}
 

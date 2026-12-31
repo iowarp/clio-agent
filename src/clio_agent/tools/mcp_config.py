@@ -44,7 +44,7 @@ from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
 from clio_agent.plugins import server_variables
 from clio_agent.plugins.server_limits import with_limits
 from clio_agent.plugins.server_variables import identities_of
-from clio_agent.plugins.servers import IDENTITY_VARIABLES, OWNER_KEY
+from clio_agent.plugins.servers import HANDED_KEY, IDENTITY_VARIABLES, OWNER_KEY
 from clio_agent.tools import desktop_mcp_runtime as dmr
 from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir
 from clio_agent.tools.mcp_command_line import split_command
@@ -202,6 +202,8 @@ class MCPServerSpec:
     needs_secret: tuple[str, ...] = ()
     #: The plugin's own limits on this server (``plugins.server_limits``).
     offered_tools: tuple[str, ...] = ()
+    #: The folders of stored secrets its fence opens to it alone (``servers.HANDED_KEY``).
+    handed: tuple[str, ...] = ()
 
     @property
     def usable(self) -> bool:
@@ -473,6 +475,8 @@ def spec_from_declaration(
         why = server_variables.needs_secret_message(str(owner["plugin"]), lacking)
         spec = replace(spec, needs_secret=lacking, validation_errors=(why,))
     spec = with_limits(spec, value)
+    if handed := fields.get(HANDED_KEY):
+        spec = replace(spec, handed=tuple(handed))
     name_error = _validate_server_name(name)
     if name_error:
         spec = replace(spec, validation_errors=(name_error, *spec.validation_errors))
@@ -608,7 +612,7 @@ def _merge_mcp_yaml(
             # plugin. They neither override that plugin nor mount globally.
             continue
         if isinstance(value, Mapping):  # a file names no plugin's secrets
-            value = {key: row for key, row in value.items() if key != OWNER_KEY}
+            value = {k: row for k, row in value.items() if k not in (OWNER_KEY, HANDED_KEY)}
         merged[name] = spec_from_declaration(name, value, source=source, env=env)
 
 
@@ -745,6 +749,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
             cwd,
             connector=spec.connector or "",
             source=spec.source or "",
+            handed=spec.handed,
         )
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
         transport = spawn_diet_transport.stdio_transport(

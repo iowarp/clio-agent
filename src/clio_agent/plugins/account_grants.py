@@ -11,6 +11,11 @@ Format, version 1::
      "tokens": [{"resource_server": "...", "access_token": "...",
                  "token_type": "Bearer", "expires_at": "<iso>", "scopes": [...]}]}
 
+It is a file because the server runs longer than a token lives: it reads the file again when
+CLIO renews the token. The files are stored secrets
+(:mod:`clio_agent.runtime.clear_secrets`), closed to the agent's tools and to every other
+child; the fence opens a plugin's folder to that plugin's own servers.
+
 Refresh tokens are never written. Writes are atomic (temporary file, then rename),
 in a directory only the user can read.
 """
@@ -25,6 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from clio_agent.runtime.clear_secrets import plugin_folder, plugin_folders_root, private_folder
 from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 GRANT_FILE_VERSION = 1
@@ -34,22 +40,13 @@ _TOKEN_FIELDS = ("resource_server", "access_token", "token_type", "expires_at", 
 def grants_root() -> Path:
     """The private directory holding every plugin's grant files."""
 
-    from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
-
-    return plugin_store_root() / "grants"
+    return plugin_folders_root()
 
 
 def grant_path(plugin: str, provider: str) -> Path:
     """Where ``plugin``'s grant for ``provider`` is written (it may not exist)."""
 
-    return grants_root() / plugin / f"{provider}.json"
-
-
-def _private_dir(path: Path) -> None:
-    path.mkdir(parents=True, exist_ok=True)
-    for folder in (grants_root(), path):
-        if folder.exists():
-            restrict_to_current_user(folder)
+    return plugin_folder(plugin) / f"{provider}.json"
 
 
 def grant_document(provider: str, tokens: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -84,7 +81,8 @@ def write_grant(plugin: str, provider: str, tokens: Sequence[Mapping[str, Any]])
     if not document["tokens"]:
         remove_grant(plugin, provider)
         return None
-    _private_dir(path.parent)
+    private_folder(path.parent.parent)
+    private_folder(path.parent)
     descriptor, temporary = tempfile.mkstemp(prefix=".grant-", dir=path.parent)
     try:
         fchmod = getattr(os, "fchmod", None)

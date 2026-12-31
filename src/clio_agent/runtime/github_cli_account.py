@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 from clio_agent import paths
+from clio_agent.runtime.clear_secrets import SITE_MEMORY, gh_folder
 from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 HOST = "github.com"
@@ -74,7 +75,7 @@ def _site_gh_dir() -> Path | None:
         return None
     if sys.platform.startswith("linux"):
         uid = getattr(os, "getuid", lambda: 0)()
-        for candidate in (Path("/run/lock"), Path("/dev/shm")):
+        for candidate in SITE_MEMORY:
             if (
                 candidate.is_dir()
                 and not candidate.is_symlink()
@@ -86,21 +87,32 @@ def _site_gh_dir() -> Path | None:
                     _CLEANUP_REGISTERED.add(proc_root)
                     atexit.register(_cleanup_site_gh_root, proc_root)
                 return proc_root / "gh"
-    return paths.user_cache_dir() / "github-cli" / "site-account"
+    return gh_folder() / "site-account"
 
 
 def account_config_dir() -> Path:
     """CLIO's gh configuration folder for the linked account (it may not exist).
 
-    It sits in CLIO's cache, which fenced commands may read, and outside the stored-secrets
-    folders the read rules block, so a fenced ``gh`` can read it. Under a site vault it
+    It is a stored secret (:mod:`.clear_secrets`), closed to the file tools and to every
+    server; the fence of a shell and of a kernel opens it (:func:`handed_folders`), because
+    their ``gh`` signs in with it. Under a site vault it
     prefers ``tmpfs`` on Linux so leased access tokens stay in RAM and exit cleanup wipes them.
     """
 
     site_dir = _site_gh_dir()
     if site_dir is not None:
         return site_dir
-    return paths.user_cache_dir() / "github-cli" / "account"
+    return gh_folder() / "account"
+
+
+def handed_folders() -> tuple[Path, ...]:
+    """What the fence of a shell or a kernel opens of the stored secrets: its ``gh`` account."""
+
+    try:
+        root = account_config_dir()
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        return ()
+    return tuple(folder for folder in (root, root.parent / "revoked") if folder.is_dir())
 
 
 def valid_login(user: str) -> bool:
@@ -261,6 +273,7 @@ __all__ = [
     "CONFIG_VERSION",
     "HOST",
     "account_config_dir",
+    "handed_folders",
     "hosts_document",
     "linked_config_dir",
     "remove_account",
