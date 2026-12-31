@@ -26,7 +26,7 @@ import tempfile
 from pathlib import Path
 
 from clio_agent import paths
-from clio_agent.runtime.clear_secrets import SITE_MEMORY, gh_folder
+from clio_agent.runtime.clear_secrets import SITE_MEMORY, gh_folder, private_file
 from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 HOST = "github.com"
@@ -144,7 +144,7 @@ def _write(path: Path, text: str) -> None:
             handle.write(text)
         restrict_to_current_user(Path(temporary))
         os.replace(temporary, path)
-        restrict_to_current_user(path)
+        private_file(path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
@@ -166,7 +166,7 @@ def write_account(token: str, user: str = "") -> bool:
         os.chmod(root, 0o700)
     except OSError:
         pass
-    restrict_to_current_user(root)
+    private_file(root)
     changed = False
     for name, text in (
         (CONFIG_FILE, f'version: "{CONFIG_VERSION}"\n'),

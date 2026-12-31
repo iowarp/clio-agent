@@ -150,17 +150,18 @@ of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`.
 & $PY -m pytest e2e/test_plugin_sign_ins.py -p no:cacheprovider -q -rs
 ```
 
-**Pass:** all pass with `mxc`. With `elevated` the first test is expected to fail where the plugin's server reads
-the person's account (`whose account is it`): that sign-in is for one process alone, all fenced processes there
-have the same accounts, and CLIO leaves it closed. The server's log then says `read_not_opened`. Report it, and
-that nothing before that line failed. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
+**Pass:** all pass. With `elevated` all fenced processes have the same accounts, so there a command of the agent
+can read the sign-in file that a plugin's server was given; the test allows that there and nowhere else.
+`clio-agent sandbox status --json` must then have `sign_in_readable_by_commands` in `details`, and with `mxc` it must
+not. Say which it was. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
 its rows and this test agree on three things: a plugin's server reads and writes its own folder in
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
 process started is closed to that process; and what the page says about the GitHub token (`storage-auth\gh`):
 either no command of the agent can read it and `gh` still works, or the page states that limit. If the test
 has no such step, say that it is not covered.
 
-`icacls $W\home\config\storage-auth` must name only you, the system and administrators.
+`icacls $W\home\config\storage-auth` must name only you, the system and administrators. With `elevated` a folder in its
+`plugins` also names `CodexSandboxOffline` and `CodexSandboxOnline` while CLIO runs, and must not after it stopped.
 
 ## W3. A plugin's code in its own process
 

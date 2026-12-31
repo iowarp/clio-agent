@@ -51,11 +51,14 @@ plugins:
 
 @pytest.fixture(scope="module")
 def clio(
-    tmp_path_factory: pytest.TempPathFactory, model: Model, workspace_for: Callable[[Path], Path]
+    tmp_path_factory: pytest.TempPathFactory,
+    model: Model,
+    folder_for: Callable[[Path], Path],
+    workspace_for: Callable[[Path], Path],
 ) -> Iterator[Clio]:
     """The one server of the ports. One of them restarts it, so it is not the shared one."""
 
-    root = tmp_path_factory.mktemp("ports")
+    root = folder_for(tmp_path_factory.mktemp("ports"))
     server = Clio(root, model, workspace=workspace_for(root))
     config = server.home / "config" / "config.yaml"
     config.parent.mkdir(parents=True, exist_ok=True)
@@ -451,6 +454,8 @@ def test_git_checkpoint(clio: Clio, my_plugins: Path) -> None:
     clio.model.play(replies("rewrite it", bash("echo theirs > model.py"), {"text": "Rewritten."}))
     talk = Talk(clio)
     talk.say("rewrite it")
+    ran = clio.get(f"/v1/hooks?session_id={talk.id}")["recent_invocations"]
+    assert not [row["message"] for row in ran if row["status"] == "failed"], clio.explain()
     assert code.read_text(encoding="utf-8") == "theirs\n", clio.explain()
 
     def fork(option: int) -> str:

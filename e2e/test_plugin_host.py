@@ -52,7 +52,7 @@ async def look(ev, host: PluginHost):
     if ev.arguments["command"] != "echo 42":
         return
     # The conversation's tools are there while the agent works, so not at the end of a turn.
-    read = await host.tools.call("shell_bash", {"command": "echo from the plugin"})
+    read = await host.tools.call("shell_bash", {"command": "echo 'from the plugin'"})
     await host.records.append("own", {
         "call": [read.tool, read.origin, str(read.status), read.parent],
         "result": json.dumps(read.result),

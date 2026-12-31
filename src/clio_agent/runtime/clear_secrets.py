@@ -76,7 +76,26 @@ def private_folder(path: Path) -> Path:
     if os.name != "nt":
         path.chmod(0o700)
     restrict_to_current_user(path)
+    _given_again(path)
     return path
+
+
+def private_file(path: Path) -> None:
+    """Close ``path`` to all but this user, and to the child it was handed to in its folder."""
+
+    from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+    restrict_to_current_user(path)
+    _given_again(path)
+
+
+def _given_again(path: Path) -> None:
+    """On Windows, let the child that was handed ``path``'s folder read what is new there."""
+
+    if os.name == "nt":
+        from clio_agent.runtime import windows_read_access  # noqa: PLC0415 - import cycle
+
+        windows_read_access.restored(path)
 
 
 def plugin_data_root() -> Path:
@@ -234,6 +253,7 @@ __all__ = [
     "plugin_folder",
     "plugin_folders_root",
     "plugin_sign_in_folders",
+    "private_file",
     "private_folder",
     "program_folders",
     "recorded_service_folders",

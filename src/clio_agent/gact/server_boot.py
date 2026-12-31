@@ -29,7 +29,7 @@ import logging
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -76,9 +76,21 @@ async def prepare_protection(app: FastAPI, *, windows: bool) -> None:
         app.state.sandbox = await boot_timing.timed(
             app, "sandbox", asyncio.to_thread(install_sandbox)
         )
+        await asyncio.to_thread(_open_plugin_store, app.state.sandbox.details)
     except (Exception, asyncio.CancelledError):
         await stop_producers(app.state.orphan_reap_task)
         raise
+
+
+def _open_plugin_store(details: Mapping[str, Any]) -> None:
+    """On a fresh home, open the plugin store to the sandbox before anything is written there."""
+
+    from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
+    from clio_agent.runtime import windows_read_access  # noqa: PLC0415
+
+    store = plugin_store_root(provision=False)
+    if store.is_dir() and windows_read_access.used_by(details):
+        windows_read_access.open_new_store(store)
 
 
 def wire_egress_policy(app: FastAPI) -> None:

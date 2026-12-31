@@ -745,6 +745,7 @@ def wrap_confined(
     asks: bool = False,
     handed: Sequence[Path] = (),
     cache: Path | None = None,
+    runs_from: Sequence[Path] = (),
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -773,6 +774,9 @@ def wrap_confined(
     (:mod:`.clear_secrets`); a child with a ``read_profile`` is given none.
     ``cache`` is a folder inside ``write_roots`` for the child's cache and temporary files, for a
     child whose roots leave out the workspace's cache folder: packages look for one as they load.
+    ``runs_from`` are the folders the child's program is in. They are readable by the rules
+    already; on Windows each is opened to the sandbox's accounts by itself
+    (:mod:`.windows_read_access`).
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -865,7 +869,7 @@ def wrap_confined(
         if resolved_state.mechanism == MECHANISM_CODEX:
             codex_layer = layer_hold(arg_list)
             if windows_read_access.used_by(resolved_state.details):
-                opened = windows_read_access.open_for_child(reads, roots)
+                opened = windows_read_access.open_for_child(reads, roots, runs_from=runs_from)
 
     # pdeathsig OUTERMOST (#974.5): the argv-prefix helper folds in last (passthrough sans setpriv).
     if pdeathsig:
@@ -887,6 +891,11 @@ def wrap_confined(
             **(
                 {windows_read_access.REASON_READ_NOT_OPENED: list(opened.failed)}
                 if opened is not None and opened.failed
+                else {}
+            ),
+            **(
+                {windows_read_access.REASON_READ_SHARED: list(opened.shared)}
+                if opened is not None and opened.shared
                 else {}
             ),
         },

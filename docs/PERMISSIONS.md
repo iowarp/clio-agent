@@ -175,16 +175,26 @@ The gate decides in this order:
    a yes opens it to shells but to no other plugin's server. A folder with a
    `credentials.json` is blocked and never asked about.
 
-   Every fence applies this. Three cases remain. Landlock cannot close a folder
+   Every fence applies this. Four cases remain. Landlock cannot close a folder
    inside one the child may write, so with CLIO's home inside the workspace or
    the system's temporary folder its record says `read_rule_unenforced`. On
    Windows `services` cannot be closed before the first service makes it; a
-   child from before then reads it until it is started again. On Windows
-   without MXC every fenced process runs under the same accounts, so a file
-   cannot be opened to one alone: a sign-in in `storage-auth` then stays closed
-   to its server too, and the spawn records `read_not_opened`. Where no fence is
+   child from before then reads it until it is started again. Windows without
+   MXC is the next limit. Where no fence is
    active nothing can keep a command from these files; the file tools still
    refuse them.
+
+   **Limit on Windows without MXC: the agent's commands can read a plugin
+   server's sign-in.** There every fenced process runs under the same two
+   Windows accounts, so a file cannot be opened to one process alone. A plugin's
+   server still gets the sign-in it declares, and from its start until CLIO
+   stops any command of the agent, and any other plugin's process, can read that
+   file too. The same holds for the token of `gh` while a command runs. The file
+   has the access token, never the refresh token. The spawn records
+   `sign_in_readable_by_commands` with the folder, and
+   `clio-agent doctor`, `clio sandbox status` and `GET /v1/system/sandbox` say
+   it on such a computer. The file tools still refuse the file. With MXC, and on
+   Linux and macOS, only the server reads it.
 
    **Limit: a command can read the token of the agent's `gh`.** `gh` runs in the
    agent's shell and signs in with a file, so whatever the agent runs there can

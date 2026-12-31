@@ -30,7 +30,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from clio_agent.runtime.clear_secrets import plugin_folder, plugin_folders_root, private_folder
+from clio_agent.runtime.clear_secrets import (
+    plugin_folder,
+    plugin_folders_root,
+    private_file,
+    private_folder,
+)
 from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 GRANT_FILE_VERSION = 1
@@ -92,7 +97,7 @@ def write_grant(plugin: str, provider: str, tokens: Sequence[Mapping[str, Any]])
             json.dump(document, handle, separators=(",", ":"))
         restrict_to_current_user(Path(temporary))
         os.replace(temporary, path)
-        restrict_to_current_user(path)
+        private_file(path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
