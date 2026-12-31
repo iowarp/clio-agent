@@ -85,8 +85,8 @@ def _subagents(owner: type) -> dict[str, Subagent]:
 def _problem(subagent: Subagent, of_plugin: bool) -> str:
     """What the server would refuse, said where the subagent is written."""
 
-    if not valid_plugin_id(subagent.id):
-        return "needs an id of lowercase letters, digits and single hyphens"
+    if not valid_plugin_id(subagent.id.replace("_", "-")):
+        return "needs an id of lowercase letters, digits and single hyphens or underscores"
     if isinstance(subagent.prompt, PromptFile):
         if not of_plugin:
             return "needs its prompt as text: a script has no plugin folder to read it from"
