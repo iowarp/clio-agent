@@ -100,7 +100,7 @@ class PreparedReferences:
     reference-carrying submission stalled every other session's SSE stream.
 
     ``parts`` are the canonical, authorized parts and ``model_text`` is the
-    enriched prompt retained for later model-input rendering. Acceptance records
+    text its turn starts with, before what the references name is added. Acceptance records
     the input; the existing TurnRunner independently admits model execution.
     """
 
@@ -550,7 +550,11 @@ async def await_toolset_upgrade(app: FastAPI, sid: str) -> None:
 def prepare_references_sync(
     app: FastAPI, session: Session, req: PostMessageRequest
 ) -> PreparedReferences:
-    """Authorize this submission's references and build its model-facing text.
+    """Authorize this submission's references and build the text its turn starts with.
+
+    What a reference names is read when the message is delivered, once
+    (:func:`~clio_agent.gact.context_reference_delivery.enrich_with_context_references`); here it is
+    only checked that it can be.
 
     The whole synchronous, I/O-heavy half of acceptance, in ONE callable so it can
     be handed to a worker thread by :func:`prepare_references`.
@@ -569,9 +573,9 @@ def prepare_references_sync(
         parts=_user_message_parts(request_parts=parts, user_text=text),
         metadata={},
     )
-    model_text = _model_text(app, session.id, text, probe)
+    _check_references(app, session.id, probe)
     return PreparedReferences(
-        parts=parts, model_text=f"{model_text}\n\n{comments}".strip() if comments else model_text
+        parts=parts, model_text=f"{text}\n\n{comments}".strip() if comments else text
     )
 
 
@@ -612,11 +616,11 @@ async def prepare_references(app: FastAPI, sid: str, req: PostMessageRequest) ->
     return await asyncio.to_thread(prepare_references_sync, app, session, req)
 
 
-def _model_text(app: FastAPI, sid: str, user_text: str, message: Message) -> str:
-    """Enrich the prompt with resolved references, projecting failures to HTTP."""
+def _check_references(app: FastAPI, sid: str, message: Message) -> None:
+    """Resolve the references of a message, projecting failures to HTTP."""
 
     try:
-        return enrich_with_context_references(app, sid, user_text, message)
+        enrich_with_context_references(app, sid, "", message)
     except _ContextFileAccessError as exc:
         status_code = 409 if exc.error_info.error == "context_ref_stale" else 404
         raise HTTPException(

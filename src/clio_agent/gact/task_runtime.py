@@ -333,8 +333,11 @@ async def start(app: Any, *, stopping: asyncio.Event | None = None) -> None:
                 from clio_agent.gact.messaging import queued_user_input
                 from clio_agent.gact.session_store import project_accepted_mail_messages
 
-                rendered = queued_user_input(app, segment.session_id, original)
-                model_text = rendered.get("text", "")
+                if manager is not None and manager.is_external_session(segment.session_id):
+                    # An agent outside CLIO reads this text alone, attachments and all.
+                    model_text = queued_user_input(app, segment.session_id, original).get("text")
+                else:  # the turn adds what the message has attached, once, as it starts
+                    model_text = original.get("model_text", original.get("text"))
                 if not isinstance(model_text, str):
                     raise ValueError("Retained human model text must be a string")
                 project_accepted_mail_messages(app, history, segment.session_id, (segment.trigger,))
