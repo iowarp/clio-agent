@@ -243,25 +243,11 @@ def _record_downgrade(record: MCPConnectionEra) -> None:
     )
 
 
-def recorded_mcp_connection_downgrades() -> list[MCPConnectionEra]:
-    """Return a snapshot of recorded era-downgrade records (queryable audit)."""
-
-    with _DOWNGRADES_LOCK:
-        return list(_DOWNGRADES)
-
-
 def latest_mcp_connection_era(server_id: str) -> MCPConnectionEra | None:
     """Return the most recent classification observed for ``server_id``, if any."""
 
     with _LATEST_LOCK:
         return _LATEST_BY_SERVER.get(server_id)
-
-
-def all_latest_mcp_connection_eras() -> dict[str, MCPConnectionEra]:
-    """Return a snapshot of the latest classification for every observed server."""
-
-    with _LATEST_LOCK:
-        return dict(_LATEST_BY_SERVER)
 
 
 # --------------------------------------------------------------------------- #
@@ -436,13 +422,6 @@ def latest_task_capability(server_id: str) -> MCPTaskCapability | None:
         return _LATEST_TASK_CAPABILITY_BY_SERVER.get(server_id)
 
 
-def all_latest_task_capabilities() -> dict[str, MCPTaskCapability]:
-    """Return a snapshot of every observed server's latest task-capability verdict."""
-
-    with _LATEST_TASK_CAPABILITY_LOCK:
-        return dict(_LATEST_TASK_CAPABILITY_BY_SERVER)
-
-
 def _server_declares_tasks(client: Any) -> bool:
     """Whether a connected client's SERVER-declared extensions carry the tasks id.
 
@@ -543,13 +522,6 @@ def latest_server_extensions(server_id: str) -> MCPServerExtensions | None:
 
     with _LATEST_SERVER_EXTENSIONS_LOCK:
         return _LATEST_SERVER_EXTENSIONS_BY_SERVER.get(server_id)
-
-
-def all_latest_server_extensions() -> dict[str, MCPServerExtensions]:
-    """Return a snapshot of every observed server's latest declared-extension set."""
-
-    with _LATEST_SERVER_EXTENSIONS_LOCK:
-        return dict(_LATEST_SERVER_EXTENSIONS_BY_SERVER)
 
 
 _ClientT = TypeVar("_ClientT")
@@ -658,9 +630,6 @@ __all__ = [
     "MCPTaskCapability",
     "ProtocolEra",
     "TaskCapabilitySource",
-    "all_latest_mcp_connection_eras",
-    "all_latest_server_extensions",
-    "all_latest_task_capabilities",
     "classify_connection_era",
     "instrument_client_era",
     "latest_mcp_connection_era",
@@ -669,6 +638,5 @@ __all__ = [
     "protocol_version_era",
     "record_server_extensions",
     "record_task_capability",
-    "recorded_mcp_connection_downgrades",
     "resolved_connect_mode",
 ]

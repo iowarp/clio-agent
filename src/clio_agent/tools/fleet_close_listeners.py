@@ -103,12 +103,6 @@ def hold_views(probe: ViewProbe) -> Callable[[], None]:
     return remove
 
 
-def fleet_held(executor: Any) -> bool:
-    """Whether accepted work or an open live view still holds a fleet."""
-
-    return bool(fleet_hold(executor))
-
-
 def held_views(executor: Any) -> list[str]:
     """Labels of the open views whose live service ``executor``'s servers run.
 

@@ -16,14 +16,6 @@ from clio_agent import paths
 CLIO_KIT_ENTRY = "from clio_kit import cli; cli()"
 
 
-def desktop_mcp_log_file(namespace: str) -> Path:
-    """Return the per-run stderr log file for a stdio MCP child."""
-
-    from clio_agent.tools.mcp_stderr import mcp_log_file  # noqa: PLC0415
-
-    return mcp_log_file(namespace)
-
-
 def resolve_bundled_runtime_root() -> Path | None:
     """Resolve the desktop bundle's runtime root (the dir holding ``runtime.json``), if any.
 

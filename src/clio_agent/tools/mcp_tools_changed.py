@@ -64,13 +64,6 @@ def mark_tools_changed(namespace: str) -> int:
     return generation
 
 
-def tools_changed_generation(namespace: str) -> int:
-    """How many ``tools/list_changed`` notifications ``namespace`` has sent (0: none)."""
-
-    with _LOCK:
-        return _GENERATIONS.get(namespace, 0)
-
-
 def changed_since(seen: Mapping[str, int], namespaces: Iterable[str]) -> dict[str, int]:
     """The namespaces among ``namespaces`` whose generation moved past ``seen``."""
 
@@ -122,5 +115,4 @@ __all__ = [
     "prefixed_namespace_tools",
     "replace_namespace_entries",
     "reset_for_tests",
-    "tools_changed_generation",
 ]

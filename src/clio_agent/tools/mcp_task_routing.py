@@ -125,8 +125,6 @@ __all__ = [
     "record_definitive_capability",
     "record_namespace_route_decision",
     "record_route_healed",
-    "recorded_route_heals",
-    "recorded_task_route_decisions",
     "resolve_and_build_direct_client",
     "resolve_namespace_route",
 ]
@@ -373,20 +371,6 @@ def record_route_healed(namespace: str) -> None:
         "mcp namespace route healed namespace=%s reason=%s", namespace, MCP_TASK_ROUTE_HEALED
     )
     stream_audit("mcp_task_route_healed", reason=MCP_TASK_ROUTE_HEALED, namespace=namespace)
-
-
-def recorded_route_heals() -> list[str]:
-    """Return a snapshot of recorded namespace-heal events (queryable audit)."""
-
-    with _HEAL_EVENTS_LOCK:
-        return list(_HEAL_EVENTS)
-
-
-def recorded_task_route_decisions() -> list[tuple[str, NamespaceRouteDecision]]:
-    """Return a snapshot of recorded namespace route decisions (queryable audit)."""
-
-    with _ROUTE_DECISIONS_LOCK:
-        return list(_ROUTE_DECISIONS)
 
 
 def direct_client_factory(

@@ -555,6 +555,3 @@ def residency_lease(agent: Any, root: str, *, wait: bool = False) -> Iterator[No
                 reaper.residency.pop(target, None)
             else:
                 reaper.residency[target] = res_remaining
-
-
-ReaperFactory = Callable[..., WorkspaceExecutorReaper]

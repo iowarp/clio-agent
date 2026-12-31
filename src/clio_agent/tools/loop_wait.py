@@ -77,10 +77,4 @@ def loop_result(
             lock.acquire()
 
 
-def holds_registered_lock() -> bool:
-    """Whether this thread is inside a :func:`holding` section (test seam, traces)."""
-
-    return bool(getattr(_local, "locks", None))
-
-
-__all__ = ["holding", "holds_registered_lock", "loop_result"]
+__all__ = ["holding", "loop_result"]
