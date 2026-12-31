@@ -46,6 +46,7 @@ from fastapi.responses import Response
 from clio_agent.gact.hook_question import InvalidChoice, settled
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.permission_gate import resolve_permission
+from clio_agent.gact.plugin_questions import QuestionMoved
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.runtime.grant_resolver import migrate_priorities
 from clio_agent.gact.runtime.grants import GRANTOR_USER
@@ -210,6 +211,15 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     choices=choices,
                 )
             )
+        except QuestionMoved as moved:
+            raise HTTPException(
+                status_code=409,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="plugin_question_moved", message=str(moved), recoverable=True
+                    )
+                ).model_dump(exclude_none=True),
+            ) from moved
         except (ValueError, PermissionError) as error:
             raise HTTPException(
                 status_code=403 if isinstance(error, PermissionError) else 409, detail=str(error)

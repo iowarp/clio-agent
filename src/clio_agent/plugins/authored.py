@@ -241,14 +241,19 @@ def changes(before: Path | None, after: Path) -> dict[str, Any]:
 
     def written(root: Path) -> dict[str, str]:
         source = root / SOURCE_FOLDER
-        return _read_texts(source if (source / CLASS_FILE).is_file() else root)
+        return read_texts(source if (source / CLASS_FILE).is_file() else root)
 
     return _diff(written(before) if before else {}, written(after))
 
 
-def _read_texts(folder: Path) -> dict[str, str]:
+def read_texts(folder: Path, *, only_text: bool = False) -> dict[str, str]:
+    """The files of a plugin with their text, by their paths inside it. ``only_text``: without
+    those that are not text, such as a picture."""
+
     return {
-        _name(p, folder): p.read_text(encoding="utf-8", errors="replace") for p in _files(folder)
+        _name(p, folder): p.read_text(encoding="utf-8", errors="replace")
+        for p in _files(folder)
+        if not only_text or _is_text(p)
     }
 
 
@@ -321,7 +326,7 @@ def write(
         folder = old.parent / name  # it has other files now
     recorded = record_name(market, name)
     record = history(store_root, recorded)
-    before = _read_texts(old) if old.exists() else {}
+    before = read_texts(old) if old.exists() else {}
     rewrote = bool(before) and authorship(store_root, recorded, old) is None
     staging = folder.parent / f".{name}.writing"
     remove_tree(staging)
@@ -347,7 +352,7 @@ def write(
         "files": file_hashes(staging),
         "written_at": datetime.now(UTC).isoformat(),
         "variation_of": variation_of or (versions[-1].get("variation_of", "") if versions else ""),
-        "diff": _diff(before, _read_texts(staging)) if before else None,
+        "diff": _diff(before, read_texts(staging)) if before else None,
         "rewrote_person": rewrote,
     }
     versions.append(version)
@@ -471,6 +476,17 @@ def note_installed(store_root: Path, name: str, executable_digest: str) -> None:
         return
     record["versions"][-1]["executable_digest"] = executable_digest
     _record_path(store_root, name).write_text(json.dumps(record, indent=2), encoding="utf-8")
+
+
+def note_accepted(store_root: Path, name: str, **how: Any) -> None:
+    """Record on the last version who accepted it: ``turn``, ``content``, and ``with_version`` when
+    it was taken under the yes to an earlier version of the same turn."""
+
+    record = history(store_root, name)
+    if record is None:
+        return
+    record["versions"][-1]["accepted"] = {"at": datetime.now(UTC).isoformat(), **how}
+    _save(store_root, name, record["versions"])
 
 
 def changed_since(store_root: Path, name: str, trusted_digest: str) -> list[str] | None:

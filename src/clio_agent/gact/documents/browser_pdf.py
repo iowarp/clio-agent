@@ -31,7 +31,7 @@ from clio_agent.gact.documents.html_render import (
 from clio_agent.runtime.document_helper_contract import Omission, OmissionPlace
 from clio_agent.runtime.document_stack.process import DocumentCancelled, stopped
 
-__all__ = ["CONVERTER", "SUFFIXES", "TIME_LIMIT_S", "print_pdf"]
+__all__ = ["CONVERTER", "SUFFIXES", "TIME_LIMIT_S", "offline_browser", "print_pdf"]
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +235,7 @@ async def _watched(document: _Document, *, scripts: bool) -> bytes:
 
 
 async def _print(document: _Document, *, scripts: bool) -> bytes:
-    async with _browser() as browser:
+    async with offline_browser() as browser:
         context = await browser.new_context(java_script_enabled=scripts, service_workers="block")
         await context.route("**/*", document.answer)
         page = await context.new_page()
@@ -254,7 +254,13 @@ async def _print(document: _Document, *, scripts: bool) -> bytes:
 
 
 @contextlib.asynccontextmanager
-async def _browser() -> AsyncIterator[Any]:
+async def offline_browser() -> AsyncIterator[Any]:
+    """A short-lived Chromium of CLIO's that reaches nothing: what a page asks for is answered by a
+    route of its caller, or not at all.
+
+    Raises:
+        HtmlRenderError: It could not be installed or started.
+    """
     from playwright.async_api import async_playwright  # noqa: PLC0415 - lazy (install)
 
     from clio_agent.gact.browser import driver  # noqa: PLC0415

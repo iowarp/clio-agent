@@ -57,6 +57,8 @@ class PluginState(StrEnum):
     accepted_here = "accepted_here"
     #: The person said no. Nothing of this version runs.
     declined = "declined"
+    #: It is saved and checked, and the person is not asked yet: CLIO still tries it.
+    written = "written"
     #: Nobody has answered yet, or could. Nothing of this version runs.
     waiting = "waiting"
     #: It cannot be used: a policy forbids it, or it could not be accepted.
@@ -258,9 +260,15 @@ async def permit_plugin(
             unattended_trust.refused_message(f"using {record.id!r}"),
             PluginState.waiting,
         )
+    if row is not None and alone is UnattendedTrust.ask:
+        await asyncio.to_thread(plugin_questions.settle, app)
+        there = plugin_questions.open_question(app, row.ref, session_id)
+        if there is not None:
+            return await _joined(app, files, record.id, there)
     unasked = alone is UnattendedTrust.accept
     decision = await asyncio.to_thread(_ask, app, tool, question, call, unasked=unasked)
     answered = plugin_questions.answered_row(app, question.question_id) or {}
+    asked = plugin_questions.asked_now(app, question)
     comment = str(answered.get("comment") or "")
     said = {"comment": comment} if comment else {}
     try:
@@ -297,8 +305,48 @@ async def permit_plugin(
         "asked": True,
         "state": state.value,
         "ref": f"{accepted.marketplace}/{accepted.id}",
-        "applies_to": (chosen(question, answered) or question.applies_to).value,
+        "applies_to": (chosen(asked, answered) or asked.applies_to).value,
         "trust_reason": BYPASS_REASON if unasked else said_yes,
+        **said,
+    }
+
+
+async def _joined(
+    app: Any, files: PersonalPlugins, plugin: str, row: dict[str, Any]
+) -> dict[str, Any]:
+    """The answer to the card about ``plugin`` that is open here already: there is never a second."""
+
+    if row["tool_call"]["tool_name"] != plugin_questions.TOOL:
+        return _refused(
+            "plugin_question_open",
+            plugin,
+            f"another call of this turn is asking about {plugin!r}, and its card shows this version",
+            PluginState.waiting,
+        )
+    accepted = await asyncio.to_thread(plugin_questions.await_answer, app, files, row)
+    comment = str(row.get("comment") or "")
+    said = {"comment": comment} if comment else {}
+    if accepted is None:
+        by_person = row.get("grantor") == GRANTOR_USER and row.get("action") == "deny"
+        return _refused(
+            "plugin_not_trusted",
+            plugin,
+            f"using {plugin!r} was not allowed",
+            PluginState.declined if by_person else PluginState.waiting,
+            **said,
+        )
+    ref = f"{accepted.marketplace}/{accepted.id}"
+    now = await asyncio.to_thread(
+        lambda: next(found for found in files.listed() if found.ref == ref)
+    )
+    return {
+        "trusted": True,
+        "plugin": plugin,
+        "asked": True,
+        "state": PluginState.accepted.value,
+        "ref": ref,
+        "applies_to": now.applies_to.value,
+        "trust_reason": "accepted",
         **said,
     }
 

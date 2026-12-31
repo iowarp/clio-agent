@@ -108,7 +108,7 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
 
 
 def plugin_files(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
-    """Read plugin <name>: how many files, their paths, and what was cut or left out."""
+    """Read plugin <name>: how many files, their paths, and what is still to read or no text."""
 
     row = _row(result, structured)
     name = str(row.get("plugin") or args.get("plugin") or "")
@@ -117,9 +117,8 @@ def plugin_files(args: Mapping[str, Any], result: Any, structured: Any) -> dict[
         return {**_failed("Read plugin", row, blocks), "subject": "plugin"}
     files = row.get("files") or {}
     lines = [f"{path} ({len(str(text)):,} characters)" for path, text in files.items()]
-    cut = sorted(row.get("cut_at_chars") or {})
-    if cut:
-        lines.append("Cut at 60,000 characters: " + ", ".join(cut))
+    if more := [f"{it['file']} from line {it['line']}" for it in row.get("more") or []]:
+        lines.append("Still to read: " + ", ".join(more))
     skipped = [str(x) for x in row.get("not_text") or []]
     if skipped:
         lines.append("Not text, left out: " + ", ".join(skipped))
@@ -128,6 +127,60 @@ def plugin_files(args: Mapping[str, Any], result: Any, structured: Any) -> dict[
         "action": "Read plugin",
         "subject": "plugin",
         "summary": _plural(len(files), "file"),
+        "blocks": blocks,
+    }
+
+
+def try_plugin_page(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
+    """Try <the page>: the picture, what the page told of itself, and what went wrong in it."""
+
+    row = _row(result, structured)
+    title = str(row.get("title") or args.get("plugin") or "")
+    blocks: list[dict[str, Any]] = [{"id": "page", "type": "text", "text": title}]
+    if not row.get("sha256"):
+        return {**_failed("Try page", row, blocks), "subject": "page"}
+    if row.get("artifact_id"):
+        blocks.append(
+            {
+                "id": "image",
+                "type": "link",
+                "target": "artifact",
+                "uri": row["artifact_id"],
+                "label": f"What {title} showed",
+            }
+        )
+    if row.get("file"):
+        blocks.append(
+            {
+                "id": "file",
+                "type": "link",
+                "target": "file",
+                "uri": str(row["file"]),
+                "label": str(row["file"]),
+            }
+        )
+    wrong = [("errors", "Errors"), ("failed_requests", "Asked for and did not get")]
+    for key, label in wrong:
+        if rows := [str(line) for line in row.get(key) or []]:
+            text = "\n".join(rows)
+            blocks.append(
+                {"id": key, "type": "code", "label": label, "text": text, "severity": "error"}
+            )
+    if state := [str(line) for line in row.get("state") or []]:
+        blocks.append(
+            {"id": "state", "type": "code", "label": "View state", "text": "\n".join(state)}
+        )
+    if asked := [str(line) for line in row.get("asked") or []]:
+        blocks.append(
+            {"id": "asked", "type": "text", "label": "Asked of CLIO", "text": "\n".join(asked)}
+        )
+    count = sum(len(row.get(key) or []) for key, _label in wrong)
+    themes = row.get("themes") or []
+    looks = "Light and dark" if len(themes) > 1 else f"{str(themes[0]).capitalize()} look"
+    return {
+        "action": "Try page",
+        "subject": "page",
+        "summary": f"{looks}, {_plural(count, 'problem')}" if count else f"{looks}, no errors",
         "blocks": blocks,
     }
 
@@ -220,6 +273,7 @@ def optimize_report_shown(args: Mapping[str, Any], result: Any, structured: Any)
 
 #: What became of the version, by ``PluginState``.
 _PLUGIN_STATES = {
+    "written": "Saved: you are asked once it has been tried",
     "accepted": "Accepted: in effect from the next message",
     "accepted_here": "In this conversation only, from the next message",
     "declined": "Declined: nothing of this version runs",
@@ -260,6 +314,10 @@ def _findings(rows: Any, status: str, severity: str) -> list[dict[str, Any]]:
     return blocks
 
 
+#: The reason of changes that could not be made.
+_NOT_APPLIED = "change_not_applied"
+
+
 def make_plugin_presentation(
     args: Mapping[str, Any], result: Any, structured: Any
 ) -> dict[str, Any]:
@@ -269,7 +327,7 @@ def make_plugin_presentation(
     name = str(row.get("plugin") or args.get("name") or "")
     action = "Write plugin"
     blocks: list[dict[str, Any]] = [{"id": "plugin", "type": "text", "text": name}]
-    if not row.get("installed") and row.get("reason") != "check_failed":
+    if not row.get("installed") and row.get("reason") not in ("check_failed", _NOT_APPLIED):
         return {**_failed(action, row, blocks), "subject": "plugin"}
     version = int(row.get("version") or 0)
     if row.get("variation_of"):
@@ -297,13 +355,15 @@ def make_plugin_presentation(
         )
     if row.get("diff"):
         blocks.append({"id": "diff", "type": "diff", "text": str(row["diff"])})
-    if row.get("reason") == "check_failed":
+    if row.get("reason") in ("check_failed", _NOT_APPLIED):
         blocks += _findings(row.get("findings"), "failed", "error")
         return {
             "action": action,
             "subject": "plugin",
             "status": "failed",
-            "summary": f"{_plural(len(row.get('findings') or []), 'mistake')}, nothing saved",
+            "summary": f"{_plural(len(row.get('findings') or []), 'mistake')}, nothing saved"
+            if row["reason"] == "check_failed"
+            else "The changes do not fit the files",
             "blocks": blocks,
         }
     parts = [
@@ -325,6 +385,8 @@ def make_plugin_presentation(
     trust = _PLUGIN_STATES.get(state, "")
     if state == "accepted" and (where := _USED_IN.get(str(row.get("applies_to")))):
         trust += f", {where}"
+    if row.get("accepted_with_version"):
+        trust += f"\nA fix under your yes to version {row['accepted_with_version']}: its card is the same"
     if opens := [str(kind) for kind in row.get("opens") or []]:
         trust += f"\nOpens {', '.join(opens)} files"
     if state == "waiting" and row.get("trusted"):
@@ -344,9 +406,11 @@ def make_plugin_presentation(
                 "severity": "error",
             }
         )
+    if not version:  # nothing new was written: the person is asked about what is there
+        action = "Ask about plugin" if args.get("ask") else "Look at plugin"
     return {
         "action": action,
         "subject": "plugin",
-        "summary": f"Version {version}, check passed" if version else "Check passed",
+        "summary": f"Version {version}, check passed" if version else trust.partition("\n")[0],
         "blocks": blocks,
     }

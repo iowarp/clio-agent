@@ -21,7 +21,12 @@ from clio_agent.gact.session_kind import session_kind
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-PermissionEventType = Literal["permission.requested", "permission.resolved"]
+PermissionEventType = Literal[
+    "permission.requested",
+    #: An open request is about something newer now (:mod:`clio_agent.gact.plugin_questions`).
+    "permission.updated",
+    "permission.resolved",
+]
 
 
 def tool_title(name: str) -> str:

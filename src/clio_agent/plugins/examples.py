@@ -1,8 +1,7 @@
 """The whole plugins CLIO shows an author: the ``examples/`` of the builder's skill.
 
-They are one set of files for three readers. The builder's references name them, so the model
-loads what works; ``make_plugin``'s description has the tab; and ``clio-agent plugin new`` starts
-a plugin from one. ``tests/test_plugins/test_builder_examples.py`` checks and packages each.
+They are one set of files for two readers. The builder's references name them, so the model
+loads what works, and ``clio-agent plugin new`` starts a plugin from one. ``tests/test_plugins/test_builder_examples.py`` checks and packages each.
 """
 
 from __future__ import annotations

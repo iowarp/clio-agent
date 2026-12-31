@@ -342,7 +342,9 @@ def _resolve_permission(
     if row is None or row.get("status") != "pending":
         return None
     from clio_agent.gact.folder_access import FOLDER_ACCESS_KIND, apply_folder_permission
+    from clio_agent.gact.plugin_questions import check_seen
 
+    check_seen(row, (intercept or {}).get("input"))
     action, chosen = hook_question.settled(row, action, choices)
     row.update({"choices": chosen} if chosen else {})
     if row.get("kind") == FOLDER_ACCESS_KIND:

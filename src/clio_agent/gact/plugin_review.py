@@ -6,7 +6,7 @@ else: no tools, no history, no prompt of an agent. The files are those of exactl
 asked about. The model says what the code does against what the card says, and its words are put
 on the question as :attr:`~clio_agent.gact.trust_question.PluginQuestion.review` as they arrive,
 named as the model's. Nothing is decided from them: the buttons stay the person's. Once the
-question is answered the request is given up.
+question is answered, or is about a newer version, the request is given up.
 
 Every change is an event of the conversation, ``plugin.review.updated`` with ``{permission_id,
 question_id, review}``, and is on the request itself for whoever reads it later.
@@ -132,10 +132,11 @@ def _start(app: Any, question_id: str) -> PluginReview:
         model="/".join(filter(None, (model["provider_id"], model["model_id"]))),
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
-    _put(app, row, review)
+    content = str(row["tool_call"]["input"]["content"])
+    _put(app, row, review, content)
     threading.Thread(
         target=_run,
-        args=(app, row, review, model, text),
+        args=(app, row, review, model, text, content),
         name=f"clio-plugin-review-{question_id}",
         daemon=True,
     ).start()
@@ -221,12 +222,17 @@ def _files_text(root: Path) -> str:
 
 
 def _run(
-    app: Any, row: dict[str, Any], review: PluginReview, model: dict[str, str], text: str
+    app: Any,
+    row: dict[str, Any],
+    review: PluginReview,
+    model: dict[str, str],
+    text: str,
+    content: str,
 ) -> None:
     """Ask the model, and put what it says on the question as it arrives."""
 
     try:
-        said = _ask(app, row, review, model, text)
+        said = _ask(app, row, review, model, text, content)
         if said is None:
             trace.event("PLUGINS", "plugin_review_given_up question=%s", _question_id(row))
             return
@@ -238,11 +244,16 @@ def _run(
         logger.exception("plugin review failed question=%s", _question_id(row))
         error = str(exc) or type(exc).__name__
         done = review.model_copy(update={"state": ReviewState.failed, "error": error})
-    _put(app, row, done)
+    _put(app, row, done, content)
 
 
 def _ask(
-    app: Any, row: dict[str, Any], review: PluginReview, model: dict[str, str], text: str
+    app: Any,
+    row: dict[str, Any],
+    review: PluginReview,
+    model: dict[str, str],
+    text: str,
+    content: str,
 ) -> str | None:
     """The model's words; ``None`` when the question closed before they were all there."""
 
@@ -267,7 +278,7 @@ def _ask(
             config=_generation(lm) or Config(),
         )
         with outside_stateful_scope():
-            response = run_on_lm_loop(lambda: _streamed(app, row, review, lm, request))
+            response = run_on_lm_loop(lambda: _streamed(app, row, review, lm, request, content))
     finally:
         close_ledger(ledger)
         for token in reversed(tokens):
@@ -299,7 +310,7 @@ def _model(model: dict[str, str]) -> Any:
 
 
 async def _streamed(
-    app: Any, row: dict[str, Any], review: PluginReview, lm: Any, request: Any
+    app: Any, row: dict[str, Any], review: PluginReview, lm: Any, request: Any, content: str
 ) -> Any | None:
     """The reply, put on the question while it arrives; ``None`` once the question closed."""
 
@@ -318,10 +329,10 @@ async def _streamed(
         if said.strip() and time.monotonic() - shown >= _SHOW_EVERY_S:
             shown = time.monotonic()
             so_far = review.model_copy(update={"text": said.strip()})
-            await anyio.to_thread.run_sync(lambda: _put(app, row, so_far, passing=True))
+            await anyio.to_thread.run_sync(lambda: _put(app, row, so_far, content, passing=True))
 
     async def while_open() -> None:
-        while row.get("status") == "pending":
+        while row.get("status") == "pending" and row["tool_call"]["input"]["content"] == content:
             await anyio.sleep(_LOOK_EVERY_S)
         group.cancel_scope.cancel()
 
@@ -341,14 +352,18 @@ def _question_id(row: dict[str, Any]) -> str:
     return str(row["tool_call"]["input"]["question_id"])
 
 
-def _put(app: Any, row: dict[str, Any], review: PluginReview, *, passing: bool = False) -> None:
-    """Put the review on the question and tell the app. ``passing``: more of it is on its way,
+def _put(
+    app: Any, row: dict[str, Any], review: PluginReview, content: str, *, passing: bool = False
+) -> None:
+    """Put the review of the files ``content`` names on the question and tell the app. ``passing``: more of it is on its way,
     so the event is for whoever listens now and is not kept."""
 
     from clio_agent.gact.events import Event  # noqa: PLC0415
     from clio_agent.gact.permission_delivery import attended_session_id  # noqa: PLC0415
 
     held = review.model_dump(mode="json")
+    if row["tool_call"]["input"]["content"] != content:
+        return  # the card shows a newer version, which this says nothing of
     row["tool_call"]["input"]["review"] = held
     owner = str(row["session_id"])
     payload = {
