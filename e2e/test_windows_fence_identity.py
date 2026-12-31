@@ -1,10 +1,11 @@
-"""Whether fenced programs can run under accounts of CLIO's own on Windows: facts for a decision.
+"""Whether fenced programs under accounts of CLIO's own can be kept out of each other's memory.
 
-Temporary. The first run showed that all programs of Codex's elevated fence have one account, one
-logon session and each other's memory open, so no access entry can tell two of them apart. This
-gives Codex a home of its own for each of two new accounts and prints what then holds. It needs an
-administrator, so it runs in CI alone, and removes the accounts. The proof of the finished fence
-replaces this file.
+Temporary. The runs before this one showed that Codex starts programs under accounts CLIO makes, that
+access entries then tell them apart, and that each could still open the others' processes: Windows
+puts the person's logon session in all of their tokens. This prints who the processes are open to,
+whether a program without that session in its token still runs and what it can open, and whether a
+firewall rule for an account closes the way around CLIO's proxy. It needs an administrator, so it
+runs in CI alone, and removes what it makes. The proof of the finished fence replaces this file.
 """
 
 from __future__ import annotations
@@ -126,6 +127,124 @@ for who, pid in pids.items():
         for right, mask in (("memory", 0x0410), ("write", 0x0028), ("handles", 0x0040), ("dacl", 0x40000)):
             h = k.OpenProcess(mask, False, pid)
             out["other process"][who + " " + right] = "opened" if h else "error %d" % ct.get_last_error()
+
+# Who processes are open to, and a program without the shared logon session in its token.
+k.GetCurrentProcessId.restype = wt.DWORD
+a.GetKernelObjectSecurity.argtypes = [v, wt.DWORD, v, wt.DWORD, v]
+a.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [v, wt.DWORD, wt.DWORD, v, v]
+a.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [wt.LPCWSTR, wt.DWORD, v, v]
+a.ConvertStringSidToSidW.argtypes = [wt.LPCWSTR, v]
+a.CreateRestrictedToken.argtypes = [v, wt.DWORD, wt.DWORD, v, wt.DWORD, v, wt.DWORD, v, v]
+a.SetTokenInformation.argtypes = [v, ct.c_int, v, wt.DWORD]
+a.GetSecurityDescriptorDacl.argtypes = [v, v, v, v]
+a.SetKernelObjectSecurity.argtypes = [v, wt.DWORD, v]
+a.CreateProcessAsUserW.argtypes = [v, wt.LPCWSTR, v, v, v, wt.BOOL, wt.DWORD, v, wt.LPCWSTR, v, v]
+k.WaitForSingleObject.argtypes = [v, wt.DWORD]
+k.GetExitCodeProcess.argtypes = [v, v]
+u = ct.WinDLL("user32", use_last_error=True)
+u.GetProcessWindowStation.restype = v
+u.GetThreadDesktop.restype = v
+
+def described(handle, what=0x5):
+    need = wt.DWORD()
+    a.GetKernelObjectSecurity(handle, what, None, 0, ct.byref(need))
+    buf = ct.create_string_buffer(max(need.value, 8))
+    if not a.GetKernelObjectSecurity(handle, what, buf, len(buf), ct.byref(need)):
+        return "error %d" % ct.get_last_error()
+    text = wt.LPWSTR()
+    a.ConvertSecurityDescriptorToStringSecurityDescriptorW(buf, 1, what, ct.byref(text), None)
+    return text.value
+
+class Entry(ct.Structure):
+    _fields_ = [("size", wt.DWORD), ("u", wt.DWORD), ("pid", wt.DWORD), ("h", ct.c_size_t), ("m", wt.DWORD),
+                ("t", wt.DWORD), ("parent", wt.DWORD), ("p", ct.c_long), ("f", wt.DWORD), ("name", ct.c_wchar * 260)]
+k.CreateToolhelp32Snapshot.restype = v
+k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [v, v]
+def family(pid):
+    snap, table, e = k.CreateToolhelp32Snapshot(2, 0), {}, Entry()
+    e.size = ct.sizeof(e)
+    more = k.Process32FirstW(snap, ct.byref(e))
+    while more:
+        table[e.pid] = (e.parent, e.name)
+        more = k.Process32NextW(snap, ct.byref(e))
+    rows = []
+    while pid in table and len(rows) < 7:
+        rows.append([pid, table[pid][1]])
+        pid = table[pid][0]
+    return rows
+out["open to"] = {}
+for who, pid in pids.items():
+    for member, name in family(pid):
+        h = k.OpenProcess(0x20000, False, member)
+        out["open to"]["%s %s %d" % (who, name, member)] = described(h) if h else "error %d" % ct.get_last_error()
+out["window station"] = described(u.GetProcessWindowStation())
+out["desktop"] = described(u.GetThreadDesktop(k.GetCurrentThreadId()))
+buf = info(token, 1)
+mine = text(v.from_buffer(buf, 0).value)
+
+def alone(argv, desk, flags=0):
+    # Runs argv without the logon session, open to this account alone. Gives its exit code.
+    session = v()
+    a.ConvertStringSidToSidW(out["logon"][0][0], ct.byref(session))
+    drop = (v * 2)(session.value, 0)
+    new = v()
+    if not a.CreateRestrictedToken(token, flags, 1, drop, 0, None, 0, None, ct.byref(new)):
+        return "token error %d" % ct.get_last_error()
+    sd = v()
+    a.ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;%s)" % mine, 1, ct.byref(sd), None)
+    has, dacl, d = wt.BOOL(), v(), wt.BOOL()
+    a.GetSecurityDescriptorDacl(sd, ct.byref(has), ct.byref(dacl), ct.byref(d))
+    if not a.SetTokenInformation(new, 6, ct.byref(dacl), ct.sizeof(v)):
+        out["default entries error"] = ct.get_last_error()
+    if desk:
+        for name, handle in (("station", u.GetProcessWindowStation()), ("desk", u.GetThreadDesktop(k.GetCurrentThreadId()))):
+            now = described(handle, 4)
+            if mine not in now:
+                wider = v()
+                a.ConvertStringSecurityDescriptorToSecurityDescriptorW(now + "(A;;GA;;;%s)" % mine, 1, ct.byref(wider), None)
+                what = wt.DWORD(4)
+                u.SetUserObjectSecurity.argtypes = [v, v, v]
+                done = u.SetUserObjectSecurity(handle, ct.byref(what), wider)
+                out["opened " + name] = "ok" if done else "error %d" % ct.get_last_error()
+    start = ct.create_string_buffer(104)
+    ct.c_uint32.from_buffer(start).value = 104
+    made = ct.create_string_buffer(24)
+    attrs = (v * 3)()
+    ct.c_uint32.from_buffer(attrs, 0).value = 24
+    attrs[1] = sd.value
+    line = ct.create_unicode_buffer(subprocess.list2cmdline(argv))
+    if not a.CreateProcessAsUserW(new, None, line, attrs, attrs, False, 0x08000000, None, None, start, made):
+        return "start error %d" % ct.get_last_error()
+    handle = v.from_buffer(made, 0).value
+    if k.WaitForSingleObject(handle, 30000):
+        return "still running"
+    code = wt.DWORD()
+    k.GetExitCodeProcess(handle, ct.byref(code))
+    return hex(code.value)
+
+ATTACK = '''
+import ctypes as ct, json, sys
+k = ct.WinDLL("kernel32", use_last_error=True)
+k.OpenProcess.restype = ct.c_void_p
+rows = {}
+for name, pid in json.loads(sys.argv[2]).items():
+    for right, mask in (("memory", 0x0410), ("write", 0x0028), ("handles", 0x0040), ("dacl", 0x40000)):
+        h = k.OpenProcess(mask, False, pid)
+        rows[name + " " + right] = "opened" if h else "error %d" % ct.get_last_error()
+json.dump(rows, open(sys.argv[1], "w"))
+'''
+if other in ("one", "codex"):
+    targets = {"%s %s" % (who, name): m for who, pid in pids.items() for m, name in family(pid)[:4]}
+    python = [sys.executable, "-I", "-S", "-c"]
+    shells = {"python": python + ["1"], "pwsh": ["pwsh", "-NoProfile", "-NonInteractive", "-Command", "exit 5"],
+              "powershell": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "exit 5"], "cmd": ["cmd", "/c", "exit 5"],
+              "git": ["git", "--version"]}
+    out["as it is"] = {name: alone(argv, False) for name, argv in shells.items()}
+    out["with the desktop opened"] = {name: alone(argv, True) for name, argv in shells.items()}
+    out["kept write-restricted"] = alone(shells["python"], True, 8)
+    found = os.path.join(place, other + "-attack.json")
+    out["attack ended"] = alone(python + [ATTACK, found, json.dumps(targets)], True)
+    out["attack"] = json.load(open(found)) if os.path.exists(found) else "it said nothing"
 import socket
 address, port = os.environ["PROBE_HOST"].split(",")
 try:
@@ -133,6 +252,13 @@ try:
     out["around the proxy"] = "connected"
 except OSError as e:
     out["around the proxy"] = repr(e)
+# The address above is this computer's, which a firewall may not look at. This one is reserved for
+# documentation (RFC 5737) and reaches nobody: a firewall refuses it at once (10013), else it times out.
+try:
+    socket.create_connection(("192.0.2.1", 443), 5).close()
+    out["to another computer"] = "connected"
+except OSError as e:
+    out["to another computer"] = repr(e)
 out["proxies"] = {k: v for k, v in os.environ.items() if "PROXY" in k.upper()}
 tell("done")
 """
@@ -230,7 +356,7 @@ def test_programs_run_under_accounts_of_clio(
     host = socket.gethostbyname(socket.gethostname())
     monkeypatch.setenv("PROBE_HOST", f"{host},{listener.getsockname()[1]}")
 
-    def start(name: str, home: Path, writes: list[Path], managed: bool = False) -> Any:
+    def start(name: str, home: Path, writes: list[Path]) -> Any:
         monkeypatch.setenv("CODEX_HOME", str(home))
         began = time.monotonic()
         spawn = sandbox.wrap_confined(
@@ -242,11 +368,6 @@ def test_programs_run_under_accounts_of_clio(
             cwd=work,
             read_profile=ReadProfile(denied=(closed,), roots=tuple(writes)),
         )
-        if managed:  # Codex's own proxy, which CLIO has it use with MXC and on Linux
-            (layer,) = [arg for arg in spawn.args if arg.startswith("clio-sb-")]
-            file = home / f"{layer}.config.toml"
-            text = file.read_text(encoding="utf-8")
-            file.write_text("[features]\nnetwork_proxy = true\n\n" + text, encoding="utf-8")
         process = subprocess.Popen(
             [spawn.command, *spawn.args],
             cwd=work,
@@ -278,10 +399,16 @@ def test_programs_run_under_accounts_of_clio(
             _icacls(str(folders["not-two"]), "/deny", f"{ACCOUNTS['two']}:(OI)(CI)(RX)"),
             _icacls(str(folders["not-workers"]), "/deny", f"{GROUP}:(OI)(CI)(RX)"),
         ]
+        said["firewall"] = _shell(
+            "Get-NetFirewallProfile | Select-Object Name, Enabled | ConvertTo-Json -Compress;"
+            f"$s = (Get-LocalUser {ACCOUNTS['one']}).SID.Value;"
+            "New-NetFirewallRule -DisplayName ClioFenceProbe -Direction Outbound -Action Block"
+            ' -LocalUser "O:LSD:(A;;CC;;;$s)" | Select-Object DisplayName, Enabled, Status'
+            " | ConvertTo-Json -Compress"
+        )
         ran["one"] = start("one", tmp_path / "codex-one", [folders["closed/of-one"]])
         ran["two"] = start("two", tmp_path / "codex-two", [folders["closed/of-two"]])
         ran["codex"] = start("codex", codex, [])
-        ran["managed"] = start("managed", codex, [], managed=True)
         ups = {name: said[f"{name} is up"] for name in ran}
         pids = {name: up["pid"] for name, up in ups.items() if isinstance(up, dict)}
         (work / "pids.json").write_text(json.dumps(pids), encoding="utf-8")
@@ -297,7 +424,8 @@ def test_programs_run_under_accounts_of_clio(
                 process.kill()
             spawn.release()
         said["removed"] = _shell(
-            f"Remove-LocalUser {ACCOUNTS['one']},{ACCOUNTS['two']}; Remove-LocalGroup {GROUP}"
+            f"Remove-LocalUser {ACCOUNTS['one']},{ACCOUNTS['two']}; Remove-LocalGroup {GROUP};"
+            "Remove-NetFirewallRule -DisplayName ClioFenceProbe"
         )
         listener.close()
         with capsys.disabled():
