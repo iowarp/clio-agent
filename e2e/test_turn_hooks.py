@@ -9,7 +9,6 @@ person sees each of these in the conversation, and the model gets only what the 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -158,17 +157,13 @@ def bodies(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     return seen
 
 
-# Boots its own server (clio-core daemon included) and runs nine turns and a subagent.
+# Runs nine turns and a subagent.
 @pytest.mark.timeout(1200)
 def test_a_plugin_file_guides_turns(
-    bodies: list[dict[str, Any]], own_clio: Callable[..., Clio]
+    bodies: list[dict[str, Any]], clio: Clio, my_plugins: Path
 ) -> None:
-    clio = own_clio()
-    clio.start()
     clio.model.play(_rules())
-    folder = Path(clio.get("/v1/plugins/mine", timeout=120)["folders"]["personal"])
-    folder.mkdir(exist_ok=True)
-    (folder / "lab_guide.py").write_text(PLUGIN, encoding="utf-8")
+    (my_plugins / "lab_guide.py").write_text(PLUGIN, encoding="utf-8")
     (mine,) = clio.get("/v1/plugins/mine", timeout=120)["plugins"]
     assert not mine["diagnostics"], mine["diagnostics"]
     clio.post(
@@ -278,6 +273,7 @@ def test_a_plugin_file_guides_turns(
     ran = {
         row["hook_id"].split(".")[-1]: row for row in clio.get("/v1/hooks")["recent_invocations"]
     }
-    assert not [row for row in ran.values() if row["failure"]], ran
+    ours = [row for row in ran.values() if row["hook_id"].startswith("lab-guide.")]
+    assert ours and not [row for row in ours if row["failure"]], ours
     assert "P123" not in json.dumps(bodies), "a later request had what the person typed"
     assert {"settled", "compacted", "answer", "fork"} <= set(ran)

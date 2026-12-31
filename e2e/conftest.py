@@ -110,7 +110,7 @@ def tool_turn(
     ]
 
 
-def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: float = 0.5) -> Any:
+def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: float = 0.1) -> Any:
     """Poll ``predicate`` until it returns a truthy value; fail naming ``what``."""
     deadline = time.monotonic() + timeout
     while True:
@@ -501,12 +501,34 @@ def clio(
 ) -> Iterator[Clio]:
     """One server for the journeys that neither restart it nor change its release."""
     root = tmp_path_factory.mktemp("clio")
-    server = Clio(root, model, workspace=workspace_for(root))
+    # Chromium's own sandbox does not start for root, or where a container refuses namespaces.
+    browser = {"CLIO_BROWSER_ALLOW_UNSANDBOXED": "1"}
+    server = Clio(root, model, workspace=workspace_for(root), extra_env=browser)
     try:
         server.start()
         yield server
     finally:
         server.close()
+
+
+@pytest.fixture
+def my_plugins(clio: Clio) -> Iterator[Path]:
+    """The person's folder of plugin files on the shared server, empty again after a journey."""
+    folder = Path(clio.get("/v1/plugins/mine", timeout=120)["folders"]["personal"])
+    folder.mkdir(exist_ok=True)
+    yield folder
+    with httpx.Client(base_url=clio.url, headers=clio._headers(), timeout=120) as http:
+        for row in http.get("/v1/plugins/mine").json()["plugins"]:
+            http.delete("/v1/plugins/mine", params={"ref": row["ref"]}).raise_for_status()
+
+
+@pytest.fixture
+def outside() -> Iterator[Path]:
+    """A folder no conversation may write in: not a temporary one, where commands may."""
+    folder = Path.home() / f"clio-e2e-outside-{secrets.token_hex(4)}"
+    folder.mkdir()
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture

@@ -2,13 +2,13 @@
 
 While the agent runs a command, a behavior of the plugin notes the call, runs a tool of its
 own, asks a model, reads the context and gives a subagent work. The person sees its line and
-its records; the agent is not woken by what the plugin did.
+its records; the agent is not woken by what the plugin did. In a longer turn the plugin keeps
+the context small: it replaces and retires results, and has the rest compacted.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -49,6 +49,8 @@ async def seen(ev, host: PluginHost):
 
 @hook(On.tool_result, tools="shell_bash", may=[Power.change])
 async def look(ev, host: PluginHost):
+    if ev.arguments["command"] != "echo 42":
+        return
     # The conversation's tools are there while the agent works, so not at the end of a turn.
     read = await host.tools.call("shell_bash", {"command": "echo from the plugin"})
     await host.records.append("own", {
@@ -103,7 +105,7 @@ async def tidy(ev, host: PluginHost):
     if command == "echo reading-4":
         parts = [part for message in (await host.context.view()).messages for part in message.parts]
         results = {part.text.split("reading-")[1][0]: part for part in parts
-                   if part.type == "tool_result"}
+                   if part.type == "tool_result" and "reading-" in part.text}
         await host.context.replace(results["1"].id, "The first reading was fine.")
         await host.context.retire([results["2"].id])
     if command == "echo reading-6":
@@ -120,7 +122,7 @@ def _plugin(root: Path, files: dict[str, str]) -> Path:
     folder = root / "lab-watch"
     for name, text in files.items():
         path = folder / "ai.iowarp.clio" / name
-        path.parent.mkdir(parents=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     (folder / "plugin.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
     return folder
@@ -146,13 +148,10 @@ def _conversation(clio: Clio, files: dict[str, str]) -> str:
     return str(sid)
 
 
-# Boots its own server (clio-core daemon included) and runs a turn and a subagent.
+# Runs a turn with a subagent, and a turn of six commands.
 @pytest.mark.timeout(900)
-def test_a_plugin_follows_the_agent_through_its_host_alone(
-    own_clio: Callable[..., Clio],
-) -> None:
-    clio = own_clio()
-    clio.start()
+def test_a_plugin_follows_the_agent_through_its_host_alone(clio: Clio) -> None:
+    first = len(clio.model.requests())
     clio.model.play(
         [
             {"when": {"user": "Summarize the find"}, "reply": {"text": "It holds 42."}},
@@ -166,7 +165,14 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
             ),
         ]
     )
-    sid = _conversation(clio, {"hooks/watch.py": HOOKS, "subagents/helper.py": HELPER})
+    sid = _conversation(
+        clio,
+        {
+            "hooks/watch.py": HOOKS,
+            "hooks/tidy.py": CONTEXT_HOOKS,
+            "subagents/helper.py": HELPER,
+        },
+    )
     with clio.client() as client:
         client.messages.post(sid, "look at the find")
         wait_for(
@@ -197,19 +203,14 @@ def test_a_plugin_follows_the_agent_through_its_host_alone(
     session = clio.get(f"/v1/sessions/{sid}")
     assert session["metadata"]["plugin_status"] == {"lab-watch": "noted 1"}, session["metadata"]
     # Nor does the agent read what came of the plugin's own call.
-    asked = [text for row in clio.model.requests() for _, text in row["messages"]]
+    asked = [text for row in clio.model.requests()[first:] for _, text in row["messages"]]
     assert not any("from the plugin" in text for text in asked), clio.explain()
     # What the plugin's subagent answered went to the plugin, and started no turn of the agent.
     assert len(answers) == 1, [answer.text() for answer in answers]
 
-
-# Boots its own server (clio-core daemon included) and runs a turn of six commands.
-@pytest.mark.timeout(900)
-def test_a_plugin_keeps_the_context_small_while_the_agent_works(
-    own_clio: Callable[..., Clio],
-) -> None:
-    clio = own_clio()
-    clio.start()
+    # The longer turn. A result is replaced and one is retired before the fifth request, and
+    # what is left is a summary before the last.
+    first = len(clio.model.requests())
     readings = [
         {
             "when": {"user": "take six readings", "step": step},
@@ -227,22 +228,23 @@ def test_a_plugin_keeps_the_context_small_while_the_agent_works(
             *readings,
         ]
     )
-    sid = _conversation(clio, {"hooks/tidy.py": CONTEXT_HOOKS})
     with clio.client() as client:
+        had = len(client.messages.list(sid))
         client.messages.post(sid, "take six readings")
         wait_for(
             lambda: (
-                len(client.messages.list(sid)) > 1 and client.sessions.get(sid).status == "idle"
+                len(client.messages.list(sid)) > had + 1
+                and client.sessions.get(sid).status == "idle"
             ),
             300,
             "the turn to end",
         )
-        said = [m.text() for m in client.messages.list(sid) if m.role == "assistant"]
-    asked = [[text for _, text in row["messages"]] for row in clio.model.requests()]
+        said = " ".join(m.text() for m in client.messages.list(sid) if m.role == "assistant")
+    asked = [[text for _, text in row["messages"]] for row in clio.model.requests()[first:]]
     whole = ["\n".join(texts) for texts in asked]
     (before,) = [text for text in whole if "reading-3" in text and "reading-4" not in text]
     assert "reading-1" in before and "reading-2" in before, clio.explain()
     fifth = next(text for text in whole if "reading-4" in text)
     assert "The first reading was fine." in fifth and "reading-3" in fifth, clio.explain()
     assert "reading-1" not in fifth and "reading-2" not in fifth, fifth
-    assert "All six are taken." in said[-1], clio.explain()
+    assert "All six are taken." in said, clio.explain()
