@@ -21,8 +21,16 @@ from pathlib import Path
 import pytest
 
 from clio_agent import paths
+from clio_agent.gact.server_credentials import credential_record_path, publish_server_credentials
+from clio_agent.plugins.account_grants import write_grant
 from clio_agent.plugins.service import plugin_store_root
-from clio_agent.runtime import read_rules, sandbox, sandbox_conformance, sandbox_landlock
+from clio_agent.runtime import (
+    github_cli_account,
+    read_rules,
+    sandbox,
+    sandbox_conformance,
+    sandbox_landlock,
+)
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
 
@@ -106,6 +114,7 @@ def _confine(
     argv: Sequence[str],
     writes: Sequence[Path],
     profile: ReadProfile | None,
+    handed: Sequence[Path] = (),
 ) -> sandbox.ConfinedSpawn:
     return sandbox.wrap_confined(
         argv[0],
@@ -117,6 +126,7 @@ def _confine(
         state=state,
         cwd=writes[0],
         read_profile=profile,
+        handed=handed,
     )
 
 
@@ -142,9 +152,10 @@ def _readable(
     files: Sequence[Path],
     writes: Sequence[Path],
     profile: ReadProfile | None,
+    handed: Sequence[Path] = (),
 ) -> set[Path]:
     argv = [sys.executable, "-I", "-S", "-c", _OPEN, json.dumps([str(file) for file in files])]
-    spawn = _confine(state, argv, writes, profile)
+    spawn = _confine(state, argv, writes, profile, handed)
     assert spawn.reads_enforced, spawn.result.details["read_rule"]
     done = _run(spawn, writes[0])
     assert done.returncode == 0, done.stderr
@@ -236,6 +247,41 @@ def test_a_yes_opens_what_it_was_given_for_and_no_more(
     allow["path_pattern"] = str(home.settings.parent)
     saved.write_text(json.dumps({"policies": [allow, allow], "seeded_default_rules": {}}))
     assert _readable(fence, tried, _writes(home), None) == {home.settings, beside, home.plugin}
+
+
+def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
+    fence: sandbox.SandboxResult, home: Home
+) -> None:
+    """A plugin's server, ``gh`` and a database read theirs from a plain file, which no tool
+    of the agent's and no other child does."""
+    token = [{"access_token": "a-token"}]
+    grant = write_grant("mine", "ndp", token)
+    others = write_grant("other", "ndp", token)
+    assert grant is not None and others is not None
+    kept = plugin_store_root() / "data" / "other" / "config" / "credentials.json"
+    service = paths.user_data_dir() / "services" / "host" / "flowcept" / "credentials.json"
+    server = credential_record_path(4321)
+    github_cli_account.write_account("ghu_" + "a" * 20)
+    account = github_cli_account.account_config_dir() / github_cli_account.HOSTS_FILE
+    for file in (kept, service):
+        file.parent.mkdir(parents=True)
+        file.write_text("a password")
+    publish_server_credentials(4321, "a-token")
+    files = [grant, others, kept, service, server, account]
+    assert {read_rules.read_decision(file).action for file in files} == {"block"}
+    if os.name != "nt":
+        assert {oct(p.stat().st_mode & 0o777) for p in (grant, grant.parent)} == {"0o600", "0o700"}
+
+    writes = [home.workspace.parent]
+    assert not _readable(fence, files, writes, _worker(home))
+    # Each in turn, as its server and a shell are started. (A plugin's servers share the
+    # folder the plugins' data is in.)
+    assert _readable(fence, files, writes, None) == {kept}
+    assert _readable(fence, files, writes, None, [grant.parent]) == {grant, kept}
+    assert _readable(fence, files, writes, None, github_cli_account.handed_folders()) == {
+        account,
+        kept,
+    }
 
 
 def test_what_a_command_reads_in_clio_folders_it_cannot_change(

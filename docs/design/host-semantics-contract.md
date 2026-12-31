@@ -546,7 +546,9 @@ A plugin's `accounts` names a provider and the scopes its server needs.
 - The variable is always set when declared. While the user has no grant, the file does
   not exist.
 - The file is in a directory only the user can read (mode 0700, file 0600 on POSIX; the
-  user's ACL on Windows), under CLIO's state root. It is written atomically (write, then
+  user's ACL on Windows), in CLIO's secret store (`storage-auth/plugins/<plugin>/`). The
+  read rules and the sandbox close it to everything but the plugin's own servers
+  (`docs/PERMISSIONS.md`). It is written atomically (write, then
   rename). CLIO rewrites it when it refreshes the token, at least 5 minutes before
   `expires_at`, and deletes it when the user disconnects the account.
 - The token is never put in the environment or in tool arguments.

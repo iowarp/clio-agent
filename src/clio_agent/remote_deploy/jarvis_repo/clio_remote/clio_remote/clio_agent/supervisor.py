@@ -314,6 +314,9 @@ def main() -> int:
         port = _pick_free_port(args.port)
         host = socket.gethostname()
         reporter = _init_reporter(args, host=host, port=port)
+        if args.authorization_file:
+            # Read for the last time: the agent this starts must not find its server's token.
+            Path(args.authorization_file).unlink(missing_ok=True)
         _report_lifecycle(reporter, "STARTING", message=f"starting clio-agent on {host}:{port}")
 
         env = dict(os.environ)

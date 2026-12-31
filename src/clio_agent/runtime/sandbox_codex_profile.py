@@ -98,6 +98,8 @@ def synthesize_codex_profile(
     from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
 
     read_only, denied = storage_access_roots()
+    if read_spec is not None:
+        denied = read_spec.closes(denied)
     # A nested write grant must not override a protected parent. Denials also
     # remove nested read grants before the final profile is handed to Codex.
     filesystem = {

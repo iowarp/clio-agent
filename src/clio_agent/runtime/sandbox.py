@@ -592,7 +592,7 @@ def _landlock_reads(
     from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
 
     writes = [Path(root).expanduser().resolve() for root in write_roots]
-    denied = list(dict.fromkeys((*spec.denied, *storage_access_roots()[1])))
+    denied = list(dict.fromkeys((*spec.denied, *spec.closes(storage_access_roots()[1]))))
     if not own and any(path.is_relative_to(root) for path in denied for root in writes):
         return None
     roots = [
@@ -729,6 +729,7 @@ def wrap_confined(
     read_profile: read_rules.ReadProfile | None = None,
     forward: Sequence[tuple[str, int]] = (),
     asks: bool = False,
+    handed: Sequence[Path] = (),
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -753,6 +754,8 @@ def wrap_confined(
     ``asks`` says that somebody answers for any host this child tries
     (:func:`.net_child_hosts.restrict_child_hosts`): on Linux its clients then reach CLIO's proxy
     for hosts of this computer and its network too, which Codex's would refuse unseen.
+    ``handed`` are folders of stored secrets that this child reads and no other
+    (:mod:`.clear_secrets`); a child with a ``read_profile`` is given none.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -768,7 +771,7 @@ def wrap_confined(
     reads = (
         read_rules.profile_read_spec(read_profile, roots, command)
         if read_profile is not None
-        else read_rules.fence_read_spec(profile, roots, command, args)
+        else read_rules.fence_read_spec(profile, roots, command, args, handed=handed)
     )
     reads_enforced = False
 

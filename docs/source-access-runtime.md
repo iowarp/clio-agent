@@ -55,7 +55,7 @@ The owner is `clio_agent.gact.storage.github_link`: Copilot, GitHub data sources
 and the agent's `gh` all ask it for the token and get it, or a typed reason.
 
 - The server writes the link's current **access token** (never the refresh
-  token) to a `gh` config folder CLIO owns (`<cache>/github-cli/account`,
+  token) to a `gh` config folder CLIO owns (`storage-auth/gh/account`,
   `hosts.yml` + `config.yml`), refreshes it at least five minutes before it
   expires, and deletes it on sign-out. Every shell and kernel names that folder
   as `GH_CONFIG_DIR`, so the token is in a file `gh` reads, not in the
@@ -63,7 +63,8 @@ and the agent's `gh` all ask it for the token and get it, or a typed reason.
   is set and the host's own `gh` account stays as it was.
 - A CLIO GitHub App link (`ghu_` token) reaches only the repositories the app is
   installed on, within its permissions (Contents read/write, Metadata read).
-  Agent-run code can read the file, so it can use that access directly; the
+  Code the agent runs in a shell or a kernel can read the file, so it can use that
+  access directly; the file tools and MCP servers cannot read it. The
   link is short-lived (8 hours) and bounded by the app installation.
 - An OAuth-app link (custom `CLIO_STORAGE_GITHUB_CLIENT_ID`) is given to `gh`
   only when GitHub granted `repo` and `read:org` (`gh`'s minimum); otherwise the

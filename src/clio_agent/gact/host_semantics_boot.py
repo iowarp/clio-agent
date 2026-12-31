@@ -43,7 +43,9 @@ def start(app: Any) -> asyncio.Task[None]:
     from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
     from clio_agent.gact import plugin_update_follow  # noqa: PLC0415
     from clio_agent.gact.server_surfaces import install_server_surfaces  # noqa: PLC0415
+    from clio_agent.runtime.clear_secrets import retire_old_places  # noqa: PLC0415
 
+    retire_old_places()
     install_server_surfaces(app)
     plugin_update_follow.start(app)
     engine = get_auth_engine(app)

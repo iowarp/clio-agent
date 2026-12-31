@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ def confine_stdio_server(
     *,
     connector: str = "",
     source: str = "",
+    handed: Sequence[str] = (),
 ) -> tuple[Any, dict[str, str]]:
     """``(confined, env)``: the fenced spawn of ``command`` and the environment it runs with.
 
@@ -33,6 +35,8 @@ def confine_stdio_server(
     with the existing ``pdeathsig=False`` lifetime. ``source`` is where the server is
     declared (``plugin:<id>``, ``user``, ``workspace``), which decides which launches are
     the same server for its loopback listeners (``fence_ownership.server_identity``).
+    ``handed`` are the folders of stored secrets only this server reads
+    (:mod:`clio_agent.runtime.clear_secrets`).
 
     A ``connector`` whose person allowed its server outside the sandbox
     (:mod:`clio_agent.connectors.outside_sandbox`) spawns unconfined instead.
@@ -68,6 +72,7 @@ def confine_stdio_server(
         pdeathsig=False,
         cwd=cwd if cwd is not None else os.getcwd(),
         egress_root=cwd,
+        handed=[Path(folder) for folder in handed],
     )
     confined, loopback_token = _publishing_outside(lineage, identity, confined, env, loopback_token)
     _label(loopback_token, confined, identity)

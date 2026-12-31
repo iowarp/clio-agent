@@ -137,7 +137,8 @@ class ReadProfile:
 class FenceReadSpec:
     """What a fenced child reads: everything (``anywhere``) or ``roots``, minus ``denied``.
 
-    ``reopened`` are the paths that stay readable under a denied folder.
+    ``reopened`` are the paths that stay readable under a denied folder. ``handed`` are the
+    denied folders this one child may read (:mod:`.clear_secrets`); ``denied`` leaves them out.
     """
 
     anywhere: bool
@@ -145,6 +146,11 @@ class FenceReadSpec:
     denied: tuple[Path, ...] = ()
     unfenced: tuple[str, ...] = ()
     reopened: tuple[str, ...] = ()
+    handed: tuple[Path, ...] = ()
+
+    def closes(self, paths: Iterable[Path]) -> tuple[Path, ...]:
+        """``paths`` that others are denied, less the ones handed to this child."""
+        return tuple(path for path in paths if path not in self.handed)
 
 
 DEFAULT_READ_RULES: tuple[ReadRule, ...] = (
@@ -317,7 +323,8 @@ def _resolve(path: Path | str) -> Path:
 
 
 def secret_roots() -> tuple[Path, ...]:
-    """Where stored secrets live: CLIO's vault, ``storage-auth``, and sign-ins it relies on."""
+    """Where stored secrets live: CLIO's vault, ``storage-auth``, the plain files other programs
+    need (:mod:`.clear_secrets`), and sign-ins it relies on."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     roots: list[Path] = []
@@ -342,8 +349,10 @@ def secret_roots() -> tuple[Path, ...]:
         else Path.home() / ".obsidian-headless"
     )
     from clio_agent.providers.argonne_auth import token_paths  # noqa: PLC0415
+    from clio_agent.runtime.clear_secrets import outside_the_store  # noqa: PLC0415
 
     roots.extend(Path(token).parent for token in token_paths())
+    roots.extend(outside_the_store())
     return tuple(dict.fromkeys(_resolve(root) for root in roots))
 
 
@@ -659,22 +668,58 @@ def caller_permitted(profile: str) -> tuple[Path, ...]:
     return (*policy.allowed_roots, *policy.write_roots)
 
 
+def _handed(
+    rules: Sequence[ReadRule], handed: Sequence[Path | str], profile: str
+) -> tuple[Path, ...]:
+    """The stored secrets given to one child: ``handed``, less what a rule of the person's
+    blocks beside the stored secrets. A path that is no stored secret opens nothing."""
+    from clio_agent.runtime.clear_secrets import plugin_sign_in_folders  # noqa: PLC0415
+
+    # The servers of plugins share the folder their data is in, as a territory they write.
+    shared = plugin_sign_in_folders() if profile == "fleet" else ()
+    given = dict.fromkeys(_resolve(path) for path in (*handed, *shared))
+    secret = [_key(root) for root in secret_roots()]
+    return tuple(
+        path
+        for path in given
+        if path.is_dir()
+        and any(_within(_key(path), root) for root in secret)
+        and not any(
+            _blocks(rule)
+            and rule.pattern != STORED_SECRETS
+            and _pattern_matches(rule.pattern, _key(path))
+            for rule in rules
+        )
+    )
+
+
 def fence_read_spec(
     profile: str,
     write_roots: Sequence[Path | str],
     command: str = "",
     args: Sequence[str] = (),
+    *,
+    handed: Sequence[Path | str] = (),
 ) -> FenceReadSpec:
-    """The read side of a fenced spawn, from the rules in force."""
+    """The read side of a fenced spawn, from the rules in force.
+
+    ``handed`` are the folders of stored secrets this child may read and no other.
+    """
     rules = current_rules()
     if profile == "fleet":
         # A server is shared by every conversation of its workspace.
         rules = tuple(rule for rule in rules if not rule.session)
     _, unfenced = _expand(r for r in rules if _blocks(r))
     denied, opened = closed_paths(rules)
+    given = _handed(rules, handed, profile)
+    denied = tuple(path for path in denied if path not in given)
+    opened += tuple(
+        path for path in given if any(_within(_key(path), _key(shut)) for shut in denied)
+    )
     if reads_anywhere(rules):
         return FenceReadSpec(
             True,
+            handed=given,
             denied=denied,
             unfenced=tuple(unfenced),
             reopened=tuple(str(path) for path in opened),
@@ -688,10 +733,12 @@ def fence_read_spec(
         *runtime_read_roots(),
         *command_read_roots(sys.executable, (command, *args)),
         *allowed,
+        *given,
     ]
     existing = [str(root) for root in dict.fromkeys(roots) if root.exists()]
     return FenceReadSpec(
         False,
+        handed=given,
         roots=tuple(existing),
         denied=denied,
         unfenced=(*unfenced, *unexpressed),
@@ -713,8 +760,17 @@ def profile_read_spec(
     A file named in the arguments opens nothing: a profile lists what its child reads.
     """
     from clio_agent.runtime import landlock_exec  # noqa: PLC0415 - only on this path
+    from clio_agent.runtime.clear_secrets import plugin_sign_in_folders  # noqa: PLC0415
 
     blocked, unfenced = _expand(r for r in current_rules() if _blocks(r))
+    # A plugin that keeps a sign-in in its own data still reads it.
+    own = [_key(_resolve(root)) for root in profile.roots]
+    kept_by_it = tuple(
+        folder
+        for folder in map(_resolve, plugin_sign_in_folders())
+        if any(_within(_key(folder), root) for root in own)
+    )
+    blocked = [path for path in blocked if path not in kept_by_it]
     denied = [_resolve(path) for path in (*blocked, *profile.denied)]
     denied = [path for path in dict.fromkeys(denied) if path.exists()]
     roots = [
@@ -745,6 +801,7 @@ def profile_read_spec(
         denied=tuple(denied),
         unfenced=tuple(unfenced),
         reopened=tuple(reopened),
+        handed=kept_by_it,
     )
 
 

@@ -146,10 +146,35 @@ The gate decides in this order:
    storage vault (the GitHub account Copilot signs in with), provider API keys,
    CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` covers both the
    local `storage-auth` and any `CLIO_HOME_VAULT_DIR` override, token vaults,
-   and the Globus and Obsidian sign-ins CLIO relies on. On Windows, discovering
+   the Globus and Obsidian sign-ins CLIO relies on, and the plain files below. On Windows, discovering
    these paths leaves their permissions unchanged. Accessing the stores still
    applies their private ACLs. Checking tool read access does not provision
    Windows short paths for caches, plugins or services.
+
+   **Sign-ins in plain files** (`runtime/clear_secrets.py`). Some programs CLIO
+   starts can only read a sign-in from a file. No file tool, command, kernel,
+   plugin worker or other server may read one; the fence opens a folder to the
+   program it is for (`handed` of `sandbox.wrap_confined`). Files are the user's
+   alone (0600, in folders of 0700 on POSIX).
+
+   | What | Where | Who reads it |
+   | --- | --- | --- |
+   | An account a plugin declares (`accounts`): the access token, renewed while the server runs | `storage-auth/plugins/<plugin>/<provider>.json` | That plugin's own MCP servers |
+   | The credentials relay takes to a site, deleted on delivery | `storage-auth/plugins/clio-relay/` | Relay's server |
+   | The linked GitHub account of the agent's `gh` | `storage-auth/gh/account` (in memory on a site) | The agent's shell and kernels, so also what the agent runs there |
+   | Passwords of the monitoring databases CLIO set up | `services/<host>/<name>/` with a `credentials.json` | The service, and a server given `${CLIO_PROVENANCE_CONFIG}` |
+   | Sign-ins a plugin keeps itself, such as relay with no keyring | A plugin's data folder, or a folder in it, with a `credentials.json` | That plugin, and the other plugins' servers |
+   | The access token of a running CLIO server | `gact-servers/` in the machine's state folder | The desktop app and `clio` |
+
+   The servers of plugins share `plugins/data` as a folder they may write, so
+   the fence does not close one plugin's data to another's server. A plugin's
+   worker reads its own data only. Where no fence is active nothing can keep a
+   command from these files; the file tools still refuse them. Folders with a
+   `credentials.json` are closed to what starts after the file is there.
+   Releases up to 0.9.7.9 kept the first three in `plugins/grants`,
+   `plugins/handoff` and the cache. Those copies are deleted when the server
+   starts (`old_sign_in_copy_removed` in the log), and the current sign-in is
+   written from the vault, so nobody has to sign in again.
 
    A credential written inline in the user `mcp.yaml` (an `env` or `headers` value under a
    key, token or `Authorization` name) is moved into the store on every write

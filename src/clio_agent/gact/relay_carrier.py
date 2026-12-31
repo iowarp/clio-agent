@@ -7,8 +7,9 @@ Implements :class:`clio_agent.vault.delegate.Carrier`:
    (``<user_config_dir>/site-vault``) directly in-process without invoking relay.
 2. Remote sites invoke ``clio-relay``'s single ``vault`` MCP tool through
    :class:`RelayMcpCaller` (which starts relay's server when it is not running),
-   passing bundles via an ephemeral ``0600`` handoff file under
-   ``<plugin_store_root>/handoff/clio-relay/`` that is deleted after delivery.
+   passing bundles via an ephemeral ``0600`` handoff file in relay's folder of the
+   secret store (:func:`clio_agent.runtime.clear_secrets.plugin_folder`), which only
+   relay's own server can read, and which is deleted after delivery.
 3. When ``app`` is ``None`` or the plugin page is unavailable (for example in
    standalone CLI runs), calls fall back to the ``clio-relay`` CLI subprocess
    (``clio-relay vault where|receive|release|list --site <site>``).
@@ -40,6 +41,7 @@ from clio_schemas.vault import (
 )
 
 from clio_agent import paths as clio_paths
+from clio_agent.runtime.clear_secrets import plugin_folder, private_folder
 from clio_agent.vault import Vault
 from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
@@ -67,26 +69,14 @@ class CarrierError(RuntimeError):
 
 def handoff_root() -> Path:
     """Private directory holding ephemeral ``0600`` vault-bundle handoff files for clio-relay."""
-    from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
-
-    return plugin_store_root() / "handoff" / RELAY_PLUGIN_ID
-
-
-def _ensure_private_handoff_dir(root: Path) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    for folder in (root.parent, root):
-        if os.name != "nt":
-            try:
-                folder.chmod(0o700)
-            except OSError:
-                pass
-        restrict_to_current_user(folder)
-    return root
+    return plugin_folder(RELAY_PLUGIN_ID)
 
 
 def _write_handoff_file(bundle_json: str) -> Path:
     """Atomically write ``bundle_json`` to a ``0600`` file in :func:`handoff_root`."""
-    root = _ensure_private_handoff_dir(handoff_root())
+    root = handoff_root()
+    private_folder(root.parent)
+    private_folder(root)
     target = root / f".bundle-{uuid.uuid4().hex}.json"
     fd, tmp_name = tempfile.mkstemp(prefix=".bundle-stage-", suffix=".tmp", dir=root)
     tmp_path = Path(tmp_name)
