@@ -17,7 +17,7 @@ Submodules:
 
 from __future__ import annotations
 
-from clio_agent.providers.codex.constants import LITELLM_PROVIDER, PROVIDER_ID, PROVIDER_LABEL
+from clio_agent.providers.codex.constants import LITELLM_PROVIDER, PROVIDER_ID
 from clio_agent.providers.codex.oauth import direct_signed_in
 
-__all__ = ["LITELLM_PROVIDER", "PROVIDER_ID", "PROVIDER_LABEL", "direct_signed_in"]
+__all__ = ["LITELLM_PROVIDER", "PROVIDER_ID", "direct_signed_in"]

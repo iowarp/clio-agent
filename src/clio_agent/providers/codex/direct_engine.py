@@ -77,7 +77,6 @@ __all__ = [
     "CodexDirectEngine",
     "PreparedRequest",
     "close_all",
-    "default_wire",
     "prepare_request",
 ]
 
@@ -136,12 +135,6 @@ def _bearer_token(cred: Credential) -> str:
 
 def _is_401(exc: AuthError) -> bool:
     return getattr(exc, "status", None) == 401 or getattr(exc, "status_code", None) == 401
-
-
-def default_wire() -> CodexSSEWire:
-    """Construct a ``CodexSSEWire`` carrying a live bearer token from the token vault."""
-    cred = _acquire_credential()
-    return CodexSSEWire(api_key=_bearer_token(cred), base_url=c.OPENAI_API_BASE)
 
 
 def close_all() -> int:

@@ -8,25 +8,16 @@ every other ``stream_fallback`` reason (``gact/streaming.py``).
 
 from __future__ import annotations
 
-import email.utils
-import json
-import time
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from clio_schemas.vault import SignInRequired
 
 from clio_agent.providers.codex.constants import (
-    RETRY_BASE_DELAY_MS,
-    RETRY_MAX_DELAY_MS,
     USAGE_LIMIT_CODES,
 )
 from clio_agent.providers.terminal_signal import (
     TerminalProviderSignal,
-    find_terminal_signal,
-    is_terminal_provider_error,
-    recover_message,
 )
 
 #: OAuth token-endpoint error codes that require the user to sign in again.
@@ -68,18 +59,6 @@ class CodexAuthError(CodexError):
     """The OAuth login/refresh flow failed (A.3/A.4)."""
 
     reason = "codex_auth_failed"
-
-
-class CodexCredentialMissingError(CodexAuthError):
-    """No stored credential -- the user has never signed in, or logged out."""
-
-    reason = "codex_credential_missing"
-
-
-class CodexRefreshFailedError(CodexAuthError):
-    """A 401 refresh attempt failed -- the credential must be treated as invalid."""
-
-    reason = "codex_auth_refresh_failed"
 
 
 class CodexResponseError(CodexError):
@@ -134,18 +113,6 @@ class CodexPlanLimitError(CodexResponseError):
         super().__init__(
             f"{CODEX_PLAN_LIMIT_MESSAGE_MARKER}: {message}", code=code, status_code=status_code
         )
-
-
-class CodexRetryExhaustedError(CodexError):
-    """Every retry attempt was consumed, or the server asked for longer than the cap."""
-
-    reason = "codex_retry_exhausted"
-
-
-class CodexTransportError(CodexError):
-    """A network/transport-level failure (connection refused, timeout, ...)."""
-
-    reason = "codex_transport_error"
 
 
 #: Shown wherever a refresh/handshake failure turns out to be an auth
@@ -206,94 +173,6 @@ def is_usage_limit_error(payload: Mapping[str, Any]) -> bool:
     return bool(kinds & USAGE_LIMIT_CODES)
 
 
-def is_usage_limit_body(body: str) -> bool:
-    """:func:`is_usage_limit_error` over a JSON response body; a non-JSON body is not one."""
-
-    try:
-        payload = json.loads(body or "")
-    except ValueError:
-        return False
-    return isinstance(payload, Mapping) and is_usage_limit_error(payload)
-
-
-def usage_limit_resets_at(payload: Mapping[str, Any]) -> int | None:
-    """When the exhausted window resets (Unix seconds), from ``resets_at`` or ``resets_in_seconds``."""
-
-    error = _error_object(payload)
-    resets_at = error.get("resets_at")
-    if isinstance(resets_at, int | float) and not isinstance(resets_at, bool):
-        return int(resets_at)
-    seconds = error.get("resets_in_seconds")
-    if isinstance(seconds, int | float) and not isinstance(seconds, bool):
-        return int(time.time() + seconds)
-    return None
-
-
-@dataclass(frozen=True)
-class RetryDecision:
-    """The outcome of consulting the retry policy for one failed attempt."""
-
-    should_retry: bool
-    delay_ms: float = 0.0
-    exceeded_cap: bool = False
-
-
-def parse_retry_after_ms(headers: dict[str, str]) -> float | None:
-    """Read ``retry-after-ms`` first, then ``retry-after`` (seconds or an HTTP-date).
-
-    Header lookup is case-insensitive; callers may pass a dict with any
-    casing (httpx.Headers already normalizes to lower-case, but a plain dict
-    from a test fixture might not).
-    """
-
-    lowered = {k.casefold(): v for k, v in headers.items()}
-    raw_ms = lowered.get("retry-after-ms")
-    if raw_ms is not None:
-        try:
-            return max(0.0, float(raw_ms))
-        except ValueError:
-            pass
-    raw_s = lowered.get("retry-after")
-    if raw_s is None:
-        return None
-    try:
-        return max(0.0, float(raw_s) * 1000.0)
-    except ValueError:
-        pass
-    try:
-        parsed = email.utils.parsedate_to_datetime(raw_s)
-    except (TypeError, ValueError):
-        return None
-    if parsed is None:
-        return None
-    return max(0.0, (parsed.timestamp() - time.time()) * 1000.0)
-
-
-def next_retry_delay_ms(
-    *,
-    attempt: int,
-    headers: dict[str, str] | None = None,
-    max_delay_ms: float = RETRY_MAX_DELAY_MS,
-    base_delay_ms: float = RETRY_BASE_DELAY_MS,
-) -> RetryDecision:
-    """Exponential backoff honoring a server-requested delay, capped (A.7).
-
-    ``attempt`` is 0-indexed (the first retry is ``attempt=0``). Honors
-    ``retry-after-ms`` first, then ``retry-after``, before falling back to
-    ``base_delay_ms * 2**attempt``. A server-requested delay exceeding
-    ``max_delay_ms`` refuses the retry (``exceeded_cap=True``) rather than
-    waiting an unbounded amount of time.
-    """
-
-    server_delay = parse_retry_after_ms(headers or {})
-    if server_delay is not None:
-        if server_delay > max_delay_ms:
-            return RetryDecision(should_retry=False, delay_ms=server_delay, exceeded_cap=True)
-        return RetryDecision(should_retry=True, delay_ms=server_delay)
-    computed = min(base_delay_ms * (2**attempt), max_delay_ms)
-    return RetryDecision(should_retry=True, delay_ms=computed)
-
-
 def _codex_plan_limit_extra_details(node: object) -> dict[str, object]:
     if isinstance(node, CodexPlanLimitError):
         return {"code": node.code, "status_code": node.status_code, "resets_at": node.resets_at}
@@ -314,39 +193,10 @@ CODEX_PLAN_LIMIT_SIGNAL = TerminalProviderSignal(
     extra_details=_codex_plan_limit_extra_details,
 )
 
-_SIGNALS = (CODEX_PLAN_LIMIT_SIGNAL,)
-
-
-def contains_codex_plan_limit(value: object) -> bool:
-    """Whether an exception (or group, or message) carries a Codex plan-limit hit.
-
-    Matches CLIO's own :data:`CODEX_PLAN_LIMIT_MESSAGE_MARKER`, never the
-    backend's prose directly -- the marker text is CLIO's, so it survives
-    LiteLLM re-wrapping the exception as text (see the marker's docstring).
-    """
-    return is_terminal_provider_error(value, _SIGNALS)
-
-
-def codex_plan_limit_message(value: object) -> str | None:
-    """The clean, typed one-line message for a Codex plan-limit failure, or ``None``.
-
-    Recovers CLIO's own marker + the backend's own words even after LiteLLM
-    has wrapped it and appended a full traceback, the same way
-    :func:`clio_agent.providers.claude_code_plan_limit.claude_code_plan_limit_message`
-    recovers its Claude Code counterpart.
-    """
-    found = find_terminal_signal(value, _SIGNALS)
-    if found is None:
-        return None
-    _signal, node = found
-    return recover_message(node, CODEX_PLAN_LIMIT_MESSAGE_MARKER)
-
 
 __all__ = [
-    "is_usage_limit_body",
     "is_usage_limit_error",
     "oauth_error_to_sign_in_required",
-    "usage_limit_resets_at",
     "CODEX_VARIANT_REMOVED_MESSAGE",
     "CODEX_AUTHENTICATION_ERROR_MESSAGE",
     "CODEX_PLAN_LIMIT_MESSAGE_MARKER",
@@ -354,17 +204,8 @@ __all__ = [
     "SIGN_IN_REQUIRED_OAUTH_CODES",
     "SignInRequired",
     "CodexAuthError",
-    "CodexCredentialMissingError",
     "CodexError",
     "CodexPlanLimitError",
-    "CodexRefreshFailedError",
     "CodexResponseError",
-    "CodexRetryExhaustedError",
-    "CodexTransportError",
-    "RetryDecision",
-    "codex_plan_limit_message",
     "contains_codex_authentication_error",
-    "contains_codex_plan_limit",
-    "next_retry_delay_ms",
-    "parse_retry_after_ms",
 ]

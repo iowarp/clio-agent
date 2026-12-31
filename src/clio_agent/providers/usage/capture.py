@@ -7,7 +7,6 @@ from typing import Any
 
 from clio_agent.providers.usage.readers import (
     claude_snapshot,
-    codex_snapshot_from_event,
     codex_snapshot_from_headers,
 )
 from clio_agent.providers.usage.snapshot import USAGE_BOARD
@@ -34,15 +33,7 @@ def record_codex_headers(headers: Mapping[str, str] | Iterable[tuple[str, str]])
         USAGE_BOARD.record(snapshot)
 
 
-def record_codex_event(event: Mapping[str, Any]) -> None:
-    """Record the windows in a Codex ``codex.rate_limits`` stream event."""
-
-    if snapshot := codex_snapshot_from_event(CODEX_ACCOUNT, event):
-        USAGE_BOARD.record(snapshot)
-
-
 __all__ = [
-    "record_codex_event",
     "CLAUDE_CODE_ACCOUNT",
     "CODEX_ACCOUNT",
     "COPILOT_ACCOUNT",
