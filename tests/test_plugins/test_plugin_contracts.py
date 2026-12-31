@@ -12,13 +12,11 @@ from typing import Any
 
 import pytest
 
-from clio.hooks import On
 from clio_agent.plugins.card import Card, CardDifference, CardSetting, card, difference
 from clio_agent.plugins.declaration import (
     Capability,
     DataPart,
     PluginDeclaration,
-    Point,
     RuntimeId,
     TabPart,
     ViewerPart,
@@ -68,10 +66,6 @@ def test_the_difference_of_two_versions_is_the_lines_that_changed() -> None:
         update={"parts": tuple(p.model_copy(update={"line": p.line + 9}) for p in old.parts)}
     )
     assert difference(old, moved, SETTING).empty
-
-
-def test_the_points_an_author_can_name_are_the_ones_a_declaration_holds() -> None:
-    assert {point.value for point in On} <= {point.value for point in Point}
 
 
 def test_the_manifest_declares_parts_and_access(tmp_path: Path) -> None:

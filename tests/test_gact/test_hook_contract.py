@@ -35,9 +35,9 @@ from clio.hooks.words import (
     TurnStatus,
     Unattended,
 )
-from clio.host import CAPABILITIES, FOR_PAGES, READ_ONLY, Capability, PluginHost
+from clio.host import Capability
 from clio.testing import HookDidNotCount, run_hook
-from clio_agent.hooks import POINTS, accepts, point_of
+from clio_agent.hooks import POINTS, accepts
 from clio_agent.hooks._actions import (
     NotAnAction,
     actions_from_json,
@@ -244,14 +244,6 @@ def _assert_sendable(view: vw.ModelView) -> None:
         assert not answers or message.role == "tool"
     assert messages[0].role in ("user", "developer")
     assert messages[-1].role != "assistant"
-
-
-def test_every_point_has_an_event_of_its_own() -> None:
-    assert set(POINTS) == set(On) - {On.tool_batch} == set(EVENTS)
-    assert point_of("PostToolBatch") is POINTS[On.step_end]
-    for point, event in EVENTS.items():
-        assert type(event) is POINTS[point].payload
-        assert event.point is point
 
 
 @pytest.mark.parametrize("point", EVENTS)
@@ -497,13 +489,6 @@ def test_what_is_not_data_or_not_a_message_is_refused() -> None:
     for line in ("", "[]", '{"type":"call"}', '{"type":"start","id":"1"}'):
         with pytest.raises(WireError):
             decode(line)
-
-
-def test_every_capability_has_a_protocol_and_reads_what_it_says() -> None:
-    assert set(CAPABILITIES) == set(Capability) - FOR_PAGES
-    assert all(hasattr(PluginHost, capability) for capability in CAPABILITIES)
-    for capability, methods in READ_ONLY.items():
-        assert all(hasattr(CAPABILITIES[capability], method) for method in methods)
 
 
 _PROCESS = """

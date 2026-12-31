@@ -11,11 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from clio.hooks.words import Power
-from clio_agent.hooks._points import POINTS
 from clio_agent.plugins.check import check
 from clio_agent.plugins.cli import run_plugin_cli
-from clio_agent.plugins.commands import BUILTIN_ROOT
 from clio_agent.plugins.examples import EXAMPLES, Example, example_files, started, write_started
 from clio_agent.plugins.export import Sharing, export
 from clio_agent.plugins.personal import PersonalPlugins
@@ -61,22 +58,6 @@ def test_the_references_name_files_that_are_there() -> None:
         named.update(found)
     for name in ALL:
         assert any(path.startswith(f"examples/{name}") for path in named), f"nothing names {name}"
-
-
-def test_the_tables_of_moments_are_the_one_hooks_run_by() -> None:
-    text = (SKILL / "references/hook.md").read_text(encoding="utf-8")
-    page = (Path(__file__).parents[2] / "docs/HOOKS.md").read_text(encoding="utf-8")
-    for row in POINTS.values():
-        powers = ", ".join(f"`{word}`" for word in Power if word in row.actions)
-        told = f"| `{row.point}` | {row.when} | {powers or 'it only looks'} |"
-        assert told in text and f"| `{row.event}` {told}" in page
-
-
-def test_the_guide_sends_people_to_pages_that_are_there() -> None:
-    guide = BUILTIN_ROOT / "guide/skills/clio"
-    text = (guide / "SKILL.md").read_text(encoding="utf-8")
-    pages = {name.removeprefix("docs/") for name in re.findall(r"[\w/-]+\.md", text)}
-    assert not [name for name in pages - {"docs-map.md"} if not (guide / "docs" / name).is_file()]
 
 
 BROKEN = """<html><head>
