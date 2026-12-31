@@ -130,6 +130,9 @@ def test_a_peer_is_offered_named_edited_and_removed(
         120,
         "the peer's answer",
     )
+    # Its answer wakes the agent for a turn of its own when it comes after the last one: what the
+    # person says while that runs joins it, and a turn has its agents as they were at its start.
+    wait_for(lambda: "[CLIO; task_result;" in json.dumps(sent[-1]["messages"]), 120, "its report")
     _settled(clio, sid)
     assert station.messages[-1]["text"].startswith("Oslo forecast")
     started = clio.get(f"/v1/sessions/{child['child_session_id']}")["metadata"]["started_by"]
