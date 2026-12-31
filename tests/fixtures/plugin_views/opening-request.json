@@ -112,9 +112,7 @@
           "kind": "workspace_file",
           "path": "models/bracket.step"
         },
-        "network": [
-          "evil.example"
-        ]
+        "network": ["evil.example"]
       }
     },
     {
