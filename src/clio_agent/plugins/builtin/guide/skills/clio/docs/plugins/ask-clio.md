@@ -38,7 +38,7 @@ Both films are one take each with Claude Opus 5.6 through the API, from a plain 
 
 *Recording on the site: A viewer for a file format of your own.* A person asks for a plot of their instrument's files, reads the card and CLIO's review of the code, accepts, and asks for a change. The open view takes the new version by itself. 3 minutes 20 seconds of film from 6 minutes 45 seconds.
 
-*Recording on the site: A tab that several agents write to.* A person asks for a task board kept in the workspace. CLIO writes a plugin with its own records, tools and a tab; three agents then claim files and post findings while the tab fills. 2 minutes 47 seconds of film from 6 minutes 12 seconds.
+*Recording on the site: A tab that several agents write to.* A person asks for a task board kept in the workspace. CLIO writes a plugin with its own records, tools and a tab. The records are kept in clio-core, CLIO's memory, so three agents in their own conversations claim files and post findings on one board while the tab fills. 2 minutes 47 seconds of film from 6 minutes 12 seconds.
 
 To have CLIO make a plugin of work you have just done together, type [`/capture`](docs/plugins-and-connectors.md#turn-a-conversation-into-a-plugin-capture-and-optimize).
 

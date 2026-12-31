@@ -10,7 +10,7 @@ CLIO writes a plugin with records of its own, five tools and a tab, and tries it
 The card lists the tools and the tab. It is to be used in this workspace.
 
 00:00:50.000 --> 00:01:10.000
-"See its code": the plugin keeps its own records in CLIO.
+"See its code": the plugin keeps its own records. CLIO stores them in clio-core, its memory, so every conversation of the workspace reads the same board.
 
 00:01:10.000 --> 00:01:25.000
 Accepted. The Scan board tab is there, empty.
