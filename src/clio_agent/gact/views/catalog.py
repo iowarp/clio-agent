@@ -181,7 +181,7 @@ def page_tabs(app: Any, session_id: str) -> list[PageTabRow]:
     """The tabs with a page of their own that the conversation's agent carries."""
 
     return [
-        PageTabRow(**_row(app, record, part), placement=TabPlacement.tab)
+        PageTabRow(**_row(app, record, part), placement=TabPlacement.tab, links=list(part.links))
         for record in carried_plugins(app, session_id)
         for part in _views(record).tabs
         if part.page and not part.navigation

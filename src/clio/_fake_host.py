@@ -8,8 +8,10 @@ to it, or made with the methods of :class:`FakeHost` that a real host does not h
 from __future__ import annotations
 
 import asyncio
+import csv
 import hashlib
 import inspect
+import io
 import json
 import os
 import shutil
@@ -32,6 +34,7 @@ from clio._host_rules import (
     HostAccess,
     ProgramRun,
     check_argv,
+    check_table,
     not_started,
     path_names,
     step_into,
@@ -877,6 +880,17 @@ class _Artifacts:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content.encode() if isinstance(content, str) else content)
         return self._kept(target, kind=kind)
+
+    async def create_table(self, name: str, rows: Sequence[Mapping[str, Any]]) -> ArtifactVersion:
+        check_table(name, rows)
+        if not name.lower().endswith(".csv"):
+            raise HostError(HostReason.invalid, f"{name}: FakeHost writes tables as .csv only")
+        text = io.StringIO(newline="")
+        columns = dict.fromkeys(key for row in rows for key in row)
+        writer = csv.DictWriter(text, fieldnames=list(columns))
+        writer.writeheader()
+        writer.writerows(rows)
+        return await self.create(name, text.getvalue(), kind="dataset")
 
     async def transform(
         self, inputs: Sequence[str], outputs: Sequence[str], *, call: str = ""

@@ -211,6 +211,8 @@ def _tab(row: Mapping[str, Any], *, navigation: bool = False) -> TabPart:
         resource=row.get("resource") or "",
         server=row.get("server") or "",
         navigation=navigation,
+        links=tuple(row.get("links") or ()),
+        sources=dict(row.get("sources") or {}),
         file=MANIFEST_FILE,
     )
 

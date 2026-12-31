@@ -150,6 +150,8 @@ class PageTabRow(_ViewRow):
     #: Tells it from a row of :mod:`clio_agent.gact.plugin_tabs`, which names a server.
     content: Literal["page"] = "page"
     placement: TabPlacement
+    #: The schemes of links that open it, at the place the rest of the address names.
+    links: list[str] = []
 
 
 class ViewerOrigin(StrEnum):

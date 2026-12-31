@@ -31,7 +31,9 @@
       "icon": "",
       "page": "views/catalog.html",
       "resource": "",
-      "server": ""
+      "server": "",
+      "links": [],
+      "sources": {}
     },
     {
       "name": "listing",

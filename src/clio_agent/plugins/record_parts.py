@@ -153,6 +153,8 @@ class _Rows:
                     title=part.title,
                     page=part.page,
                     navigation=part.navigation,
+                    links=part.links,
+                    sources=dict(part.sources),
                     titles=dict(part.titles),
                     icon=part.icon,
                 )
@@ -234,6 +236,7 @@ class _Rows:
             name=part.name,
             description=part.description,
             read_only=bool(part.read_only),
+            bookkeeping=part.bookkeeping,
             timeout_s=part.timeout_s,
             replaces=part.replaces,
             **self._code(part),

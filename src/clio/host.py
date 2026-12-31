@@ -959,6 +959,12 @@ class Artifacts(Protocol):
     async def create(self, name: str, content: str | bytes, *, kind: str = "") -> ArtifactVersion:
         """Write ``content`` to a file of the workspace and register it."""
 
+    async def create_table(self, name: str, rows: Sequence[Mapping[str, Any]]) -> ArtifactVersion:
+        """Write ``rows`` to a data file of the workspace and register it: ``runs.parquet`` or
+        ``runs.csv``, by the name's ending. A column whose values are not all numbers, or all
+        true or false, is text.
+        """
+
     async def transform(
         self, inputs: Sequence[str], outputs: Sequence[str], *, call: str = ""
     ) -> None:

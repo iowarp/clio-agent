@@ -83,6 +83,8 @@ def declare(owner: type, name: str) -> dict[str, Any]:
                 "resource": entry.resource,
                 "server": entry.server,
                 "navigation": entry.navigation,
+                "links": list(entry.links),
+                "sources": {scheme: rows.name for scheme, rows in entry.sources.items()},
             }
             for entry in merged(owner, name, _id)
         ]

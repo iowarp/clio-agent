@@ -47,7 +47,9 @@
       "icon": "gem",
       "page": "views/structures.html",
       "resource": "",
-      "server": ""
+      "server": "",
+      "links": [],
+      "sources": {}
     },
     {
       "name": "library",
@@ -63,7 +65,9 @@
       "icon": "",
       "page": "views/library.html",
       "resource": "",
-      "server": ""
+      "server": "",
+      "links": [],
+      "sources": {}
     },
     {
       "name": "crystal",
@@ -109,6 +113,7 @@
       "kind": "tool",
       "native": false,
       "read_only": true,
+      "bookkeeping": false,
       "permission": "allow",
       "callers": "direct",
       "defer": null,
@@ -126,6 +131,7 @@
       "kind": "tool",
       "native": false,
       "read_only": null,
+      "bookkeeping": false,
       "permission": null,
       "callers": null,
       "defer": null,
@@ -143,6 +149,7 @@
       "kind": "tool",
       "native": true,
       "read_only": null,
+      "bookkeeping": false,
       "permission": null,
       "callers": null,
       "defer": true,

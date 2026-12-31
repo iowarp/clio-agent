@@ -210,6 +210,8 @@ class ToolPart(Part):
     native: bool = False
     #: ``True``: it changes nothing; ``False``: it changes files; ``None``: not said.
     read_only: bool | None = None
+    #: It only keeps records, asks the person or waits: a call of it is no work of its own.
+    bookkeeping: bool = False
     #: The default permission it declares; ``None``: from ``read_only``.
     permission: Action | None = None
     callers: Callers | None = None
@@ -438,6 +440,10 @@ class TabPart(Part):
     resource: str = ""
     #: Empty: the plugin's only server.
     server: str = ""
+    #: The schemes of links that open it at the place they name.
+    links: tuple[str, ...] = ()
+    #: The data function that gives the rows behind each address a chart or table may name.
+    sources: dict[str, str] = Field(default_factory=dict)
 
 
 class ViewerPart(Part):

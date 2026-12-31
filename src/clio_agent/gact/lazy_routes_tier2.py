@@ -153,6 +153,7 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
         "/questions" in path
         or "/coordination-grants" in path
         or "/science-log" in path
+        or "/data-sources" in path
         or "/tasks" in path
         or "/agent-tasks" in path
         or "/async-processes" in path

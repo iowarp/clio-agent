@@ -66,6 +66,8 @@ class ToolSpec:
     title: str = ""
     #: True: it changes nothing; False: it changes files; None: the author does not say.
     read_only: bool | None = None
+    #: True: it only keeps records, asks the person or waits: a call of it is no work of its own.
+    bookkeeping: bool = False
     #: True: offered by name and loaded with ``search_tools``; None: the plugin decides.
     defer: bool | None = None
     #: Who may call it: ``direct``, ``code`` or ``both``; None: the default (``both``).
@@ -156,6 +158,7 @@ def tool(
     description: str = "",
     title: str = "",
     read_only: bool | None = None,
+    bookkeeping: bool = False,
     defer: bool | None = None,
     callers: Callers | None = None,
     permission: Action | None = None,
@@ -167,7 +170,8 @@ def tool(
     ``title`` is an optional plain human title shown in Settings, approvals and the
     transcript (when empty, the tool's real name is shown). ``read_only=True`` says that it
     changes nothing, and ``read_only=False`` that it changes files: the plugin's card says
-    either. ``defer=True`` offers it
+    either. ``bookkeeping=True`` says that it only keeps records, asks the person or waits: what
+    asks whether the agent did new work passes over its calls. ``defer=True`` offers it
     by name only until ``search_tools`` loads its schema. ``callers`` and
     ``permission`` are the plugin's defaults and ``timeout`` is the most seconds a call
     may take. ``replaces`` names the tool of another plugin that this one stands in for,
@@ -183,6 +187,7 @@ def tool(
             description=description or (fn.__doc__ or "").strip(),
             title=title,
             read_only=read_only,
+            bookkeeping=bookkeeping,
             defer=defer,
             callers=callers,
             permission=permission,

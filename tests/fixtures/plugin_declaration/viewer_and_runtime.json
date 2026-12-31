@@ -33,7 +33,9 @@
       "icon": "gem",
       "page": "views/structures.html",
       "resource": "",
-      "server": ""
+      "server": "",
+      "links": [],
+      "sources": {}
     },
     {
       "name": "crystal",
@@ -98,7 +100,7 @@
       "attr": "",
       "kind": "mention",
       "titles": {
-        "es": "\u00c1tomos"
+        "es": "Átomos"
       },
       "icon": "",
       "files": [

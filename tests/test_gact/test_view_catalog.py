@@ -102,6 +102,7 @@ def test_a_tab_is_listed_and_opened_where_the_agent_has_the_plugin(server: _Serv
         "detail": "",
         "content": "page",
         "placement": "tab",
+        "links": [],
     }
     assert server.tabs(session) == [row]
     assert server.tabs(session, **{"X-Clio-Locale": "es"})[0]["title"] == "Estructuras"

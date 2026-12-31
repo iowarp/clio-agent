@@ -115,9 +115,23 @@
           "id": "sess_2"
         }
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 11,
+      "method": "clio/open",
+      "params": {
+        "target": {
+          "kind": "conversation",
+          "id": "sess_1",
+          "call": "call_1"
+        }
+      }
     }
   ],
-  "results": [{}],
+  "results": [
+    {}
+  ],
   "refused": [
     {
       "why": "a kind CLIO cannot open",

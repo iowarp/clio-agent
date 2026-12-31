@@ -52,6 +52,13 @@ class Tab:
         titles: The title in other languages, such as ``{"es": "Estructuras"}``.
         navigation: ``True``: it is the plugin's page in the left bar, not a tab. A plugin
             has one.
+        links: The schemes of the plugin's own links. ``[Run 3](bench://run-3)`` in a message or
+            a file opens the tab with ``run-3`` as the place to show (``clio/focus``):
+            ``["bench"]``.
+        sources: The rows of a chart or table by the scheme of its ``dataUri``, each given by a
+            data function of the plugin: ``{"bench": bench_rows}``. The function gets
+            ``{"uri": "bench://runs"}`` and returns a list of rows. A view that shows them reads
+            them again when they change.
     """
 
     id: str
@@ -63,6 +70,8 @@ class Tab:
     server: str = ""
     titles: Mapping[str, str] = field(default_factory=dict, hash=False)
     navigation: bool = False
+    links: Sequence[str] = ()
+    sources: Mapping[str, DataSpec] = field(default_factory=dict, hash=False)
     _place: Place = placed()
 
     def __post_init__(self) -> None:
@@ -73,6 +82,16 @@ class Tab:
             raise PluginDefinitionError(f"{where}: server is where a resource is, and it has none")
         if self.page:
             _checked_page(where, self.page)
+        if (self.links or self.sources) and (self.navigation or not self.page):
+            raise PluginDefinitionError(f"{where}: links and sources are of a tab with a page")
+        object.__setattr__(self, "links", checked_schemes(where, "links", self.links))
+        checked_schemes(where, "sources", tuple(self.sources))
+        for scheme, rows in self.sources.items():
+            if not isinstance(rows, DataSpec):
+                raise PluginDefinitionError(
+                    f"{where}: sources: {scheme} is given by a function with @view_data; "
+                    f"got {rows!r}"
+                )
 
 
 @dataclass(frozen=True)
@@ -221,6 +240,32 @@ def checked_labels(view: Any) -> str:
     return where
 
 
+#: Addresses with a meaning of their own in CLIO, in A2UI or in a browser.
+_TAKEN = frozenset(
+    "about artifact blob data file ftp http https javascript mailto memory plugin-asset resource "
+    "session tel ui workspace-file ws wss".split()
+)
+
+
+def scheme_problem(scheme: object) -> str:
+    """What is wrong with a scheme of a plugin's own addresses; empty when nothing is."""
+
+    if not isinstance(scheme, str) or not re.fullmatch(r"[a-z][a-z0-9-]{1,31}", scheme):
+        return "is lowercase letters, digits and -, at most 32, such as bench"
+    return "has a meaning of its own" if scheme in _TAKEN else ""
+
+
+def checked_schemes(where: str, key: str, given: Sequence[str]) -> tuple[str, ...]:
+    """``given`` once each, when they can be schemes of a plugin's addresses."""
+
+    if isinstance(given, str):
+        raise PluginDefinitionError(f'{where}: {key} is a list, such as ["bench"]')
+    for scheme in given:
+        if problem := scheme_problem(scheme):
+            raise PluginDefinitionError(f"{where}: {key}: the scheme {scheme!r} {problem}")
+    return tuple(dict.fromkeys(given))
+
+
 def _checked_page(where: str, page: str) -> None:
     if not isinstance(page, str) or not page.lower().endswith((".html", ".htm")):
         raise PluginDefinitionError(
@@ -246,4 +291,4 @@ def checked_patterns(where: str, key: str, given: Sequence[str]) -> tuple[str, .
     return tuple(dict.fromkeys(given))
 
 
-__all__ = ["DataSpec", "Tab", "Viewer", "view_data"]
+__all__ = ["DataSpec", "Tab", "Viewer", "scheme_problem", "view_data"]

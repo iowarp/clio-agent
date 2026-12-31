@@ -1,0 +1,223 @@
+"""Rows a plugin gives by address, for the charts and tables of any view.
+
+A component's ``dataUri`` may name an address of a plugin's own (``bench://runs``). The plugin's
+tab says which data function gives the rows of its schemes (:class:`clio.Tab`, ``sources``), and
+a view asks for them through ``POST /v1/workspaces/{workspace}/data-sources/table-query``: the
+request of an artifact's table query with ``uri`` in place of the file. The rows are read each
+time, and go through the same filter, grouping, sampling and paging as a file's, so a view shows
+what is there now. Nothing is stored.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import tempfile
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from clio_agent.gact.artifacts.table_query_models import TableQueryError, TableQueryRequest
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+    from clio_agent.plugins.records import PluginRecord
+
+#: What reading the rows may take. Unit: seconds.
+READ_SECONDS = 60.0
+
+
+class DataSourceError(ValueError):
+    """Rows that cannot be given: ``code`` is stable, the message says why."""
+
+    def __init__(self, code: str, message: str, status: int = 404) -> None:
+        super().__init__(message)
+        self.code, self.status = code, status
+
+
+class DataSourceQuery(TableQueryRequest):
+    """A table query over a plugin's rows."""
+
+    uri: str
+    #: The conversation that shows the view; without one, the workspace's plugins are looked at.
+    session_id: str = ""
+
+
+def scheme_of(uri: str) -> str:
+    """The scheme of ``uri`` when it can be a plugin's own, else empty."""
+
+    from clio.views import scheme_problem  # noqa: PLC0415
+
+    scheme, separator, rest = uri.partition("://")
+    return scheme if separator and rest and not scheme_problem(scheme) else ""
+
+
+def _giver(app: Any, workspace_id: str, session_id: str, scheme: str) -> tuple[PluginRecord, str]:
+    """The plugin that gives the rows of ``scheme``, and its data function: one the conversation
+    has, else one that applies in the workspace."""
+
+    from clio_agent.gact.views.catalog import applied_plugins, carried_plugins  # noqa: PLC0415
+
+    carried = carried_plugins(app, session_id) if session_id else []
+    for record in (*carried, *applied_plugins(app, workspace_id, session_id)):
+        for tab in record.tabs:
+            if name := tab.sources.get(scheme):
+                return record, name
+    raise DataSourceError(
+        "data_source_unknown",
+        f"no plugin here gives the rows of {scheme}://: install or add the plugin that made them",
+    )
+
+
+async def read_rows(app: Any, workspace_id: str, session_id: str, uri: str) -> list[dict[str, Any]]:
+    """The rows ``uri`` names, as its plugin has them now.
+
+    Raises:
+        DataSourceError: No plugin gives them, or it could not.
+    """
+
+    from clio.host import HostError  # noqa: PLC0415
+    from clio_agent.gact.views.data import plugin_declaration  # noqa: PLC0415
+    from clio_agent.plugin_host import HostAccess, host_for  # noqa: PLC0415
+    from clio_agent.plugins.declaration import PartKind  # noqa: PLC0415
+    from clio_agent.plugins.running import (  # noqa: PLC0415
+        PartFailed,
+        WorkerUnavailable,
+        ready_to_run,
+        run_part,
+    )
+
+    def prepared() -> tuple[Any, str]:
+        record, name = _giver(app, workspace_id, session_id, scheme_of(uri))
+        root = Path(record.root)
+        declared = plugin_declaration(root)
+        host = host_for(
+            record.id,
+            declared.capabilities,
+            session_id,
+            app=app,
+            access=HostAccess.data,
+            workspace=workspace_id,
+            call="",
+            turn="",
+            part=name,
+            declaration=declared,
+            marketplace=record.marketplace,
+            root=root,
+            asks=False,
+        )
+        return host, name
+
+    try:
+        host, name = await asyncio.to_thread(prepared)
+        await ready_to_run(host)
+        async with asyncio.timeout(READ_SECONDS):
+            rows = await run_part(host, PartKind.data, name, {"request": {"uri": uri}})
+    except TimeoutError as exc:
+        raise DataSourceError("data_source_failed", f"reading {uri} took too long", 502) from exc
+    except (HostError, PartFailed, WorkerUnavailable, ValueError) as exc:
+        if isinstance(exc, DataSourceError):
+            raise
+        raise DataSourceError("data_source_failed", str(exc), 502) from exc
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise DataSourceError("data_source_failed", f"{name} gives a list of rows", 502)
+    return rows
+
+
+def read_rows_now(app: Any, workspace_id: str, session_id: str, uri: str) -> list[dict[str, Any]]:
+    """:func:`read_rows` for a caller off the event loop."""
+
+    return asyncio.run(read_rows(app, workspace_id, session_id, uri))
+
+
+def rows_table(rows: list[dict[str, Any]]) -> Any:
+    """The rows as an Arrow table. A column whose values mix numbers and text is text."""
+
+    import pyarrow as pa  # noqa: PLC0415
+
+    data: dict[str, list[Any]] = {}
+    for name in dict.fromkeys(key for row in rows for key in row):
+        values = [row.get(name) for row in rows]
+        present = [value for value in values if value is not None]
+        flags = all(isinstance(value, bool) for value in present)
+        numbers = all(
+            isinstance(value, int | float) and not isinstance(value, bool) for value in present
+        )
+        if present and numbers:
+            values = [None if value is None else float(value) for value in values]
+        elif present and not flags:
+            values = [value if value is None or isinstance(value, str) else str(value)
+                      for value in values]  # fmt: skip
+        data[name] = values
+    return pa.table(data)
+
+
+def query_rows(rows: list[dict[str, Any]], body: DataSourceQuery, limit: int) -> dict[str, Any]:
+    """The answer of a table query over ``rows`` (off the event loop)."""
+
+    import pyarrow.parquet as pq  # noqa: PLC0415
+
+    from clio_agent.gact.artifacts.table_query import (  # noqa: PLC0415
+        QueryCancellation,
+        compute_processed_table,
+        page_processed_table,
+    )
+
+    query = TableQueryRequest.model_validate(
+        body.model_dump(exclude={"uri", "session_id"}, exclude_none=True)
+    )
+    if not any(rows):  # no columns to ask about yet: the view fills once there are rows
+        names = list(query.columns or [])
+        return {
+            "uri": body.uri,
+            "schema": [{"name": name, "type": "null"} for name in names],
+            "columns": {name: [] for name in names},
+            "totalRows": 0,
+            "matchedRows": 0,
+            "returnedRows": 0,
+            "truncated": False,
+            "offset": query.offset or 0,
+            "downsample": None,
+            "empty": "data_source_empty",
+            "cached": False,
+        }
+    with tempfile.TemporaryDirectory(prefix="clio-data-source-") as folder:
+        path = Path(folder) / "rows.parquet"
+        pq.write_table(rows_table(rows), path)
+        processed = compute_processed_table(
+            path,
+            "parquet",
+            query,
+            limit=limit,
+            cancellation=QueryCancellation(cancel_event=threading.Event()),
+        )
+        found = page_processed_table(processed, offset=query.offset or 0, limit=limit)
+    return {"uri": body.uri, **found, "cached": False}
+
+
+def register_data_source_routes(app: "FastAPI") -> None:
+    """``POST /v1/workspaces/{workspace}/data-sources/table-query``."""
+
+    from clio_agent.gact.routes.artifact_table_preview import _error  # noqa: PLC0415
+    from clio_agent.gact.routes.artifact_table_query import _effective_limit  # noqa: PLC0415
+
+    @app.post("/v1/workspaces/{workspace_id}/data-sources/table-query")
+    async def data_source_query(workspace_id: str, body: DataSourceQuery) -> dict[str, Any]:
+        limit = _effective_limit(body.limit)
+        try:
+            rows = await read_rows(app, workspace_id, body.session_id, body.uri)
+            return await asyncio.to_thread(query_rows, rows, body, limit)
+        except DataSourceError as exc:
+            raise _error(exc.status, exc.code, str(exc), uri=body.uri) from exc
+        except TableQueryError as exc:
+            raise _error(exc.status_code, exc.code, exc.message, **exc.details) from exc
+
+
+__all__ = [
+    "DataSourceError",
+    "DataSourceQuery",
+    "read_rows",
+    "read_rows_now",
+    "register_data_source_routes",
+    "scheme_of",
+]
