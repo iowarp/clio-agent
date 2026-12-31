@@ -30,10 +30,6 @@ WAKEUP_MIN_S = 60
 WAKEUP_MAX_S = 3600
 #: Default self-pace interval when none is given at ``/loop`` start.
 DEFAULT_INTERVAL_S = 300
-#: Zero means unlimited iterations.
-DEFAULT_MAX_ITERS = 0
-#: Zero means no wall-clock limit.
-DEFAULT_MAX_WALLCLOCK_S = 0
 
 #: Typed stop reasons (the ``stream_fallback`` catalog convention): every loop halt
 #: records exactly one so audit/trace branch on a code, never on prose.

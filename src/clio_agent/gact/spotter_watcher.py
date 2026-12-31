@@ -28,8 +28,6 @@ SPOTTER_APPROVAL_MODE = "spotter-ai"
 # gact-tui recognizes the watcher card by this title prefix (subagent-card.tsx); change both together.
 WATCHER_RUN_LABEL = "SPOTTER AI"
 _WAKE_TURN_FINAL_TEXT = "Watched session activity: the session's turn completed. The provenance store may have new entries."
-_WAKE_COALESCED_TEXT = "Watched session activity: multiple tool calls completed. The provenance store may have new entries."
-_WAKE_ANSWER_MARKER = " Its answer is message "
 
 
 def _structural_item_identity(value: Any) -> str:
@@ -480,11 +478,4 @@ def on_turn_finalized(app: "FastAPI", session_id: str) -> None:
             text = f"{_WAKE_TURN_FINAL_TEXT} {fact}" if fact else _WAKE_TURN_FINAL_TEXT
             _push_wake(app, session_id, tasks[0], text)
     elif session.metadata.get("spotter_parent_session"):
-        signal_clearance(app, str(session.metadata["spotter_parent_session"]))
-
-
-def on_turn_runner_idle(app: "FastAPI", session_id: str) -> None:
-    """Signal clearance only after the actual session worker has retired."""
-    session = app.state.sessions.get(session_id)
-    if session is not None and session.metadata.get("spotter_parent_session"):
         signal_clearance(app, str(session.metadata["spotter_parent_session"]))

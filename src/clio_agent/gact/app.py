@@ -361,7 +361,6 @@ from clio_agent.gact.streaming import (  # noqa: E402,F401
     _pop_stream_fallback,
     _pop_stream_fallback_notes,
     _record_stream_fallback,
-    _signature_prompt,
     _stream_fallback_payload,
     _stream_fallback_reasons,
 )

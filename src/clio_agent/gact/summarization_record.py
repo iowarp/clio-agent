@@ -45,8 +45,6 @@ __all__ = [
     "SummarizationRecord",
     "as_summarization",
     "failure_notice_part",
-    "is_compaction_notice",
-    "is_compaction_row",
     "legacy_compaction_block",
     "recall_line",
     "row_summarization",
@@ -215,21 +213,6 @@ def row_summarization(row: Any) -> SummarizationRecord | None:
         if record is not None:
             found = record
     return found
-
-
-def is_compaction_notice(part: Any) -> bool:
-    """Whether a part is a failed compaction's notice."""
-    return (
-        _get(part, "type", "") == "notice" and _get(part, "source", "") == COMPACTION_FAILED_SOURCE
-    )
-
-
-def is_compaction_row(row: Any) -> bool:
-    """Whether a row is a between-turns compaction record or failure notice."""
-    parts = list(_get(row, "parts", None) or [])
-    return bool(parts) and all(
-        as_summarization(part) is not None or is_compaction_notice(part) for part in parts
-    )
 
 
 def legacy_compaction_block(part: Mapping[str, Any]) -> dict[str, Any]:

@@ -53,22 +53,6 @@ def _read_only(name: str) -> bool:
     return is_read_only("tool", name, None, None)
 
 
-def _explore_model() -> str:
-    """The model the fleet runs ``explore`` on: its own, else the fast model, else
-    ``your model`` when it inherits."""
-    from clio_agent.gact.fleet_settings import fleet_settings  # noqa: PLC0415
-
-    try:
-        choice = (fleet_settings().get("judges") or {}).get("explore")
-        if not choice:
-            from clio_agent.gact.fleet.fast_model import fast_identity  # noqa: PLC0415
-
-            choice = fast_identity()
-    except (ValueError, OSError):  # an invalid fleet setting is reported where it is edited
-        return "your model"
-    return str(choice.get("model_id") or "your model") if choice else "your model"
-
-
 def _can_explore(loop: Any) -> str:
     """The spawn tool to name when this agent can start an ``explore`` child, else ``""``."""
     cached = getattr(loop, "_clio_explore_spawn", None)

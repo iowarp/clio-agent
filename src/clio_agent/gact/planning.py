@@ -100,9 +100,6 @@ _GUIDANCE_BY_VARIANT: dict[str, PlanVariantGuidance] = {
 }
 
 
-#: The heading the built-in ``plan_mode`` reminders open with (stable + greppable; #881
-#: discipline). The wording is the templates': a person's edit of it changes the heading.
-PLAN_MODE_REMINDER_MARKER = "## Plan Mode active — nothing changes until the plan is approved"
 #: The plan-mode reminder (the full contract) and its one-line form between full ones.
 PLAN_MODE_SOURCE = "plan_mode"
 PLAN_MODE_SHORT_SOURCE = "plan_mode_short"
@@ -526,12 +523,6 @@ def active_playbook_allowed_tools(session: Any) -> tuple[str, ...] | None:
     return playbook.active().tools_allowed or None
 
 
-def clear_playbook(app: Any, session_id: str) -> None:
-    """Clear the session's active PLAN-phase playbook (``{}`` tombstone). Called on plan_exit approve."""
-
-    app.state.sessions.update(session_id, metadata_patch={PLAN_PLAYBOOK_METADATA_KEY: {}})
-
-
 # =========================================================================== #
 # P1.6d #1068 — execution-phase playbook carry (absorbs the P1.6b residual)    #
 # =========================================================================== #
@@ -560,12 +551,6 @@ def recorded_execution_playbook(session: Any) -> Playbook | None:
         if isinstance(value, Mapping) and value:
             return Playbook.from_metadata(value)
     return None
-
-
-def clear_execution_playbook(app: Any, session_id: str) -> None:
-    """Clear the EXECUTION-phase playbook record (writes the ``{}`` tombstone)."""
-
-    app.state.sessions.update(session_id, metadata_patch={PLAYBOOK_EXECUTION_METADATA_KEY: {}})
 
 
 def transition_playbook_to_execution(

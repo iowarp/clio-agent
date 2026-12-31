@@ -245,11 +245,6 @@ def active_step_thought() -> str:
     return _RUNTIME.get().step_thought
 
 
-def active_step_reasoning() -> str:
-    """The current ReAct step's raw reasoning channel."""
-    return _RUNTIME.get().step_reasoning
-
-
 def active_react_session() -> str:
     """``_ACTIVE_REACT_SESSION.get()``."""
     return _RUNTIME.get().react_session
@@ -377,26 +372,6 @@ def set_trace_id(trace_id: str) -> None:
     _RUNTIME.set(replace(cur, turn=replace(cur.turn, trace_id=trace_id)))
 
 
-def set_turn_id_token(turn_id: str) -> contextvars.Token[RuntimeContext]:
-    """Token-returning set of ``turn.turn_id`` (for the back-compat ``_CompatVar``).
-
-    Core uses the tokenless :func:`set_turn_id`; the legacy ``_ACTIVE_GACT_TURN_ID``
-    proxy callers (tests that ``.set()`` then ``.reset()``) need a token.
-    """
-    cur = _RUNTIME.get()
-    return _RUNTIME.set(replace(cur, turn=replace(cur.turn, turn_id=turn_id)))
-
-
-def set_trace_id_token(trace_id: str) -> contextvars.Token[RuntimeContext]:
-    """Token-returning set of ``turn.trace_id`` (for the back-compat ``_CompatVar``).
-
-    Core uses the tokenless :func:`set_trace_id`; the legacy ``_ACTIVE_GACT_TRACE_ID``
-    proxy callers (tests that ``.set()`` then ``.reset()``) need a token.
-    """
-    cur = _RUNTIME.get()
-    return _RUNTIME.set(replace(cur, turn=replace(cur.turn, trace_id=trace_id)))
-
-
 def set_agent_tool_rows(
     rows: list[dict[str, Any]] | None,
 ) -> contextvars.Token[RuntimeContext]:
@@ -425,14 +400,6 @@ def set_react_scope(scope: str, kind: str = "") -> contextvars.Token[RuntimeCont
     both on ``reset`` with no separate LIFO ordering to get wrong (#878)."""
     cur = _RUNTIME.get()
     return _RUNTIME.set(replace(cur, react_scope=scope, react_kind=kind))
-
-
-def set_react_kind(kind: str) -> contextvars.Token[RuntimeContext]:
-    """Set ``react_kind`` alone (its own token). Used where the kind is threaded
-    independently of the scope, e.g. in tests; production folds it into
-    :func:`set_react_scope` (#878)."""
-    cur = _RUNTIME.get()
-    return _RUNTIME.set(replace(cur, react_kind=kind))
 
 
 def set_react_run(run_index: int) -> contextvars.Token[RuntimeContext]:

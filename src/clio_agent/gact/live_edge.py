@@ -106,13 +106,6 @@ _FLAG_ENV = "CLIO_LIVE_EDGE_STREAMING"
 # byte-identical regardless of checkpoint policy. Dropped at seal + session release.
 LIVE_EDGE_CHECKPOINT_SCOPE = f"{MESSAGE_PART_SCOPE}/edge"
 
-# The write-amplification budget (§4.2 step-7 risk note): the maximum DURABLE edge atoms
-# the mechanism itself may write per part. Default policy (``checkpoint_every == 0``)
-# writes ZERO; a single optional final-flush checkpoint is the ceiling. The seal atom is
-# S5's, always exactly one, and is NOT counted here. The budget test asserts
-# :func:`durable_atoms_for_part` <= this over a scripted 5k-char stream; the sabotage
-# (``checkpoint_every = 1`` — "chunk size 1 / disable the bound") blows past it -> red.
-LIVE_EDGE_MAX_ATOMS_PER_PART = 1
 
 # Default checkpoint policy: 0 chars => NEVER write a durable checkpoint (pure shape-i,
 # the honest default). >0 => the rejected shape-(ii) knob (chars per durable checkpoint).
@@ -120,7 +113,6 @@ DEFAULT_CHECKPOINT_EVERY = 0
 
 # Typed no-silent-fallback reasons (the ``stream_fallback`` catalog style, §3.3/§3.4).
 SEAL_MISMATCH_REASON = "live_edge_seal_mismatch"
-BUDGET_EXCEEDED_REASON = "live_edge_budget_exceeded"
 
 
 class LiveEdgeSealMismatchError(RuntimeError):
@@ -251,27 +243,6 @@ class LiveEdgeSlot:
             )
             raise LiveEdgeSealMismatchError(self.part_id, len(edge), len(sealed_text))
         self.sealed = True
-
-    def overlay_part(self) -> Part:
-        """Build the in-flight part carrying the coalesced-so-far text (read-model).
-
-        The identity-stable part a mid-stream read surfaces: the same ``part_id`` /
-        ``agent_id`` / ``kind`` the SSE opened, with the coalesced text filled in place
-        and ``stream_source="live"`` + a ``live_edge`` marker so a consumer knows it is
-        the growing edge (surface 1.3's "one live in-flight assistant message").
-        """
-
-        return Part(
-            id=self.part_id,
-            type=self.kind,
-            agent_id=self.agent_id,
-            text=self.coalesced_text(),
-            metadata={
-                "stream_source": "live",
-                "signature_field_name": self.field,
-                "live_edge": True,
-            },
-        )
 
 
 class LiveEdgeRegistry:
@@ -557,7 +528,6 @@ def seal_and_settle(app: "FastAPI", session_id: str, final_parts: list[Part]) ->
 __all__ = [
     "DEFAULT_CHECKPOINT_EVERY",
     "LIVE_EDGE_CHECKPOINT_SCOPE",
-    "LIVE_EDGE_MAX_ATOMS_PER_PART",
     "LiveEdgeRegistry",
     "LiveEdgeSealMismatchError",
     "LiveEdgeSlot",

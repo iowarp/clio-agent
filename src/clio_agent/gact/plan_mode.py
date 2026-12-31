@@ -49,7 +49,6 @@ from clio_agent.gact import context
 from clio_agent.gact.artifacts.observer_bridge import observer_call_id
 from clio_agent.gact.plan_review import ensure_owned_plan_directory, plan_review_content
 from clio_agent.gact.planning import (
-    PLAN_MODE_REMINDER_MARKER,
     plan_mode_reminder_block,
     plan_variant_guidance,
     recorded_plan_variant,
@@ -65,7 +64,7 @@ if TYPE_CHECKING:
 
 #: Re-export: the plan-mode reminder marker + block composer now live in the owner module
 #: gact/planning.py (P1.6a #1068). Importers of these names from plan_mode keep working.
-__all__ = ["PLAN_MODE_REMINDER_MARKER", "plan_mode_reminder_block"]
+__all__ = ["plan_mode_reminder_block"]
 
 #: The block composer under its historical private name (kept for existing importers/tests).
 _plan_mode_reminder_block = plan_mode_reminder_block
@@ -178,13 +177,6 @@ def recorded_plan_file(session: Any) -> str | None:
         if isinstance(value, str) and value:
             return value
     return None
-
-
-def plan_file_exists(session: Any) -> bool:
-    """Return whether the plan file recorded for ``session`` exists on disk (P1.3 #1065)."""
-
-    path = recorded_plan_file(session)
-    return path is not None and Path(path).exists()
 
 
 def plan_mode_reminder(app: "FastAPI", sid: str, session: Any, *, force_full: bool = False) -> str:

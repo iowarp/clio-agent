@@ -178,10 +178,6 @@ def _message_identity(sid: str, req: PostMessageRequest) -> str:
     )
 
 
-def _acceptance_replay(response: PostMessageResponse) -> PostMessageResponse:
-    return response.model_copy(update={"idempotent_replay": True})
-
-
 def _plan_resource_parts(
     app: FastAPI,
     *,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -126,33 +126,6 @@ class MessageStore:
         if not file_path.exists():
             return None
         return self._load_file(file_path)
-
-    def iter_session_ledgers(self) -> Iterator[tuple[str, list[Message]]]:
-        """Yield ``(session_id, messages)`` one ledger at a time from disk.
-
-        Streaming: each session's bodies are parsed, yielded, and — once the caller
-        drops the reference — eligible for collection before the next is read. Used
-        by the boot metrics seed (#889) to fold every session into the running
-        aggregate without ever holding the whole corpus resident.
-        """
-
-        if self._path is None or not self._path.exists():
-            return
-        for file_path in self._path.glob("*.json"):
-            try:
-                rows = self._load_file(file_path)
-            except LedgerReadError as exc:
-                # A corrupt ledger must not crash boot's metrics seed; skip it, but
-                # LOUDLY (no silent drop). Its counters are simply absent until it is
-                # next written or repaired.
-                trace.event(
-                    "MESSAGE-STORE",
-                    "boot metrics skipping unreadable ledger %s: %s",
-                    file_path.stem,
-                    exc,
-                )
-                continue
-            yield file_path.stem, rows
 
     def append(self, session_id: str, message: Message) -> None:
         """Append one message and persist that session's ledger."""

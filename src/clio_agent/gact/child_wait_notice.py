@@ -97,20 +97,6 @@ def _asking_task(
     return task
 
 
-def asking_task(
-    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
-) -> TaskSnapshot | None:
-    """The running task that asked, when the agent is not blocked inside its call.
-
-    A server's task (a job being submitted, an install) can stop to ask the person
-    after its call has returned a handle to the agent. The question then names that
-    task as its parent and its input key is the task's own, not an ``inline:`` one
-    (an inline request belongs to a call the agent is still inside, which hears the
-    answer as the call's result).
-    """
-    return _asking_task(history, question, definition, include_terminal=False)
-
-
 def task_waiting_message(definition: QuestionDefinition) -> str:
     """What the agent reads when a task of its own stopped to ask the person."""
     prompt = " ".join(definition.prompt.split())
@@ -339,12 +325,6 @@ def waiting_observation_handles(observation_id: str) -> tuple[str, ...]:
             return tuple(h for h in (closed_h, restored_h) if h)
         return (body,) if body else ()
     return ()
-
-
-def waiting_observation_handle(observation_id: str) -> str:
-    """Return the primary Question handle carried by a waiting progress observation ID."""
-    handles = waiting_observation_handles(observation_id)
-    return handles[0] if handles else ""
 
 
 def resolved_wait(history: TaskHistory, item: MailItem) -> bool:

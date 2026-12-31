@@ -40,9 +40,6 @@ from clio_agent.gact.arc_working_set import (
 )
 from clio_agent.gact.messages import LedgerReadError
 from clio_agent.gact.resident_reasons import caller_outside, resident_ledger_reason_payload
-from clio_agent.gact.resident_reasons import (
-    resident_ledger_reason_catalog as resident_ledger_reason_catalog,
-)
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -624,34 +621,10 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             return list(self._resident.keys())
 
     @property
-    def resident_count(self) -> int:
-        """Number of session ledgers currently held in memory."""
-
-        return len(self._resident)
-
-    @property
-    def resident_bytes(self) -> int:
-        """Estimated resident transcript bytes (exact re-measure, for diagnostics)."""
-
-        with self._lock:
-            for entry in self._resident.values():
-                entry.nbytes = _estimate_bytes(entry.messages)
-                entry.nmsgs = len(entry.messages)
-            self._total_bytes = sum(e.nbytes for e in self._resident.values())
-            return self._total_bytes
-
-    @property
     def arc_bytes(self) -> int:
         """Encoded bytes of the ARC scopes held in process (all sessions)."""
 
         return self._arc_bytes
-
-    @property
-    def arc_session_ids(self) -> list[str]:
-        """Sessions with ARC scopes held in process."""
-
-        with self._lock:
-            return list(self._arc)
 
 
 def _estimate_bytes(messages: list["Message"]) -> int:

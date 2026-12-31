@@ -44,10 +44,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Historical session-metadata key: pre-v0.8.0 servers pinned a per-session
-# regime here. Single-regime now — the key is neither written nor read (stale
-# stamps on old sessions are inert wire metadata).
-REGIME_METADATA_KEY = "transcript_regime"
 
 # The typed no-silent-fallback reasons (the ``stream_fallback`` catalog style, §3.4).
 INGEST_FAILED_REASON = "transcript_ingest_failed"
@@ -469,7 +465,6 @@ def final_message_embed(app: "FastAPI", session_id: str, assistant_msg: Message)
 
 # Kept importable for tests/tools that build atoms without a full app (pure helper).
 __all__ = [
-    "REGIME_METADATA_KEY",
     "atoms_active",
     "TranscriptBackfillError",
     "TranscriptIngestError",

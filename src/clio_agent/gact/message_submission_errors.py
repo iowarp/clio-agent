@@ -27,21 +27,6 @@ def _not_found(sid: str) -> HTTPException:
     )
 
 
-def identity_conflict(sid: str, message_id: str) -> HTTPException:
-    """Build the typed identity conflict response."""
-    return HTTPException(
-        status_code=409,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(
-                error="message_identity_conflict",
-                message="client message id already names another message",
-                details={"session_id": sid, "message_id": message_id},
-                recoverable=True,
-            )
-        ).model_dump(exclude_none=True),
-    )
-
-
 def a2ui_client_metadata_error(exc: A2UICapabilitiesError) -> HTTPException:
     """Build the typed a2ui client metadata error response."""
     return HTTPException(

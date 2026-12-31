@@ -12,7 +12,6 @@ Live text and thinking stream through the LM token hooks
 
 from __future__ import annotations
 
-import inspect
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.evidence import _bounded_tool_call_result
@@ -262,8 +261,3 @@ def _extract_tools_called(pred: Any) -> list[dict[str, Any]]:
         if row:
             out.append(row)
     return out
-
-
-def _signature_prompt(signature: Any) -> str:
-    """Return a cleaned DSPy signature docstring for catalog display."""
-    return inspect.cleandoc(getattr(signature, "__doc__", "") or "")

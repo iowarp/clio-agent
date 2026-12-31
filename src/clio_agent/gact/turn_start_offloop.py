@@ -73,9 +73,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Typed reason for a deferred user-message persist the turn never got to run.
-DEFERRED_JOB_ORPHANED = "deferred_user_message_persist_orphaned"
-
 
 def _check_not_cancelled(state: "TurnState") -> None:
     """Raise if this turn's cancel token has tripped.

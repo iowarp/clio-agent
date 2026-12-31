@@ -41,12 +41,6 @@ class MetricsCounters:
         for key, vals in _message_samples(message).items():
             self.latency_samples.setdefault(key, deque(maxlen=LATENCY_WINDOW)).extend(vals)
 
-    def add_messages(self, session_id: str, messages: list["Message"]) -> None:
-        """Fold several newly recorded messages into this server's rollups."""
-
-        for message in messages:
-            self.add_message(session_id, message)
-
     def role_counts(self) -> dict[str, int]:
         """Non-zero per-role counts of the messages this server recorded."""
 

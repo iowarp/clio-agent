@@ -13,8 +13,6 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from clio_agent.arc.schema import SegmentKind
-from clio_agent.gact.context_frame_types import ContextFrame as ContextFrame
-from clio_agent.gact.context_frame_types import ContextFrameItem as ContextFrameItem
 from clio_agent.gact.context_preferences_types import (
     ContextPreferences as ContextPreferences,
 )

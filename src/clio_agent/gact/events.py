@@ -704,10 +704,6 @@ def heartbeat_event(session_id: str) -> Event:
     )
 
 
-def _ms_since(start: float) -> int:
-    return int((time.time() - start) * 1000)
-
-
 def _publish_transcript_event(
     bus: EventBus,
     sid: str,
