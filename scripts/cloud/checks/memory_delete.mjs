@@ -4,7 +4,7 @@
 export default async function memoryDelete(page, shot) {
   const base = new URL(page.url()).origin;
   const slug = process.env.MEMORY_SLUG;
-  await page.goto(`${base}/settings/memory`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/settings/memory`, { waitUntil: "load" });
   const actions = page.getByRole("button", { name: `Actions for ${slug}` });
   await actions.waitFor({ timeout: 30000 });
   await actions.scrollIntoViewIfNeeded();

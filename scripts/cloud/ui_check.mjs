@@ -168,12 +168,17 @@ const shot = async (name) => {
   return file;
 };
 
+// `timeout 100 node ui_check.mjs` ends it with SIGTERM, on which Playwright closes the browser:
+// say that, not that the page or the browser died.
+let stopped = false;
+process.once("SIGTERM", () => {
+  stopped = true;
+});
+
 try {
-  await page.goto(uiUrl, { waitUntil: "networkidle", timeout: 120000 }).catch(async (error) => {
-    // A busy shared machine can keep the dev server from going idle; the form or the
-    // workspace appearing below is what matters.
-    if (!String(error).includes("Timeout")) throw error;
-  });
+  // The app keeps its event streams open, so its network is never idle: what tells that it is
+  // there is the form or the workspace appearing below.
+  await page.goto(uiUrl, { waitUntil: "domcontentloaded", timeout: 120000 });
 
   // First run shows the "Add an agent service" form; later runs restore the saved service.
   // The form's address starts empty, so it is always filled with --agent.
@@ -193,7 +198,7 @@ try {
       throw new Error(`could not connect to ${agentUrl}; is the stack running?`);
     });
   }
-  await composer.waitFor({ timeout: 60000 });
+  await expect(composer).toBeEditable({ timeout: 60000 });
   await shot("connected");
 
   if (send) {
@@ -225,12 +230,15 @@ try {
     await mod.default(page, shot, { expect });
   }
 } catch (error) {
-  consoleErrors.push(`ui_check: ${error.message.split("\n")[0]}`);
+  const what = error.message.split("\n")[0];
+  consoleErrors.push(
+    stopped ? `ui_check: stopped from outside (SIGTERM, a time limit?) during ${what}` : `ui_check: ${what}`,
+  );
   await shot("failure").catch(() => {});
   process.exitCode = 1;
 } finally {
-  const recording = video ? page.video() : null;
-  await context.close(); // flushes the recording
+  const recording = video && browser.isConnected() ? page.video() : null;
+  await context.close().catch(() => {}); // flushes the recording
   if (recording) {
     const file = path.join(shotsDir, `${label}.webm`);
     await recording.saveAs(file);

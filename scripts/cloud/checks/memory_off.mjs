@@ -2,7 +2,7 @@
 //   node scripts/cloud/ui_check.mjs --label memory-off --steps scripts/cloud/checks/memory_off.mjs
 export default async function memoryOff(page, shot) {
   const base = new URL(page.url()).origin;
-  await page.goto(`${base}/workspaces/ws_default/new`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/workspaces/ws_default/new`, { waitUntil: "load" });
   const toggle = page.getByRole("button", { name: "Memory on" });
   await toggle.waitFor({ timeout: 30000 });
   await toggle.click();

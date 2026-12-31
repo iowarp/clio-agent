@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from clio_agent import paths
+from clio_agent.runtime import trace
 
 STATE_FILE = "preparation.json"
 REASON_PREPARING = "managed_packages_preparing"
@@ -82,10 +83,20 @@ def state_path(cache_root: Path | None = None) -> Path:
 
 
 def _write(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Replace the record in a folder that is there: only the start of one makes it."""
     temporary = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
     temporary.write_text(json.dumps(payload), encoding="utf-8")
     temporary.replace(path)
+
+
+def _settle(path: Path, payload: dict[str, Any]) -> None:
+    """Write how a preparation ended, unless its folder was removed meanwhile with CLIO's home."""
+    try:
+        _write(path, payload)
+    except FileNotFoundError:
+        if path.parent.is_dir():
+            raise
+        trace.event("PACKAGES", "outcome not recorded path=%s reason=home_removed", path)
 
 
 def _process_started(pid: int) -> float | None:
@@ -221,6 +232,7 @@ def preparing(
         started_at=started,
         components=components,
     )
+    path.parent.mkdir(parents=True, exist_ok=True)
     with _ACTIVE_PREPARATIONS_LOCK:
         _ACTIVE_PREPARATIONS[key] = _ACTIVE_PREPARATIONS.get(key, 0) + 1
     tracker.flush()
@@ -230,7 +242,7 @@ def preparing(
         except BaseException as error:
             if isinstance(error, (SystemExit, KeyboardInterrupt)):
                 try:
-                    _write(
+                    _settle(
                         path,
                         {
                             "state": "interrupted",
@@ -242,7 +254,7 @@ def preparing(
                 except OSError:
                     pass
                 raise
-            _write(
+            _settle(
                 path,
                 {
                     "state": "failed",
@@ -254,7 +266,7 @@ def preparing(
                 },
             )
             raise
-        _write(path, {"state": "ready", "started_at": started, "finished_at": time.time()})
+        _settle(path, {"state": "ready", "started_at": started, "finished_at": time.time()})
     finally:
         with _ACTIVE_PREPARATIONS_LOCK:
             remaining = _ACTIVE_PREPARATIONS.get(key, 1) - 1

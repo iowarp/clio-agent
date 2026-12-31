@@ -82,7 +82,7 @@ try {
   if (!workspace.id) throw new Error(`no workspace: ${JSON.stringify(created)}`);
   const session = await api("POST", "/v1/sessions", { workspace_id: workspace.id });
   await page.goto(`${ui}/workspaces/${workspace.id}/sessions/${session.id}`, {
-    waitUntil: "networkidle",
+    waitUntil: "load",
   });
   await page.waitForTimeout(3000);
   const composer = page.locator('[contenteditable="true"]').last();

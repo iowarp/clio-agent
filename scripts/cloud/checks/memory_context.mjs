@@ -4,7 +4,7 @@
 export default async function memoryContext(page, shot) {
   const base = new URL(page.url()).origin;
   await page.goto(`${base}/workspaces/ws_default/sessions/${process.env.MEMORY_SESSION}`, {
-    waitUntil: "networkidle",
+    waitUntil: "load",
   });
   // The observability panel toggle: the first of the two icons at the top right.
   await page.mouse.click(1383, 19);

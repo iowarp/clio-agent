@@ -58,7 +58,7 @@ try {
   await page.waitForTimeout(2000);
 
   // 1. What is remembered, by scope and category.
-  await page.goto(`${ui}/settings/memory`, { waitUntil: "networkidle" });
+  await page.goto(`${ui}/settings/memory`, { waitUntil: "load" });
   const remembered = page.getByRole("heading", { name: "What is remembered" });
   await remembered.waitFor({ timeout: 30000 });
   await remembered.evaluate((el) => el.scrollIntoView({ block: "start" }));
@@ -76,7 +76,7 @@ try {
 
   // 3. A document with its sources, and 4. its history.
   await page.goto(`${ui}/settings/memory?doc=${encodeURIComponent("user/preferences/preferences")}`, {
-    waitUntil: "networkidle",
+    waitUntil: "load",
   });
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ timeout: 20000 });
@@ -92,7 +92,7 @@ try {
 
   // 5. An answer that used remembered preferences, and 6. its memory popover.
   const session = async (sid) => {
-    await page.goto(`${ui}/workspaces/ws_default/sessions/${sid}`, { waitUntil: "networkidle" });
+    await page.goto(`${ui}/workspaces/ws_default/sessions/${sid}`, { waitUntil: "load" });
     await page.getByText("Done", { exact: true }).last().waitFor({ timeout: 30000 });
     await page.waitForTimeout(800);
   };
@@ -113,7 +113,7 @@ try {
   await shot("notice");
 
   // 8. Memory off for a new conversation.
-  await page.goto(`${ui}/workspaces/ws_default/new`, { waitUntil: "networkidle" });
+  await page.goto(`${ui}/workspaces/ws_default/new`, { waitUntil: "load" });
   await page.getByRole("button", { name: "Memory on" }).click();
   await page.waitForTimeout(400);
   await shot("off", page.getByRole("group", { name: "Message behavior" }));

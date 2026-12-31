@@ -5,7 +5,7 @@
 export default async function toolSettings(page, shot) {
   const base = new URL(page.url()).origin;
   const plugin = process.env.TOOLS_PLUGIN || "core";
-  await page.goto(`${base}/settings/plugins`, { waitUntil: "networkidle" });
+  await page.goto(`${base}/settings/plugins`, { waitUntil: "load" });
   await page.waitForTimeout(1500);
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.waitForTimeout(800);

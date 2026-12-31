@@ -5,7 +5,7 @@ export default async function memoryNotice(page, shot) {
   if (process.env.MEMORY_SESSION) {
     const base = new URL(page.url()).origin;
     await page.goto(`${base}/workspaces/ws_default/sessions/${process.env.MEMORY_SESSION}`, {
-      waitUntil: "networkidle",
+      waitUntil: "load",
     });
   }
   // A finished turn folds its activity; its label says memory changed.
