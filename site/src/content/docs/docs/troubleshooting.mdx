@@ -121,6 +121,16 @@ Check that `claude --version` works in a terminal, then sign in once with `claud
 - For a cloud provider, check that the API key is saved in the app or set in the provider's environment variable before the backend started.
 - A value in `config.yaml` beats an environment variable. See [Configuration](/docs/configuration/).
 
+## Certificate errors on a network that inspects HTTPS
+
+Many lab and company networks open HTTPS traffic with a certificate authority of their own. Pages then fail with `CERTIFICATE_VERIFY_FAILED` in CLIO even if they open in your browser.
+
+1. Ask your IT team for the authority's certificate as a PEM file. If it is already installed on your computer, CLIO finds it there.
+2. Name the file in `SSL_CERT_FILE` before CLIO starts, for example `export SSL_CERT_FILE=/path/to/authority.pem`.
+3. Restart CLIO, then run `clio-agent doctor`. Its `certificates` row lists what CLIO trusts.
+
+CLIO adds the file to the certificates it ships and to those of your system. `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` work the same way. Model providers and some connected services use only the file, so name one that also holds the public authorities. If a variable names a file that does not exist, CLIO opens no secure connection and the error says which variable to correct.
+
 ## Report a bug
 
 Use [Report a problem](#report-a-problem) in the app, or run `clio report`, and attach the result to an issue at [github.com/iowarp/clio-agent/issues](https://github.com/iowarp/clio-agent/issues). Read it before you send it. `clio report` includes versions, your environment, backend health, and the last 40 lines of each log.

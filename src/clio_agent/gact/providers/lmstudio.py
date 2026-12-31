@@ -23,6 +23,8 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+from clio_agent.runtime.certificates import requests_session
+
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
@@ -72,14 +74,13 @@ def _release_owned_lm_studio_instance(
         return False
 
     try:
-        import requests  # noqa: PLC0415
-
-        response = requests.post(
-            f"{root}/api/v1/models/unload",
-            headers=_lm_studio_headers(),
-            json={"instance_id": instance_id},
-            timeout=30,
-        )
+        with requests_session() as session:
+            response = session.post(
+                f"{root}/api/v1/models/unload",
+                headers=_lm_studio_headers(),
+                json={"instance_id": instance_id},
+                timeout=30,
+            )
         if response.status_code >= 400:
             raise RuntimeError(
                 "LM Studio model unload failed "

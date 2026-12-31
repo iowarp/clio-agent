@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-from clio_agent.gact.storage.ndp_tls import system_tls
+from clio_agent.runtime.certificates import tls_context
 
 
 class Dataset(BaseModel):
@@ -47,7 +47,7 @@ class NDPClient:
             raise ValueError(
                 "No NDP Endpoint API is configured; set NDP_API_URL or use the public catalog"
             )
-        async with httpx.AsyncClient(timeout=self.timeout, verify=system_tls()) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, verify=tls_context()) as client:
             response = await client.request(method, self.base_url + path, params=params, json=body)
             response.raise_for_status()
             result = response.json()

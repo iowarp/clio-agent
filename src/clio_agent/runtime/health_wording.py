@@ -253,6 +253,10 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
                 "browser_runtime_install_failed": "The agent's web browser couldn't be installed.",
             },
         ),
+        "certificates": _row(
+            "CLIO can check the certificates of websites and services.",
+            "CLIO can't open secure connections, because a certificate setting is wrong.",
+        ),
         "ripgrep": _row(
             "Fast file search is available.",
             "Fast file search isn't available, so searching files is slower.",

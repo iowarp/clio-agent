@@ -14,13 +14,12 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-import requests
-
 from clio_agent import conf
 from clio_agent.arc.clio_core_effective_runtime import ClioCoreRuntimeHealth
 from clio_agent.conf import ConfigStore
 from clio_agent.config import _CLOUD_API_KEY_ENV as _CONFIG_CLOUD_API_KEY_ENV
 from clio_agent.config import PROVIDER_DEFAULTS, LMProviderConfig
+from clio_agent.runtime.certificates import requests_session
 from clio_agent.runtime.humanize import format_bytes as _format_bytes
 from clio_agent.runtime.lm_key_source import fallback_key
 from clio_agent.runtime.status_gateway import (
@@ -169,7 +168,7 @@ class RuntimeProbe:
         # the probes read, so ``env=`` still drives the override tier; a caller may inject
         # a fully hermetic ``config_store`` (file + env) for the file tier.
         self._conf = config_store if config_store is not None else ConfigStore(env=self.env)
-        self.http_get = http_get or requests.get
+        self.http_get = http_get or _http_get
         self.gateway_lister = gateway_lister or _list_gateway_capabilities
         self.module_checker = module_checker or _module_available
         self.lm_timeout = lm_timeout
@@ -987,6 +986,11 @@ def collect_runtime_status(
         api_error=api_error,
         include_process_census=include_process_census,
     )
+
+
+def _http_get(url: str, **options: Any) -> Any:
+    with requests_session() as session:
+        return session.get(url, **options)
 
 
 def _module_available(module_name: str) -> bool:

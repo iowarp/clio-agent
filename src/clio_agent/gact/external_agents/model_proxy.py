@@ -42,6 +42,7 @@ from clio_agent.providers.wire_endpoints import (
     advertised_endpoint_for_protocol,
     supported_protocols_from_endpoints,
 )
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -466,7 +467,7 @@ class ExternalModelProxy(LoopbackService):
             if self._server is not None:
                 return self.base_url
             self._client = httpx.AsyncClient(
-                transport=self._upstream_transport, timeout=_UPSTREAM_TIMEOUT
+                transport=self._upstream_transport, timeout=_UPSTREAM_TIMEOUT, verify=tls_context()
             )
             routes = [
                 Route("/v1/models", self._handle_models, methods=["GET"]),

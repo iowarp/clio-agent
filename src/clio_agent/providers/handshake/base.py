@@ -46,6 +46,7 @@ from clio_agent.providers.handshake.model import (
     HandshakeReport,
 )
 from clio_agent.providers.handshake.unreachable import SERVER_NOT_ANSWERING
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -590,7 +591,9 @@ class ProviderHandshake(abc.ABC):
         # the loop stalls unrelated health and workspace requests for seconds.
         # Connections are still opened/used/closed on the calling event loop.
         return await asyncio.to_thread(
-            httpx.AsyncClient, timeout=timeout, headers=self._client_headers(ctx)
+            lambda: httpx.AsyncClient(
+                timeout=timeout, headers=self._client_headers(ctx), verify=tls_context()
+            )
         )
 
     async def _close_client(self, client: Any) -> None:

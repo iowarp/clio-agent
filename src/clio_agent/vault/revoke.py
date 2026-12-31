@@ -9,6 +9,8 @@ import httpx
 from clio_schemas.secret_storage import RevocationOutcome
 from clio_schemas.vault import Bearer, Credential
 
+from clio_agent.runtime.certificates import tls_context
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -84,7 +86,7 @@ def _revoke_rfc7009(
     revoked = 0
     errors: list[str] = []
 
-    with httpx.Client(timeout=timeout_s, transport=transport) as client:
+    with httpx.Client(timeout=timeout_s, transport=transport, verify=tls_context()) as client:
         for hint, tok in tokens:
             data: dict[str, str] = {"token": tok}
             if include_hint:
@@ -137,7 +139,7 @@ def _revoke_dropbox(
             manage_url=manage_url,
         )
     try:
-        with httpx.Client(timeout=timeout_s, transport=transport) as client:
+        with httpx.Client(timeout=timeout_s, transport=transport, verify=tls_context()) as client:
             resp = client.post(
                 DROPBOX_REVOKE_URL,
                 headers={"Authorization": f"Bearer {credential.secret.token.strip()}"},

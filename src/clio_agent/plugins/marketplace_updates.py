@@ -6,7 +6,6 @@ import contextlib
 import json
 import logging
 import re
-import ssl
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping
@@ -35,6 +34,7 @@ from clio_agent.plugins.sources import (
     is_local,
     normalize_git_url,
 )
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_agent.plugins.store import PluginStore
@@ -433,9 +433,7 @@ def should_install_default_floor(
 
 
 def _https_get_json(url: str, *, timeout: int = 15) -> dict[str, Any]:
-    import truststore  # noqa: PLC0415
-
-    context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context = tls_context()
     base_headers = {"User-Agent": "clio-agent", "Accept": "application/vnd.github+json"}
 
     def _fetch(headers: dict[str, str]) -> dict[str, Any]:

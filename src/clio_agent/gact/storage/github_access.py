@@ -13,6 +13,7 @@ from typing import Any, Callable, Iterator, Literal
 import requests
 
 from clio_agent.gact.storage.github_filesystem import WritableGithubFileSystem as GithubFileSystem
+from clio_agent.runtime.certificates import requests_session
 
 
 class GitHubAccess:
@@ -104,13 +105,15 @@ class GitHubAccess:
             headers = {"Accept": "application/vnd.github+json"}
             if token:
                 headers["Authorization"] = f"Bearer {token}"
-            response = requests.get(
-                f"https://api.github.com/repos/{org}/{repo}" + (f"/{resource}" if resource else ""),
-                headers=headers,
-                params={"per_page": 100, "page": page} if resource else {},
-                timeout=30,
-                allow_redirects=False,
-            )
+            with requests_session() as session:
+                response = session.get(
+                    f"https://api.github.com/repos/{org}/{repo}"
+                    + (f"/{resource}" if resource else ""),
+                    headers=headers,
+                    params={"per_page": 100, "page": page} if resource else {},
+                    timeout=30,
+                    allow_redirects=False,
+                )
             if 300 <= response.status_code < 400:
                 raise ValueError("This repository moved. Paste its current GitHub address.")
             response.raise_for_status()

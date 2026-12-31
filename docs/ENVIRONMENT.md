@@ -553,6 +553,16 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_VAULT_STORE` | bootstrap | `src/clio_agent/vault/store/__init__.py` |
 | `CLIO_VLLM_ATTN_CONNECTOR` | unmigrated | `src/clio_agent/gact/infrastructure/native_vllm.py` |
 
+## Certificates and proxies
+
+`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` apply to CLIO's own requests, except those to the NDP catalog and its endpoints.
+
+Every HTTPS connection is verified. CLIO's own requests (web search and fetch, `host.web`, provider checks, sign-ins, marketplaces, downloads, remote MCP servers) trust, together: the certificates shipped with CLIO, the operating system's, and what `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` name (PEM, a file or a folder). None replaces another. On a network that inspects HTTPS, install its authority in the operating system or name its file in `SSL_CERT_FILE`, then restart CLIO.
+
+A variable that names something CLIO cannot use stops every HTTPS connection with `certificate_setting_missing`, `certificate_setting_unreadable` or `certificate_setting_no_certificates`. The `certificates` row of `clio-agent doctor` says what is in use. The code is `src/clio_agent/runtime/certificates.py`.
+
+Programs and libraries with their own TLS read their own settings. Model calls trust the system's certificates, or `SSL_CERT_FILE` in their place; Hugging Face downloads read `SSL_CERT_FILE`, and Globus and Google sign-ins `REQUESTS_CA_BUNDLE`, in place of the certificates they ship. Give these a file with every authority. S3 reads `AWS_CA_BUNDLE`. Node.js programs (the Chromium download, coding agents) read `NODE_EXTRA_CA_CERTS`. Git reads `GIT_SSL_CAINFO`; CLIO sets it for the git it ships on Linux, to `SSL_CERT_FILE` when that is set. The agent's Chromium uses its own and the system's certificate stores.
+
 ## What CLIO downloads for an agent's plugins
 
 Some plugins' tools run on programs CLIO downloads once: a Chromium (`browser`), the documents helper and the document packages (`document-runtime`, which every document plugin requires), Tectonic (`latex`), ripgrep (`workspace`) and the GitHub CLI (`shell`). They are downloaded in the background as soon as an agent with such a plugin is loaded, on every kind of server: the default agent when CLIO starts, a conversation's agent when it is created or opened. A script's server has no default agent, so only the script's agents decide. An agent without those plugins downloads nothing.

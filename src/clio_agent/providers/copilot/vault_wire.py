@@ -24,6 +24,7 @@ from clio_agent.providers.wire_endpoints import (
     WireProtocol,
     supported_protocols_from_endpoints,
 )
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +207,9 @@ def _ensure_cached(token: str, *, force_refresh: bool = False) -> _CacheEntry:
         ):
             return _CACHE
 
-    with httpx.Client(timeout=_HTTP_TIMEOUT_S, follow_redirects=True) as client:
+    with httpx.Client(
+        timeout=_HTTP_TIMEOUT_S, follow_redirects=True, verify=tls_context()
+    ) as client:
         api_base = _discover_api_base(client, token)
         rows = _fetch_models(client, api_base, token)
 

@@ -17,6 +17,8 @@ from clio_schemas.vault import (
     Upkeep,
 )
 
+from clio_agent.runtime.certificates import tls_context
+
 from . import SignInFlow, SignInStep
 
 __all__ = ["DeviceCodeSignInFlow"]
@@ -72,7 +74,9 @@ class DeviceCodeSignInFlow(SignInFlow):
             form["scope"] = " ".join(self.scopes)
         form.update(self.extra_authorize_params)
 
-        with httpx.Client(timeout=self.timeout_s, transport=self.transport) as client:
+        with httpx.Client(
+            timeout=self.timeout_s, transport=self.transport, verify=tls_context()
+        ) as client:
             resp = client.post(
                 self.device_authorization_endpoint,
                 data=form,
@@ -118,7 +122,9 @@ class DeviceCodeSignInFlow(SignInFlow):
             "client_id": self.client_id,
         }
         now = datetime.now(UTC)
-        with httpx.Client(timeout=self.timeout_s, transport=self.transport) as client:
+        with httpx.Client(
+            timeout=self.timeout_s, transport=self.transport, verify=tls_context()
+        ) as client:
             if self.client_secret is not None:
                 resp = client.post(
                     self.token_endpoint,

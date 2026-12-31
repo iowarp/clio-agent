@@ -28,6 +28,7 @@ from packaging.utils import InvalidWheelFilename, parse_wheel_filename
 from packaging.version import InvalidVersion, Version
 
 from clio_agent import conf
+from clio_agent.runtime.certificates import tls_context
 
 DEFAULT_INDEX_URL = "https://pypi.org/pypi"
 DEFAULT_TTL_S = 3600.0
@@ -161,7 +162,9 @@ Fetcher = Callable[[str], dict[str, Any]]
 
 def _http_fetch(url: str) -> dict[str, Any]:
     try:
-        response = httpx.get(url, timeout=_FETCH_TIMEOUT_S, follow_redirects=True)
+        response = httpx.get(
+            url, timeout=_FETCH_TIMEOUT_S, follow_redirects=True, verify=tls_context()
+        )
     except httpx.HTTPError as exc:
         raise PyPILookupError("pypi_unreachable", f"{url}: {exc}") from exc
     if response.status_code == 404:

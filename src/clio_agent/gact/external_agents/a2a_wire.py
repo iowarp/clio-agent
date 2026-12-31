@@ -42,6 +42,7 @@ from clio_agent.gact.external_agents.types import (
     ExternalAgentError,
     as_mapping,
 )
+from clio_agent.runtime.certificates import tls_context
 
 _CALL_TIMEOUT_S = 30.0
 #: How long an agent may work on one message.
@@ -83,7 +84,7 @@ class Wire:
     async def _client(self) -> AsyncIterator[Client]:
         """The SDK's client, for one call."""
 
-        async with httpx.AsyncClient(headers=self.headers) as http:
+        async with httpx.AsyncClient(headers=self.headers, verify=tls_context()) as http:
             config = ClientConfig(httpx_client=http, supported_protocol_bindings=list(BINDINGS))
             yield ClientFactory(config).create(self.card.callable_card())
 
@@ -151,7 +152,7 @@ class Wire:
         }
         add_legacy_extension_header(headers)
         with _typed(method):
-            async with httpx.AsyncClient(timeout=_CALL_TIMEOUT_S) as http:
+            async with httpx.AsyncClient(timeout=_CALL_TIMEOUT_S, verify=tls_context()) as http:
                 response = await http.post(interface.url, json=payload, headers=headers)
             if not response.is_success:
                 raise _http_status(response.status_code, method)

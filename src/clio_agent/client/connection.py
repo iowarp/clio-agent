@@ -48,6 +48,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from clio_agent.client.errors import ClioSDKError, error_from_response
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
@@ -211,7 +212,9 @@ def _answers(base_url: str, token: str | None, within: float = 0.0) -> bool:
     deadline = time.monotonic() + within
     while True:
         try:
-            response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
+            response = httpx.get(
+                base_url + "/v1/health", headers=headers, timeout=2.0, verify=tls_context()
+            )
             if response.status_code in (200, 503, 401, 403) or time.monotonic() >= deadline:
                 break
             time.sleep(0.5)

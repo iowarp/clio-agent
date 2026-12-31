@@ -107,6 +107,7 @@ These are the settings most people need. Each is read when the backend starts.
 | `CLIO_ALLOW_SYMLINKS` | `tools.file_policy.allow_symlinks` | Let file tools follow symbolic links. Default off. |
 | `CLIO_GACT_ALLOWED_HOSTS` | `gact.allowed_hosts` | Extra host names the backend accepts from clients without a token, for LAN or Docker use. Names only, comma-separated. |
 | `CLIO_GACT_CORS_ORIGINS` | `gact.cors.origins` | Browser origins allowed to call the backend. See [Data and network](/docs/privacy/). |
+| `SSL_CERT_FILE` | none | A PEM file of certificates to trust besides those CLIO ships and your system's. See [Certificate errors](/docs/troubleshooting/#certificate-errors-on-a-network-that-inspects-https). |
 | `CLIO_NO_UPDATE_CHECK` | none | Set to `1` to turn off the `clio` command's daily update check (macOS and Linux). |
 | `CLIO_ACCEPT_UNSANDBOXED` | none | Set to `1` to acknowledge the `clio` command's start-up warning when protected execution (the OS sandbox) is off, instead of answering its prompt (macOS and Linux). |
 

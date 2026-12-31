@@ -39,6 +39,7 @@ from clio_agent import paths
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.runtime import package_preparation, trace
 from clio_agent.runtime.bundled_archives import EXTRACT_DIR_ENV
+from clio_agent.runtime.certificates import tls_context
 
 __all__ = [
     "MANIFEST",
@@ -268,7 +269,7 @@ def _download(record: dict[str, Any], archive: Path) -> None:
     request = urllib.request.Request(  # noqa: S310 - https URL pinned in the bundle manifest
         str(record["url"]), headers={"User-Agent": "clio-agent"}
     )
-    with urllib.request.urlopen(request, timeout=_READ_TIMEOUT_S) as answer:  # noqa: S310
+    with urllib.request.urlopen(request, timeout=_READ_TIMEOUT_S, context=tls_context()) as answer:  # noqa: S310
         with archive.open("wb") as out:
             while chunk := answer.read(_CHUNK):
                 out.write(chunk)

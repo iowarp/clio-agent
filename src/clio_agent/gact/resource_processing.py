@@ -27,6 +27,7 @@ from clio_agent import conf
 from clio_agent.gact.resource_custody import ResourceRecord, ResourceStore
 from clio_agent.gact.resource_processing_bounds import processing_event_bounds
 from clio_agent.platform_paths import win_extended_path
+from clio_agent.runtime.certificates import tls_context
 
 _SAFE_DERIVATIVE_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _ALLOWED_NODE_COLLECTIONS = {"pages", "tables", "pictures", "texts"}
@@ -718,7 +719,7 @@ class DocumentProcessorClient:
                 pool=timeout.pool,
             )
         with content_path.open("rb") as stream:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx.AsyncClient(timeout=timeout, verify=tls_context()) as client:
                 response = await client.post(
                     f"{self.base_url}/v1/documents",
                     files={"file": (record.name, stream, record.detected_mime)},
@@ -743,7 +744,7 @@ class DocumentProcessorClient:
     async def status(self, job_id: str) -> dict[str, Any]:
         if not self.configured:
             raise RuntimeError("document processor is not configured")
-        async with httpx.AsyncClient(timeout=self.status_timeout) as client:
+        async with httpx.AsyncClient(timeout=self.status_timeout, verify=tls_context()) as client:
             response = await client.get(f"{self.base_url}/v1/documents/{job_id}")
             response.raise_for_status()
             value = response.json()
@@ -756,7 +757,7 @@ class DocumentProcessorClient:
 
         if not self.configured:
             raise RuntimeError("document processor is not configured")
-        async with httpx.AsyncClient(timeout=self.cancel_timeout) as client:
+        async with httpx.AsyncClient(timeout=self.cancel_timeout, verify=tls_context()) as client:
             response = await client.post(f"{self.base_url}/v1/documents/{job_id}/cancel")
             response.raise_for_status()
             value = response.json()

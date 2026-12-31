@@ -28,6 +28,7 @@ from clio_agent.gact.infrastructure.plan import Readiness
 from clio_agent.gact.infrastructure.server_access import request_headers
 from clio_agent.gact.infrastructure.server_parameters import PARAMETER_PREFIX
 from clio_agent.gact.infrastructure.service_observation import parse_observation
+from clio_agent.runtime.certificates import tls_context
 
 Execute = Callable[[CommandSpec], Awaitable[CommandResult]]
 Progress = Callable[[str], None]
@@ -141,7 +142,9 @@ async def observe_service(
 
     async def http_get(path: str) -> str | None:
         try:
-            async with httpx.AsyncClient(timeout=5.0, transport=http_transport) as client:
+            async with httpx.AsyncClient(
+                timeout=5.0, transport=http_transport, verify=tls_context()
+            ) as client:
                 response = await client.get(f"{base}{path}", headers=headers)
         except httpx.HTTPError:
             return None

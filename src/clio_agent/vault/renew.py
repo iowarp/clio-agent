@@ -17,6 +17,8 @@ from clio_schemas.vault import (
     SignInRequired,
 )
 
+from clio_agent.runtime.certificates import tls_context
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -222,7 +224,9 @@ class OAuthRefresh(Renewer):
         now = datetime.now(UTC)
 
         try:
-            with httpx.Client(timeout=timeout_s, transport=transport) as client:
+            with httpx.Client(
+                timeout=timeout_s, transport=transport, verify=tls_context()
+            ) as client:
                 if renewal.client_secret and self._use_basic_auth:
                     resp = client.post(
                         endpoint,

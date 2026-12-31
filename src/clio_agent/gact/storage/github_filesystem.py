@@ -10,6 +10,8 @@ from urllib.parse import quote
 import httpx
 from fsspec.implementations.github import GithubFileSystem
 
+from clio_agent.runtime.certificates import tls_context
+
 from .names import check_remote_relative
 
 
@@ -41,7 +43,9 @@ def commit_tree(
             raise PermissionError(
                 "This connection does not have permission to change GitHub workflows"
             )
-    with httpx.Client(headers=headers, timeout=30, follow_redirects=False) as client:
+    with httpx.Client(
+        headers=headers, timeout=30, follow_redirects=False, verify=tls_context()
+    ) as client:
 
         def request(method: str, suffix: str, **kwargs: Any) -> Any:
             response = client.request(method, base + suffix, **kwargs)

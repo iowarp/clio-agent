@@ -21,6 +21,8 @@ from typing import Any
 
 import httpx
 
+from clio_agent.runtime.certificates import tls_context
+
 #: Identifies CLIO honestly to every source (some require an app name).
 USER_AGENT = "clio-agent (+https://github.com/iowarp/clio-agent)"
 APP_TITLE = "CLIO"
@@ -191,6 +193,7 @@ def client() -> httpx.AsyncClient:
                 follow_redirects=True,
                 timeout=httpx.Timeout(20.0, connect=10.0),
                 event_hooks={"request": [_allowed_host]},
+                verify=tls_context(),
             )
             _CLIENTS[loop_id] = current
         return current

@@ -37,6 +37,7 @@ from clio_agent.gact.auth import peer_address_from_scope
 from clio_agent.gact.folder_attachments import client_locality
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import get_vault
 
 logger = logging.getLogger(__name__)
@@ -206,7 +207,9 @@ async def _request_elevenlabs_token(
         if client_factory is not None:
             client = client_factory()
         else:
-            client = httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=False)
+            client = httpx.AsyncClient(
+                timeout=_REQUEST_TIMEOUT, follow_redirects=False, verify=tls_context()
+            )
         async with client:
             response = await client.post(token_url, headers=headers)
     except (httpx.HTTPError, OSError):

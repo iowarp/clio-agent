@@ -18,6 +18,7 @@ from clio_agent.providers.catalog import get_provider
 from clio_agent.providers.model_discovery.overlay import resolve_cloud_api_key
 from clio_agent.providers.usage.readers import openrouter_snapshot
 from clio_agent.providers.usage.snapshot import USAGE_BOARD
+from clio_agent.runtime.certificates import tls_context
 
 ACCOUNT = "openrouter"
 _TIMEOUT_S = 10.0
@@ -53,7 +54,7 @@ async def refresh_openrouter_usage(*, force: bool = False) -> None:
         return
     url = preset.api_base.rstrip("/") + "/key"
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=_TIMEOUT_S, verify=tls_context()) as client:
             response = await client.get(url, headers={"Authorization": f"Bearer {key}"})
         response.raise_for_status()
         USAGE_BOARD.record(openrouter_snapshot(ACCOUNT, response.json()))

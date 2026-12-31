@@ -28,6 +28,7 @@ from packaging.version import InvalidVersion, Version
 
 from clio.external import LOOPBACK
 from clio_agent.gact.external_agents.types import A2A_SETTINGS_EXTENSION_URI, ExternalAgentError
+from clio_agent.runtime.certificates import tls_context
 
 #: The bindings CLIO speaks. gRPC needs a package CLIO does not carry.
 BINDINGS = (TransportProtocol.JSONRPC.value, TransportProtocol.HTTP_JSON.value)
@@ -335,7 +336,7 @@ async def read(
     token_given = any(key.lower() == "authorization" for key in sent)
     paths = ("/",) if base.endswith(".json") else _CARD_PATHS
     failures: list[ExternalAgentError] = []
-    async with httpx.AsyncClient(headers=sent, timeout=timeout) as client:
+    async with httpx.AsyncClient(headers=sent, timeout=timeout, verify=tls_context()) as client:
         resolver = A2ACardResolver(client, base)
         for path in paths:
             url = base if path == "/" else base + path

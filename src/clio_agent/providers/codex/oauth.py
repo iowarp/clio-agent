@@ -24,6 +24,7 @@ from clio_schemas.vault import VaultError
 
 from clio_agent.providers.codex import constants as c
 from clio_agent.providers.codex.errors import oauth_error_to_sign_in_required
+from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import get_vault
 
 logger = logging.getLogger(__name__)
@@ -445,7 +446,7 @@ def exchange_code(
 ) -> TokenResponse:
     """Exchange an authorization code for tokens against ``TOKEN_URL``."""
     owns_client = client is None
-    client = client or httpx.Client(timeout=15.0)
+    client = client or httpx.Client(timeout=15.0, verify=tls_context())
     try:
         response = client.post(
             c.TOKEN_URL,
@@ -481,7 +482,7 @@ def refresh_token(
 ) -> TokenResponse:
     """Refresh an access token using the account's issued ``client_id``."""
     owns_client = client is None
-    client = client or httpx.Client(timeout=15.0)
+    client = client or httpx.Client(timeout=15.0, verify=tls_context())
     try:
         response = client.post(
             c.TOKEN_URL,
@@ -524,7 +525,7 @@ def revoke_token(
     if token_type_hint:
         form["token_type_hint"] = token_type_hint
     owns_client = client is None
-    http = client or httpx.Client(timeout=15.0)
+    http = client or httpx.Client(timeout=15.0, verify=tls_context())
     try:
         response = http.post(
             c.REVOKE_URL,

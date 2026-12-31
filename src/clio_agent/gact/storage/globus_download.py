@@ -22,6 +22,7 @@ from clio_agent.gact.storage.globus_consent import GlobusConsentRequired
 from clio_agent.gact.storage.models import FileEntry
 from clio_agent.gact.storage.names import resolve_remote
 from clio_agent.gact.storage.transfers import check_grant_active
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +94,9 @@ class GlobusDownload:
         root = "/" + self.source.record.source.root.strip("/")
         probe_url = f"{https_base}{root}" if root != "/" else f"{https_base}/"
         try:
-            response = httpx.head(probe_url, timeout=10.0, follow_redirects=False)
+            response = httpx.head(
+                probe_url, timeout=10.0, follow_redirects=False, verify=tls_context()
+            )
         except httpx.HTTPError as exc:
             logger.info(
                 "globus_download_public_guest_probe_failed collection=%s https_url=%s error=%s",

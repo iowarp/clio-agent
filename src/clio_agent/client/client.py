@@ -56,6 +56,7 @@ from clio_agent.client.types import (
     UserQuestion,
     Workspace,
 )
+from clio_agent.runtime.certificates import tls_context
 
 logger = logging.getLogger("clio_agent.client")
 
@@ -129,6 +130,7 @@ class ClioClient(ServerAPI, RunAPI):
             timeout=timeout,
             headers={"Authorization": f"Bearer {token}"} if token else None,
             transport=self._own_server or transport,
+            verify=tls_context(),
         )
         self.connection: Connection | None = None
         self._capabilities: Capabilities | None = None

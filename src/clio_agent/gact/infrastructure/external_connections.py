@@ -16,6 +16,7 @@ from clio_agent.gact.infrastructure.models import (
     utc_now,
 )
 from clio_agent.gact.infrastructure.store import InfrastructureStore
+from clio_agent.runtime.certificates import tls_context
 
 
 class ExternalConnectionsMixin:
@@ -90,6 +91,7 @@ class ExternalConnectionsMixin:
                 follow_redirects=True,
                 timeout=5.0,
                 transport=self._http_transport,
+                verify=tls_context(),
             ) as client:
                 response = await client.get(url, headers=headers)
             return response.status_code < 500 and response.status_code not in {401, 403}

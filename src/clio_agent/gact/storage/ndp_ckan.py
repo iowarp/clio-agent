@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from clio_agent.gact.storage.ndp_tls import system_tls
+from clio_agent.runtime.certificates import tls_context
 
 PUBLIC_CATALOG_URL = "https://nationaldataplatform.org/catalog"
 MAX_METADATA_BYTES = 16 * 1024 * 1024
@@ -66,7 +66,7 @@ class NDPCkanCatalog:
             timeout=httpx.Timeout(15, connect=5),
             follow_redirects=False,
             trust_env=False,
-            verify=system_tls(),
+            verify=tls_context(),
         ) as client:
             with client.stream(
                 "GET", f"{url}/api/3/action/{action}", params=parameters

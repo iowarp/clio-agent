@@ -763,6 +763,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
 
     from fastmcp.client.transports import SSETransport, StreamableHttpTransport  # noqa: PLC0415
 
+    from clio_agent.tools.mcp_http_client import mcp_http_client  # noqa: PLC0415
     from clio_agent.tools.mcp_runtime import _oauth_provider_from_config  # noqa: PLC0415
 
     remote_transport = SSETransport if spec.legacy_sse else StreamableHttpTransport
@@ -770,6 +771,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         url=spec.url,
         headers=dict(spec.headers),
         auth=_oauth_provider_from_config(spec.url, spec.auth),
+        httpx_client_factory=mcp_http_client,
     )
 
 
@@ -873,13 +875,19 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
         if not url:
             raise MCPTransportError(f"{transport_kind} MCP transport spec requires a 'url'")
         headers, auth = _runtime_http_credentials(spec, url)
+        from clio_agent.tools.mcp_http_client import mcp_http_client  # noqa: PLC0415
+
         # SSE and Streamable-HTTP are distinct wire protocols in FastMCP; route
         # each to its own transport class (matching ``infer_transport``) so the
         # server's tools are actually reachable. Both receive the exact same
         # validated credential surface.
         if transport_kind == "sse":
-            return SSETransport(url=url, headers=headers, auth=auth)
-        return StreamableHttpTransport(url=url, headers=headers, auth=auth)
+            return SSETransport(
+                url=url, headers=headers, auth=auth, httpx_client_factory=mcp_http_client
+            )
+        return StreamableHttpTransport(
+            url=url, headers=headers, auth=auth, httpx_client_factory=mcp_http_client
+        )
     raise MCPTransportError(
         f"unknown MCP transport {transport_kind!r} "
         f"(expected one of {sorted(_CANONICAL_TRANSPORTS)})"

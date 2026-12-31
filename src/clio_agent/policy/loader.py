@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from clio_agent import paths
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_schemas.policy_profile import PolicyDeliverySource, PolicyEnvelope, PolicyProfile
@@ -525,7 +526,7 @@ def fetch_enrolled_policy(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     params = {"seat_id": seat_id} if seat_id else None
-    resp = httpx.get(url, params=params, headers=headers, timeout=timeout_s)
+    resp = httpx.get(url, params=params, headers=headers, timeout=timeout_s, verify=tls_context())
     resp.raise_for_status()
     payload = resp.json()
     if not isinstance(payload, dict):

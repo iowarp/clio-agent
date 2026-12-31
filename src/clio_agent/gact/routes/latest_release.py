@@ -30,6 +30,7 @@ import httpx
 from pydantic import BaseModel
 
 from clio_agent import conf
+from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -104,7 +105,9 @@ async def _fetch_latest_release(url: str) -> LatestReleaseResponse:
         # ``releases/latest/download/<asset>`` is a 302 to the tagged asset;
         # httpx does not follow redirects unless asked, which made every
         # check report "HTTP 302" and the panel never learn the version.
-        async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT_S, follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            timeout=_FETCH_TIMEOUT_S, follow_redirects=True, verify=tls_context()
+        ) as client:
             response = await client.get(url)
     except httpx.HTTPError as exc:
         logger.info(
