@@ -215,7 +215,7 @@ _HDF5 = (
 
 def no_network() -> dict[str, str]:
     """Environment of a backend that reaches this computer only: its proxy is not there."""
-    dead = {name: "http://127.0.0.1:9" for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")}
+    dead = dict.fromkeys(("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"), "http://127.0.0.1:9")
     local = {"NO_PROXY": "127.0.0.1,localhost"}
     return {key: value for name, value in (dead | local).items() for key in (name, name.lower())}
 

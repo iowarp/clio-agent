@@ -56,6 +56,9 @@ __all__ = [
 LOCK_FILE = "pylock.toml"
 #: Finding versions is a few requests for metadata; a hanging index must not hold a card.
 _RESOLVE_S = 180.0
+#: Seconds ``uv`` waits for an index that says nothing, each time it tries, unless the person set
+#: another time. Its own 30 leaves a person without a network two minutes with an empty view.
+_SILENT_INDEX_S = "10"
 
 
 class LockPlatform(StrEnum):
@@ -462,7 +465,11 @@ class _Request:
         return (self.folder / LOCK_FILE).read_text(encoding="utf-8")
 
     def _run(self, *arguments: str) -> None:
-        env = {**uv_process_env(), "UV_CACHE_DIR": str(self.folder / "cache")}
+        env = {
+            "UV_HTTP_TIMEOUT": _SILENT_INDEX_S,
+            **uv_process_env(),
+            "UV_CACHE_DIR": str(self.folder / "cache"),
+        }
         try:
             ran = own_downloads.run(
                 [self.uv, *arguments],
