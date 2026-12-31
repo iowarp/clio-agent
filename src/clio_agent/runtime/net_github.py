@@ -223,11 +223,8 @@ def _tell_git(
             (f"http.{site}/.proxyAuthMethod", "basic"),
             (f"http.{site}/.sslCAInfo", authority.as_posix()),
         ]
-        if os.name == "nt":  # Git for Windows may use the system's certificates instead
-            rows += [
-                (f"http.{site}/.schannelUseSSLCAInfo", "true"),
-                (f"http.{site}/.schannelCheckRevoke", "false"),
-            ]
+        if os.name == "nt":  # Windows gives a fenced account no TLS of the system's own
+            rows.append((f"http.{site}/.sslBackend", "openssl"))
     text = environment.get("GIT_CONFIG_COUNT", "")
     count = int(text) if text.isdigit() else 0
     with file.open("w", encoding="utf-8", newline="\n") as settings:
