@@ -10,6 +10,7 @@ from clio.hooks.words import PromptSource
 from clio.host import (
     ConversationInfo,
     ConversationOrigin,
+    FlowInfo,
     PlanState,
     PlanStatus,
     PluginSource,
@@ -201,6 +202,27 @@ class HostSession:
             return max((str(moment) for moment in moments if moment), default="")
 
         return await run_off_loop(read)
+
+    async def flows(self) -> tuple[FlowInfo, ...]:
+        """:meth:`clio.host.Session.flows`."""
+
+        return await run_off_loop(self._flows)
+
+    def _flows(self) -> tuple[FlowInfo, ...]:
+        from clio_agent.flows import INTERNAL_FLOWS  # noqa: PLC0415
+        from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
+
+        rows = session_resolution(self._scope.app, self._scope.require_conversation()).flows
+        return tuple(
+            FlowInfo(
+                id=str(row["id"]),
+                plugin=str(row.get("plugin") or ""),
+                description=str(row.get("description") or ""),
+                shape=str(row.get("shape") or ""),
+            )
+            for row in rows
+            if row["id"] not in INTERNAL_FLOWS
+        )
 
     async def about(self, conversation: str) -> ConversationInfo:
         """:meth:`clio.host.Session.about`."""

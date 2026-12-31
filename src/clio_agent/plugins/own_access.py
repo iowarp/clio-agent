@@ -214,6 +214,8 @@ def _ask(scope: HostScope, title: str) -> None:
         f"{title} was not started: nothing on this computer can confine it, and nobody allowed "
         "it to run with your own access. Set up the sandbox (`clio sandbox setup`), or allow it.",
     )
+    if not scope.asks:
+        raise refused
     if not scope.session_id:
         _ask_above(scope, title, refused)
         return

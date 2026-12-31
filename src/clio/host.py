@@ -87,6 +87,7 @@ READ_ONLY: Mapping[Capability, frozenset[str]] = {
             "turn",
             "rewound_at",
             "about",
+            "flows",
         }
     ),
     Capability.records: frozenset({"query", "tail", "get", "groups"}),
@@ -241,6 +242,23 @@ class ConversationOrigin(StrEnum):
 
 
 @dataclass(frozen=True)
+class FlowInfo:
+    """A flow the conversation's agent has.
+
+    Attributes:
+        id: Its name, which starts it.
+        plugin: The plugin that brings it.
+        description: What it is for, in its author's words.
+        shape: The drawing of its steps its author made; empty when there is none.
+    """
+
+    id: str
+    plugin: str
+    description: str = ""
+    shape: str = ""
+
+
+@dataclass(frozen=True)
 class ConversationInfo:
     """What another conversation is, for a list of branches or subagents.
 
@@ -358,6 +376,9 @@ class Session(Protocol):
         Raises:
             HostError: ``scope_unavailable`` for any other.
         """
+
+    async def flows(self) -> tuple[FlowInfo, ...]:
+        """The flows the conversation's agent has, of every plugin; not the agent's own loop."""
 
 
 # --------------------------------------------------------------------------- #
@@ -1295,6 +1316,7 @@ __all__ = [
     "ConversationInfo",
     "ConversationOrigin",
     "FileInfo",
+    "FlowInfo",
     "HostError",
     "HostReason",
     "ModelUsage",

@@ -28,6 +28,7 @@ from clio_agent.plugins.declaration import (
     DataPart,
     HookPart,
     McpServerPart,
+    MentionPart,
     PartKind,
     PeerPart,
     PeerProtocol,
@@ -87,6 +88,8 @@ class LineKind(StrEnum):
     behavior = "behavior"
     #: Adds a tab, a page or a viewer.
     view = "view"
+    #: Adds to what @ can name in the message box.
+    names = "names"
     #: Adds any other part.
     adds = "adds"
     #: Runs with the person's own access to this computer.
@@ -408,6 +411,20 @@ class ViewLine(_Line):
         return (self.kind, self.view, self.name)
 
 
+class NamesLine(_Line):
+    """**Adds** to what ``@`` can name: places in ``files``, or with none things of its own."""
+
+    kind: Literal[LineKind.names] = LineKind.names
+    name: str
+    title: str = ""
+    #: The title in other languages, by language tag.
+    titles: dict[str, str] = Field(default_factory=dict)
+    files: tuple[str, ...] = ()
+
+    def key(self) -> tuple[Any, ...]:
+        return (self.kind, self.name)
+
+
 class AddsLine(_Line):
     """**Adds** a part no other line is about."""
 
@@ -459,6 +476,7 @@ CardLine = Annotated[
     | UsesLine
     | BehaviorLine
     | ViewLine
+    | NamesLine
     | AddsLine
     | OwnAccessLine
     | ProjectLine,
@@ -801,6 +819,10 @@ def _parts(declaration: PluginDeclaration) -> Iterable[CardLine]:
                 yield SeesLine(subject=Subject.file)
                 if part.edits:  # it proposes; the person's Save writes
                     yield ChangesLine(subject=Subject.file, power=Power.change)
+            case MentionPart():
+                yield NamesLine(
+                    name=part.name, title=part.title, titles=part.titles, files=part.files
+                )
             case SignInPart():
                 continue  # its line is above
             case _:

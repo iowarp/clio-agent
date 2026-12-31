@@ -31,6 +31,7 @@ from clio_agent.plugins.declaration import (
     HookPart,
     KernelBindingPart,
     McpServerPart,
+    MentionPart,
     Part,
     PartKind,
     PluginDeclaration,
@@ -79,7 +80,7 @@ FACTS = ("title", "version", "author", "license", "homepage", "category")
 ATTRIBUTES = frozenset(
     {*FACTS, "id", "instructions", "keywords", "platforms", "requires", "model", "prefers"}
     | {"tools", "hooks", "commands", "data", "skills", "reminders", "subagents", "flows"}
-    | {"peers", "mcp", "tabs", "viewers", "settings", "sign_ins", "roles", "catalogs"}
+    | {"peers", "mcp", "tabs", "viewers", "mentions", "settings", "sign_ins", "roles", "catalogs"}
     | {"capabilities", "network", "requirements", "runtimes"}
 )
 #: What a class in a released package's ``ai.iowarp.clio/plugin.py`` says.
@@ -165,6 +166,7 @@ class Reader:
                         fix="Give one of them another name.",
                     )
                 )
+        self._mentions(kept)
         self._fill_servers(kept)
         return PluginDeclaration(
             id=plugin,
@@ -172,6 +174,25 @@ class Reader:
             parts=tuple(kept.values()),  # type: ignore[arg-type]  # each is one of AnyPart
             findings=tuple(dict.fromkeys(self.findings)),
         )
+
+    def _mentions(self, kept: Mapping[tuple[PartKind, str], Part]) -> None:
+        """Say which functions a mention names that are not data functions of the plugin."""
+
+        for part in kept.values():
+            if not isinstance(part, MentionPart):
+                continue
+            for name in dict.fromkeys((part.find, part.describe)):
+                if (PartKind.data, name) not in kept:
+                    self.findings.append(
+                        Finding(
+                            code=FindingCode.plugin_part_missing,
+                            message=f"The mention `{part.name}` uses `{name}`, which is not in "
+                            "`data`.",
+                            file=part.file,
+                            line=part.line,
+                            fix="Add that function to `data`.",
+                        )
+                    )
 
     def _fill_servers(self, kept: dict[tuple[PartKind, str], Part]) -> None:
         """Leave out each MCP server with a ``${NAME}`` that nothing fills, and say so."""
@@ -284,6 +305,7 @@ class Reader:
             yield view
         yield from (
             *declared.data,
+            *declared.mentions,
             *declared.roles,
             *declared.settings,
             *declared.sign_ins,

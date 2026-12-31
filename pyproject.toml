@@ -411,6 +411,6 @@ exclude = ['src/clio_agent/plugins/builtin/[^/]+/(ai\.iowarp\.clio|skills)/']
 
 [tool.uv.sources]
 clio-kit = { git = "https://github.com/iowarp/clio-kit.git", rev = "ae64370b33cf87822804310aab8c132c78b2f941" }
-clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "fcfd806672420b1819478985a1a8bda04f8c0f4b" }
+clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "6995660a4249c73ca715d92be6de1e4fdab4b156" }
 
 

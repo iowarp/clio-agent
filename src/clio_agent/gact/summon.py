@@ -6,8 +6,8 @@ only for a name the session's agent has. Nothing starts before the turn: each su
 is a CLIO addition ahead of the person's message, recorded when the turn's agent loop
 starts, and the agent keeps every tool.
 
-* ``subagent`` (a defined subagent, or a peer on the conversation), ``workflow``,
-  ``flow``: the addition (a core injection) says the person
+* ``subagent`` (a defined subagent, or a peer on the conversation) and ``workflow``:
+  the addition (a core injection) says the person
   asked for that target and which call starts it. The agent writes the brief and sets
   the call's parameters from the whole conversation. When a call of this turn names a
   summoned target, the person is recorded as its starter; a summoned target no call
@@ -48,20 +48,17 @@ SUMMON = "summon"
 SUBAGENT = "subagent"
 SERVER = "server"
 WORKFLOW = "workflow"
-FLOW = "flow"
 PLUGIN = "plugin"
 #: The kinds a call of the turn starts, and the call (tool) each asks for.
 DELEGATED = {
     SUBAGENT: "spawn_agent_task",
     WORKFLOW: "run_workflow",
-    FLOW: "run_flow",
     PLUGIN: "offer_plugin",
 }
 #: What naming a target of each kind asks for, in the words a person reads.
 _ASKS = {
     SUBAGENT: "hand work to another agent",
     WORKFLOW: "run a workflow",
-    FLOW: "run a flow",
     PLUGIN: "add a plugin",
 }
 #: Typed: the conversation's agent has no call that starts the named target.
@@ -74,8 +71,6 @@ OUTCOME_KEY = "summons_outcome"
 SERVER_SUMMON_SOURCE = "summon_server"
 #: Session metadata on a child the person started.
 STARTED_BY_PERSON = {"kind": "person"}
-#: Flows that are not offered on their own (the agent loop, and the workflow runner).
-INTERNAL_FLOWS = frozenset({"react", "workflow"})
 
 
 def _refuse(status: int, error: str, message: str, **details: Any) -> HTTPException:
@@ -101,7 +96,6 @@ class Summons:
             "subagents": [{"role": name} for name in self.targets.get(SUBAGENT, [])],
             "servers": list(self.targets.get(SERVER, [])),
             "workflows": list(self.targets.get(WORKFLOW, [])),
-            "flows": list(self.targets.get(FLOW, [])),
             "plugins": list(self.targets.get(PLUGIN, [])),
         }
 
@@ -151,15 +145,6 @@ def _known(app: "FastAPI", sid: str) -> tuple[Any, dict[str, list[dict[str, Any]
                 "inputs": [dict(row) for row in record.inputs],
             }
             for plugin, record in resolution_workflows(resolution)
-        ],
-        FLOW: [
-            {
-                "id": str(row["id"]),
-                "plugin": str(row.get("plugin") or ""),
-                "description": str(row.get("description") or ""),
-            }
-            for row in getattr(resolution, "flows", None) or []
-            if row.get("id") not in INTERNAL_FLOWS
         ],
         PLUGIN: [
             {
@@ -224,7 +209,7 @@ def _unavailable(
 
 
 def summon_targets(app: "FastAPI", sid: str) -> dict[str, Any]:
-    """What the person can ``@``-summon here: the agent's subagents, servers, workflows, flows.
+    """What the person can ``@``-summon here: the agent's subagents, servers and workflows.
 
     ``unavailable`` names what the agent has and nothing here can start, with why; it is
     not among the targets. A server's tool count is known once the agent's connection has
@@ -266,7 +251,6 @@ def summon_targets(app: "FastAPI", sid: str) -> dict[str, Any]:
             for row in known[SERVER]
         ],
         "workflows": known[WORKFLOW],
-        "flows": known[FLOW],
         "plugins": known[PLUGIN],
         "unavailable": list(unavailable.values()),
     }
@@ -314,7 +298,6 @@ def plan_summons(app: "FastAPI", sid: str, parts: Sequence["Part"]) -> Summons:
             subagents=names[SUBAGENT],
             servers=names[SERVER],
             workflows=names[WORKFLOW],
-            flows=names[FLOW],
             plugins=names[PLUGIN],
         )
     missing = _unavailable(app, sid, resolution, known)
@@ -334,7 +317,7 @@ def plan_summons(app: "FastAPI", sid: str, parts: Sequence["Part"]) -> Summons:
         )
     targets = {
         kind: list(dict.fromkeys(p.target for p in wanted if p.target_kind == kind))
-        for kind in (SUBAGENT, SERVER, WORKFLOW, FLOW, PLUGIN)
+        for kind in (SUBAGENT, SERVER, WORKFLOW, PLUGIN)
     }
     for kind, tool in DELEGATED.items():
         if targets[kind]:
@@ -374,7 +357,7 @@ def summon_injections(app: "FastAPI", sid: str, summons_metadata: Any) -> list[t
     """The turn's additions for what the person summoned, ahead of their message.
 
     A delegated target's text is its core injection (``summon_subagent``,
-    ``summon_workflow``, ``summon_flow``, ``summon_plugin``); a server's is a marker the agent loop
+    ``summon_workflow``, ``summon_plugin``); a server's is a marker the agent loop
     expands (:func:`expand_server_summons`).
     """
 
@@ -382,9 +365,7 @@ def summon_injections(app: "FastAPI", sid: str, summons_metadata: Any) -> list[t
     from clio_agent.injections.resolution import render  # noqa: PLC0415
 
     record = summons_metadata if isinstance(summons_metadata, dict) else {}
-    if not any(
-        record.get(key) for key in ("subagents", "workflows", "flows", "plugins", "servers")
-    ):
+    if not any(record.get(key) for key in ("subagents", "workflows", "plugins", "servers")):
         return []
     try:
         _resolution, known = _known(app, sid)
@@ -398,7 +379,6 @@ def summon_injections(app: "FastAPI", sid: str, summons_metadata: Any) -> list[t
     wanted = [
         *((SUBAGENT, row.get("role")) for row in record.get("subagents") or ()),
         *((WORKFLOW, name) for name in record.get("workflows") or ()),
-        *((FLOW, name) for name in record.get("flows") or ()),
         *((PLUGIN, name) for name in record.get("plugins") or ()),
     ]
     for kind, name in wanted:
@@ -431,7 +411,6 @@ def open_turn(app: "FastAPI", turn_id: str, message_id: str, summons_metadata: A
     rows = [
         *({"kind": SUBAGENT, "target": row.get("role")} for row in record.get("subagents") or ()),
         *({"kind": WORKFLOW, "target": name} for name in record.get("workflows") or ()),
-        *({"kind": FLOW, "target": name} for name in record.get("flows") or ()),
         *({"kind": PLUGIN, "target": name} for name in record.get("plugins") or ()),
     ]
     if rows and turn_id:

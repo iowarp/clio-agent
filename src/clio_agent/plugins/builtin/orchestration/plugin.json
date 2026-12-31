@@ -17,6 +17,27 @@
       "title": "Orchestration",
       "requires": [
         "delegation"
+      ],
+      "data": [
+        "find-flows",
+        "describe-flow"
+      ],
+      "mentions": [
+        {
+          "id": "flow",
+          "title": "Flows",
+          "titles": {
+            "es": "Flujos",
+            "el": "Ροές",
+            "ja": "フロー"
+          },
+          "icon": "workflow",
+          "find": "find-flows",
+          "describe": "describe-flow"
+        }
+      ],
+      "capabilities": [
+        "session"
       ]
     }
   }

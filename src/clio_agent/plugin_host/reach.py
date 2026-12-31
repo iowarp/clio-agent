@@ -197,7 +197,7 @@ def _answered(
     keys = {(scope.marketplace, scope.plugin, entry, where) for _, _, entry in reach.parts}
     host = split_host(reach.host)[0]
     rule = _host_action_for(scope.app, workspace_id=scope.workspace_id, host=host, port=port)
-    if rule == "deny" or keys & refused:
+    if not scope.asks or rule == "deny" or keys & refused:
         raise refusal(scope, reach)
     alone = UnattendedTrust.ask
     for about, _kind, entry in reach.parts:

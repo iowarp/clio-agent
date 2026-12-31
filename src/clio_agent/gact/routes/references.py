@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Coroutine
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from starlette.requests import ClientDisconnect
 
 from clio_agent.gact.context_reference_domain import ContextReferenceError
-from clio_agent.gact.context_reference_hdf5 import (
-    LOCATOR_SEPARATOR,
-    SUFFIXES,
-    LocatorError,
-    mentioned_objects,
-)
 from clio_agent.gact.context_reference_result import reference_result as _reference_result
 from clio_agent.gact.context_reference_search import (
     empty_query_limit_per_kind,
@@ -24,7 +19,9 @@ from clio_agent.gact.context_reference_search import (
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.manager import ExternalAgentManager
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.gact.mentions import find_items, find_places, mention_rows
 from clio_agent.gact.off_loop import run_off_loop
+from clio_agent.gact.request_disconnect import while_connected
 from clio_agent.gact.routes.workspace_file_listing import collect_workspace_file_entries
 from clio_agent.gact.routes.workspace_file_read import readable_workspace_file
 from clio_agent.gact.routes.workspace_file_scope import (
@@ -119,46 +116,64 @@ async def _worktree_references(
     return {"references": results, "degradations": []}
 
 
-async def _inside_file(app: FastAPI, wid: str, query: str) -> dict[str, Any] | None:
-    """The objects a mention such as ``run.h5::/entry/da`` is about; ``None``: it is no such."""
+async def _from_plugin(
+    app: FastAPI, request: Request, wid: str, query: str, session_id: str, mention: str
+) -> dict[str, Any] | None:
+    """What a plugin lists for ``query``; ``None``: it is for CLIO's own search.
 
-    file_id, separator, locator = query.strip().partition(LOCATOR_SEPARATOR)
-    if not separator or Path(file_id).suffix.lower() not in SUFFIXES:
-        return None
-    root = resolve_workspace_file_scope(app, wid).root
+    When the request goes away, because more was typed, the plugin's function is stopped.
+    """
 
-    def rows() -> list[dict[str, Any]]:
-        path = readable_workspace_file(app, wid, file_id, whole_file=False)
-        return mentioned_objects(root, path, file_id, locator or "/")
-
+    workspace = resolve_workspace_file_scope(app, wid).backing_workspace_id
+    work: Coroutine[Any, Any, dict[str, Any] | None]
+    if mention:
+        work = find_items(app, workspace, session_id, mention, query)
+    else:
+        work = find_places(
+            app,
+            workspace,
+            session_id,
+            query,
+            lambda file: readable_workspace_file(app, wid, file, whole_file=False),
+        )
     try:
-        return {"references": await run_off_loop(rows), "degradations": []}
-    except LocatorError as exc:
-        raise ContextReferenceError(
-            status_code=exc.status,
-            error=exc.code,
-            message=str(exc),
-            details={"ref_kind": "workspace_file", "ref_id": query.strip()},
-            recoverable=True,
-        ).http_exception() from exc
+        return await while_connected(request, work)
+    except ClientDisconnect as exc:
+        raise HTTPException(409, "The list was no longer wanted.") from exc
 
 
 def register_reference_routes(app: FastAPI) -> None:
-    """Register the structured context-reference discovery endpoint."""
+    """Register the discovery of what a message can reference."""
+
+    @app.get("/v1/workspaces/{wid}/mentions")
+    def list_mentions(wid: str, session_id: str = "") -> dict[str, Any]:
+        """What plugins add to ``@``: a group of the menu each, or the files they look into."""
+
+        workspace = resolve_workspace_file_scope(app, wid).backing_workspace_id
+        rows = mention_rows(app, workspace, session_id)
+        return {"mentions": [row.model_dump(mode="json") for row in rows]}
 
     @app.get("/v1/workspaces/{wid}/references")
     async def list_workspace_references(
+        request: Request,
         wid: str,
         q: str = "",
+        session_id: str = "",
+        mention: str = "",
         kinds: Annotated[list[str] | None, Query()] = None,
     ) -> dict[str, Any]:
         """Search files, resources, artifacts, sessions, and agent runs.
 
-        ``q`` of the form ``run.h5::/entry/da`` lists the objects of that group of the file.
+        ``mention`` is one of ``/mentions``: its plugin lists what fits ``q``. A ``q`` such as
+        ``run.h5::/entry/da`` lists what is at that place in the file, by the plugin that looks
+        into such files. Of the plugins it is those of the conversation ``session_id``.
         """
 
-        if (inside := await _inside_file(app, wid, q)) is not None:
-            return inside
+        query = q.strip()
+        if mention or "::" in query:
+            found = await _from_plugin(app, request, wid, query, session_id, mention)
+            if found is not None:
+                return found
         selected: list[str] | None = None
         if kinds:
             selected = []

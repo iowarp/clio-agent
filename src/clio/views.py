@@ -66,7 +66,7 @@ class Tab:
     _place: Place = placed()
 
     def __post_init__(self) -> None:
-        where = _checked(self)
+        where = checked_labels(self)
         if bool(self.page) == bool(self.resource):
             raise PluginDefinitionError(f"{where} shows a page or a resource: give one of the two")
         if self.server and not self.resource:
@@ -105,9 +105,11 @@ class Viewer:
     _place: Place = placed()
 
     def __post_init__(self) -> None:
-        where = _checked(self)
-        object.__setattr__(self, "files", _patterns(where, "files", self.files))
-        object.__setattr__(self, "companions", _patterns(where, "companions", self.companions))
+        where = checked_labels(self)
+        object.__setattr__(self, "files", checked_patterns(where, "files", self.files))
+        object.__setattr__(
+            self, "companions", checked_patterns(where, "companions", self.companions)
+        )
         if not self.files:
             raise PluginDefinitionError(f'{where} opens no files: files=["*.cif"]')
         _checked_page(where, self.page)
@@ -171,7 +173,7 @@ def view_data(name: str) -> Callable[[Callable[..., Any]], DataSpec]:
     PluginHost)``.
 
     ``request`` holds what the page asked with. What it returns goes to the page: plain data,
-    bytes, or :class:`ViewBytes`. A page can follow it, and then gets a new value when something
+    bytes, or :class:`ViewBytes`. A :class:`~clio.mentions.Mention` is answered by two of them. A page can follow it, and then gets a new value when something
     it read through ``host`` is another: a record, call, task or artifact, or the open file. It
     reads and does not change anything, so it needs no capability and never asks. What a page
     changes, it changes with one of the plugin's tools.
@@ -200,8 +202,9 @@ def view_data(name: str) -> Callable[[Callable[..., Any]], DataSpec]:
     return wrap
 
 
-def _checked(view: Tab | Viewer) -> str:
-    """Check what a tab and a viewer share. Gives what an error about it starts with."""
+def checked_labels(view: Any) -> str:
+    """Check the id, titles and icon of a tab, a viewer or a mention. Gives what an error about
+    it starts with."""
 
     where = f"{type(view).__name__}({view.id!r})"
     if not isinstance(view.id, str) or not _ID.fullmatch(view.id):
@@ -231,7 +234,7 @@ def _checked_page(where: str, page: str) -> None:
         )
 
 
-def _patterns(where: str, key: str, given: Sequence[str]) -> tuple[str, ...]:
+def checked_patterns(where: str, key: str, given: Sequence[str]) -> tuple[str, ...]:
     if isinstance(given, str) or not all(
         isinstance(text, str) and text.strip() and len(text) <= 100 and not set("/\\") & set(text)
         for text in given

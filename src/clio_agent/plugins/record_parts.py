@@ -27,6 +27,7 @@ from clio_agent.plugins.declaration import (
     FlowPart,
     HookPart,
     McpServerPart,
+    MentionPart,
     Part,
     PeerPart,
     PluginDeclaration,
@@ -49,6 +50,7 @@ from clio_agent.plugins.records import (
     Diagnostic,
     FlowRecord,
     HookRecord,
+    MentionRecord,
     ReminderRecord,
     RoleRecord,
     SettingRecord,
@@ -179,6 +181,18 @@ class _Rows:
                     attr=part.attr,
                 )
                 for part in said.of(DataPart)
+            ),
+            "mentions": tuple(
+                MentionRecord(
+                    id=part.name,
+                    title=part.title,
+                    find=part.find,
+                    describe=part.describe,
+                    files=part.files,
+                    titles=dict(part.titles),
+                    icon=part.icon,
+                )
+                for part in said.of(MentionPart)
             ),
             "catalogs": self._catalogs(),
             "mcp_servers": servers,

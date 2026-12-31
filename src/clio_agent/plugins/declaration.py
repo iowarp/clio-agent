@@ -59,6 +59,7 @@ class PartKind(StrEnum):
     tab = "tab"
     viewer = "viewer"
     data = "data"
+    mention = "mention"
     kernel_binding = "kernel_binding"
 
 
@@ -456,6 +457,20 @@ class DataPart(Part):
     kind: Literal[PartKind.data] = PartKind.data
 
 
+class MentionPart(Part):
+    """What ``@`` can name (:class:`clio.mentions.Mention`)."""
+
+    kind: Literal[PartKind.mention] = PartKind.mention
+    #: The title in other languages, by language tag.
+    titles: dict[str, str] = Field(default_factory=dict)
+    icon: str = ""
+    #: Patterns of the files it finds places in; empty: it names things of its own.
+    files: tuple[str, ...] = ()
+    #: The data functions that list what fits, and say what the picked one is.
+    find: str
+    describe: str
+
+
 class KernelBindingPart(Part):
     """Python bound into ``run_code`` (``kernel_bindings`` of the manifest)."""
 
@@ -481,6 +496,7 @@ AnyPart = Annotated[
     | TabPart
     | ViewerPart
     | DataPart
+    | MentionPart
     | KernelBindingPart,
     Field(discriminator="kind"),
 ]
