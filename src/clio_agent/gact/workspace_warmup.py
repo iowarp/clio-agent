@@ -133,11 +133,6 @@ def start_launch_warmup(app: Any) -> WarmupStatus:
     return _start_prepared(app, _prepare(app, None, True, best_effort=True))
 
 
-def start_workspace_warmup(app: Any, root: str, *, close_after: bool = False) -> WarmupStatus:
-    """Start or join preparation without a serving loop."""
-    return _start_prepared(app, _prepare(app, root, close_after))
-
-
 def _start_prepared(app: Any, plan: _Plan | WarmupStatus) -> WarmupStatus:
     if isinstance(plan, str):
         return plan

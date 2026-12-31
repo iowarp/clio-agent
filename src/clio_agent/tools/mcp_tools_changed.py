@@ -14,7 +14,7 @@ This module is the shared record between the two halves:
   builds for a known server, the gateway proxy backends included) calls
   :func:`mark_tools_changed`;
 * an executor that has talked to the namespace re-lists it over its own persistent
-  connection when :func:`tools_changed_generation` moved past what it last saw
+  connection when :func:`changed_since` says it moved past what it last saw
   (:meth:`~clio_agent.tools.mcp_namespace_executor.AsyncNamespacePreparationMixin.
   refresh_changed_namespaces`), and replaces that namespace's definitions with
   :func:`prefixed_namespace_tools`, the same ``<namespace>_<tool>`` form a mount uses.
@@ -62,13 +62,6 @@ def mark_tools_changed(namespace: str) -> int:
         generation,
     )
     return generation
-
-
-def tools_changed_generation(namespace: str) -> int:
-    """How many ``tools/list_changed`` notifications ``namespace`` has sent (0: none)."""
-
-    with _LOCK:
-        return _GENERATIONS.get(namespace, 0)
 
 
 def changed_since(seen: Mapping[str, int], namespaces: Iterable[str]) -> dict[str, int]:
@@ -122,5 +115,4 @@ __all__ = [
     "prefixed_namespace_tools",
     "replace_namespace_entries",
     "reset_for_tests",
-    "tools_changed_generation",
 ]

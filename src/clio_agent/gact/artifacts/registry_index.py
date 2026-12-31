@@ -140,21 +140,8 @@ def patch_session_index(
         )
 
 
-def rehydrate_session_index(app: "FastAPI", sid: str) -> dict[str, Any]:
-    """Read back a session's stored badge index (badges only), ``{}`` if none."""
-    store = getattr(app.state, "sessions", None) or getattr(app.state, "session_store", None)
-    if store is None:
-        return {}
-    session = store.get(sid)
-    if session is None:
-        return {}
-    index = session.metadata.get("artifacts")
-    return dict(index) if isinstance(index, dict) else {}
-
-
 __all__ = [
     "build_session_index",
     "produced_by",
     "patch_session_index",
-    "rehydrate_session_index",
 ]

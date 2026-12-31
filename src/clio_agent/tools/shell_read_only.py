@@ -166,12 +166,6 @@ _POWERSHELL_READS = frozenset(
     }
 )
 
-#: PowerShell commands that filter or transform via an inline scriptblock.
-_PS_FILTER_COMMANDS = frozenset({"where-object", "where", "?"})
-_PS_FOREACH_COMMANDS = frozenset({"foreach-object", "foreach", "%"})
-_PS_EXPR_BLOCK_COMMANDS = frozenset(
-    {"select-object", "select", "sort-object", "sort", "group-object", "group"}
-)
 
 #: Commands that are read-only only for specific subcommands.
 _REG_READ_SUBCOMMANDS = frozenset({"query"})

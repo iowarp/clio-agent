@@ -40,7 +40,6 @@ __all__ = [
     "SearchPart",
     "SourceEntry",
     "TranscriptDigest",
-    "decode_digest",
     "decode_record",
     "digest_messages",
     "encode_digest",
@@ -179,14 +178,3 @@ def decode_record(data: bytes) -> Optional[tuple[TranscriptDigest, str]]:
 
     stored = _DECODER.decode(zlib.decompress(data))
     return (stored.digest, stored.stamp) if stored.version == DIGEST_VERSION else None
-
-
-def decode_digest(data: bytes) -> Optional[TranscriptDigest]:
-    """The digest a record holds; ``None`` for another format version.
-
-    Raises:
-        zlib.error, msgspec.DecodeError: The record is not a digest (the caller types it).
-    """
-
-    found = decode_record(data)
-    return found[0] if found is not None else None

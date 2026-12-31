@@ -34,7 +34,6 @@ TRANSCRIPT_FILE_ENV = "CLIO_TRANSCRIPT_FILE"
 LANE_BUSY_REASON = "transcript_lane_busy"
 STORE_NOT_ATTACHED_REASON = "transcript_store_not_attached"
 STORE_UNAVAILABLE_REASON = "transcript_store_unavailable"
-BOOT_FAILED_REASON = "transcript_boot_failed"
 RECOVERY_UNAVAILABLE_REASON = "transcript_recovery_unavailable"
 
 
@@ -232,12 +231,6 @@ def materialize_from_atoms(app: "FastAPI", session_id: str) -> Optional[list["Me
             project_committed_feedback(history, session_id, messages)
         return messages
     return [] if app.state.transcript_index.has_session(session_id) else None
-
-
-def load_durable_transcript(app: "FastAPI", session_id: str) -> Optional[list["Message"]]:
-    """Read canonical Core history regardless of the optional file-cache setting."""
-
-    return materialize_from_atoms(app, session_id)
 
 
 def has_durable_transcript_store(app: "FastAPI") -> bool:
@@ -481,7 +474,6 @@ def boot_transcript_store(app: "FastAPI", root: Path) -> None:
 
 
 __all__ = [
-    "BOOT_FAILED_REASON",
     "LANE_BUSY_REASON",
     "RECOVERY_UNAVAILABLE_REASON",
     "STORE_NOT_ATTACHED_REASON",
@@ -495,7 +487,6 @@ __all__ = [
     "file_transcript_enabled",
     "has_durable_transcript_store",
     "install_transcript_error_handler",
-    "load_durable_transcript",
     "materialize_from_atoms",
     "on_process_arc_bound",
     "reload_resident_on_failure",

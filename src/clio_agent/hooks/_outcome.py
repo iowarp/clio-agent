@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from clio.hooks.actions import Action, Add, Ask, Deny, StandIn
 from clio.hooks.events import HookEvent
@@ -181,17 +180,4 @@ class HookOutcome:
         return tuple(item for item in self.taken if item.action.power is power)
 
 
-class HookDispatcher(Protocol):
-    """Fires a point for a conversation, in its mode."""
-
-    def fire(
-        self, point: On, payload: HookEvent, cancel: threading.Event | None = None
-    ) -> HookOutcome:
-        """Run the hooks of the event's conversation at ``point``.
-
-        It returns when the last one is done, and with ``stopped`` soon after ``cancel`` is
-        set. A failure of a hook is in its record and never raised.
-        """
-
-
-__all__ = ["HookDispatcher", "HookFailure", "HookOutcome", "HookRecord", "Taken"]
+__all__ = ["HookFailure", "HookOutcome", "HookRecord", "Taken"]

@@ -1152,8 +1152,3 @@ class SessionStore:
     def count(self) -> int:
         with self._lock:
             return self._records.count()
-
-    def resident_count(self) -> int:
-        """How many rows the bounded cache holds (memory evidence)."""
-        with self._lock:
-            return len(self._cache)

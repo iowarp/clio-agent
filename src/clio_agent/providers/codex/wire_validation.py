@@ -94,16 +94,6 @@ def validate_codex_payload(payload: Mapping[str, Any]) -> None:
                 )
 
 
-def _error_message(payload: dict[str, Any]) -> str:
-    error = payload.get("error") or (payload.get("response") or {}).get("error") or {}
-    return str(error.get("message") or "") if isinstance(error, dict) else ""
-
-
-def _error_code(payload: dict[str, Any]) -> str:
-    error = payload.get("error") or (payload.get("response") or {}).get("error") or {}
-    return str(error.get("code") or "") if isinstance(error, dict) else ""
-
-
 __all__ = [
     "ALLOWED_TOOL_TYPES",
     "DISALLOWED_TOP_LEVEL_FIELDS",
@@ -111,6 +101,4 @@ __all__ = [
     "_check_media",
     "_with_optional_tool_arguments",
     "_with_reasoning_summary",
-    "_error_message",
-    "_error_code",
 ]

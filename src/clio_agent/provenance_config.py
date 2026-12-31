@@ -22,7 +22,7 @@ import os
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 from clio_agent import conf, paths
 
@@ -85,20 +85,8 @@ def flowcept_has_unconfirmed(session_id: str) -> bool:
         return bool(_FLOWCEPT_PENDING.get(session_id))
 
 
-def flowcept_watermark_status(session_id: str) -> dict[str, Any]:
-    """Return pending/confirmed counts for ``session_id``."""
-    with _FLOWCEPT_WATERMARK_LOCK:
-        return {
-            "session_id": session_id,
-            "pending_count": len(_FLOWCEPT_PENDING.get(session_id, ())),
-            "confirmed_count": _FLOWCEPT_CONFIRMED_COUNT.get(session_id, 0),
-        }
-
-
 _DISABLED = {"", "none", "off", "disabled"}
 
-#: Provider names that keep a REPLAYABLE native copy of the event stream.
-_NATIVE_DURABLE = {"jsonl", "file", "native", "factory"}
 
 _DUAL_STORE_WARNED = False
 

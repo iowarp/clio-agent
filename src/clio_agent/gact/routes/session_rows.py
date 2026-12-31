@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
-from typing import Any, Optional, Sequence, TypeVar
+from typing import Any
 
 from pydantic import ValidationError
 
 from clio_agent.gact.types import Session
 
-__all__ = ["filter_session_rows", "rows_to_wire"]
+__all__ = ["rows_to_wire"]
 
 logger = logging.getLogger(__name__)
 
@@ -51,38 +51,3 @@ def rows_to_wire(rows: Iterable[Any]) -> list[Session]:
                 errors[0].get("msg") if errors else exc,
             )
     return out
-
-
-_Row = TypeVar("_Row")
-
-
-def filter_session_rows(
-    rows: Sequence[_Row],
-    *,
-    archived: Optional[bool],
-    parent_session_id: Optional[str],
-) -> list[_Row]:
-    """Apply the archive-bucket and fork-lineage filters to session rows.
-
-    Both attributes are read with ``getattr`` defaults so rows lacking them
-    simply do not match (defensive, matching the historical ``archived`` handling).
-
-    Args:
-        rows: Session rows exposing ``archived`` / ``parent_session_id`` attributes.
-        archived: ``None`` (default) or ``False`` → active-only; ``True`` →
-            archived-only. Mirrors ``?archived=`` (gact-tui audit E-14).
-        parent_session_id: When non-empty, restrict to sessions whose
-            ``parent_session_id`` equals it — the direct sub-sessions / forks of
-            that parent (#232). Omitted/empty leaves the set unchanged.
-
-    Returns:
-        The filtered rows, preserving order.
-    """
-
-    if archived is None:
-        rows = [r for r in rows if not getattr(r, "archived", False)]
-    else:
-        rows = [r for r in rows if bool(getattr(r, "archived", False)) == bool(archived)]
-    if parent_session_id:
-        rows = [r for r in rows if getattr(r, "parent_session_id", "") == parent_session_id]
-    return list(rows)

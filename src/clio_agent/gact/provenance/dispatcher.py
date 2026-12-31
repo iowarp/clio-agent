@@ -321,17 +321,6 @@ class ProvenanceDispatcher:
             if consumer not in self._metadata_subscribers:
                 self._metadata_subscribers.append(consumer)
 
-    def unsubscribe_metadata(self, consumer: Callable[[ProjectedMetadataEvent], None]) -> None:
-        """Detach a previously registered Plane B metadata consumer."""
-        with self._metadata_subscribers_lock:
-            if consumer in self._metadata_subscribers:
-                self._metadata_subscribers.remove(consumer)
-
-    @property
-    def provider_names(self) -> tuple[str, ...]:
-        """Configured provider names in deterministic order."""
-        return tuple(self._workers)
-
     @property
     def replay_paths(self) -> tuple[Path, ...]:
         """Durable journal roots exposed by replay-capable providers.

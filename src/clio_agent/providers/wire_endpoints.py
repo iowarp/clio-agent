@@ -46,11 +46,6 @@ def canonicalize_endpoint(endpoint: str) -> str:
     return cleaned.rstrip("/").lower()
 
 
-def endpoint_to_protocol(endpoint: str) -> WireProtocol | None:
-    """Map an advertised endpoint path (or alias) to its canonical ``WireProtocol``."""
-    return _ALIAS_TO_PROTOCOL.get(canonicalize_endpoint(endpoint))
-
-
 def supported_protocols_from_endpoints(raw_endpoints: Any) -> tuple[frozenset[WireProtocol], bool]:
     """Return ``(protocols, has_explicit_endpoints)`` for a model row's ``supported_endpoints``.
 

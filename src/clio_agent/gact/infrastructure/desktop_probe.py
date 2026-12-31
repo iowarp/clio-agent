@@ -512,13 +512,6 @@ def local_desktop(max_age: float = MEMO_SECONDS) -> LocalDesktop:
     return fresh
 
 
-def forget_local() -> None:
-    """Drop the memoized read (the next :func:`local_desktop` reads again)."""
-
-    with _MEMO_LOCK:
-        _MEMO.clear()
-
-
 __all__ = [
     "LINE_PREFIX",
     "POSIX_DESKTOP_PROBE",
@@ -526,7 +519,6 @@ __all__ = [
     "LocalDesktop",
     "decide_macos",
     "decide_windows",
-    "forget_local",
     "local_desktop",
     "parse_desktop_lines",
     "read_local",

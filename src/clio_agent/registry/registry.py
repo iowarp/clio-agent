@@ -175,26 +175,6 @@ class AgentRegistry:
         with self._lock:
             return sorted(self._agents.keys())
 
-    def list_child_agents(self, parent_id: str) -> List[str]:
-        """List registered child agent IDs for a parent agent."""
-
-        with self._lock:
-            return sorted(
-                agent_id
-                for agent_id, caps in self._capabilities.items()
-                if caps.parent_id == parent_id
-            )
-
-    def list_root_agents(self, *, planner_visible_only: bool = False) -> List[str]:
-        """List registered agents without a parent."""
-
-        with self._lock:
-            return sorted(
-                agent_id
-                for agent_id, caps in self._capabilities.items()
-                if caps.parent_id is None and (caps.planner_visible or not planner_visible_only)
-            )
-
     def get_capabilities(self, agent_id: str) -> Optional[AgentCapability]:
         """Get agent capabilities.
 

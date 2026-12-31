@@ -69,8 +69,6 @@ STALL_THRESHOLD = 3
 #: it, every stall turn at/above threshold would re-fire — the regression-locked hysteresis property.
 STALL_COOLDOWN_TURNS = 3
 
-#: Marker heading the injected replanning-suggestion block (stable + greppable; #881 discipline).
-REPLAN_SUGGESTION_MARKER = "## Replanning suggestion: little progress in recent turns"
 
 #: Trace-only semantic event types (registered in ``semantic_events.SSE_TRACE_ONLY_EVENT_TYPES``):
 #: bucket telemetry is governance substrate the operator queries after the fact, never a UI atom.

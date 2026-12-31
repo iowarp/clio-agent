@@ -439,17 +439,3 @@ async def discover_server_tools_detailed(
 
     task = _start_single_flight_probe(app, server, spec, fp)
     return await task
-
-
-async def discover_server_tools(
-    app: Any,
-    server: str,
-    *,
-    record: Any | None = None,
-    refresh: bool = False,
-) -> tuple[dict[str, dict[str, Any]], str | None]:
-    """Return ``(definitions_by_tool_name, error_message)`` for one MCP server."""
-    defs, err, _detail = await discover_server_tools_detailed(
-        app, server, record=record, refresh=refresh
-    )
-    return defs, err

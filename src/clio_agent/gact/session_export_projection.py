@@ -106,19 +106,6 @@ def project_session_archive_view(row: dict[str, Any], manifest: dict[str, Any]) 
     return with_minted_artifacts({sid: _project_session_row(row)}, manifest)[sid]
 
 
-def archive_transcript_views(transcript: dict[str, Any]) -> dict[str, Any]:
-    """Keep live message grouping while embedding durable tool bodies, not previews.
-
-    The original ledger remains unchanged. Calls and results share the same
-    invocation identity and location, exactly as in the live transcript.
-    Full declared presentation bodies make native expansion work offline.
-    """
-    return {
-        row["session"]["id"]: _project_session_row(row)
-        for row in [transcript, *transcript.get("children", [])]
-    }
-
-
 def with_minted_artifacts(views: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
     """Add each session's minted artifacts to its view, as the live conversation has them.
 

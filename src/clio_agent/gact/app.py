@@ -93,11 +93,6 @@ logger = logging.getLogger(__name__)
 # ``runtime.globals`` (test patch/reset sites target it there).                 #
 # --------------------------------------------------------------------------- #
 from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
-    _ACTIVE_AGENT_TOOL_ROWS,
-    _ACTIVE_GACT_APP,
-    _ACTIVE_GACT_SESSION_ID,
-    _ACTIVE_GACT_TRACE_ID,
-    _ACTIVE_GACT_TURN_ID,
     _PROCESS_ARC,
     ARC_OP_EVENT_TYPE,
     _active_semantic_trace_id,
@@ -105,7 +100,6 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _build_semantic_event,
     _cancelled_error_info,
     _coerce_error_info,
-    _CompatVar,
     _ContextFileAccessError,
     _emit_arc_op,
     _emit_expert_lifecycle_event,
@@ -117,11 +111,9 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _llm_provider_payload,
     _new_attempt_id,
     _new_context_frame_id,
-    _new_memory_event_id,
     _new_message_id,
     _new_part_id,
     _new_question_id,
-    _not_implemented,
     _resolve_tool_session,
     _semantic_trace_id,
     _session_agent_id,
@@ -132,12 +124,6 @@ from clio_agent.gact.runtime.globals import (  # noqa: E402, F401
     _UnsupportedSessionAgent,
     _wire_arc_op_logger,
 )
-
-_EXECUTABLE_SESSION_AGENT_IDS = {
-    "",
-    "main",
-    "default",
-}
 
 
 def _web_dir() -> str:
@@ -296,16 +282,11 @@ from clio_agent.gact.turn_runner import (  # noqa: E402
 
 # gact/workflow_state/merge.py -- pure workflow_state merge/normalize helpers.
 from clio_agent.gact.workflow_state.merge import (  # noqa: E402,F401
-    _TRAJECTORY_TOOL_ARGS_KEYS,
-    _TRAJECTORY_TOOL_NAME_KEYS,
-    _TRAJECTORY_TOOL_RESULT_KEYS,
     _UNICODE_PATH_HYPHENS,
-    _merge_inferred_workflow_state,
     _merge_non_empty_mapping,
     _merge_workflow_state_mapping,
     _normalize_pathlike_text,
     _normalize_workflow_state_scalar,
-    _trajectory_key_index,
     _value_has_semantic_content,
 )
 
@@ -361,7 +342,6 @@ from clio_agent.gact.streaming import (  # noqa: E402,F401
     _pop_stream_fallback,
     _pop_stream_fallback_notes,
     _record_stream_fallback,
-    _signature_prompt,
     _stream_fallback_payload,
     _stream_fallback_reasons,
 )
@@ -1048,7 +1028,7 @@ def build_app(
     app.state.cancel_events = {}
     # per-session context files. Keyed by
     # session_id, each value is an ordered dict of
-    # path -> ContextFile dict.
+    # path -> its record.
     app.state.context_files_path = session_store_path.parent / "context_files.json"
     app.state.context_files = _load_context_files(app.state.context_files_path)
     # The system prompt in force per agent scope, which a compaction record names.
@@ -1074,7 +1054,7 @@ def build_app(
     #  action, resolved_at}.
     app.state.permissions = {}
     # iowarp/clio-agent#7: per-permission threading.Event so the
-    # MCPToolBridge gate (running in a worker thread) can block on
+    # tool permission gate (running in a worker thread) can block on
     # the user's response without polling.
     app.state.permission_events = {}
     # iowarp/clio-agent#333: structured ask-user protocol. The
@@ -1130,7 +1110,7 @@ def build_app(
     app.state.live_tool_inputs = LiveToolInputs()  # the calls the models are writing now
 
     # iowarp/clio-agent#7 + #2: install process-global hooks on the
-    # MCPToolBridge so EVERY expert's tool call routes through our
+    # tool executors so EVERY expert's tool call routes through our
     # permission gate + telemetry observer.
     #
     # When an agent is already in hand we install eagerly — that's

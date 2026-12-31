@@ -46,7 +46,6 @@ __all__ = [
     "TerminalProviderSignal",
     "exception_tree",
     "find_terminal_signal",
-    "is_terminal_provider_error",
     "recover_message",
 ]
 
@@ -145,11 +144,6 @@ def find_terminal_signal(
             if _matches(node, signal):
                 return signal, node
     return None
-
-
-def is_terminal_provider_error(value: Any, signals: "tuple[TerminalProviderSignal, ...]") -> bool:
-    """Whether ``value`` carries any of ``signals`` (see :func:`find_terminal_signal`)."""
-    return find_terminal_signal(value, signals) is not None
 
 
 def recover_message(node: Any, marker: str) -> str:

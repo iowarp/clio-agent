@@ -71,10 +71,6 @@ class ProviderComponentStatus:
         """``{distribution: target version}`` for every distribution."""
         return {c.distribution: c.latest_version for c in self.components}
 
-    def installed_versions(self) -> dict[str, str]:
-        """``{distribution: installed version}`` for every distribution."""
-        return {c.distribution: c.installed_version for c in self.components}
-
     def to_wire(self) -> dict[str, Any]:
         """JSON shape served by ``GET /v1/providers/{id}/components``."""
         return {

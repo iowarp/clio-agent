@@ -192,19 +192,6 @@ def resume_question(agent: Any, inputs: Mapping[str, Any], handle: str) -> dspy.
     )
 
 
-def variant_answer_problem(question: Any, selected_options: list[str]) -> str | None:
-    """Why an answer to a drafts question is invalid (``None``: it is valid).
-
-    The answer is ``selected_options: [<draft id>]`` (the pick) plus an optional
-    ``answer`` text (the comment).
-    """
-    if not (getattr(question, "metadata", None) or {}).get("variants_id"):
-        return None
-    if len([s for s in selected_options if s]) != 1:
-        return "pick exactly one draft (selected_options: [<draft id>]); the answer is a comment"
-    return None
-
-
 def _mark_selected(app: Any, run: VariantRun, index: int) -> TryRecord:
     run.selected_index, run.status = index, "selected"
     save_run(app, run)

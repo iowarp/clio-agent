@@ -5,7 +5,7 @@ Split out of ``gact/a2ui_capabilities.py`` (docs/design/a2ui-compat-campaign-
 one core concern: that module owns parsing/remembering/door-guarding the
 official capability objects; this one owns the SELECTION decision --
 :func:`select_catalog` picking a catalog for a session -- and the per-agent
-catalog projection (:func:`resolution_catalog_ids`) the agent routes render.
+catalog projection the agent routes render.
 
 Public names stay importable from ``gact.a2ui_capabilities`` (re-exported
 there) so no caller's import path changes; this module only ever reaches
@@ -168,26 +168,7 @@ def _full_catalog_id(entries: Any, preferred: str) -> str:
     return matches.pop() if len(matches) == 1 else preferred
 
 
-def resolution_catalog_ids(resolution: Any) -> list[str]:
-    """A resolved agent's catalog ids, in plugin and declaration order.
-
-    The same ``declarations.resolve_agent_catalogs`` resolution a session of
-    this agent gets.
-    """
-
-    from clio_agent.gact.a2ui_catalogs.declarations import (  # noqa: PLC0415
-        plugin_catalog_sources,
-        resolve_agent_catalogs,
-    )
-
-    resolved = resolve_agent_catalogs(
-        plugin_catalog_sources(resolution.catalogs, resolution.plugins), record=True
-    )
-    return list(resolved.catalog_ids)
-
-
 __all__ = [
     "CatalogSelection",
-    "resolution_catalog_ids",
     "select_catalog",
 ]

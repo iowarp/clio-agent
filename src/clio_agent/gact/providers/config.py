@@ -63,8 +63,7 @@ def _with_native_capability_flags(app: "FastAPI", cfg: dict[str, Any]) -> dict[s
     flags could never reach it.
 
     ``supports_pdf``/``supports_pdf_source`` are stamped the SAME way, for the
-    same reason: without this, :func:`_pdf_capability`'s typed reason (the
-    :data:`PDF_CAPABILITY_REASONS` catalog) had zero consumers and the PDF
+    same reason: without this, :func:`_pdf_capability`'s typed reason had zero consumers and the PDF
     capability decision never reached the effective config or the wire, so
     ``view_pdf`` could silently disappear from an agent's tool list with no
     way to see why.
@@ -588,8 +587,7 @@ def _vision_capability(app: "FastAPI", provider_id: str, model_id: str) -> tuple
 
     Delegates to :func:`~clio_agent.gact.modality_evidence.image_input_capability`,
     the SAME decision delivery planning and the message route use, so the gates
-    cannot disagree about what a model can receive. The reason is a key of
-    :data:`~clio_agent.gact.modality_evidence.IMAGE_INPUT_REASONS`: known
+    cannot disagree about what a model can receive. Known
     modalities decide, and UNKNOWN is permitted under ``modality_unknown`` rather
     than refused. There is deliberately no provider-name allowlist and no static
     registry flag standing in for evidence.
@@ -609,30 +607,12 @@ def _active_lm_supports_vision(app: "FastAPI") -> bool:
     return bool(_effective_lm_config(app).get("supports_vision"))
 
 
-#: Typed provenance for the active LM's PDF-document answer. Unlike image input,
-#: an UNKNOWN PDF capability withholds native PDF delivery: the document still
-#: reaches the model as its structured conversion, so unknown loses nothing.
-PDF_CAPABILITY_REASONS: dict[str, str] = {
-    "live_modality_evidence": (
-        "discovery evidence for this exact provider/model states its input modalities, and "
-        "they name (or omit) PDF document input"
-    ),
-    "modality_unknown": (
-        "no evidence establishes whether this model accepts PDF input; native PDF delivery "
-        "is withheld and the document is delivered as its structured conversion instead"
-    ),
-    "no_active_model": (
-        "no provider/model is bound, so there is nothing whose capability could be evidenced"
-    ),
-}
-
-
 def _pdf_capability(app: "FastAPI", provider_id: str, model_id: str) -> tuple[bool, str]:
     """Resolve PDF-document input capability for one provider/model, with a typed reason.
 
     Reads the SAME three-valued modality evidence as :func:`_vision_capability`
     and checks ``"pdf"``. Known modalities decide; unknown answers ``False``
-    under ``modality_unknown`` (see :data:`PDF_CAPABILITY_REASONS`).
+    under ``modality_unknown``.
     """
 
     if not provider_id or not model_id:

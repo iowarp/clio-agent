@@ -18,7 +18,7 @@ included, and are hidden (404) unless the process was started by that owner.
 They only SIGNAL shutdown; neither releases the shared clio-core runtime itself
 (see ``gact.desktop_lifecycle.request_managed_shutdown``). The single release
 happens later, in the app lifespan, right after the turn drain has settled
-(``gact.desktop_lifecycle.release_runtime_after_drain``, called from
+(``gact.desktop_lifecycle.prepare_runtime_release_after_drain``, called from
 ``gact/app.py``) -- an active turn can no longer reacquire the runtime by then.
 ``atexit`` (registered in ``arc/storage.py``) stays the backstop for every
 other exit path.

@@ -28,8 +28,6 @@ import asyncio
 import contextlib
 import html
 import logging
-import threading
-from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -260,29 +258,16 @@ async def service_answers(app: FastAPI, record: Any) -> bool:
     return True
 
 
-_RECORDED: deque[dict[str, Any]] = deque(maxlen=256)
-_RECORDED_LOCK = threading.Lock()
-
-
 def record_service_reason(reason: str, **fields: Any) -> dict[str, Any]:
-    """Record one typed service reason: log, stream audit and a queryable ring."""
+    """Record one typed service reason: log and stream audit."""
 
     detail = SERVICE_REASONS.get(reason)
     if detail is None:
         raise ValueError(f"Unknown MCP App service reason: {reason}")
     payload: dict[str, Any] = {"reason": reason, "detail": detail, **fields}
-    with _RECORDED_LOCK:
-        _RECORDED.append(payload)
     stream_audit("mcp_app_service", **payload)
     logger.warning("MCP App service: reason=%s %s fields=%s", reason, detail, fields)
     return payload
-
-
-def recorded_service_reasons() -> list[dict[str, Any]]:
-    """Return a snapshot of the recorded service reasons."""
-
-    with _RECORDED_LOCK:
-        return list(_RECORDED)
 
 
 def refusal(reason: str, *, record: Any = None) -> ServiceRefusal:
@@ -463,7 +448,6 @@ __all__ = [
     "ServiceConnections",
     "close_app_service",
     "record_service_reason",
-    "recorded_service_reasons",
     "refusal",
     "service_connections",
     "service_csp_sources",

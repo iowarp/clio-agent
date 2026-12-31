@@ -444,35 +444,6 @@ def ingest_identity(
     )
 
 
-def harness_write_identity(
-    target: str | Path,
-    *,
-    workspace_root: Optional[str | Path],
-    in_hand_sha: str,
-    in_hand_size: int,
-) -> IngestedIdentity:
-    """Resolve a just-written (diffs-revert / harness) file's identity + custody.
-
-    Owner decision, finding [3]: a person-initiated harness write (an Undo restoring
-    ``report.md``) is a deliverable, so its bytes get the same CAS durability as every
-    other path-mint seam — :func:`ingest_identity` streams them into the store (custody
-    ``cas``; over threshold → referenced + typed size). On a stat/hash failure it falls
-    back to the writer's in-hand sha256 (typed workspace-referenced, no disk read).
-    Raises ``OSError`` only when the ingest fails AND no in-hand sha is available.
-    """
-    try:
-        return ingest_identity(target, workspace_root=workspace_root)
-    except OSError:
-        if not in_hand_sha:
-            raise
-        logger.warning("cas harness ingest fell back reason=harness_ingest_failed path=%s", target)
-        return IngestedIdentity(
-            evidence=IdentityEvidence.hashed_at_use(sha256=in_hand_sha, size_bytes=in_hand_size),
-            custody=Custody.WORKSPACE_REFERENCED,
-            reason="harness_in_hand_fallback",
-        )
-
-
 def _directory_entries(path: str | Path) -> list[os.DirEntry[str]]:
     """Enumerate owned CAS paths without losing Windows extended-length support."""
     with os.scandir(win_extended_path(path)) as entries:
@@ -494,7 +465,6 @@ __all__ = [
     "cas_budget_bytes",
     "cas_max_file_bytes",
     "cas_root_for",
-    "harness_write_identity",
     "hash_stat_cache",
     "ingest_identity",
     "sha256_file",

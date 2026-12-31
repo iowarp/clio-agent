@@ -23,7 +23,7 @@ module adds:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -60,9 +60,6 @@ class _CapturingAgent:
         if self._summaries:
             return self._summaries.pop(0)
         return self._default
-
-    def _call_with_transient_provider_retries(self, _label: str, call: Callable[[], Any]) -> Any:
-        return call()
 
 
 def _capture_inputs(app: Any, monkeypatch: Any = None) -> list[Any]:

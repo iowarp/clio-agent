@@ -47,8 +47,3 @@ class BatchPutError(ClioError):
                 "failed": {name: type(exc).__name__ for name, exc in self.failed.items()},
             },
         )
-
-    @property
-    def failed_names(self) -> list[str]:
-        """The blob names that were not stored, sorted."""
-        return sorted(self.failed)

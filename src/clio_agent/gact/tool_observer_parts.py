@@ -18,11 +18,6 @@ def completed_tool_text(result: Any, error: str | None) -> str:
     return head_tail_preview(raw, transcript_tool_result_chars())
 
 
-#: Unsuccessful completions that are not failures of the tool: it was refused before it
-#: ran, or the person stopped it. Recorded as ``execution_outcome`` on the result part.
-NON_FAILURE_OUTCOMES = frozenset({"cancelled", "denied"})
-
-
 def completed_tool_outcome(error: str | None, result: Any, *, refused: bool) -> str | None:
     """``denied`` for a refused call, ``cancelled`` for one stopped by cancellation;
     ``None`` when the call succeeded or failed on its own."""

@@ -443,7 +443,7 @@ def _agent_tool_owner(app: "FastAPI", tool_name: str) -> tuple[str, str]:
 
 
 def _make_tool_observer(app: "FastAPI"):
-    """Build a callable suitable for MCPToolBridge.tool_observer.
+    """Build the tool observer the executors call.
 
     Events attach to the active session when present and fall back to recency
     only for out-of-band calls; completions also enter the per-turn ledger.
@@ -869,25 +869,6 @@ def _sanitize_handoff_tool_metadata(row: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(children, list):
         cleaned["children"] = [
             _sanitize_handoff_tool_metadata(child) if isinstance(child, Mapping) else child
-            for child in children
-        ]
-    return cleaned
-
-
-def _handoff_part_metadata(row: Mapping[str, Any]) -> dict[str, Any]:
-    """Return metadata for a display handoff part.
-
-    Tool calls/results are emitted as explicit ordered parts. Keeping the same
-    rows inside handoff metadata makes the UI render duplicate tools, so handoff
-    parts carry delegation state only.
-    """
-
-    cleaned = _sanitize_handoff_tool_metadata(row)
-    cleaned.pop("tools_called", None)
-    children = cleaned.get("children")
-    if isinstance(children, list):
-        cleaned["children"] = [
-            _handoff_part_metadata(child) if isinstance(child, Mapping) else child
             for child in children
         ]
     return cleaned

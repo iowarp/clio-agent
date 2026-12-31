@@ -1020,28 +1020,6 @@ def include_tool_outputs(
     return references
 
 
-def build_archive(
-    app: FastAPI,
-    transcript: dict[str, Any],
-    mode: ExportMode,
-    visual_review: dict[str, Any] | None = None,
-    *,
-    omit_document_content: bool = False,
-    omit_document_renders: bool = False,
-    active_scopes: Mapping[str, ActiveBranchScope] | None = None,
-) -> Path:
-    """Write an archive to a temporary file using bounded-memory file copies."""
-    path, _ = build_archive_with_summary(
-        app,
-        transcript,
-        mode,
-        visual_review,
-        omit_document_content=bool(omit_document_content or omit_document_renders),
-        active_scopes=active_scopes,
-    )
-    return path
-
-
 def build_archive_with_summary(
     app: FastAPI,
     transcript: dict[str, Any],

@@ -1,6 +1,6 @@
 """What a hook returned, read into actions; actions as JSON; and how several come together.
 
-How they come together is data here (:data:`PASSES`, :data:`MERGES`). The chain that runs the
+How they come together is data here (:data:`PASSES`). The chain that runs the
 hooks applies it.
 """
 
@@ -57,46 +57,6 @@ PASSES: Mapping[Power, Pass] = MappingProxyType(
         for power in Power
     }
 )
-
-
-class Merge(StrEnum):
-    """What several hooks doing the same come to."""
-
-    #: Each works on what the one before it left.
-    chained = "chained"
-    #: The first one ends its pass.
-    ends_pass = "ends_pass"
-    #: The last one counts. The trace names the ones it took the place of.
-    last_wins = "last_wins"
-    #: All of them count, in order.
-    collected = "collected"
-    #: All of them come to one, with their texts together.
-    joined = "joined"
-
-
-#: How the same power of several hooks comes together. An administrator's refusal counts even
-#: when another hook answered: :data:`PASSES` has every judge run after the first pass.
-MERGES: Mapping[Power, Merge] = MappingProxyType(
-    {
-        Power.change: Merge.chained,
-        Power.answer: Merge.ends_pass,
-        Power.route: Merge.last_wins,
-        Power.again: Merge.joined,
-        Power.deny: Merge.ends_pass,
-        #: The person gets one card with every question on it.
-        Power.ask: Merge.joined,
-        Power.add: Merge.collected,
-        Power.note: Merge.collected,
-        Power.check: Merge.collected,
-        Power.revise: Merge.last_wins,
-        Power.compact: Merge.joined,
-        Power.finish: Merge.joined,
-        Power.follow_up: Merge.collected,
-    }
-)
-
-#: When one step got both, the first of these counts.
-STRONGER: tuple[Power, ...] = (Power.finish, Power.compact, Power.add)
 
 
 class NotAnAction(ValueError):
@@ -395,10 +355,7 @@ def _action_from_json(event: HookEvent, row: Any) -> Action:
 
 
 __all__ = [
-    "MERGES",
     "PASSES",
-    "STRONGER",
-    "Merge",
     "NotAnAction",
     "Pass",
     "actions_from_json",

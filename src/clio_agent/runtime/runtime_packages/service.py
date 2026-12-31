@@ -784,6 +784,3 @@ class RuntimePackagesService:
             ),
         )
         return await task if wait else op
-
-    def operation_error_message(self, op: InfrastructureOperation) -> str | None:
-        return op.error

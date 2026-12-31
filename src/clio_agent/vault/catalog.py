@@ -19,7 +19,6 @@ __all__ = [
     "ProviderOverride",
     "ProviderSpec",
     "VaultSettings",
-    "all_ambient_env_names",
     "build_swarm_info",
     "default_catalog",
     "format_utc_iso",
@@ -834,36 +833,3 @@ def build_swarm_info(
         until=format_utc_iso(credential.expires_at if credential is not None else None),
         duration_seconds=dur,
     )
-
-
-_EXTRA_AMBIENT_ENV_NAMES: frozenset[str] = frozenset(
-    {
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY",
-        "OPENROUTER_API_KEY",
-        "DEEPSEEK_API_KEY",
-        "XAI_API_KEY",
-        "MISTRAL_API_KEY",
-        "GROQ_API_KEY",
-        "TOGETHER_API_KEY",
-        "FIREWORKS_API_KEY",
-        "PERPLEXITY_API_KEY",
-        "COHERE_API_KEY",
-        "CEREBRAS_API_KEY",
-        "SAMBANOVA_API_KEY",
-        "INCEPTION_API_KEY",
-        "MERCURY_API_KEY",
-    }
-)
-
-
-def all_ambient_env_names(catalog: Catalog | None = None) -> frozenset[str]:
-    """Return all ambient credential environment variable names to strip on remote sites."""
-    cat = catalog or _DEFAULT_CATALOG
-    names = set(_EXTRA_AMBIENT_ENV_NAMES)
-    for spec in cat.all_providers():
-        for ks in spec.kinds:
-            names.update(ks.env_names)
-    return frozenset(names)

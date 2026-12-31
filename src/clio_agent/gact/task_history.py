@@ -855,12 +855,6 @@ class TaskHistory:
         with self._lock:
             return self._session_state(session_id)._inputs.get((session_id, identity))
 
-    def workflow_reference_error(self, root: str) -> str | None:
-        """Report unavailable provenance without publishing an execution outcome."""
-        with self._lock:
-            state = self._handle_state(root)
-            return state._workflow_unresolved.get(root) if state else None
-
     def workflow_reference_unavailable(self, root: str, reason: str) -> None:
         """Retain a decoder failure in the rebuildable provenance projection."""
         with self._lock:

@@ -29,16 +29,12 @@ from clio_agent.gact.mcp_app_label import view_label
 from clio_agent.gact.mcp_app_observer_reasons import (
     record_observer_skip as _record_observer_skip,
 )
-from clio_agent.gact.mcp_app_observer_reasons import (
-    recorded_mcp_app_observer_skips as recorded_mcp_app_observer_skips,
-)
 from clio_agent.gact.mcp_app_reopen_declaration import split_reopen_declaration
 from clio_agent.gact.mcp_app_same_view import adopt, publish_shown, retire_replaced, same_view
 from clio_agent.gact.mcp_app_sandbox import (
     _SANDBOX_DOCUMENT,
     _csp_header,
     _host_origin,
-    _request_origin,
     _safe_sources,
     _sandbox_url,
 )
@@ -848,14 +844,12 @@ __all__ = [
     "cleanup_session_mcp_apps",
     "install_mcp_app_runtime",
     "read_resource_result_to_wire",
-    "recorded_mcp_app_observer_skips",
     "register_mcp_app_routes",
     "registry_limit",
     "registry_ttl_s",
     "_SANDBOX_DOCUMENT",
     "_csp_header",
     "_host_origin",
-    "_request_origin",
     "_safe_sources",
     "_sandbox_url",
 ]

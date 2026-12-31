@@ -72,30 +72,6 @@ def mcp_mount_retry_delays_s() -> tuple[float, ...]:
     )
 
 
-def namespaces_requiring_preparation(
-    tool_executor: Any,
-    requested_tools: list[str],
-    available_tools: Mapping[str, Any],
-    declared_specs: Mapping[str, Any],
-) -> set[str]:
-    """Return declared namespaces whose requested tools are not listed yet.
-
-    The first model call needs the listing (a valid cached one counts). The
-    session warm-up starts execution in parallel. Without known schemas, the turn
-    joins that connection and its live listing before composing the request.
-    """
-
-    del tool_executor
-    needed: set[str] = set()
-    for name in requested_tools:
-        namespace, sep, bare = name.partition("_")
-        if not sep or not bare or namespace not in declared_specs:
-            continue
-        if name not in available_tools:
-            needed.add(namespace)
-    return needed
-
-
 def mount_failure_reason(exc: BaseException) -> str:
     """Classify an on-demand mount failure using the discovery vocabulary."""
 

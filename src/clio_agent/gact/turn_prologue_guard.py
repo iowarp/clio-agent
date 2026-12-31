@@ -91,7 +91,7 @@ REASON_CANCELLED_DURING_PROLOGUE = TurnCancelledDuringPrologue.settle_reason
 _UNSTARTED_REASON = {PROLOGUE_NOT_STARTED: REASON_PROLOGUE_NEVER_RAN}
 
 #: The audit stage name for the stream-audit row recorded alongside a never-ran
-#: settle (mirrors ``turn_start_offloop.DEFERRED_JOB_ORPHANED``'s own audit call --
+#: settle (mirrors ``turn_start_offloop``'s own audit call --
 #: both fire for the same underlying event, from the two ends of it: the
 #: done-callback proves the job was never claimed, this proves finalize was never
 #: allowed to read the fields the same skipped prologue would have set).

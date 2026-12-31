@@ -2,9 +2,8 @@
 
 Mirrors ``gact/mcp_app_observer_reasons.py``'s reason-catalog style (itself
 modeled on ``tools.execution``'s ``_TOOL_RUNTIME_REASON_DEFINITIONS``): a
-closed dict of typed definitions, a ``stream_audit`` JSONL row, and a bounded
-in-process ring queryable after the fact
-(:func:`recorded_a2ui_catalog_reasons`). Every catalog-boundary degradation —
+closed dict of typed definitions, and a ``stream_audit`` JSONL row for each
+reason recorded. Every catalog-boundary degradation —
 an unknown catalog id, a pack catalog that is installed but not producible in
 this session, a component that fails its catalog's JSON Schema, an
 uninstalled catalog encountered on replay — reaches this ledger instead of a
@@ -14,7 +13,7 @@ bare exception message, per the campaign's no-silent-fallback ground rule
 This module never decides whether a message is valid; callers in
 ``gact/a2ui.py`` and this package raise :class:`A2UIValidationError` (or a
 typed subclass) for control flow and call :func:`record_a2ui_catalog_reason`
-purely to make the reason durable and queryable.
+purely to record the reason.
 """
 
 from __future__ import annotations
@@ -350,15 +349,9 @@ _A2UI_CATALOG_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
 }
 
-#: Ring size shared by this global ledger AND ``CatalogRegistry``'s per-session
-#: reason ring (``registry.py``) -- bounded memory is release-gating; one
-#: source of truth for "how many" so the two rings can never silently drift.
+#: Size of ``CatalogRegistry``'s per-session reason ring (``registry.py``) and of the
+#: once-only keys below: bounded memory is release-gating.
 A2UI_CATALOG_REASON_RING_MAXLEN = 256
-
-#: Bounded ring of recorded reasons, queryable after the fact (same contract
-#: as ``recorded_mcp_app_observer_skips``).
-_A2UI_CATALOG_REASONS: "deque[dict[str, Any]]" = deque(maxlen=A2UI_CATALOG_REASON_RING_MAXLEN)
-_A2UI_CATALOG_REASONS_LOCK = threading.Lock()
 
 
 def record_a2ui_catalog_reason(reason: str, **fields: Any) -> dict[str, Any]:
@@ -383,8 +376,6 @@ def record_a2ui_catalog_reason(reason: str, **fields: Any) -> dict[str, Any]:
     if definition is None:
         raise ValueError(f"Unknown A2UI catalog reason: {reason}")
     payload: dict[str, Any] = {"reason": reason, **definition, **fields}
-    with _A2UI_CATALOG_REASONS_LOCK:
-        _A2UI_CATALOG_REASONS.append(payload)
     stream_audit("a2ui_catalog_reason", **payload)
     log = logger.warning if definition["severity"] == "warning" else logger.info
     log(
@@ -400,6 +391,7 @@ def record_a2ui_catalog_reason(reason: str, **fields: Any) -> dict[str, Any]:
 #: the oldest keys fall out, so a key may be recorded again after that).
 _ONCE_KEYS: "deque[tuple[Any, ...]]" = deque(maxlen=A2UI_CATALOG_REASON_RING_MAXLEN)
 _ONCE_KEY_SET: set[tuple[Any, ...]] = set()
+_ONCE_KEYS_LOCK = threading.Lock()
 
 
 def record_a2ui_catalog_reason_once(
@@ -415,7 +407,7 @@ def record_a2ui_catalog_reason_once(
         The recorded row, or ``None`` when ``key`` was already recorded.
     """
 
-    with _A2UI_CATALOG_REASONS_LOCK:
+    with _ONCE_KEYS_LOCK:
         if key in _ONCE_KEY_SET:
             return None
         if len(_ONCE_KEYS) == _ONCE_KEYS.maxlen:
@@ -425,16 +417,8 @@ def record_a2ui_catalog_reason_once(
     return record_a2ui_catalog_reason(reason, **fields)
 
 
-def recorded_a2ui_catalog_reasons() -> list[dict[str, Any]]:
-    """Return a snapshot of every recorded A2UI catalog reason (queryable audit)."""
-
-    with _A2UI_CATALOG_REASONS_LOCK:
-        return list(_A2UI_CATALOG_REASONS)
-
-
 __all__ = [
     "A2UI_CATALOG_REASON_RING_MAXLEN",
     "record_a2ui_catalog_reason",
     "record_a2ui_catalog_reason_once",
-    "recorded_a2ui_catalog_reasons",
 ]

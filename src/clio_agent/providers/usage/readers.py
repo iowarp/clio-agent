@@ -167,44 +167,6 @@ def codex_snapshot_from_headers(
     )
 
 
-def codex_snapshot_from_event(account: str, event: Mapping[str, Any]) -> UsageSnapshot | None:
-    """The snapshot in a ``codex.rate_limits`` stream event, or ``None``."""
-
-    if event.get("type") != "codex.rate_limits":
-        return None
-    raw_limits = event.get("rate_limits")
-    limits: Mapping[str, Any] = raw_limits if isinstance(raw_limits, Mapping) else {}
-    windows = []
-    for slot, fallback in (("primary", "Primary"), ("secondary", "Secondary")):
-        row = limits.get(slot)
-        if not isinstance(row, Mapping):
-            continue
-        window = _codex_window(
-            _codex_name(row.get("window_minutes"), fallback),
-            row.get("used_percent"),
-            row.get("window_minutes"),
-            row.get("reset_at"),
-        )
-        if window is not None:
-            windows.append(window)
-    raw_credits = event.get("credits")
-    credits: Mapping[str, Any] = raw_credits if isinstance(raw_credits, Mapping) else {}
-    balance = _codex_balance(
-        credits.get("has_credits"), credits.get("unlimited"), credits.get("balance")
-    )
-    if not windows and balance is None:
-        return None
-    return UsageSnapshot(
-        account=account,
-        state="metered",
-        observed_at=now_iso(),
-        source="codex_rate_limit_event",
-        windows=tuple(windows),
-        balance=balance,
-        extra={"plan_type": str(event.get("plan_type") or "")} if event.get("plan_type") else {},
-    )
-
-
 def openrouter_snapshot(account: str, body: Mapping[str, Any]) -> UsageSnapshot:
     """The snapshot in an OpenRouter ``GET /api/v1/key`` response.
 
@@ -306,7 +268,6 @@ def copilot_quota_unrecognised(snapshots: Mapping[str, Any]) -> str | None:
 
 __all__ = [
     "claude_snapshot",
-    "codex_snapshot_from_event",
     "codex_snapshot_from_headers",
     "copilot_quota_unrecognised",
     "copilot_snapshot",

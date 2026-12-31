@@ -302,12 +302,6 @@ class StreamCapture:
 
         return self.total_bytes > self.inline_limit
 
-    @property
-    def buffered_bytes(self) -> int:
-        """Bytes held in memory (bounded by ``2 * inline_limit``)."""
-
-        return len(self._head) + len(self._tail)
-
     def full_text(self) -> str:
         """The whole stream as text; only valid when not :attr:`overflowed`."""
 

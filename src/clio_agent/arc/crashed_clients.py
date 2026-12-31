@@ -185,8 +185,3 @@ def _wait_for_exit(pid: int | None) -> bool:
 def daemon_replacement() -> dict[str, Any]:
     """What :func:`replace_daemon_left_by_crashed_clients` did in this process ({} if none)."""
     return dict(_replacement)
-
-
-def reset_daemon_replacement() -> None:
-    """Forget the recorded replacement (test seam)."""
-    _replacement.clear()

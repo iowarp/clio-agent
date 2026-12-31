@@ -13,14 +13,13 @@ in :data:`clio_agent.gact.elicitation_bridge.ELICITATION_REASONS`.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from clio_agent.gact.elicitation_choices import annotate_choices
-from clio_agent.gact.types import UserQuestion, UserQuestionOption
+from clio_agent.gact.types import UserQuestionOption
 
 __all__ = [
     "ELICITATION_QUESTION_SOURCE",
@@ -31,14 +30,10 @@ __all__ = [
     "build_form_content",
     "build_form_metadata",
     "build_url_metadata",
-    "check_elicitation_answer",
-    "check_url_trust",
     "classify_url_trust",
-    "default_answer_metadata",
     "namespaced_meta",
     "punycode_warning",
     "translate_form_schema",
-    "validate_elicitation_answer",
 ]
 
 #: ``UserQuestion.source`` stamped on every elicitation-derived question, so the
@@ -196,13 +191,12 @@ def _array_field(name: str, spec: Mapping[str, Any], required: set[str]) -> dict
         # SEP-1330 finding (Opus review, C1-S4): minItems/maxItems are
         # standard JSON-Schema array constraints on the ARRAY field itself
         # (not on ``items``) -- carried through so a multi-select's selection
-        # COUNT is enforced, not just per-element enum membership (see
-        # :func:`_valid_multi_enum`).
+        # COUNT is enforced, not just per-element enum membership.
         "min_items": _bounded_int(spec.get("minItems")),
         "max_items": _bounded_int(spec.get("maxItems")),
         # minLength/maxLength apply to a scalar STRING field, never an array
         # field itself -- present-with-None here only for descriptor-shape
-        # parity with ``_scalar_field`` (see :func:`_field_validation_error`).
+        # parity with ``_scalar_field``.
         "min_length": None,
         "max_length": None,
         "default": spec.get("default"),
@@ -266,7 +260,7 @@ def _scalar_field(name: str, spec: Mapping[str, Any], required: set[str]) -> dic
         # permits -- an agent-authored answer of unbounded length otherwise.
         # Carrying the schema's own minLength/maxLength through is the same
         # dropped-declared-constraint fix C1-S4 already made for array
-        # minItems/maxItems (see :func:`_valid_scalar`).
+        # minItems/maxItems.
         "min_length": _bounded_int(spec.get("minLength")),
         "max_length": _bounded_int(spec.get("maxLength")),
         "default": spec.get("default"),
@@ -355,28 +349,6 @@ def translate_form_schema(
                 kind=kind, options=options, fields=fields, additional_properties=additional
             )
     return FormTranslation(kind="freeform", fields=fields, additional_properties=additional)
-
-
-def default_answer_metadata(fields: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Pre-populate the answer-metadata surface from each field's default (SEP-1034).
-
-    Every field carrying a non-``None`` ``default`` (already preserved verbatim
-    by :func:`translate_form_schema`) is copied onto the returned dict, keyed by
-    field name -- the SAME shape :func:`build_form_content` reads back at submit
-    time (its highest-precedence source). A caller mints the PENDING question
-    with this as its ``answer_metadata``, so a client that renders the pending
-    question's ``answer_metadata`` as pre-filled form values, then submits
-    unchanged, round-trips through the exact declared default -- not just a
-    value carried inertly on ``metadata.elicitation.fields[i].default`` that no
-    one reads until submit.
-    """
-
-    prefill: dict[str, Any] = {}
-    for spec in fields:
-        default = spec.get("default")
-        if default is not None:
-            prefill[str(spec["name"])] = default
-    return prefill
 
 
 def namespaced_meta(own: Any, carried: Any = None) -> dict[str, Any] | None:
@@ -505,18 +477,6 @@ def _origin(url: str) -> str:
     return f"{parts.scheme.lower()}://{netloc}" if netloc else ""
 
 
-def check_url_trust(url: str, trusted_origins: Sequence[str]) -> str | None:
-    """Return a typed reject reason for ``url``, or ``None`` when it is trusted.
-
-    Trust is decided WITHOUT fetching the URL: only its origin is inspected. A
-    non-https URL is rejected outright; an origin absent from ``trusted_origins``
-    (a configured allow-list) is rejected. An empty allow-list means the url
-    trust flow is not configured, so every url is rejected as not-declared.
-    """
-
-    return classify_url_trust(url, trusted_origins)[0]
-
-
 #: Where an accepted url-mode origin's trust came from (``metadata.elicitation.origin_trust``).
 URL_TRUST_CONFIGURED = "configured"
 URL_TRUST_PLUGIN_ORIGIN = "plugin_origin"
@@ -624,7 +584,7 @@ _FALSE_STRINGS = frozenset({"false", "no", "0", "off", "n"})
 def _coerce(value: Any, field_type: str) -> Any:
     """Coerce a string answer toward the declared scalar type (best-effort, strict).
 
-    Only STRINGS are coerced; non-strings pass through unchanged so :func:`_valid_scalar`
+    Only STRINGS are coerced; non-strings pass through unchanged so the schema check (:mod:`~clio_agent.gact.questions`)
     can reject a wrong type (e.g. a bool handed to an integer field). An unparseable
     numeric string or an UNRECOGNISED boolean string is returned unchanged — never
     silently coerced to ``0``/``False`` — so validation rejects it (finding 7).
@@ -650,84 +610,6 @@ def _coerce(value: Any, field_type: str) -> Any:
             return False
         return value  # unrecognised -> stays a str so validation rejects it
     return value
-
-
-def _valid_scalar(
-    value: Any,
-    field_type: str,
-    enum: Sequence[Any] | None,
-    *,
-    min_length: int | None = None,
-    max_length: int | None = None,
-) -> bool:
-    """Exact JSON-Schema scalar check on a POST-coercion value (finding 7).
-
-    ``enum`` present (including an EMPTY enum, which admits nothing) enforces
-    TYPE-PRESERVING membership (``1`` is not ``'1'``) and supersedes the primitive
-    type. Otherwise every supported primitive is checked exactly: a string must be
-    ``str``; booleans are NOT numbers/integers; an integer must be integral; a number
-    must be finite; both numeric types exclude ``bool``.
-
-    ``min_length``/``max_length`` (#1309 C1-S7 F4) bound a STRING field's own
-    declared ``minLength``/``maxLength`` -- the same dropped-declared-constraint
-    class C1-S4 fixed for array ``minItems``/``maxItems``, applied identically
-    whether the answer came from a human or the session's agent (the semantic
-    firewall in :mod:`clio_agent.gact.agent_elicitation` reuses this exact
-    function for an agent's answer). Only consulted when ``enum`` is absent --
-    an enum-constrained field's admissible set is exhaustively named already.
-    """
-
-    if enum is not None:
-        return value in enum  # type-preserving; empty enum admits nothing
-    if field_type == "boolean":
-        return isinstance(value, bool)
-    if field_type == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
-    if field_type == "number":
-        return (
-            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-        )
-    if field_type == "string":
-        if not isinstance(value, str):
-            return False
-        if min_length is not None and len(value) < min_length:
-            return False
-        if max_length is not None and len(value) > max_length:
-            return False
-        return True
-    return True  # unconstrained (no declared type, no enum)
-
-
-def _valid_multi_enum(
-    value: Any,
-    item_type: str,
-    enum: Sequence[Any],
-    *,
-    min_items: int | None = None,
-    max_items: int | None = None,
-) -> bool:
-    """Validate a SEP-1330 multi-select answer: a list, every element a
-    type-preserving member of the declared item ``enum`` (checked per-element
-    through :func:`_valid_scalar`, so the same type-preserving rule applies),
-    AND its length within ``[min_items, max_items]`` when the schema declared
-    either bound.
-
-    ``min_items`` is enforced independently of the field's own ``required``
-    flag: ``required`` governs whether the field may be ABSENT; a PRESENT
-    field (an explicit, possibly-empty selection) must still meet its own
-    ``minItems`` -- an optional field that carries a schema-declared minimum
-    selection count is not the same thing as an optional field, and a
-    reviewer-measured gap (Opus review, C1-S4) let an empty selection slip
-    through minItems:1 exactly because the two were conflated before.
-    """
-
-    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
-        return False
-    if min_items is not None and len(value) < min_items:
-        return False
-    if max_items is not None and len(value) > max_items:
-        return False
-    return all(_valid_scalar(v, item_type, enum) for v in value)
 
 
 def build_form_content(
@@ -772,124 +654,3 @@ def build_form_content(
         elif spec.get("default") is not None:
             content[name] = spec["default"]
     return content
-
-
-def _field_validation_error(spec: Mapping[str, Any], content: Mapping[str, Any]) -> str | None:
-    """Validate one field's derived value against its descriptor.
-
-    Returns a 422 error message, or ``None`` when the field is absent-and-
-    optional or valid. Multi-select (SEP-1330) and scalar fields validate
-    through the same type-preserving primitives (:func:`_valid_multi_enum` /
-    :func:`_valid_scalar`), just checked against a list vs. a bare value.
-    """
-
-    name = str(spec["name"])
-    if name not in content:
-        return f"missing required field: {name!r}" if spec.get("required") else None
-    value = content[name]
-    enum = spec.get("enum")
-    field_type = str(spec.get("type") or "string")
-    if spec.get("multi"):
-        item_type = str(spec.get("item_type") or "string")
-        min_items = spec.get("min_items")
-        max_items = spec.get("max_items")
-        if _valid_multi_enum(
-            value, item_type, enum or [], min_items=min_items, max_items=max_items
-        ):
-            return None
-        if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-            if min_items is not None and len(value) < min_items:
-                return f"field {name!r} must select at least {min_items} of {list(enum or [])}"
-            if max_items is not None and len(value) > max_items:
-                return f"field {name!r} must select at most {max_items} of {list(enum or [])}"
-        return f"field {name!r} must be a list of values from {list(enum or [])}"
-    min_length = spec.get("min_length")
-    max_length = spec.get("max_length")
-    if _valid_scalar(value, field_type, enum, min_length=min_length, max_length=max_length):
-        return None
-    if enum is not None:
-        return f"field {name!r} must be one of {list(enum)}"
-    if field_type == "string" and isinstance(value, str):
-        if min_length is not None and len(value) < min_length:
-            return f"field {name!r} must be at least {min_length} character(s)"
-        if max_length is not None and len(value) > max_length:
-            return f"field {name!r} must be at most {max_length} character(s)"
-    return f"field {name!r} must be a valid {field_type}"
-
-
-def validate_elicitation_answer(
-    row: UserQuestion,
-    *,
-    selected_options: Sequence[str],
-    answer: str,
-    answer_metadata: Mapping[str, Any],
-) -> str | None:
-    """Return a 422 error message if an elicitation answer is schema-invalid, else None.
-
-    Applies only to form-mode elicitation accepts (url / decline / cancel are always
-    valid). Validates the derived content against the restricted schema BEFORE the
-    future is resolved (finding 7): required fields present, enum membership, integer
-    / number coercibility, and ``additionalProperties`` when the schema forbids
-    extras — so an invalid answer becomes a recoverable 422 re-prompt rather than an
-    ``accept`` the upstream server rejects with an untyped tool failure.
-    """
-
-    elicitation = row.metadata.get("elicitation") or {}
-    if row.source != ELICITATION_QUESTION_SOURCE or elicitation.get("mode") != "form":
-        return None
-    if str((answer_metadata or {}).get("elicitation_action") or "") == "decline":
-        return None
-    fields = elicitation.get("fields") or []
-    by_name = {str(f["name"]): f for f in fields}
-    if elicitation.get("additional_properties") is False:
-        extra = set(answer_metadata or {}) - set(by_name) - {"elicitation_action"}
-        if extra:
-            return f"unexpected field(s) for this form: {sorted(extra)}"
-    content = build_form_content(
-        fields,
-        selected_options=selected_options,
-        answer=answer,
-        answer_metadata=answer_metadata,
-    )
-    for spec in fields:
-        error = _field_validation_error(spec, content)
-        if error is not None:
-            return error
-    return None
-
-
-def check_elicitation_answer(row: UserQuestion, req: Any) -> None:
-    """Raise a recoverable 422 if ``req`` is a schema-invalid elicitation answer, or an
-    answer to a drafts question that does not pick exactly one draft.
-
-    Called by the shared answer route BEFORE the question is marked answered, so an
-    invalid form answer re-prompts (question stays pending) instead of resolving the
-    parked future with content the upstream server would reject (finding 7).
-    """
-
-    from clio_agent.gact.agents.variant_drafts import variant_answer_problem  # noqa: PLC0415
-
-    selected = list(getattr(req, "selected_options", []) or [])
-    message = variant_answer_problem(row, selected) or validate_elicitation_answer(
-        row,
-        selected_options=selected,
-        answer=str(getattr(req, "answer", "") or ""),
-        answer_metadata=dict(getattr(req, "metadata", {}) or {}),
-    )
-    if message is None:
-        return
-    from fastapi import HTTPException  # noqa: PLC0415
-
-    from clio_agent.gact.types import ErrorEnvelope, ErrorInfo  # noqa: PLC0415
-
-    raise HTTPException(
-        status_code=422,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(
-                error="bad_request",
-                message=message,
-                details={"session_id": row.session_id, "question_id": row.id},
-                recoverable=True,
-            )
-        ).model_dump(exclude_none=True),
-    )

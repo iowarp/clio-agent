@@ -28,8 +28,8 @@ class StaleSegmentIdError(ClioError):
 class ContextOpLogError(ClioError):
     """A context op's ``arc.op`` record could not be written; the op was not applied.
 
-    The trace is what replays clio-core's context (``reconstruct_arc_segments``): an op
-    applied without it would leave that replay silently incomplete.
+    The trace is the durable record of clio-core's context: an op applied without it
+    would leave that record silently incomplete.
     """
 
     reason = "context_op_log_failed"

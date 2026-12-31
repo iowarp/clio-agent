@@ -75,7 +75,6 @@ RELAY_RUN_VIEW_OPENED = "relay.run_view.opened"
 RELAY_RUN_VIEW_WAITING = "relay.run_view.waiting"
 RELAY_RUN_VIEW_FAILED = "relay.run_view.failed"
 
-_VIEW_SCHEMA = "clio.view-descriptor.v1"
 _DESCRIBE_TIMEOUT_S = 45.0
 _OPEN_VIEW_TIMEOUT_S = 300.0
 _ACTIVE_PHASES = frozenset({"running", "ready", "starting", "serving"})

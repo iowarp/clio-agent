@@ -31,7 +31,6 @@ from typing import Any
 from clio_agent import conf
 
 __all__ = [
-    "forget_instructions",
     "instructions_chars",
     "instructions_excerpt",
     "instructions_for",
@@ -99,13 +98,6 @@ def _keep_for_plugin(namespace: str, text: str) -> None:
         from clio_agent.plugins import recorded_instructions  # noqa: PLC0415
 
         recorded_instructions.remember(plugin, namespace, text)
-
-
-def forget_instructions(namespace: str) -> None:
-    """Forget a namespace's instructions and where they came from (as in a new process)."""
-    with _LOCK:
-        _BY_NAMESPACE.pop(namespace, None)
-        _LIVE.discard(namespace)
 
 
 def instructions_for(namespace: str, *, summary: bool = False) -> str:

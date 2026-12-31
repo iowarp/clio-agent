@@ -533,11 +533,6 @@ def find_sink(namespace: str) -> MCPLogSink | None:
         return _SINKS.get(safe)
 
 
-def mcp_log_file(namespace: str) -> Path:
-    """Return the per-run stderr log file path for ``namespace``."""
-    return get_or_create_sink(namespace).path
-
-
 def attach_mcp_stderr_sink(transport: Any, namespace: str, *, spec: Any = None) -> Any:
     """Attach the shared per-run stderr sink to a stdio transport."""
     if not hasattr(transport, "log_file"):
@@ -758,7 +753,6 @@ __all__ = [
     "format_stderr_note",
     "get_or_create_sink",
     "list_stderr_runs",
-    "mcp_log_file",
     "raise_with_stderr",
     "resolve_stderr_log",
     "stderr_log_for_server",

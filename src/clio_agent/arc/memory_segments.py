@@ -295,7 +295,3 @@ class SegmentPlane:
     def segment_search_is_semantic(self) -> bool:
         """Whether scope search uses real BM25 (clio-core backend) vs the naive fallback."""
         return self._segments.supports_search()
-
-    def segment_search_degradation_reason(self) -> str:
-        """Typed reason real search is degraded (#905), or ``""`` when fully available."""
-        return self._segments.search_degradation_reason()

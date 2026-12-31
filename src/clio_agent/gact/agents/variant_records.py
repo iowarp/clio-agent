@@ -7,7 +7,7 @@ selected. Each state change appends one full snapshot (kind ``variant_record``) 
 session's ``_events/v`` lane in clio-core; the latest snapshot per ``variants_id`` is the
 run. That is what a human-judged run pauses on and resumes from (it survives a
 restart: nothing lives only in memory), and a finished run's last snapshot is its
-preference record (:func:`preference_records`), the log a DSPy optimizer reads.
+record of what was preferred.
 
 The lane is under ``_events``: search-excluded, never an agent context, erased with the
 session's log.
@@ -26,15 +26,12 @@ __all__ = [
     "CLOSED_STATUSES",
     "VARIANT_RECORD_KIND",
     "VARIANT_RECORD_SCOPE",
-    "PreferenceCandidate",
-    "PreferenceRecord",
     "TryRecord",
     "VariantRun",
     "VariantRecordUnreadableError",
     "VariantRunNotFoundError",
     "latest_runs",
     "load_run",
-    "preference_records",
     "save_run",
 ]
 
@@ -170,47 +167,6 @@ class VariantRun:
         return cls(**data, tries=tries)
 
 
-@dataclass(frozen=True)
-class PreferenceCandidate:
-    """One candidate of a finished run, as an optimizer reads it."""
-
-    try_index: int
-    scope: str
-    text: str
-    score: float | None
-    tokens: Mapping[str, int]
-    advice: str
-    forked_from: int | None
-
-
-@dataclass(frozen=True)
-class PreferenceRecord:
-    """A finished run: the candidates, the judge's verdict and the user's words.
-
-    ``status`` is ``selected``, or how a human-judged run closed without a pick
-    (``superseded`` / ``cancelled`` / ``expired``): then ``pick`` and
-    ``selected_index`` are ``None`` and the candidates are still recorded.
-    """
-
-    variants_id: str
-    session_id: str
-    agent_id: str
-    turn_id: str
-    origin: str
-    strategy: str
-    judge: str
-    n: int
-    rubric: str
-    candidates: tuple[PreferenceCandidate, ...]
-    scores: tuple[tuple[int, float], ...]
-    pick: int | None
-    comment: str
-    advice: tuple[str, ...]
-    selected_index: int | None
-    status: str = "selected"
-    closed_reason: str = ""
-
-
 def _plane(app: Any) -> Any:
     plane = getattr(app.state, "arc", None) if app is not None else None
     if plane is None:
@@ -253,54 +209,6 @@ def load_run(app: Any, session_id: str, variants_id: str) -> VariantRun:
     if run is None:
         raise VariantRunNotFoundError(session_id, variants_id)
     return run
-
-
-def preference_records(app: Any, session_id: str) -> list[PreferenceRecord]:
-    """Every finished run of ``session_id`` as a typed preference record, oldest first.
-
-    Finished: selected, or closed without a pick (its candidates, no pick).
-    """
-    records: list[PreferenceRecord] = []
-    for run in latest_runs(app, session_id).values():
-        selected = run.status == "selected" and run.selected_index is not None
-        if not selected and run.status not in CLOSED_STATUSES:
-            continue
-        records.append(
-            PreferenceRecord(
-                variants_id=run.variants_id,
-                session_id=run.session_id,
-                agent_id=run.agent_id,
-                turn_id=run.turn_id,
-                origin=run.origin,
-                strategy=run.strategy,
-                judge=run.judge,
-                n=run.n,
-                rubric=run.rubric,
-                candidates=tuple(
-                    PreferenceCandidate(
-                        try_index=t.try_index,
-                        scope=t.scope,
-                        text=t.text,
-                        score=t.score,
-                        tokens=dict(t.tokens),
-                        advice=t.advice,
-                        forked_from=t.forked_from,
-                    )
-                    for t in run.tries
-                    if t.status == "completed"
-                ),
-                scores=tuple(
-                    (t.try_index, float(t.score)) for t in run.tries if t.score is not None
-                ),
-                pick=run.pick,
-                comment=run.comment,
-                advice=tuple(t.advice for t in run.tries if t.advice),
-                selected_index=run.selected_index,
-                status=run.status,
-                closed_reason=run.closed_reason,
-            )
-        )
-    return records
 
 
 def new_variants_id() -> str:

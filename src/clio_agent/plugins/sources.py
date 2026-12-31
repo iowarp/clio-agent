@@ -823,18 +823,3 @@ def detach_cached(cache: Path, name: str) -> tuple[list[Path], list[str]]:
         else:
             detached.append(trash)
     return detached, failures
-
-
-def remove_cached(cache: Path, name: str) -> None:
-    """Delete the fetched checkout ``cache/name`` and every staging folder of it.
-
-    Raises:
-        TreeRemovalError: a folder could not be deleted (it names the folder).
-    """
-    if not name or name != Path(name).name or name.startswith("."):
-        return
-    _archive_marker(cache, name).unlink(missing_ok=True)
-    remove_tree(cache / name)
-    if cache.is_dir():
-        for folder in cache.glob(f".{name}.partial*"):
-            remove_tree(folder)

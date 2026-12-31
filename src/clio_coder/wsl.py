@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
@@ -59,8 +59,6 @@ FX_MISSING = "fx_missing_in_wsl"
 FX_CHECKSUM = "packaged_checksum_mismatch"
 WSL_STATE_UNAVAILABLE = "wsl_state_home_unavailable"
 WSL_CLEANUP_FAILED = "wsl_session_home_cleanup_failed"
-CONFINEMENT_ERROR_SENTINEL = "CLIO_CONFINEMENT_ERROR:"
-CONFINEMENT_ERROR_EXIT_CODE = 125
 
 
 @dataclass(frozen=True)
@@ -162,99 +160,6 @@ else
 fi
 """
 
-_LANDLOCK_SHIM_NAME = "_clio_landlock_exec.py"
-_LANDLOCK_SHIM_SOURCE = '''"""Self-contained Linux Landlock write-fence shim for WSL2 clio-coder."""
-import ctypes, os, sys
-
-_NR_CREATE_RULESET = 444
-_NR_ADD_RULE = 445
-_NR_RESTRICT_SELF = 446
-_LANDLOCK_RULE_PATH_BENEATH = 1
-_LANDLOCK_CREATE_RULESET_VERSION = 1
-_PR_SET_NO_NEW_PRIVS = 38
-_FS_WRITE_FILE = 1 << 1
-_FS_REFER = 1 << 13
-_HANDLED_WRITE = (
-    (1 << 1) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)
-    | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12)
-)
-_DEV_NODES = ("/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty")
-_ERROR_SENTINEL = "CLIO_CONFINEMENT_ERROR:"
-_ERROR_EXIT_CODE = 125
-
-
-class _RulesetAttr(ctypes.Structure):
-    _fields_ = [("handled_access_fs", ctypes.c_uint64)]
-
-
-class _PathBeneathAttr(ctypes.Structure):
-    _pack_ = 1
-    _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
-
-
-def _fail(reason, msg):
-    sys.stderr.write(f"{_ERROR_SENTINEL}{reason}:{msg}\\n")
-    raise SystemExit(_ERROR_EXIT_CODE)
-
-
-def main():
-    argv = sys.argv[1:]
-    if "--" not in argv:
-        _fail("invalid_argv", "missing '--' separator")
-    sep = argv.index("--")
-    roots = [p for p in argv[:sep] if p]
-    cmd = argv[sep + 1 :]
-    if not cmd:
-        _fail("invalid_argv", "empty target argv")
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.syscall.restype = ctypes.c_long
-    abi = int(libc.syscall(ctypes.c_long(_NR_CREATE_RULESET), None, ctypes.c_size_t(0), ctypes.c_uint(_LANDLOCK_CREATE_RULESET_VERSION)))
-    if abi < 1:
-        _fail("landlock_unavailable", f"landlock unavailable (abi={abi})")
-    handled = _HANDLED_WRITE | (_FS_REFER if abi >= 2 else 0)
-    attr = _RulesetAttr(handled_access_fs=handled)
-    rs_fd = int(libc.syscall(ctypes.c_long(_NR_CREATE_RULESET), ctypes.byref(attr), ctypes.c_size_t(ctypes.sizeof(attr)), ctypes.c_uint(0)))
-    if rs_fd < 0:
-        _fail("ruleset_create_failed", f"landlock_create_ruleset errno={ctypes.get_errno()}")
-
-    def allow_path(path, access, required=False):
-        try:
-            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
-        except OSError as exc:
-            if required:
-                _fail("open_write_root_failed", f"cannot open required write root {path!r}: {exc}")
-            return
-        try:
-            pb = _PathBeneathAttr(allowed_access=access, parent_fd=fd)
-            rc = int(libc.syscall(ctypes.c_long(_NR_ADD_RULE), ctypes.c_int(rs_fd), ctypes.c_uint(_LANDLOCK_RULE_PATH_BENEATH), ctypes.byref(pb), ctypes.c_uint(0)))
-            if rc < 0:
-                _fail("add_rule_failed", f"landlock_add_rule({path}) errno={ctypes.get_errno()}")
-        finally:
-            os.close(fd)
-
-    if not roots:
-        _fail("missing_write_root", "no writable roots supplied")
-    for root in roots:
-        if not os.path.exists(root):
-            _fail("missing_write_root", f"required write root does not exist: {root!r}")
-        allow_path(root, handled, required=True)
-    if os.path.isdir("/dev/shm"):
-        allow_path("/dev/shm", handled, required=False)
-    for dev in _DEV_NODES:
-        if os.path.exists(dev):
-            allow_path(dev, _FS_WRITE_FILE, required=False)
-
-    if int(libc.prctl(ctypes.c_int(_PR_SET_NO_NEW_PRIVS), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))) != 0:
-        _fail("no_new_privs_failed", f"prctl(NO_NEW_PRIVS) errno={ctypes.get_errno()}")
-    if int(libc.syscall(ctypes.c_long(_NR_RESTRICT_SELF), ctypes.c_int(rs_fd), ctypes.c_uint(0))) != 0:
-        _fail("restrict_self_failed", f"landlock_restrict_self errno={ctypes.get_errno()}")
-    os.close(rs_fd)
-    os.execvp(cmd[0], cmd)
-
-
-if __name__ == "__main__":
-    main()
-'''
 
 _STORE = f"""set -e
 {_KEY}
@@ -1642,53 +1547,3 @@ def remove_wsl_session_home(distro: str, session_id: str) -> bool:
             posix_path=posix,
         )
     return True
-
-
-def build_wsl_confined_argv(
-    fence: str,
-    fence_bin: str,
-    *,
-    fx_home_unc: Path,
-    fx_home_posix: str,
-    write_roots: Sequence[str],
-    target_argv: Sequence[str],
-) -> list[str]:
-    """Wrap ``target_argv`` in a guest-side Linux write fence (Landlock or bwrap)."""
-    dedup_roots: list[str] = []
-    for root in write_roots:
-        cleaned = str(root or "").strip()
-        if cleaned and cleaned not in dedup_roots:
-            dedup_roots.append(cleaned)
-    if not dedup_roots:
-        raise CoderError(
-            "WSL2 write confinement requires at least one writable root",
-            reason=WSL_CONFINEMENT_UNAVAILABLE,
-        )
-    if fence == "landlock":
-        fx_home_unc.mkdir(parents=True, exist_ok=True)
-        shim_unc = fx_home_unc / _LANDLOCK_SHIM_NAME
-        shim_unc.write_text(_LANDLOCK_SHIM_SOURCE, encoding="utf-8")
-        shim_posix = f"{fx_home_posix.rstrip('/')}/{_LANDLOCK_SHIM_NAME}"
-        return [fence_bin or "python3", shim_posix, *dedup_roots, "--", *target_argv]
-    if fence == "bwrap":
-        binds: list[str] = []
-        for root in dedup_roots:
-            binds.extend(["--bind", root, root])
-        return [
-            fence_bin or "bwrap",
-            "--ro-bind",
-            "/",
-            "/",
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--die-with-parent",
-            *binds,
-            "--",
-            *target_argv,
-        ]
-    raise CoderError(
-        f"Unsupported WSL2 confinement mechanism: {fence!r}",
-        reason=WSL_CONFINEMENT_UNAVAILABLE,
-    )

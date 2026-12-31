@@ -28,14 +28,13 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from typing import TypeVar
 
-__all__ = ["mark_native_thread", "native_thread_count", "run_on_native_thread"]
+__all__ = ["mark_native_thread", "run_on_native_thread"]
 
 T = TypeVar("T")
 
 _lock = threading.Lock()
 _ready = threading.Condition(_lock)
 _queue: list[tuple[Callable[[], object], Future[object]]] = []
-_workers = 0
 _idle = 0
 _persistent = threading.local()
 
@@ -49,12 +48,6 @@ def _is_native_thread() -> bool:
     return getattr(_persistent, "native", False) or threading.current_thread() is (
         threading.main_thread()
     )
-
-
-def native_thread_count() -> int:
-    """How many pool workers exist (each entered the native runtime at most once)."""
-    with _lock:
-        return _workers
 
 
 def _worker() -> None:
@@ -97,7 +90,6 @@ def run_on_native_thread(fn: Callable[[], T]) -> T:
     Runs ``fn`` in a copy of the caller's context. Its exception, if any, is re-raised in
     the caller unchanged.
     """
-    global _workers
     if _is_native_thread():
         return fn()
     context = contextvars.copy_context()
@@ -107,7 +99,6 @@ def run_on_native_thread(fn: Callable[[], T]) -> T:
         if _idle < len(_queue):
             # Daemon: a worker parked in a hung native call must not block interpreter
             # exit (the same reason the stall-watch pool is not a ThreadPoolExecutor).
-            _workers += 1
             threading.Thread(target=_worker, name="arc-native", daemon=True).start()
         _ready.notify()
     return future.result()  # type: ignore[return-value]

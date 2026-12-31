@@ -23,9 +23,6 @@ from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.manifest import within
 from clio_agent.plugins.records import Diagnostic, Severity, SkillRecord
 
-#: The keys that mark the dialect (CLIO's own extension has none of them).
-LIBRARY_FIELDS = frozenset({"manifestVersion", "resources", "components", "compatibility", "evals"})
-
 
 def is_library_manifest(ext: dict[str, Any]) -> bool:
     return "manifestVersion" in ext

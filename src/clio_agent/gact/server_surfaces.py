@@ -156,20 +156,6 @@ def refusal_of(exc: A2UIValidationError) -> ServerSurfaceRefusal:
     return ServerSurfaceRefusal("a2ui_validation_failed", str(exc))
 
 
-def touched_surface_ids(messages: list[Mapping[str, Any]]) -> list[str]:
-    """Surface ids a batch names, in first-seen order."""
-
-    ids: list[str] = []
-    for message in messages:
-        for operation in ("createSurface", "updateComponents", "updateDataModel", "deleteSurface"):
-            payload = message.get(operation)
-            if isinstance(payload, Mapping):
-                surface_id = str(payload.get("surfaceId") or "")
-                if surface_id and surface_id not in ids:
-                    ids.append(surface_id)
-    return ids
-
-
 def server_scope(app: Any, session_id: str, namespace: str) -> ServerScope | None:
     """The plugin server mounted as ``namespace`` in the session, or ``None``."""
 
@@ -370,5 +356,4 @@ __all__ = [
     "refusal_of",
     "result_blocks",
     "server_scope",
-    "touched_surface_ids",
 ]

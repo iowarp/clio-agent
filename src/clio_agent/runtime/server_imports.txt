@@ -787,7 +787,6 @@ clio_agent/gact/compaction_session.py
 clio_agent/gact/compaction_summarizer.py
 clio_agent/gact/composer_runtime.py
 clio_agent/gact/context.py
-clio_agent/gact/context_frame_types.py
 clio_agent/gact/context_preferences_types.py
 clio_agent/gact/context_reference_delivery.py
 clio_agent/gact/context_reference_domain.py
@@ -1067,7 +1066,6 @@ clio_agent/gact/providers/request_normalization.py
 clio_agent/gact/providers/response_settings.py
 clio_agent/gact/providers/selection_store.py
 clio_agent/gact/providers/working_context.py
-clio_agent/gact/question_answer_message.py
 clio_agent/gact/question_events.py
 clio_agent/gact/question_surface.py
 clio_agent/gact/questions.py
@@ -1333,7 +1331,6 @@ clio_agent/gact/storage/obsidian.py
 clio_agent/gact/storage/obsidian_account.py
 clio_agent/gact/storage/obsidian_sync.py
 clio_agent/gact/storage/references.py
-clio_agent/gact/storage/review.py
 clio_agent/gact/storage/service.py
 clio_agent/gact/storage/setup_tool.py
 clio_agent/gact/storage/sftp.py
@@ -1697,7 +1694,6 @@ clio_agent/search/web_sources.py
 clio_agent/serve.py
 clio_agent/server_port.py
 clio_agent/tools/__init__.py
-clio_agent/tools/atomic_json_store.py
 clio_agent/tools/builtin_annotations.py
 clio_agent/tools/builtin_gateway.py
 clio_agent/tools/caller_scope.py

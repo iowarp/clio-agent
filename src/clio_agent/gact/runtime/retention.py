@@ -112,17 +112,6 @@ def ledger_eviction_payload(reason: str, *, ledger: str, **extra: Any) -> dict[s
     return payload
 
 
-def ledger_eviction_reason_catalog() -> dict[str, dict[str, Any]]:
-    """Return the audited eviction reason catalog (for capability metadata)."""
-
-    return {
-        reason: {
-            key: list(value) if isinstance(value, list) else value for key, value in details.items()
-        }
-        for reason, details in _LEDGER_EVICTION_REASON_DEFINITIONS.items()
-    }
-
-
 # --------------------------------------------------------------------------- #
 # Per-ledger bound registry
 # --------------------------------------------------------------------------- #
@@ -214,15 +203,6 @@ def _terminal_turn_attempt(row: Any) -> bool:
     if status is None and isinstance(row, Mapping):
         status = row.get("status")
     return str(status or "") in {"completed", "failed", "cancelled", "denied", "error"}
-
-
-def _terminal_user_question(row: Any) -> bool:
-    """A user question is terminal once it is no longer awaiting a human."""
-
-    status = getattr(row, "status", None)
-    if status is None and isinstance(row, Mapping):
-        status = row.get("status")
-    return str(status or "pending") in {"answered", "cancelled", "expired"}
 
 
 def _terminal_shared_token(row: Any) -> bool:

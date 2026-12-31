@@ -118,30 +118,9 @@ def modality_evidence(
     return record
 
 
-def reported_modalities(row: Any, field_name: str) -> list[str] | None:
-    """Return a provider row's EXPLICITLY reported modalities, or ``None``.
-
-    ``None`` means "the row did not report the field" — distinct from an empty
-    list, which is a provider explicitly reporting no modalities. A Pydantic row
-    (every real SDK response) is judged by ``model_fields_set``, which holds only
-    the fields the wire actually carried; a schema default therefore never
-    passes as evidence. A row that exposes no ``model_fields_set`` at all cannot
-    tell us what it was told, so it is treated as unreported rather than trusted.
-    """
-
-    fields_set = getattr(row, "model_fields_set", None)
-    if not isinstance(fields_set, (set, frozenset)) or field_name not in fields_set:
-        return None
-    values = getattr(row, field_name, None)
-    if values is None:
-        return None
-    return [str(getattr(value, "value", value)) for value in values]
-
-
 __all__ = [
     "MODALITY_EVIDENCE_REASONS",
     "MODALITY_SOURCES",
     "UnknownModalityReasonError",
     "modality_evidence",
-    "reported_modalities",
 ]

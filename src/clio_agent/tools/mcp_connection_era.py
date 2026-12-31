@@ -79,7 +79,6 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar
@@ -194,14 +193,6 @@ def classify_connection_era(
     return record
 
 
-#: Bounded, queryable in-process ring of real era downgrades -- mirrors
-#: ``clio_agent.tools.execution._emit_tool_runtime_reason``'s ring: this
-#: tools-layer module imports no gact and cannot reach the per-session
-#: semantic-event trace directly, so it retains the same audit-sink pattern
-#: every other tools-layer degrade reason in this package uses.
-_DOWNGRADES: "deque[MCPConnectionEra]" = deque(maxlen=256)
-_DOWNGRADES_LOCK = threading.Lock()
-
 #: Latest classification PER server_id, updated on every classify (not just
 #: downgrades) -- the per-server operator surface (doctor/status,
 #: /v1/mcp/handshake rows, the gact reader sites) queries "what is this
@@ -220,12 +211,10 @@ def _record_latest(record: MCPConnectionEra) -> None:
 
 
 def _record_downgrade(record: MCPConnectionEra) -> None:
-    """Append a real downgrade to the queryable ring, log it loudly, and audit it."""
+    """Log a real downgrade loudly, and audit it."""
 
     from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
 
-    with _DOWNGRADES_LOCK:
-        _DOWNGRADES.append(record)
     logger.warning(
         "mcp connection downgraded to legacy era reason=%s server=%s protocol_version=%s "
         "connect_mode=%s",
@@ -243,25 +232,11 @@ def _record_downgrade(record: MCPConnectionEra) -> None:
     )
 
 
-def recorded_mcp_connection_downgrades() -> list[MCPConnectionEra]:
-    """Return a snapshot of recorded era-downgrade records (queryable audit)."""
-
-    with _DOWNGRADES_LOCK:
-        return list(_DOWNGRADES)
-
-
 def latest_mcp_connection_era(server_id: str) -> MCPConnectionEra | None:
     """Return the most recent classification observed for ``server_id``, if any."""
 
     with _LATEST_LOCK:
         return _LATEST_BY_SERVER.get(server_id)
-
-
-def all_latest_mcp_connection_eras() -> dict[str, MCPConnectionEra]:
-    """Return a snapshot of the latest classification for every observed server."""
-
-    with _LATEST_LOCK:
-        return dict(_LATEST_BY_SERVER)
 
 
 # --------------------------------------------------------------------------- #
@@ -436,13 +411,6 @@ def latest_task_capability(server_id: str) -> MCPTaskCapability | None:
         return _LATEST_TASK_CAPABILITY_BY_SERVER.get(server_id)
 
 
-def all_latest_task_capabilities() -> dict[str, MCPTaskCapability]:
-    """Return a snapshot of every observed server's latest task-capability verdict."""
-
-    with _LATEST_TASK_CAPABILITY_LOCK:
-        return dict(_LATEST_TASK_CAPABILITY_BY_SERVER)
-
-
 def _server_declares_tasks(client: Any) -> bool:
     """Whether a connected client's SERVER-declared extensions carry the tasks id.
 
@@ -543,13 +511,6 @@ def latest_server_extensions(server_id: str) -> MCPServerExtensions | None:
 
     with _LATEST_SERVER_EXTENSIONS_LOCK:
         return _LATEST_SERVER_EXTENSIONS_BY_SERVER.get(server_id)
-
-
-def all_latest_server_extensions() -> dict[str, MCPServerExtensions]:
-    """Return a snapshot of every observed server's latest declared-extension set."""
-
-    with _LATEST_SERVER_EXTENSIONS_LOCK:
-        return dict(_LATEST_SERVER_EXTENSIONS_BY_SERVER)
 
 
 _ClientT = TypeVar("_ClientT")
@@ -658,9 +619,6 @@ __all__ = [
     "MCPTaskCapability",
     "ProtocolEra",
     "TaskCapabilitySource",
-    "all_latest_mcp_connection_eras",
-    "all_latest_server_extensions",
-    "all_latest_task_capabilities",
     "classify_connection_era",
     "instrument_client_era",
     "latest_mcp_connection_era",
@@ -669,6 +627,5 @@ __all__ = [
     "protocol_version_era",
     "record_server_extensions",
     "record_task_capability",
-    "recorded_mcp_connection_downgrades",
     "resolved_connect_mode",
 ]

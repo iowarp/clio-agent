@@ -11,8 +11,7 @@ live in code -- never a fact about any one model.
 
 Submodules:
 
-* :mod:`.llama_cpp` -- single-model ``/props`` + ``/v1/models``, and router-mode
-  ``/models`` (``architecture.input_modalities`` + the ``status.args`` parser).
+* :mod:`.llama_cpp` -- single-model ``/props`` + ``/v1/models``.
 * :mod:`.vllm` -- ``/v1/models`` (``max_model_len``, ``root``) + ``GET /version``.
 * :mod:`.ollama` -- the official ``ollama`` client's ``show``/``ps``, plus
   ``GET /api/version`` (no client method covers that one).
@@ -20,8 +19,6 @@ Submodules:
   fallback.
 * :mod:`.openrouter` -- ``GET /api/v1/models`` (model + deployment fields,
   ``supported_parameters`` -> ``route_params`` directly).
-* :mod:`.litellm_proxy` -- ``/v1/models`` + ``/v1/model/info``, narrowing a
-  multi-deployment alias to the intersection of capabilities / minimum limits.
 * :mod:`.cloud` -- NVIDIA NIM / Azure / Bedrock / Vertex / Gemini / OpenAI /
   Anthropic: "no restriction" deployment defaults (brief Part 4.2).
 * :mod:`.alcf` -- best-effort per-job vLLM reads layered on the existing

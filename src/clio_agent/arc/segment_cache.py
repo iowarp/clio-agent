@@ -370,18 +370,6 @@ class ScopeCache:
             self._discard_scope(session_id, scope)
         return True
 
-    def note_invocation(self, session_id: str) -> None:
-        """Count one invocation-index entry against its session (``ARCMemory``)."""
-        residency = self._residency
-        if residency is None:
-            return
-        with self._registry_lock:
-            count = self._invocation_counts.get(session_id, 0) + 1
-            self._invocation_counts[session_id] = count
-            residency.scope_resident(
-                session_id, INVOCATION_INDEX_SCOPE, count * _INVOCATION_ENTRY_BYTES
-            )
-
     def sync_invocation_residency(
         self,
         session_id: str,

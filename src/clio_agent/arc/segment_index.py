@@ -49,23 +49,6 @@ class SegmentIndex:
         for s in segs:
             sd[s.logical_time] = s.id
 
-    def locate_ids(
-        self,
-        session_id: str,
-        scope: str,
-        *,
-        lt_min: int | None = None,
-        lt_max: int | None = None,
-    ) -> list[str]:
-        """Locate the ids in a scope whose creation ``logical_time`` falls in the
-        inclusive ``[lt_min, lt_max]`` window (``None`` = unbounded), in logical-time
-        order. The ``irange`` is the O(log N) B-tree slice; an open window returns the
-        whole scope (still in clock order)."""
-        sd = self._by_scope.get((session_id, scope))
-        if sd is None:
-            return []
-        return [sd[lt] for lt in sd.irange(lt_min, lt_max)]
-
     def drop_scope(self, session_id: str, scope: str) -> None:
         """Forget a single scope's locator (mirrors SegmentStore.drop_scope)."""
         self._by_scope.pop((session_id, scope), None)

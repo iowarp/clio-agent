@@ -115,12 +115,4 @@ def plugin_instructions(plugin: str) -> str:
     return "\n".join(servers[name] for name in sorted(servers))
 
 
-def forget_loaded() -> None:
-    """Read the file again at next use (tests, a changed store root)."""
-
-    global _LOADED
-    with _LOCK:
-        _LOADED = None
-
-
-__all__ = ["forget_loaded", "plugin_instructions", "remember"]
+__all__ = ["plugin_instructions", "remember"]

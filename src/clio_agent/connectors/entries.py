@@ -35,9 +35,6 @@ import yaml
 from clio_agent.connectors import kit_entries
 
 NeedKind = Literal["address", "sign-in", "secret", "value"]
-NEED_KINDS: tuple[NeedKind, ...] = ("address", "sign-in", "secret", "value")
-#: The desktop sessions an entry's ``desktop`` can name (HS2); the same set as the schema's.
-DESKTOP_KINDS: tuple[str, ...] = ("x11", "wayland", "windows", "macos")
 PLACEHOLDER = re.compile(r"\$\{need\.([a-z][a-z0-9_]*)\}")
 SCHEMA_FILE = "connector.schema.json"
 
@@ -98,7 +95,7 @@ class Entry:
     #: user-scope installer), in words; "" for nothing. The person is asked once
     #: whether the server may run outside the sandbox (``connectors/outside_sandbox.py``).
     outside_sandbox: str = ""
-    #: The desktop sessions it works on (``DESKTOP_KINDS``); empty for no desktop needed.
+    #: The desktop sessions it works on; empty for no desktop needed.
     #: With it set, it is unavailable on a computer whose own desktop is not listed or
     #: cannot be reached (``connectors/desktop_availability.py``).
     desktop: tuple[str, ...] = ()
@@ -109,10 +106,6 @@ class Entry:
     @property
     def is_url(self) -> bool:
         return "url" in self.server
-
-    @property
-    def logo_path(self) -> Path | None:
-        return Path(self.folder) / self.logo if self.logo and self.folder else None
 
     def theme_logo_path(self, theme: str = "") -> Path | None:
         """The logo file for ``theme`` (``dark`` reads ``logo_dark``), else None."""

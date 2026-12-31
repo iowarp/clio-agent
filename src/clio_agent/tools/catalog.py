@@ -291,12 +291,6 @@ def set_active_catalog(catalog: dict[str, ToolCatalogEntry] | None) -> None:
     _ACTIVE_CATALOG = dict(TOOL_CATALOG) if catalog is None else dict(catalog)
 
 
-def active_catalog() -> dict[str, ToolCatalogEntry]:
-    """Return the currently active tool catalog."""
-
-    return _ACTIVE_CATALOG
-
-
 def get_tool_entry(tool_name: str) -> ToolCatalogEntry | None:
     """Return catalog metadata for a tool name, if CLIO owns it."""
 
@@ -329,20 +323,3 @@ def tool_visible_scopes(tool_name: str) -> list[str]:
 
     entry = get_tool_entry(tool_name)
     return sorted(entry.visible_to) if entry else []
-
-
-def tool_names_for_owner(owner: str, *, planner_visible_only: bool = True) -> list[str]:
-    """Return catalog tool names owned by an expert id."""
-
-    names = [
-        entry.name
-        for entry in _ACTIVE_CATALOG.values()
-        if entry.owner == owner and (entry.planner_visible or not planner_visible_only)
-    ]
-    return sorted(names)
-
-
-def filter_tool_names_for_scope(tool_names: Iterable[str], scope: str) -> list[str]:
-    """Filter tool names to those visible to one agent/planner scope."""
-
-    return sorted(name for name in tool_names if tool_visible_to(name, scope))

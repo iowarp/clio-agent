@@ -97,12 +97,6 @@ def _record_miss(key: str, reason: str) -> None:
     logger.info("hf_repo: reason=%s key=%s (not re-asked for %.0fs)", reason, key, MISS_TTL_S)
 
 
-def clear_miss_cache() -> None:
-    """Forget every remembered miss (tests; a user signing in to a gated repo)."""
-    with _misses_lock:
-        _misses.clear()
-
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -353,11 +347,6 @@ def fetch_generation_config(
     """``generation_config.json`` at the pinned commit, or ``None`` when absent/unreachable."""
     text = _fetch_text(resolution, "generation_config.json", allow_fetch=allow_fetch)
     return _json_object(text, repo=resolution.repo, filename="generation_config.json")
-
-
-#: Tried in this order: the standalone template file first (the more explicit,
-#: single-purpose location), then the field inside tokenizer_config.json.
-_TEMPLATE_FILENAMES: tuple[str, ...] = ("chat_template.jinja", "tokenizer_config.json")
 
 
 def fetch_chat_template(resolution: RepoResolution, *, allow_fetch: bool = True) -> str | None:
@@ -624,7 +613,6 @@ __all__ = [
     "MISS_TTL_S",
     "HfRepoCatalogSource",
     "RepoResolution",
-    "clear_miss_cache",
     "fetch_chat_template",
     "fetch_generation_config",
     "fetch_json_file",

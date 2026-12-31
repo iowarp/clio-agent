@@ -215,7 +215,6 @@ TUNABLES: tuple[Tunable, ...] = (
     ),
 )
 
-TUNABLE_NAMES: frozenset[str] = frozenset(t.name for t in TUNABLES)
 
 #: Dialect knowledge: a range the server software's own API states more
 #: narrowly than the generic one.
@@ -532,7 +531,6 @@ __all__ = [
     "LOAD_SETTINGS_BY_DIALECT",
     "RANGE_BY_DIALECT",
     "TUNABLES",
-    "TUNABLE_NAMES",
     "Tunable",
     "accepted_param_set",
     "accepted_parameters",

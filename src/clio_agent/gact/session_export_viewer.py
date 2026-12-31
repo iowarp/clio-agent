@@ -215,8 +215,3 @@ def write_archive_review(
             plugin_pages=bool(snapshot.get("views")),
         ),
     )
-
-
-def render_archive_review(transcript: dict[str, Any], manifest: dict[str, Any]) -> str:
-    """Render a complete human conversation and activity without running CLIO or JS."""
-    return _page(transcript["session"]["title"], document_body(transcript, manifest))

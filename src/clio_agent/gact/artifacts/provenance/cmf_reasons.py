@@ -245,20 +245,8 @@ class CMFRefusal(RuntimeError):
         super().__init__(f"{reason}: {message}" if message else reason)
 
 
-def cmf_refusal_reasons() -> dict[str, dict[str, Any]]:
-    """Project the catalog for read-only surfaces (health, diagnostics)."""
-    return {
-        reason: {
-            key: (list(value) if isinstance(value, list) else value)
-            for key, value in definition.items()
-        }
-        for reason, definition in CMF_REFUSAL_REASON_DEFINITIONS.items()
-    }
-
-
 __all__ = [
     "CMF_REFUSAL_REASON_DEFINITIONS",
     "CMFRefusal",
     "cmf_refusal_payload",
-    "cmf_refusal_reasons",
 ]

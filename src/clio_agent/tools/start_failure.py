@@ -20,7 +20,6 @@ from dataclasses import dataclass
 LAUNCHER_MISSING_CODE = "launcher_missing"
 #: The code of a plugin's server that waits for a secret of the person's.
 NEEDS_SECRET_CODE = "needs_secret"
-CODES = frozenset({LAUNCHER_MISSING_CODE, NEEDS_SECRET_CODE})
 
 
 class SecretMissing(RuntimeError):
@@ -97,7 +96,6 @@ def describe(exc: BaseException) -> StartFailure | None:
 
 
 __all__ = [
-    "CODES",
     "LAUNCHER_MISSING_CODE",
     "NEEDS_SECRET_CODE",
     "SecretMissing",

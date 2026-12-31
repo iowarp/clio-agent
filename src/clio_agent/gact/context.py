@@ -52,9 +52,9 @@ class TurnContext:
     """
 
     app: Any | None = None
-    session_id: str = ""  # _ACTIVE_GACT_SESSION_ID
-    turn_id: str = ""  # _ACTIVE_GACT_TURN_ID
-    trace_id: str = ""  # _ACTIVE_GACT_TRACE_ID
+    session_id: str = ""
+    turn_id: str = ""
+    trace_id: str = ""
     context_epoch: str = ""  # Captured from the confirmed assignment at turn admission.
     context_epoch_after: str | None = None
     assignment_handle: str = ""  # Confirmed finite assignment; never inherited across sessions.
@@ -101,7 +101,7 @@ class RuntimeContext:
     step_reasoning: str = ""  # the raw reasoning channel for this step
     react_session: str = ""  # _ACTIVE_REACT_SESSION
     react_context_window: int = 0  # _ACTIVE_REACT_CONTEXT_WINDOW
-    agent_tool_rows: list[dict[str, Any]] | None = None  # _ACTIVE_AGENT_TOOL_ROWS
+    agent_tool_rows: list[dict[str, Any]] | None = None
     visible_answer_stream: bool = True
     parent_span_id: str = ""  # _ACTIVE_PARENT_SPAN_ID
     # CLIO's own additions for this turn, ``(source, text)`` in order (memory hits,
@@ -135,12 +135,12 @@ def current_turn() -> TurnContext:
 
 
 def active_app() -> Any | None:
-    """``_ACTIVE_GACT_APP.get()``."""
+    """The running turn's app, or ``None``."""
     return _RUNTIME.get().turn.app
 
 
 def active_session_id() -> str:
-    """``_ACTIVE_GACT_SESSION_ID.get()``."""
+    """The running turn's session id, or ``""``."""
     return _RUNTIME.get().turn.session_id
 
 
@@ -150,12 +150,12 @@ def active_assignment_handle() -> str:
 
 
 def active_turn_id() -> str:
-    """``_ACTIVE_GACT_TURN_ID.get()``."""
+    """The running turn's id, or ``""``."""
     return _RUNTIME.get().turn.turn_id
 
 
 def active_trace_id() -> str:
-    """``_ACTIVE_GACT_TRACE_ID.get()``."""
+    """The running turn's trace id, or ``""``."""
     return _RUNTIME.get().turn.trace_id
 
 
@@ -245,11 +245,6 @@ def active_step_thought() -> str:
     return _RUNTIME.get().step_thought
 
 
-def active_step_reasoning() -> str:
-    """The current ReAct step's raw reasoning channel."""
-    return _RUNTIME.get().step_reasoning
-
-
 def active_react_session() -> str:
     """``_ACTIVE_REACT_SESSION.get()``."""
     return _RUNTIME.get().react_session
@@ -261,7 +256,7 @@ def active_react_context_window() -> int:
 
 
 def active_agent_tool_rows() -> list[dict[str, Any]] | None:
-    """``_ACTIVE_AGENT_TOOL_ROWS.get()``."""
+    """The active agent call's tool rows, or ``None``."""
     return _RUNTIME.get().agent_tool_rows
 
 
@@ -365,42 +360,10 @@ def set_turn_identity(
     )
 
 
-def set_turn_id(turn_id: str) -> None:
-    """Bare set of ``turn.turn_id`` only (``_ACTIVE_GACT_TURN_ID.set``, no reset)."""
-    cur = _RUNTIME.get()
-    _RUNTIME.set(replace(cur, turn=replace(cur.turn, turn_id=turn_id)))
-
-
-def set_trace_id(trace_id: str) -> None:
-    """Bare set of ``turn.trace_id`` only (``_ACTIVE_GACT_TRACE_ID.set``, no reset)."""
-    cur = _RUNTIME.get()
-    _RUNTIME.set(replace(cur, turn=replace(cur.turn, trace_id=trace_id)))
-
-
-def set_turn_id_token(turn_id: str) -> contextvars.Token[RuntimeContext]:
-    """Token-returning set of ``turn.turn_id`` (for the back-compat ``_CompatVar``).
-
-    Core uses the tokenless :func:`set_turn_id`; the legacy ``_ACTIVE_GACT_TURN_ID``
-    proxy callers (tests that ``.set()`` then ``.reset()``) need a token.
-    """
-    cur = _RUNTIME.get()
-    return _RUNTIME.set(replace(cur, turn=replace(cur.turn, turn_id=turn_id)))
-
-
-def set_trace_id_token(trace_id: str) -> contextvars.Token[RuntimeContext]:
-    """Token-returning set of ``turn.trace_id`` (for the back-compat ``_CompatVar``).
-
-    Core uses the tokenless :func:`set_trace_id`; the legacy ``_ACTIVE_GACT_TRACE_ID``
-    proxy callers (tests that ``.set()`` then ``.reset()``) need a token.
-    """
-    cur = _RUNTIME.get()
-    return _RUNTIME.set(replace(cur, turn=replace(cur.turn, trace_id=trace_id)))
-
-
 def set_agent_tool_rows(
     rows: list[dict[str, Any]] | None,
 ) -> contextvars.Token[RuntimeContext]:
-    """Set ``agent_tool_rows`` (``_ACTIVE_AGENT_TOOL_ROWS.set``).
+    """Set ``agent_tool_rows``.
 
     Stores the SAME list object (no copy) so a wrapped tool's
     ``active_agent_tool_rows().append(...)`` mutates the caller's list --
@@ -425,14 +388,6 @@ def set_react_scope(scope: str, kind: str = "") -> contextvars.Token[RuntimeCont
     both on ``reset`` with no separate LIFO ordering to get wrong (#878)."""
     cur = _RUNTIME.get()
     return _RUNTIME.set(replace(cur, react_scope=scope, react_kind=kind))
-
-
-def set_react_kind(kind: str) -> contextvars.Token[RuntimeContext]:
-    """Set ``react_kind`` alone (its own token). Used where the kind is threaded
-    independently of the scope, e.g. in tests; production folds it into
-    :func:`set_react_scope` (#878)."""
-    cur = _RUNTIME.get()
-    return _RUNTIME.set(replace(cur, react_kind=kind))
 
 
 def set_react_run(run_index: int) -> contextvars.Token[RuntimeContext]:
@@ -475,17 +430,6 @@ def set_react_window(window: int) -> contextvars.Token[RuntimeContext]:
     """Set ``react_context_window`` (``_ACTIVE_REACT_CONTEXT_WINDOW.set``)."""
     cur = _RUNTIME.get()
     return _RUNTIME.set(replace(cur, react_context_window=window))
-
-
-def set_react_context_window(window: int) -> None:
-    """Bare functional update of ``react_context_window`` (NO token).
-
-    Reproduces the one mid-body window mutation in a test (and any caller that
-    re-sets the window without a reset). In src the window is only set via
-    :func:`set_react_window`; this exists so a tokenless re-set works too.
-    """
-    cur = _RUNTIME.get()
-    _RUNTIME.set(replace(cur, react_context_window=window))
 
 
 def set_parent_span(span_id: str) -> contextvars.Token[RuntimeContext]:

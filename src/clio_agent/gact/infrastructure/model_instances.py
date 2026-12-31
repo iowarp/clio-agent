@@ -96,14 +96,6 @@ def validate_service_id(service_id: str) -> None:
         )
 
 
-def instance_service_id(engine: str, name: str = "") -> str:
-    """The service id of ``engine``'s instance ``name`` (the engine itself when unnamed)."""
-
-    service_id = f"{engine}{INSTANCE_SEPARATOR}{name}" if name else engine
-    validate_service_id(service_id)
-    return service_id
-
-
 def instance_container_name(base: str, service_id: str) -> str:
     """The container and service-directory name of an instance (``clio-vllm-small``)."""
 
@@ -214,7 +206,6 @@ __all__ = [
     "instance_container_name",
     "instance_label",
     "instance_name",
-    "instance_service_id",
     "instances_on",
     "is_named_instance",
     "named_instance_ids",

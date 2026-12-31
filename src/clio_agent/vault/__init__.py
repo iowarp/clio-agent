@@ -8,7 +8,6 @@ from .catalog import (
     ProviderOverride,
     ProviderSpec,
     VaultSettings,
-    all_ambient_env_names,
     build_swarm_info,
     default_catalog,
     format_utc_iso,
@@ -35,7 +34,6 @@ from .paths_internal import (
     default_home_vault_dir,
     default_site_vault_dir,
     default_user_config_dir,
-    local_site_vault_dir,
 )
 from .probe import ProbeResult, probe_credential
 from .renew import (
@@ -47,7 +45,7 @@ from .renew import (
     get_renewer,
     register_renewer,
 )
-from .revoke import Revoker, revoke_credential
+from .revoke import revoke_credential
 from .signin import SignInFlow, SignInStep
 from .signin.device_code import DeviceCodeSignInFlow
 from .signin.external import ExternalSignInFlow, read_external_credential
@@ -100,7 +98,6 @@ __all__ = [
     "ProviderOverride",
     "ProviderSpec",
     "Renewer",
-    "Revoker",
     "STORAGE_BINDINGS_FILE",
     "SecretStoreBlockedError",
     "SecretVaultConflictError",
@@ -113,7 +110,6 @@ __all__ = [
     "Vault",
     "VaultSettings",
     "VaultStore",
-    "all_ambient_env_names",
     "build_swarm_info",
     "credential_secret_digest",
     "default_catalog",
@@ -124,7 +120,6 @@ __all__ = [
     "get_minter",
     "get_renewer",
     "get_vault",
-    "local_site_vault_dir",
     "migrate_to_vault",
     "probe_credential",
     "read_external_credential",

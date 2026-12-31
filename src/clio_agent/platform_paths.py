@@ -399,26 +399,6 @@ def rename_extended(source: str | Path, destination: str | Path) -> None:
     _replace_with_backoff(source, destination, overwrite=False)
 
 
-def tree_files(
-    root: str | Path, *, excluded_dirs: frozenset[str] = frozenset()
-) -> list[tuple[Path, str]]:
-    """Every file under ``root`` as ``(path relative to root, OS path to open)``.
-
-    Sorted by the relative :class:`~pathlib.Path` (the order ``sorted(root.rglob(...))``
-    gives), and walked in extended-length form so a file deeper than MAX_PATH is
-    listed and openable. Directory symlinks are not followed.
-    """
-    base = _extended_absolute(root)
-    rows: list[tuple[Path, str]] = []
-    for directory, subdirs, names in os.walk(base):
-        subdirs[:] = [name for name in subdirs if name not in excluded_dirs]
-        for name in names:
-            full = os.path.join(directory, name)
-            if os.path.isfile(full):
-                rows.append((Path(os.path.relpath(full, base)), full))
-    return sorted(rows, key=lambda row: row[0])
-
-
 __all__ = [
     "atomic_replace",
     "copytree_extended",
@@ -428,6 +408,5 @@ __all__ = [
     "resolve_existing_path",
     "rmtree_extended",
     "short_stage_name",
-    "tree_files",
     "win_extended_path",
 ]

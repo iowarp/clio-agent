@@ -25,7 +25,6 @@ from typing import Any
 from clio_agent.providers.terminal_signal import (
     TerminalProviderSignal,
     find_terminal_signal,
-    is_terminal_provider_error,
     recover_message,
 )
 
@@ -35,7 +34,6 @@ __all__ = [
     "PLAN_LIMIT_SIGNAL",
     "ClaudeCodePlanLimitError",
     "claude_code_plan_limit_message",
-    "contains_claude_code_plan_limit",
     "find_claude_code_plan_limit",
     "plan_limit_message_model",
     "plan_limit_from_rate_limit_event",
@@ -54,8 +52,8 @@ PLAN_LIMIT_HTTP_STATUS = 429
 #: cannot change that third-party wrapping. This marker is CLIO's, so it
 #: survives verbatim inside the wrapped text exactly the way
 #: ``CLAUDE_CODE_SIGNED_OUT_MESSAGE`` survives in ``claude_code_errors.py``:
-#: :func:`contains_claude_code_plan_limit` / :func:`claude_code_plan_limit_message`
-#: recover the clean, typed sentence from the mangled text by locating this
+#: :func:`claude_code_plan_limit_message`
+#: recovers the clean, typed sentence from the mangled text by locating this
 #: marker, never by re-interpreting the provider's/LiteLLM's own prose.
 PLAN_LIMIT_MESSAGE_MARKER = "Claude subscription usage limit reached"
 
@@ -181,9 +179,8 @@ def _plan_limit_extra_details(node: Any) -> dict[str, Any]:
 
 #: This signal's registry entry (see
 #: :mod:`clio_agent.providers.terminal_signal_catalog`) -- the SAME table
-#: entry :func:`find_claude_code_plan_limit` / :func:`contains_claude_code_plan_limit`
-#: / :func:`claude_code_plan_limit_message` below use, kept as this module's
-#: own thin wrappers around the shared mechanism for backward-compatible names.
+#: entry :func:`find_claude_code_plan_limit` and
+#: :func:`claude_code_plan_limit_message` below use.
 PLAN_LIMIT_SIGNAL = TerminalProviderSignal(
     reason="claude_code_plan_limit",
     marker=PLAN_LIMIT_MESSAGE_MARKER,
@@ -208,16 +205,6 @@ def find_claude_code_plan_limit(value: Any) -> ClaudeCodePlanLimitError | None:
         return None
     _signal, node = found
     return node if isinstance(node, ClaudeCodePlanLimitError) else None
-
-
-def contains_claude_code_plan_limit(value: Any) -> bool:
-    """Whether an exception (or group, or message) carries a Claude plan-limit hit.
-
-    Matches CLIO's own :data:`PLAN_LIMIT_MESSAGE_MARKER`, never the provider's
-    or LiteLLM's prose -- the marker text is CLIO's, so it survives LiteLLM
-    re-wrapping the exception as text (see the marker's docstring).
-    """
-    return is_terminal_provider_error(value, _SIGNALS)
 
 
 def claude_code_plan_limit_message(value: Any) -> str | None:

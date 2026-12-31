@@ -26,7 +26,6 @@ either — ``ClioAgent.__init__`` starts it and returns.
 
 from __future__ import annotations
 
-import asyncio
 import concurrent.futures
 import logging
 import threading
@@ -515,18 +514,6 @@ class _OwnerStopped(Exception):
     """The attempt a caller joined ended because its owner's turn was stopped."""
 
 
-async def ensure_namespace_async(namespace: str, spec: MCPServerSpec) -> dict[str, Any]:
-    """Async twin of :func:`ensure_namespace` for the executor's dispatch path (#1237).
-
-    Runs the (blocking, potentially long-liveness-waiting) sync join on a
-    worker thread so it never stalls the caller's event loop, while sharing
-    the SAME process-wide in-flight registry as a sync caller (builders.py's
-    expert-tool resolve) racing the identical namespace.
-    """
-
-    return await asyncio.to_thread(ensure_namespace, namespace, spec)
-
-
 __all__ = [
     "MCP_NAMESPACE_NOT_PREPARED_AT_BOOT",
     "DiscoveryPass",
@@ -536,5 +523,4 @@ __all__ = [
     "discovery_concurrency",
     "discovery_heal_interval_s",
     "ensure_namespace",
-    "ensure_namespace_async",
 ]

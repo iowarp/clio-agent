@@ -25,8 +25,7 @@ The prune manages the ``environments-v*/`` ephemeral venvs (the unbounded growth
 the shared wheel/sdist archive (uv owns that; ``clio doctor --gc`` runs ``uv cache prune``
 for it). Two passes: (1) delete any env whose mtime is older than ``max_age_days``, then
 (2) while the whole cache is over ``max_bytes``, evict the OLDEST remaining env until under
-budget. Every eviction records a **typed reason** (:data:`_PRUNE_REASONS`, unknown reasons
-rejected) with the bytes freed — mirroring the ``stream_fallback`` reason-catalog contract
+budget. Every eviction records a **typed reason** with the bytes freed — mirroring the ``stream_fallback`` reason-catalog contract
 in :mod:`clio_agent.gact.streaming` and the eviction catalog in
 :mod:`clio_agent.gact.runtime.retention`. No silent degradation, ever.
 
@@ -82,53 +81,6 @@ def _mcp_uv_cache_dir() -> Path:
 # manages; the sibling ``wheels-v*`` / ``sdists-v*`` archive is uv's shared, dedup'd build
 # input and is left to ``uv cache prune`` (run by ``clio doctor --gc``), never deleted here.
 _ENV_SUBDIR_GLOB = "environments-v*"
-
-
-# --------------------------------------------------------------------------- #
-# Typed prune reason catalog (closed set; unknown reasons rejected)
-# --------------------------------------------------------------------------- #
-
-_PRUNE_REASONS: dict[str, dict[str, Any]] = {
-    "mcp_cache_pruned_age": {
-        "category": "mcp_cache_retention",
-        "policy": "age_over_max_age_days",
-        "description": (
-            "An MCP uv-cache environment was older than the configured max age; it was "
-            "evicted by an install-time or 'doctor --gc' prune. The next spawn that needs it rebuilds it lazily."
-        ),
-    },
-    "mcp_cache_pruned_size": {
-        "category": "mcp_cache_retention",
-        "policy": "oldest_first_over_max_bytes",
-        "description": (
-            "The MCP uv-cache exceeded its configured size ceiling; the oldest "
-            "environment was evicted (oldest-first) to bring the cache under budget."
-        ),
-    },
-    "mcp_cache_prune_skipped_live": {
-        "category": "mcp_cache_retention",
-        "policy": "never_under_a_live_agent",
-        "description": (
-            "An MCP uv-cache prune was requested but another clio process is alive and "
-            "may be spawning into the cache; skipped to avoid racing a concurrent spawn "
-            "(astral-sh/uv#11694). The next install, upgrade or 'clio doctor --gc' with no peers alive prunes it."
-        ),
-    },
-    "mcp_cache_prune_over_budget": {
-        "category": "mcp_cache_retention",
-        "policy": "residual_over_budget_after_env_prune",
-        "description": (
-            "After evicting every eligible environment the cache is still over its size "
-            "ceiling — the residual is uv's shared wheel/sdist archive. Run "
-            "'clio doctor --gc' (which runs 'uv cache prune') to reclaim it."
-        ),
-    },
-}
-
-
-def prune_reason_catalog() -> dict[str, dict[str, Any]]:
-    """Return the typed MCP-cache prune reason catalog (for capability metadata)."""
-    return {reason: dict(details) for reason, details in _PRUNE_REASONS.items()}
 
 
 # --------------------------------------------------------------------------- #

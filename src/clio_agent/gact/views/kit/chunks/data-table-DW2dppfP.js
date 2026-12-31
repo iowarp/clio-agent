@@ -1,1 +1,0 @@
-export{t as ClioDataTable}from"./data-table-CIZ0q0UC.js";

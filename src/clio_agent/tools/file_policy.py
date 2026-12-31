@@ -12,7 +12,6 @@ this policy's ``allowed_roots``), so the advisory and the fence can never drift 
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import sys
@@ -235,10 +234,6 @@ class FilePolicyError(ValueError):
                 "details": self.details,
             }
         }
-
-    def to_text(self) -> str:
-        """Return a text error for legacy string-returning chart tools."""
-        return "Error: " + json.dumps(self.to_result(), sort_keys=True)
 
 
 @dataclass(frozen=True)
@@ -654,19 +649,6 @@ def validate_write_path(
         path,
         field=field,
         create_parent=create_parent,
-    )
-
-
-def validate_choice(value: str, allowed: set[str], *, field: str) -> None:
-    """Validate a string enum before tool execution."""
-    if value in allowed:
-        return
-    raise FilePolicyError(
-        code="invalid_argument",
-        message=f"Invalid {field}: {value!r}. Expected one of {sorted(allowed)}.",
-        field=field,
-        next_action=f"Use one of: {', '.join(sorted(allowed))}.",
-        details={"allowed": sorted(allowed), "received": value},
     )
 
 

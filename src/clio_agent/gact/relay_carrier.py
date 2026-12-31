@@ -253,9 +253,6 @@ class RelayMcpCaller:
         return structured
 
 
-_RelayMcpCaller = RelayMcpCaller
-
-
 def _relay_plugin_data_dir() -> Path | None:
     try:
         from clio_agent.plugins.servers import plugin_data_dir  # noqa: PLC0415

@@ -3,8 +3,7 @@
 A point runs in two passes. The hooks that may change what the event carries, answer in its
 place, route or repeat a request run first, each on what the one before it left. Every other
 hook then judges the event in the form it ended in. An administrator's hooks run last, and
-always. :data:`~clio_agent.hooks._actions.PASSES` and :data:`~clio_agent.hooks._actions.MERGES`
-are the rules; here they are applied, and nothing a hook returns is dropped without a reason in
+always. :data:`~clio_agent.hooks._actions.PASSES` says what goes on; here it is applied, and nothing a hook returns is dropped without a reason in
 its :class:`~clio_agent.hooks._outcome.HookRecord`.
 
 A program of ``hooks.json`` says what it does only when it runs, so it runs in the first pass.

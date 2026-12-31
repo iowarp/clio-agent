@@ -73,21 +73,8 @@ from clio_agent.arc.segments import SegmentStore, _encode_safe
 EVENTS_SCOPE = "_events"
 
 
-def events_chunk_scope(index: int) -> str:
-    """Scope name for the ``index``-th chunk of the reserved ``_events`` log.
-
-    Chunks are 1-indexed. Chunk 1 is the legacy bare ``_events`` (so existing single-
-    scope logs keep working unchanged); chunk ``N>=2`` is ``_events/N``. THE single
-    naming rule, shared by the writer (:meth:`ARCMemory._append_event_segment`) and the
-    reader (:func:`events_chunk_index` / :meth:`LiveRuntimeContext.events_scopes`).
-    A one-line delegation to the generic chunk-family grammar
-    (:mod:`clio_agent.arc.lane_chunking`), shared with the ``message_part`` atom lane.
-    """
-    return lane_chunking.chunk_scope(EVENTS_SCOPE, index)
-
-
 def events_chunk_index(scope: str) -> int:
-    """Chunk index of an ``_events`` family scope (inverse of :func:`events_chunk_scope`).
+    """Chunk index of an ``_events`` family scope.
 
     ``_events`` -> 1; ``_events/N`` -> N. A non-family scope (or an unparsable tail)
     maps to 1 so ordering is total and never raises.

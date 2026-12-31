@@ -118,8 +118,7 @@ def _source_columns_needed(request: TableQueryRequest, available: list[str]) -> 
 
     if request.aggregate is not None:
         # With aggregate set, ``columns`` selects OUTPUT columns (checked
-        # against the aggregate's real output names AFTER it runs, in
-        # run_table_query) -- e.g. "value_mean" never exists in the SOURCE
+        # against the aggregate's real output names AFTER it runs) -- e.g. "value_mean" never exists in the SOURCE
         # table, so it must never be requested as a source projection.
         # Only the aggregate's own inputs need reading from the source.
         for key in request.aggregate.group_by:
@@ -706,27 +705,6 @@ def page_processed_table(processed: ProcessedTable, *, offset: int, limit: int) 
     return result
 
 
-def run_table_query(
-    source: Path,
-    fmt: TableFormat,
-    request: TableQueryRequest,
-    *,
-    limit: int,
-    cancellation: "QueryCancellation",
-) -> dict[str, Any]:
-    """Convenience one-shot API: :func:`compute_processed_table` + one page.
-
-    The route calls the two halves directly instead, so it can cache the
-    :class:`ProcessedTable` across a query's pages; kept here for direct/test
-    callers that just want one full result.
-    """
-
-    processed = compute_processed_table(
-        source, fmt, request, limit=limit, cancellation=cancellation
-    )
-    return page_processed_table(processed, offset=request.offset or 0, limit=limit)
-
-
 __all__ = [
     "DEFAULT_LIMIT",
     "ProcessedTable",
@@ -741,6 +719,5 @@ __all__ = [
     "TableSort",
     "compute_processed_table",
     "page_processed_table",
-    "run_table_query",
     "table_format_for",
 ]

@@ -132,11 +132,6 @@ def encode_properties(properties: dict[str, Any]) -> dict[str, Any]:
     return {key: encode_property_value(value) for key, value in properties.items()}
 
 
-def decode_properties(properties: dict[str, Any]) -> dict[str, Any]:
-    """Decode every value in one property mapping."""
-    return {key: decode_property_value(value) for key, value in properties.items()}
-
-
 def has_hostile_value(properties: dict[str, Any]) -> bool:
     """Whether any value would be discarded by the cmf-server as-is.
 
@@ -147,7 +142,6 @@ def has_hostile_value(properties: dict[str, Any]) -> bool:
 
 
 __all__ = [
-    "decode_properties",
     "decode_property_value",
     "encode_properties",
     "encode_property_value",

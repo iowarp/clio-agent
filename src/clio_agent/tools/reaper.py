@@ -23,7 +23,7 @@ enforces an LRU cap on how many stay resident, with three hard guarantees:
 - **Work-aware**: a fleet whose server still runs work it accepted (an MCP task, or a
   call waiting on its reply, on a connection the application kept beyond the turn) is
   in use like one with a call in flight, however long the work takes
-  (:func:`~clio_agent.tools.fleet_close_listeners.fleet_held`, typed
+  (:func:`~clio_agent.tools.fleet_close_listeners.fleet_hold`, typed
   ``workspace_fleet_held``). Closing it would kill the process doing that work. A
   restart is the exception for accepted tasks alone: it replaces the server, and each
   task is reattached on the new one, so a relay job that runs for a day does not keep a
@@ -555,6 +555,3 @@ def residency_lease(agent: Any, root: str, *, wait: bool = False) -> Iterator[No
                 reaper.residency.pop(target, None)
             else:
                 reaper.residency[target] = res_remaining
-
-
-ReaperFactory = Callable[..., WorkspaceExecutorReaper]

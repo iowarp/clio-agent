@@ -125,14 +125,6 @@ def _clicked(
     return matches[0] if len(matches) == 1 else None
 
 
-def declared_reach(
-    surface: "A2UISurfaceRecord", component_id: str, action: Mapping[str, Any]
-) -> list[tuple[str, int]]:
-    """The literal destinations the drawn context the click came from declares."""
-    context = _clicked(surface, component_id, action)
-    return (_destinations(context.get(REACHES_KEY)) or []) if context is not None else []
-
-
 async def _resolved(
     app: "FastAPI",
     session_id: str,
@@ -267,5 +259,4 @@ __all__ = [
     "REACHES_KEY",
     "RESOLVE_TIMEOUT_S",
     "approve_click",
-    "declared_reach",
 ]

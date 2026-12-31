@@ -968,18 +968,6 @@ def _collecting(
     return check
 
 
-def resolution_error_payload(exc: ResolutionError) -> dict[str, Any]:
-    return {
-        "reason": "agent_resolution_failed",
-        "errors": [row.to_dict() for row in exc.diagnostics],
-        "message": str(exc),
-    }
-
-
-def diagnostics_payload(rows: list[Diagnostic] | list[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    return [row.to_dict() if isinstance(row, Diagnostic) else dict(row) for row in rows]
-
-
 __all__ = [
     "BUILTIN_MARKETPLACE",
     "DEFAULT_AGENT",

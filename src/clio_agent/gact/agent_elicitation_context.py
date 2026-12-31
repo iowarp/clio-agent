@@ -15,8 +15,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from clio_agent.gact.elicitation_schema import FormTranslation
-    from clio_agent.gact.types import UserQuestion
+    pass
 
 _CONTEXT_EXCERPT_MAX_CHARS = 6000
 
@@ -69,37 +68,3 @@ def _bounded_transcript_excerpt(app: Any, session_id: str) -> str:
     if len(excerpt) > _CONTEXT_EXCERPT_MAX_CHARS:
         excerpt = excerpt[-_CONTEXT_EXCERPT_MAX_CHARS:]
     return excerpt
-
-
-def _render_field(field: Mapping[str, Any]) -> str:
-    piece = f"- {field.get('name')} ({field.get('type')}{'[]' if field.get('multi') else ''})"
-    enum = field.get("enum")
-    if enum:
-        piece += f", one of {list(enum)}"
-    if field.get("required"):
-        piece += ", REQUIRED"
-    description = field.get("description")
-    if description:
-        piece += f": {description}"
-    return piece
-
-
-def _build_answer_prompt(question: "UserQuestion", translation: "FormTranslation | None") -> str:
-    """The instructional prompt handed to the bounded answer child turn."""
-
-    fields = list(translation.fields) if translation is not None else []
-    schema_desc = "\n".join(_render_field(f) for f in fields) or "(no fields declared)"
-    return (
-        "An MCP tool call in THIS conversation is paused, waiting for an answer that "
-        "only you (the assistant, with this conversation's own context) can provide -- "
-        "a human is not being asked because the server marked this question for the "
-        "agent specifically.\n\n"
-        f"Question: {question.prompt}\n\n"
-        f"Answer fields:\n{schema_desc}\n\n"
-        "Reply with EXACTLY ONE JSON object and nothing else (no prose, no markdown "
-        "fences):\n"
-        "- If the conversation above already establishes a confident answer, reply "
-        '{"answer": {<one key per field name above, with a correctly-typed value>}}\n'
-        '- If it does not, reply {"decline": true, "reason": "<short reason>"}\n'
-        "Never guess -- decline unless the conversation genuinely established the answer."
-    )

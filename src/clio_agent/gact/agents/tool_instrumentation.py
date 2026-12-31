@@ -33,7 +33,7 @@ module replaces that per-tool opt-in with ONE assembly seam:
   may only ADD adornment on top, never remove the call row. ``"handoff"`` is
   the one exception, because its own runtime already emits equivalent call
   evidence (no double-emission).
-* :func:`boundary_observed_tool` / the bridge marker in
+* the bridge marker in
   ``clio_agent.tools.execution._make_dspy_tool`` — MCP-bridged tools already
   notify the observer through the execution boundary, so they carry
   ``TOOL_OBSERVED_ATTR`` from construction and the seam never double-wraps
@@ -132,18 +132,6 @@ _TOOL_PRESENTATIONS: dict[str, tuple[str, str]] = {}
 # hardcoded ``if name == ...`` inside ``tool_observer._make_tool_observer`` —
 # the observer only ever consults the registry (:func:`tool_call_metadata_resolver`).
 TOOL_CALL_METADATA_RESOLVERS: dict[str, Callable[[Any, Mapping[str, Any]], dict[str, Any]]] = {}
-
-
-def register_tool_call_metadata_resolver(
-    name: str, resolver: Callable[[Any, Mapping[str, Any]], dict[str, Any]]
-) -> None:
-    """Register a per-tool STARTED-phase ``tool_call`` metadata resolver.
-
-    ``resolver(app, args)`` returns extra keys merged into the observer's
-    ``call_metadata`` for THIS tool's ``started`` phase only.
-    """
-
-    TOOL_CALL_METADATA_RESOLVERS[str(name)] = resolver
 
 
 def tool_call_metadata_resolver(
@@ -405,38 +393,6 @@ def plugin_tool(
     return _clio_native_tool_class()(func=func, name=name, desc=desc, args=args)
 
 
-def boundary_observed_tool(
-    func: Callable[..., Any],
-    *,
-    name: str,
-    desc: str | None,
-    args: dict[str, Any],
-    domain: "ToolDomain",
-    title: str = "",
-) -> Any:
-    """Construct a ``dspy.Tool`` whose callable ALREADY notifies the observer.
-
-    For callables whose execution path reaches ``notify_tool_observer`` itself
-    (the external-MCP dynamic-agent tools in ``builders``). Marks the callable
-    so the assembly seam never adds a second notification (exactly-once).
-    ``domain`` is keyword-REQUIRED (#1350), validated the same way
-    :func:`native_tool` validates it — no default, no silent coercion.
-
-    ``title`` carries an upstream MCP tool's declared ``title`` (#1188 MCP
-    half), sanitized through the same :func:`sanitize_tool_title` curated
-    native titles use, so it registers into the presentation registry at the
-    assembly seam exactly like a curated native title and rides onto
-    ``Part.tool_title`` — no separate wire path.
-    """
-
-    setattr(func, TOOL_OBSERVED_ATTR, True)
-    setattr(func, TITLE_ATTR, sanitize_tool_title(title))
-    setattr(func, DOMAIN_ATTR, _validated_domain(domain, tool_name=name))
-    import dspy  # noqa: PLC0415
-
-    return dspy.Tool(func=func, name=name, desc=desc, args=args)
-
-
 def rebuilt_tool(
     inner_tool: Any,
     func: Callable[..., Any],
@@ -497,7 +453,7 @@ def rebuilt_tool(
 def tool_domain(tool: Any) -> ToolDomain | None:
     """Return a constructed tool's declared domain (#1350), typed, or ``None`` if undeclared.
 
-    Reads the marker :func:`native_tool` / :func:`boundary_observed_tool` stamp
+    Reads the marker :func:`native_tool` stamps
     on the CALLABLE (:data:`DOMAIN_ATTR`) — accepts either the constructed
     ``dspy.Tool`` (unwraps its ``.func``) or a bare callable directly, the same
     dual shape :func:`declared_tool_title` et al. rely on elsewhere in this

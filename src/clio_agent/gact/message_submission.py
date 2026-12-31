@@ -50,9 +50,6 @@ from clio_agent.gact.providers.config import (
     _removed_transport_error,
     raise_if_deployment_removed,
 )
-from clio_agent.gact.question_answer_message import (
-    QuestionAnswerMessage,
-)
 from clio_agent.gact.resource_delivery import (
     ResourceDeliveryRecord,
     plan_resource_delivery,
@@ -176,10 +173,6 @@ def _message_identity(sid: str, req: PostMessageRequest) -> str:
         if key
         else _new_message_id("user")
     )
-
-
-def _acceptance_replay(response: PostMessageResponse) -> PostMessageResponse:
-    return response.model_copy(update={"idempotent_replay": True})
 
 
 def _plan_resource_parts(
@@ -636,7 +629,6 @@ def accepted_message_metadata(
     parts: list[Part],
     *,
     busy: bool,
-    answer: QuestionAnswerMessage | None = None,
     app: FastAPI | None = None,
 ) -> dict[str, Any]:
     """Build the single canonical metadata shape for Core and UI projections."""
@@ -668,8 +660,6 @@ def accepted_message_metadata(
         metadata["context_reference_deliveries"] = reference_deliveries
     if model_selection_source != "global_active":
         metadata["model_selection_source"] = model_selection_source
-    if answer is not None:  # server-owned: set after the reserved-key check, never client
-        metadata.update(answer.metadata)
     if busy:
         metadata["pending_steer"] = True
     return metadata

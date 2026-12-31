@@ -19,9 +19,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-#: Historical import alias; new admission reads agent_tasks.max_depth dynamically.
-MAX_SPAWN_DEPTH = 8
-
 #: Existing lineage is never hidden by the configured limit for new work.
 _DEFAULT_DESCENDANT_DEPTH = None
 

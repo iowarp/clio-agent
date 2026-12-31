@@ -10,7 +10,6 @@ import json
 import logging
 import threading
 import time
-from collections import deque
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -185,20 +184,6 @@ def set_tool_runtime_resolver(fn: Optional[Callable[[], "ToolRuntimeHooks | None
     _TOOL_RUNTIME_RESOLVER = fn
 
 
-def set_tool_runtime_fallback(hooks: ToolRuntimeHooks) -> None:
-    """Set the neutral app-less fallback bundle (defaults to empty hooks).
-
-    Production leaves this NEUTRAL: gact's per-app install stamps ``app.state``
-    only and the resolver dispatches on ``active_app()``, so an app-less resolve
-    never returns a sibling app's live hooks (#735 unified §1). This setter exists
-    for explicit out-of-band / test callers that deliberately exercise the app-less
-    path; such callers own resetting it back to ``ToolRuntimeHooks()``.
-    """
-
-    global _FALLBACK_TOOL_RUNTIME
-    _FALLBACK_TOOL_RUNTIME = hooks
-
-
 # Structured reason catalog for a degraded tool-runtime resolve — modeled on the
 # ``stream_fallback`` catalog (a typed reason, recorded + queryable after the
 # fact). Every app-less resolve emits one of these instead of silently returning
@@ -221,23 +206,17 @@ _TOOL_RUNTIME_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
     },
 }
 
-_TOOL_RUNTIME_REASONS: "deque[dict[str, Any]]" = deque(maxlen=256)
-_TOOL_RUNTIME_REASONS_LOCK = threading.Lock()
-
 
 def _emit_tool_runtime_reason(reason: str, **fields: Any) -> dict[str, Any]:
     """Record a typed tool-runtime resolve reason to the low-layer audit sink.
 
-    Appends to the bounded, queryable in-process ring (``recorded_tool_runtime_reasons``)
-    and to the ``stream_audit`` JSONL. Does NOT import gact.
+    Does NOT import gact.
     """
 
     definition = _TOOL_RUNTIME_REASON_DEFINITIONS.get(reason)
     if definition is None:
         raise ValueError(f"Unknown tool-runtime reason: {reason}")
     payload: dict[str, Any] = {"reason": reason, **definition, **fields}
-    with _TOOL_RUNTIME_REASONS_LOCK:
-        _TOOL_RUNTIME_REASONS.append(payload)
     stream_audit("tool_runtime_fallback", **payload)
     logger.debug(
         "tool-runtime resolve degraded reason=%s detail=%s",
@@ -245,13 +224,6 @@ def _emit_tool_runtime_reason(reason: str, **fields: Any) -> dict[str, Any]:
         definition["detail"],
     )
     return payload
-
-
-def recorded_tool_runtime_reasons() -> list[dict[str, Any]]:
-    """Return a snapshot of recorded tool-runtime resolve reasons (queryable audit)."""
-
-    with _TOOL_RUNTIME_REASONS_LOCK:
-        return list(_TOOL_RUNTIME_REASONS)
 
 
 def resolved_tool_runtime() -> ToolRuntimeHooks | None:
@@ -311,26 +283,6 @@ def notify_global_tool_observer(
     )
 
 
-class AsyncToolExecutor(Protocol):
-    """Native async tool execution interface for API/service callers."""
-
-    async def start(self) -> "AsyncToolExecutor":
-        """Initialize backing tool resources and discover tools."""
-        ...
-
-    async def call_tool(self, name: str, args: Mapping[str, Any]) -> str:
-        """Call a named tool asynchronously and return a string result."""
-        ...
-
-    def get_tool_names(self) -> list[str]:
-        """Return all discovered tool names."""
-        ...
-
-    async def aclose(self) -> None:
-        """Release async tool resources."""
-        ...
-
-
 class SyncToolExecutor(Protocol):
     """Synchronous tool execution interface used by CLI and native expert callers."""
 
@@ -349,9 +301,6 @@ class SyncToolExecutor(Protocol):
     def close(self) -> None:
         """Release tool resources."""
         ...
-
-
-ToolExecutor = SyncToolExecutor
 
 
 def create_async_tool_executor(
@@ -1002,10 +951,6 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             raise TimeoutError(f"{action} timed out after {timeout:g}s") from exc
 
 
-class MCPToolBridge(SyncMCPToolExecutor):
-    """Backward-compatible name for the sync MCP tool executor."""
-
-
 def _hooked_error(made: HookedResult, said: list[str], *, return_raw: bool) -> Any:
     """The result of a call that raised, as its hooks left it."""
     if return_raw:
@@ -1026,14 +971,11 @@ def _bind_server_cwd(name: str, cwd: str) -> None:
 
 __all__ = [
     "AsyncMCPToolExecutor",
-    "AsyncToolExecutor",
     "ClientFactory",
     "MCPClientProtocol",
-    "MCPToolBridge",
     "SyncMCPToolExecutor",
     "SyncToolExecutor",
     "TOOL_OBSERVED_ATTR",
-    "ToolExecutor",
     "ToolRuntimeHooks",
     "UncertainMutatingToolOutcomeError",
     "create_async_tool_executor",
@@ -1043,8 +985,6 @@ __all__ = [
     "get_active_tool_workspace_root",
     "notify_global_tool_observer",
     "notify_tool_observer",
-    "recorded_tool_runtime_reasons",
-    "set_tool_runtime_fallback",
     "set_tool_runtime_resolver",
     "tool_server_set_context",
     "tool_workspace_context",

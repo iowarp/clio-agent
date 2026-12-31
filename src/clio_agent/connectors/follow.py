@@ -214,11 +214,3 @@ def drifted(resolution: Any) -> bool:
         return False
     on = enabled_ids()
     return bool(mounted - on) or bool(dropped & on)
-
-
-def follows_flag(record_or_row: Any) -> str:
-    """The connector a plugin record or row follows ("" when none)."""
-
-    if isinstance(record_or_row, dict):
-        return str(record_or_row.get("follows") or "")
-    return str(getattr(record_or_row, "follows", "") or "")

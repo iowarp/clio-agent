@@ -127,12 +127,6 @@ def unconfigured_roles() -> tuple[MemoryRole, ...]:
     )
 
 
-class MemoryModelUnconfigured(ValueError):
-    """No fleet role and no server default model: the background pass has nothing to run on."""
-
-    error_type = "memory_model_unconfigured"
-
-
 def _host_agent_config() -> Any:
     """The running host agent's LM config (a saved model server keeps its ``server_id``)."""
     from clio_agent.gact import context  # noqa: PLC0415
@@ -166,8 +160,6 @@ def memory_model_identity(role: MemoryRole) -> dict[str, str]:
     ``source``: ``fleet`` (the role's own model), ``fast`` / ``account_fast`` (the fast
     model, :mod:`clio_agent.gact.fleet.fast_model`) or ``server_default``.
 
-    Raises:
-        MemoryModelUnconfigured: No fleet choice and no server default model.
     """
     raw = role_choice(role)
     if raw:
@@ -223,7 +215,6 @@ def memory_model(role: MemoryRole) -> tuple[Any, Any, dict[str, str]]:
 
 __all__ = [
     "MEMORY_MODEL_UNCONFIGURED",
-    "MemoryModelUnconfigured",
     "MemoryRole",
     "memory_model",
     "memory_model_identity",

@@ -68,13 +68,6 @@ def _rootless(name: RuntimeName, text: str) -> bool:
     return name == "docker" and "rootless" in text
 
 
-def parse_runtime_lines(stdout: str) -> tuple[list[ContainerRuntimeFact], TargetIdentity, str]:
-    """Runtimes, identity and home of a remote probe (see :func:`parse_probe`)."""
-
-    runtimes, identity, home, _ = parse_probe(stdout)
-    return runtimes, identity, home
-
-
 def parse_probe(stdout: str) -> tuple[list[ContainerRuntimeFact], TargetIdentity, str, str]:
     """Read the ``rt|`` and ``id|`` lines of a remote probe.
 

@@ -105,14 +105,7 @@ def workspace_catalog_id() -> str:
     return load_builtin_catalogs()[1].catalog_id
 
 
-def basic_catalog_id() -> str:
-    """Return the vendored Basic catalog's own ``catalogId`` (self-describing)."""
-
-    return load_builtin_catalogs()[0].catalog_id
-
-
 __all__ = [
-    "basic_catalog_id",
     "load_builtin_catalogs",
     "workspace_catalog_id",
 ]

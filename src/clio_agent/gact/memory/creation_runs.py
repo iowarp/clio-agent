@@ -217,11 +217,6 @@ def proposal_counts(service: Any, origin: str, handle: str) -> dict[str, int]:
     return proposal_summary(service, origin, handle)[0]
 
 
-def proposal_targets(service: Any, origin: str, handle: str) -> list[str]:
-    """Return accepted targets from one exact curator assignment that still exist."""
-    return proposal_summary(service, origin, handle)[1]
-
-
 def proposal_summary(service: Any, origin: str, handle: str) -> tuple[dict[str, int], list[str]]:
     """Read counts and safe accepted targets for one exact origin/handle pair."""
     if not handle:
@@ -253,14 +248,6 @@ def proposal_summaries(
         if proposal.status == "accepted" and service.get(proposal.target) is not None:
             targets_by_run[key].add(proposal.target)
     return {run: (counts, sorted(targets_by_run[run])) for run, counts in counts_by_run.items()}
-
-
-def list_run_rows(
-    store: ARCStore, *, limit: int = 50, cursor: str | None = None
-) -> tuple[list[dict[str, Any]], str | None]:
-    """Read a stable newest-first page, with an opaque timestamp/id continuation."""
-    rows, next_cursor = load_run_rows(store, limit=limit, cursor=cursor)
-    return [public_run(row) for row in rows], next_cursor
 
 
 def load_run_rows(
@@ -617,14 +604,12 @@ __all__ = [
     "fail_run",
     "failure_detail",
     "failure_reason",
-    "list_run_rows",
     "load_run_rows",
     "legacy_run_rows",
     "public_run",
     "proposal_counts",
     "proposal_summary",
     "proposal_summaries",
-    "proposal_targets",
     "record_extract",
     "tracked_run",
     "update_run",

@@ -403,78 +403,13 @@ def project_hook(event: SemanticEvent, *, full: bool = False) -> dict[str, Any]:
     return event.to_dict("full" if full else "sse")
 
 
-def project_research(event: SemanticEvent) -> dict[str, Any]:
-    """Full view for research consumers (IO-prefetch, error detection)."""
-    return event.to_dict("full")
-
-
-def project_handoff(event: SemanticEvent, mode: str = "FINAL") -> dict[str, Any]:
-    """Expert→parent handoff view (wired at the handoff seam in a later stage).
-
-    ``FINAL`` keeps the answer + tool evidence + workflow_state but strips the
-    heavy reasoning/trajectory; ``SUMMARY`` keeps only the answer. Reduction is
-    a projection of the full event, never a capture-time loss.
-    """
-    full = event.to_dict("full")
-    payload = dict(full.get("payload") or {})
-    if mode.upper() == "SUMMARY":
-        keep = {"answer", "result_summary"}
-    else:  # FINAL
-        keep = {"answer", "result_summary", "tools_called", "workflow_state", "evidence"}
-    full["payload"] = {k: v for k, v in payload.items() if k in keep}
-    return full
-
-
-def project_history(event: SemanticEvent) -> dict[str, Any]:
-    """dspy.History / KV-rehydration view — DEFERRED (see GitHub issue)."""
-    raise NotImplementedError("dspy.History / resume projection is deferred")
-
-
 # --- _events log → durable-trace derivation (design §2.8.a / §4.3; #737 S1) ---
 # The ARC ``_events`` semantic-event log is the CANONICAL floor: every event is folded
 # into ``_events`` (via ``build_event_content``) BEFORE the durable-trace sink writes
-# its JSONL line (``to_dict("full")``). The seams below PIN that the trace is a
+# its JSONL line (``to_dict("full")``). The seam below PINS that the trace is a
 # *derivation* of the log, not an independent second history:
 #   * ``semantic_event_from_events_content`` folds a stored ``_events`` content dict back
 #     into a SemanticEvent so the trace line can be RE-DERIVED and diffed (this file).
-#   * ``backfill_events_from_trace`` (``gact.trace_backfill``) is the INVERSE recovery
-#     seam for the #762 case where ``release_session`` erases ``_events`` when
-#     ``trace.backend=file``: the JSONL is then the lossless backfill source.
-
-#: SemanticEvent envelope fields the ``_events`` content form (``build_event_content``)
-#: does NOT carry. ``session_id``/``turn_id`` live on the ``Segment`` ENVELOPE (so a
-#: fold recovers them from the segment, not the content); the rest are identity/serving
-#: concerns a later slice's ``message_part`` atoms will carry (§2.3). Declared here so
-#: the derivation proof masks EXACTLY these and asserts every carried field verbatim.
-EVENTS_CONTENT_CARRIED_FIELDS: frozenset[str] = frozenset(
-    {
-        "event_id",
-        "event_type",
-        "status",
-        "summary",
-        "actor",
-        "subject",
-        "payload",
-        "provider",
-        "occurred_at",
-        "trace_id",
-    }
-)
-
-#: The ``to_dict("full")`` keys NOT reconstructable from ``_events`` content alone
-#: (``session_id``/``turn_id`` ARE, from the Segment envelope). A later slice adds the
-#: identity-carrying atoms (§2.3); until then the derivation proof masks these.
-EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS: frozenset[str] = frozenset(
-    {
-        "span_id",
-        "parent_span_id",
-        "workspace_id",
-        "agent",
-        "live_observed",
-        "detail_level",
-        "schema_version",
-    }
-)
 
 
 def semantic_event_from_events_content(
@@ -487,9 +422,9 @@ def semantic_event_from_events_content(
     """Fold a stored ``_events`` segment ``content`` dict back into a SemanticEvent.
 
     ``content`` is exactly what :func:`clio_agent.arc.live.build_event_content` stored
-    (the carried fields, :data:`EVENTS_CONTENT_CARRIED_FIELDS`); ``session_id`` and
+    (the carried fields); ``session_id`` and
     ``turn_id`` come from the owning ``Segment`` envelope (the caller passes them). The
-    fields ``_events`` does not carry (:data:`EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS`)
+    fields ``_events`` does not carry
     take deterministic empties — in particular ``span_id=""`` and a carried or
     caller-supplied ``event_id`` so the fold NEVER mints a random id — which is why
     ``to_dict("full")`` on the result matches the durable trace line on every carried
@@ -521,17 +456,6 @@ def semantic_event_from_events_content(
         payload=dict(content.get("payload") or {}),
         occurred_at=str(content.get("occurred_at", "") or ""),
     )
-
-
-def trace_line_from_events_content(
-    content: dict[str, Any], *, session_id: str = "", turn_id: str = ""
-) -> dict[str, Any]:
-    """Re-derive a durable-trace JSONL line (``to_dict("full")`` shape) from ``_events``
-    content — the projection scope-1 proves equals the trace the sink actually wrote,
-    masking :data:`EVENTS_CONTENT_UNCARRIED_TRACE_FIELDS`.
-    """
-    event = semantic_event_from_events_content(content, session_id=session_id, turn_id=turn_id)
-    return event.to_dict("full")
 
 
 # --- lm.token.delta: the live token stream on the highway (#693) --------------
@@ -633,10 +557,6 @@ class SemanticEventSink:
         self.capture = capture
         self.hooks_full = hooks_full
         self.live_consumers: list[Callable[[SemanticEvent], None]] = list(live_consumers or [])
-
-    @property
-    def trace_backend_name(self) -> str:
-        return self.trace_backend.name
 
     def emit(self, event: SemanticEvent) -> dict[str, Any]:
         event.detail_level = normalize_detail_level(event.detail_level or self.detail_level)

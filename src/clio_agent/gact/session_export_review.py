@@ -270,13 +270,6 @@ def active_surface_records_with_degradations(
     return _project_records(app, scope.session_id, retained, live=retained_live)
 
 
-def active_surface_records(
-    app: FastAPI, scope: ActiveBranchScope, messages: Sequence[Any]
-) -> dict[str, Any]:
-    """Project retained active-branch ``A2UISurfaceRecord`` objects for ``scope``."""
-    return active_surface_records_with_degradations(app, scope, messages)[0]
-
-
 def active_visuals(
     app: FastAPI, scope: ActiveBranchScope, messages: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], ActiveBranchScope]:
