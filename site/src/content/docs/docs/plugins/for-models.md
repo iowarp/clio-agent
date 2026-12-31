@@ -164,7 +164,8 @@ def beam_profile_fwhm(positions: list[float], intensities: list[float]) -> dict:
 - It returns plain data. A wrong input raises an exception that says what is wrong.
 - `async def` with `host: PluginHost` when it uses CLIO ([The plugin file](#the-plugin-file)).
 - `timeout=` is the most seconds of a call. `replaces=workspace.tools.fs_read_file` has it run in
-  that tool's place; `await host.tools.original(arguments)` calls the one it replaced.
+  that tool's place, and needs `requires = [workspace]` on the class;
+  `await host.tools.original(arguments)` calls the one it replaced.
 - Name it for the field (`beam_profile`, not `plot`): two tools of one name do not fit one agent.
 
 When scripts call it inside larger ones, a script binding fits better (`kernel_bindings` in a
@@ -190,7 +191,8 @@ def confirm_delete(ev):
   (`from clio.marketplace.default import shell, workspace`), a name, or a regular expression
   over the whole name (`r"fs_(write|edit)_file"`). Make it exactly as wide as the rule: one that
   asks too often gets in the way every day.
-- `fail_closed=True` when a mistake in the code must stop the call rather than let it go on.
+- `fail_closed=True` when a mistake in the code must count, at the points below, rather than let
+  the work go on. `timeout=5` is the most seconds one run may take; without it there is no limit.
 - It may be `async`, and take `host: PluginHost`. `None` lets things be.
 
 It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], approves=["Once"])`,
@@ -199,33 +201,53 @@ It returns `hook.ask(question)`, `hook.ask(question, options=["Once", "No"], app
 `hook.revise(text, reason)`, `hook.finish(reason)`, `hook.follow_up(text)`, `hook.again(reason)`,
 `hook.route("provider/model")` or `hook.compact()`, and each needs the power of its name.
 
-| `On.` | When | Powers there |
-| --- | --- | --- |
-| `session_start` | A conversation is created | `add` |
-| `session_fork` | Before a fork or rewind | `deny`, `ask` |
-| `session_end` | A conversation is closed | it only looks |
-| `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` |
-| `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` |
-| `turn_start` | Before the prompt and tools of the turn are built | `change`, `add` |
-| `before_model` | Every model request | `deny`, `change`, `answer`, `route` |
-| `after_model` | Every reply, before it is shown or recorded | `change`, `again` |
-| `model_failed` | A request failed after the provider's own retries | `route`, `again` |
-| `tool_call` | Every tool call | `deny`, `ask`, `change`, `answer` |
-| `tool_result` | Every result, raised errors included | `change`, `add` |
-| `step_end` | A step is recorded, before the next request | `add`, `compact`, `finish` |
-| `pre_compact` | Before a compaction | `deny`, `change`, `add` |
-| `post_compact` | After a compaction succeeded or failed | `add` |
-| `subagent_start` | Before a child starts | `deny`, `ask`, `change`, `add` |
-| `subagent_stop` | A child finished, before its caller reads the answer | `deny`, `change`, `add` |
-| `stop` | The agent wants to end the turn | `deny` |
-| `answer` | The final answer, before it is saved | `note`, `check`, `revise` |
-| `turn_settled` | After the turn is published | `follow_up` |
+| `On.` | When | Powers | `hook.change` | In `ev` |
+|---|---|---|---|---|
+| `session_start` | A conversation is created | `add` |  | `workspace_id`, `parent_session_id`, `agent`, `mode` |
+| `session_fork` | Before a fork or rewind | `deny`, `ask` |  | `kind`, `message_id` |
+| `session_end` | A conversation is closed | it only looks |  | `workspace_id` |
+| `prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` | `text` | `text`, `source`, `during_turn` |
+| `prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` | `text` | `text`, `command_name`, `command_args` |
+| `turn_start` | Before the prompt and tools of the turn are built | `change`, `add` | `tools` | `text`, `message_id`, `source`, `tools` |
+| `before_model` | Every model request | `deny`, `change`, `answer`, `route` | `view`, `params` | `view`, `purpose`, `model`, `previous_model`, `effort`, `params` |
+| `after_model` | Every reply, before it is shown or recorded | `change`, `again` | `text`, `calls` | `text`, `thinking`, `calls`, `purpose`, `model`, `synthetic`, `view`, `params` |
+| `model_failed` | A request failed after the provider's own retries | `route`, `again` |  | `purpose`, `model`, `reason`, `message`, `attempts` |
+| `tool_call` | Every tool call | `deny`, `ask`, `change`, `answer` | `arguments` | `tool`, `arguments`, `call`, `read_only`, `destructive`, `open_world`, `origin`, `changeable` |
+| `tool_result` | Every result, raised errors included | `change`, `add` | `result`, `failed` | `tool`, `arguments`, `call`, `read_only`, `destructive`, `open_world`, `origin`, `output`, `is_error`, `synthetic` |
+| `step_end` | A step is recorded, before the next request | `add`, `compact`, `finish` |  | `text`, `thinking`, `calls`, `context` |
+| `pre_compact` | Before a compaction | `deny`, `change`, `add` | `focus`, `keep`, `summary` | `messages`, `previous_summary`, `tokens`, `reason`, `focus`, `keep`, `summary` |
+| `post_compact` | After a compaction succeeded or failed | `add` |  | `reason`, `error`, `summary`, `before`, `after` |
+| `subagent_start` | Before a child starts | `deny`, `ask`, `change`, `add` | `task` | `subagent`, `task`, `task_id` |
+| `subagent_stop` | A child finished, before its caller reads the answer | `deny`, `change`, `add` | `result` | `subagent`, `task`, `task_id`, `output`, `status`, `sent_back` |
+| `stop` | The agent wants to end the turn | `deny` |  | `answer`, `agent_ref`, `message`, `sent_back` |
+| `answer` | The final answer, before it is saved | `note`, `check`, `revise` |  | `answer`, `agent_id`, `agent_ref` |
+| `turn_settled` | After the turn is published | `follow_up` |  | `answer`, `status`, `source`, `plugin_turns` |
 
-The event `ev` has `ev.tool` and `ev.arguments` on `tool_call`, with `ev.result` and
-`ev.is_error` on `tool_result`; `ev.text` on `prompt_submit` and `after_model`; `ev.answer` on
-`answer` and `stop`; `ev.view` on `before_model`. `hook.change` names what it replaces:
-`arguments=`, `result=`, `text=`, `tools=`, `view=ev.view.map_text(lambda text: ...)`. A behavior that hides something from the model is on
-`before_model`, which is every request.
+Every event also has `ev.session_id`, `ev.turn_id` and `ev.cwd`. `hook.change` replaces by name:
+
+- `arguments=`: The arguments of a tool call.
+- `text=`: The text of a message, a command's prompt or a model's reply.
+- `result=`: The result of a tool call, or the answer of a subagent.
+- `failed=`: `True` marks a tool call as failed.
+- `view=`: What the model sees (`ModelView`).
+- `params=`: The settings of the request, such as `temperature`.
+- `calls=`: The ids of the tool calls of a reply that stay; the others are dropped.
+- `task=`: A subagent's task.
+- `tools=`: The names of the tools the turn has; the others are left out.
+- `focus=`: What a compaction's summary should be about.
+- `keep=`: The ids of the records a compaction keeps word for word.
+- `summary=`: The summary itself, in place of one a model writes.
+
+`hook.change(view=ev.view.map_text(lambda text: ...))` hides something from the model: that is on
+`before_model`, which is every request. On `turn_start`, `hook.add(text, section="House rules")`
+makes a section of the prompt. State between two runs goes in `host.records`: a variable of the
+module does not last.
+
+What a behavior with `fail_closed=True` does when it fails:
+
+- What was asked about does not happen: `session_fork`, `prompt_submit`, `prompt_expansion`, `turn_start`, `before_model`, `tool_call`, `pre_compact`, `subagent_start`.
+- It has happened already, so the agent reads that the content was withheld: `after_model`, `tool_result`, `subagent_stop`.
+- There is nothing to stop, and the work goes on: `session_start`, `model_failed`, `step_end`, `post_compact`, `stop`, `answer`, `turn_settled`.
 
 The names of file tools: `fs_read_file`, `fs_write_file`, `fs_edit_file`, whose path is
 `ev.arguments["path"]`. Commands are `shell_bash`, with `ev.arguments["command"]`; a rule
@@ -728,13 +750,15 @@ async def check_run(args: str, host: PluginHost):
     return command.prompt(f"Load the check-a-run skill and check {args}.")
 ```
 
-`args` is what was typed after the name. It returns:
+`args` is what was typed after the name. It returns one of these, or `None` when there is nothing
+to say:
 
-- `command.prompt(text)`: starts a turn with the text. Keep it short and name the skill or flow
-  that does the work, so the procedure is in one place;
-- `command.note(text)`: shows a text; the agent does not read it;
-- `command.draft(text)`: puts it in the message box for the person to send;
-- `None` when there is nothing to say.
+- `command.prompt(text)`: Start a turn with `text`.
+- `command.note(text)`: Show `text` in the conversation.
+- `command.draft(text)`: Put `text` in the message box, for the person to send.
+
+Keep the text of a prompt short and name the skill or flow that does the work, so the procedure is
+in one place. The agent does not read a note.
 
 A command that is only a text for the agent can be `commands/check-run.md` beside `plugin.py`:
 frontmatter with `description` and `argument-hint`, then the message, with `$ARGUMENTS`, `$1`.

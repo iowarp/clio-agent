@@ -111,12 +111,12 @@ Raising `PermissionError("why")` refuses too.
 | `On.prompt_submit` | When a prompt is sent | The prompt is not sent, and the call raises `PermissionDeniedError` with your reason |
 | `On.stop` | When the agent wants to finish | It works on, with your reason as its next instruction |
 | `On.answer` | When the final answer is there, in `event.answer` | Nothing: the answer is already written |
-| `On.before_model` | Before each request to the model, which is in `event.payload["request"]` | The request is not sent |
+| `On.before_model` | Before each request to the model, which is in `event.view` | The request is not sent |
 
-Hooks also run on `turn_start`, `step_end`, `turn_settled`, `after_model`, `model_failed`, `subagent_start`, `subagent_stop`, `pre_compact`, `post_compact` and `prompt_expansion`. The [reference](docs/plugins/reference.md#moments-of-a-behavior) says when each runs and what a hook may do there.
+Hooks run at other moments too, and with `may=[...]` they can ask you, change what passes, choose the model and more. The [reference](docs/plugins/reference.md#moments-of-a-behavior) says when each runs and what a hook may do there.
 
 - `event.tool` is the tool's full name, such as `shell_bash` or `fs_write_file`, and `event.args` its arguments. `tools=shell.tools` calls the hook for that plugin's tools only, and `tools=[shell.tools.shell_bash]` for the one. A regular expression over tool names works too.
-- `tool_call` does not see calls that only read, such as reading a file or running `ls`. CLIO never holds those up for a hook.
+- A `tool_call` hook sees calls that only read, such as reading a file or running `ls`, when it says what it `may` do or when `tools` names that very tool. Any other hook does not.
 - A `stop` hook can send the agent back at most 8 times in a row. Then the run ends as it is.
 - A hook can only refuse more. It cannot allow what a rule or `tool_policy` denies.
 - An exception inside a hook does not stop the agent, unless the hook is `@hook(..., fail_closed=True)`.

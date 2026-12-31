@@ -157,6 +157,8 @@ jobs:
         run: uv run python scripts/generate_marketplace_module.py --check
       - name: The Agent Plugins schemas match the pinned marketplace's
         run: uv run python scripts/check_agent_plugins_schemas.py
+      - name: What the documents say of hooks matches the table the engine reads
+        run: uv run python scripts/gen_hook_reference.py --check
       - name: The Python SDK's reference lists every public name, and its pages show code that runs
         run: uv run python scripts/gen_sdk_reference.py --check
       - name: The pinned clio-schemas package exports its schemas intact

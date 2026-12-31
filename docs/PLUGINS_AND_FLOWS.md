@@ -224,21 +224,37 @@ from clio import HookEvent, hook
 def redact_paths(ev: HookEvent) -> None: ...
 ```
 
-`@hook(event, *, id="", before=None, after=None, tools="", fail_closed=False)`.
-Events map one to one onto CLIO hook events:
+`@hook(event, *, title="", may=[...], tools=..., fail_closed=False, timeout=None, ...)`; the
+[plugin reference](../site/src/content/docs/docs/plugins/reference.mdx) has every argument, and
+[HOOKS.md](HOOKS.md#points) what a hook may do at each point. Points map one to one onto the
+events of `hooks.json`:
 
-| SDK event | CLIO event | SDK event | CLIO event |
-| --- | --- | --- | --- |
-| `tool_call` | `PreToolUse` | `session_end` | `SessionEnd` |
-| `tool_result` | `PostToolUse` | `subagent_start` | `SubagentStart` |
-| `tool_batch` | `PostToolBatch` | `subagent_stop` | `SubagentStop` |
-| `prompt_submit` | `UserPromptSubmit` | `pre_compact` | `PreCompact` |
-| `stop` | `Stop` | `before_model` | `BeforeModel` |
-| `session_start` | `SessionStart` | `after_model` | `AfterModel` |
-| `answer` | `Answer` | `session_fork` | `SessionFork` |
-| `turn_start` | `TurnStart` | `step_end` | `StepEnd` |
-| `turn_settled` | `TurnSettled` | `post_compact` | `PostCompact` |
-| `prompt_expansion` | `UserPromptExpansion` | `model_failed` | `ModelFailed` |
+<!-- hooks: names -->
+
+| `On.` | event in `hooks.json` |  |
+|---|---|---|
+| `session_start` | `SessionStart` |  |
+| `session_fork` | `SessionFork` |  |
+| `session_end` | `SessionEnd` |  |
+| `prompt_submit` | `UserPromptSubmit` |  |
+| `prompt_expansion` | `UserPromptExpansion` |  |
+| `turn_start` | `TurnStart` |  |
+| `before_model` | `BeforeModel` |  |
+| `after_model` | `AfterModel` |  |
+| `model_failed` | `ModelFailed` |  |
+| `tool_call` | `PreToolUse` |  |
+| `tool_result` | `PostToolUse` |  |
+| `step_end` | `StepEnd` |  |
+| `pre_compact` | `PreCompact` |  |
+| `post_compact` | `PostCompact` |  |
+| `subagent_start` | `SubagentStart` |  |
+| `subagent_stop` | `SubagentStop` |  |
+| `stop` | `Stop` |  |
+| `answer` | `Answer` |  |
+| `turn_settled` | `TurnSettled` |  |
+| `tool_batch` | `PostToolBatch` | the released name of `step_end` |
+
+<!-- /hooks -->
 
 An `answer` hook sees the settled answer in `ev.answer` and may return `note`,
 `check` (`{"passed": bool, "text": str}`) and `answer` (a revision shown with

@@ -38,7 +38,7 @@ class AskFirst(Plugin):
 - `On.tool_call` is the moment: before a tool runs.
 - `tools` limits it to some tools. Take them from a marketplace module (`from clio.marketplace.default import shell`), or give a regular expression over whole names, such as `r"fs_(write|edit)_file"`. Without it, the behavior sees every tool.
 - `may` lists the powers it uses. The card shows them. Anything else the function returns is refused.
-- `fail_closed=True` stops the call when the behavior itself fails, because of a mistake in its code or its time limit. Without it, the call goes on.
+- `fail_closed=True` stops the call when the [behavior itself fails](#when-the-behavior-fails). Without it, the call goes on.
 - Returning nothing lets the call go on.
 
 Its card:
@@ -104,7 +104,33 @@ A shell command can write to `raw/` too, and this behavior does not see it. A ru
 | `On.answer` | Before the answer is saved | Add a note or a check under it |
 | `On.turn_settled` | When the turn is over and saved | Keep a record, or start another with `hook.follow_up(text)` |
 
-There are nineteen, each with the powers it takes, in the [reference](docs/plugins/reference.md#moments-of-a-behavior). A behavior cannot allow what one of your rules denies: CLIO's own checks come after it.
+A behavior cannot allow what one of your rules denies: CLIO's own checks come after it.
+
+These are all of them, in the order an agent meets them:
+
+| Moment | When | Powers | What `hook.change` takes |
+|---|---|---|---|
+| `On.session_start` | A conversation is created | `add` |  |
+| `On.session_fork` | Before a fork or rewind | `deny`, `ask` |  |
+| `On.session_end` | A conversation is closed | it only looks |  |
+| `On.prompt_submit` | A message is accepted, before anything is added to it | `deny`, `ask`, `change`, `answer`, `add` | `text` |
+| `On.prompt_expansion` | A command became its prompt | `deny`, `ask`, `change`, `add` | `text` |
+| `On.turn_start` | Before the prompt and tools of the turn are built | `change`, `add` | `tools` |
+| `On.before_model` | Every model request | `deny`, `change`, `answer`, `route` | `view`, `params` |
+| `On.after_model` | Every reply, before it is shown or recorded | `change`, `again` | `text`, `calls` |
+| `On.model_failed` | A request failed after the provider's own retries | `route`, `again` |  |
+| `On.tool_call` | Every tool call | `deny`, `ask`, `change`, `answer` | `arguments` |
+| `On.tool_result` | Every result, raised errors included | `change`, `add` | `result`, `failed` |
+| `On.step_end` | A step is recorded, before the next request | `add`, `compact`, `finish` |  |
+| `On.pre_compact` | Before a compaction | `deny`, `change`, `add` | `focus`, `keep`, `summary` |
+| `On.post_compact` | After a compaction succeeded or failed | `add` |  |
+| `On.subagent_start` | Before a child starts | `deny`, `ask`, `change`, `add` | `task` |
+| `On.subagent_stop` | A child finished, before its caller reads the answer | `deny`, `change`, `add` | `result` |
+| `On.stop` | The agent wants to end the turn | `deny` |  |
+| `On.answer` | The final answer, before it is saved | `note`, `check`, `revise` |  |
+| `On.turn_settled` | After the turn is published | `follow_up` |  |
+
+The function gets the event, here `ev`. It has what the moment is about: `ev.tool` and `ev.arguments` for a call, `ev.text` for a message, `ev.answer` for the final answer. The [reference](docs/plugins/reference.md#moments-of-a-behavior) lists what is in each.
 
 ## Return an action
 
@@ -114,8 +140,21 @@ There are nineteen, each with the powers it takes, in the [reference](docs/plugi
 | `hook.deny(reason)` | `Power.deny` | It does not happen. The agent reads the reason |
 | `hook.change(arguments={...})` | `Power.change` | It goes on with other arguments. `result=`, `text=` and `view=` replace the others |
 | `hook.add(text)` | `Power.add` | The agent reads the text too |
-| `hook.answer(value)` | `Power.answer` | The value stands in for the tool's result |
+| `hook.answer(value)` | `Power.answer` | The value stands in for the tool's result, the model's reply, or the whole answer to a message |
+| `hook.route("provider/model")` | `Power.route` | The request goes to another model |
+| `hook.compact()`, `hook.finish(reason)` | `Power.compact`, `Power.finish` | After a step, the conversation is compacted or the turn ends |
+| `hook.follow_up(text)` | `Power.follow_up` | Another turn starts with the text |
 | `hook.note(text)`, `hook.check(passed, text)` | `Power.note`, `Power.check` | A line under the final answer |
+
+## When the behavior fails
+
+Your code can raise an error, take too long, or return something its `may` does not list. The behavior has then said nothing: the work goes on, and **Plugin activity** shows the failure. Write `fail_closed=True` for one that guards something. What a failure does then depends on the moment:
+
+- What was asked about does not happen: `session_fork`, `prompt_submit`, `prompt_expansion`, `turn_start`, `before_model`, `tool_call`, `pre_compact`, `subagent_start`.
+- It has happened already, so the agent reads that the content was withheld: `after_model`, `tool_result`, `subagent_stop`.
+- There is nothing to stop, and the work goes on: `session_start`, `model_failed`, `step_end`, `post_compact`, `stop`, `answer`, `turn_settled`.
+
+Python code has no time limit unless `timeout=` gives it one, in seconds. A program of `hooks.json` has 30 seconds, or what its entry says in `timeoutMs`. One that passes its limit has failed.
 
 ## When nobody is there
 
@@ -133,3 +172,32 @@ Behaviors that change something run first, each on what the one before left. Tho
 > **Tip**
 >
 > Make a behavior exactly as wide as the rule. One that asks about every command is turned off within a day.
+
+## Remember something
+
+A variable of your module does not last from one run to the next. Keep what must last in the plugin's records. This behavior counts the calls that failed, and ends the turn after three:
+
+```py
+from clio import Capability, On, Plugin, PluginHost, Power, hook
+from clio.hooks import CallStatus
+
+@hook(On.step_end, title="Stop after three failures", may=[Power.finish])
+async def stop_failing(ev, host: PluginHost):
+    """Ends a turn in which three calls failed."""
+    for call in ev.calls:
+        if call.status is CallStatus.failed:
+            await host.records.append("failure", {"turn": ev.turn_id, "tool": call.tool})
+    failed = await host.records.query("failure", where={"turn": ev.turn_id})
+    if len(failed) >= 3:
+        return hook.finish("Three calls failed. Tell me how to go on.")
+
+class ThreeFailures(Plugin):
+    """Ends a turn in which three calls failed."""
+
+    hooks = [stop_failing]
+    capabilities = [Capability.records]
+```
+
+## Whole behaviors to start from
+
+[Coming from pi](docs/plugins/coming-from-pi.md) lists nine plugins of one file each: a gate before dangerous commands, protected paths, a plan mode, a model router, a checkpoint of your code and more. [Check and test](docs/plugins/check-and-test.md) shows how to try yours without a server.

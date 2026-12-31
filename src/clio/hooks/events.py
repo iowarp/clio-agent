@@ -101,11 +101,13 @@ class SessionStartEvent(_PointEvent):
     """A conversation is created."""
 
     event: str = HOOK_EVENTS[On.session_start]
+    #: The workspace the conversation is in.
     workspace_id: str = ""
     #: The conversation that started this one; empty for one a person started.
     parent_session_id: str = ""
     #: The agent the conversation is with, as CLIO keeps it (``id`` names it).
     agent: Mapping[str, Any] = field(default_factory=dict)
+    #: The mode of the conversation, such as ``science`` or ``coding``.
     mode: str = ""
 
     def _released(self) -> dict[str, Any]:
@@ -122,8 +124,9 @@ class SessionForkEvent(_PointEvent):
     """A conversation is about to be forked or rewound."""
 
     event: str = HOOK_EVENTS[On.session_fork]
+    #: Which of the two it is. An undo is a rewind.
     kind: ForkKind = ForkKind.fork
-    #: The message it starts from, the ``message_id`` of a ``turn_start``.
+    #: The message that began the turn it goes back to: the ``message_id`` of its ``turn_start``.
     message_id: str = ""
 
 
@@ -132,6 +135,7 @@ class SessionEndEvent(_PointEvent):
     """A conversation is closed."""
 
     event: str = HOOK_EVENTS[On.session_end]
+    #: The workspace the conversation was in.
     workspace_id: str = ""
 
     def _released(self) -> dict[str, Any]:
@@ -143,6 +147,7 @@ class PromptSubmitEvent(_PointEvent):
     """A message is accepted. ``text`` is what was typed, with nothing added."""
 
     event: str = HOOK_EVENTS[On.prompt_submit]
+    #: Who sent it (:class:`~clio.hooks.words.PromptSource`).
     source: PromptSource = PromptSource.person
     #: It was sent while the agent works on an earlier one.
     during_turn: bool = False
@@ -161,6 +166,7 @@ class PromptExpansionEvent(_PointEvent):
     event: str = HOOK_EVENTS[On.prompt_expansion]
     #: ``plugin:command``, or the name of one of CLIO's own.
     command_name: str = ""
+    #: What was typed after the name.
     command_args: str = ""
 
     @property
@@ -180,6 +186,7 @@ class TurnStartEvent(_PointEvent):
     event: str = HOOK_EVENTS[On.turn_start]
     #: The message that began the turn.
     message_id: str = ""
+    #: Who sent the message (:class:`~clio.hooks.words.PromptSource`).
     source: PromptSource = PromptSource.person
     #: The names of the tools the turn has.
     tools: tuple[str, ...] = ()
@@ -196,6 +203,7 @@ class BeforeModelEvent(_PointEvent):
     """A request is about to go to a model."""
 
     event: str = HOOK_EVENTS[On.before_model]
+    #: What the model is about to see (:class:`~clio.hooks.view.ModelView`).
     view: ModelView = field(kw_only=True)
     #: What the request is for: a :class:`~clio.hooks.words.Purpose`, or a plugin's role.
     purpose: str = Purpose.agent
@@ -217,16 +225,21 @@ class AfterModelEvent(_PointEvent):
     """A model replied. Nothing is recorded yet."""
 
     event: str = HOOK_EVENTS[On.after_model]
+    #: What the model wrote.
     text: str = ""
+    #: What it thought, where the provider shows it.
     thinking: str = ""
     #: The tool calls the reply asks for.
     calls: tuple[ToolCallPart, ...] = ()
+    #: What the request was for, as in ``before_model``.
     purpose: str = Purpose.agent
+    #: The model that replied, as ``provider/model``.
     model: str = ""
     #: A hook gave the reply and no model was asked.
     synthetic: bool = False
     #: What the model was given.
     view: ModelView | None = None
+    #: The settings of the request.
     params: Mapping[str, Any] = field(default_factory=dict)
 
     def _released(self) -> dict[str, Any]:
@@ -241,10 +254,13 @@ class ModelFailedEvent(_PointEvent):
     """A request failed, and the provider's own retries did not help."""
 
     event: str = HOOK_EVENTS[On.model_failed]
+    #: What the request was for, as in ``before_model``.
     purpose: str = Purpose.agent
+    #: The model that failed, as ``provider/model``.
     model: str = ""
     #: The code of the failure.
     reason: str = ""
+    #: The failure in words.
     message: str = ""
     #: How often hooks have already had this request tried again.
     attempts: int = 0
@@ -258,8 +274,11 @@ class _CallEvent(_PointEvent):
     call: str = ""
     #: What the tool says of itself. One that says nothing counts as the riskier of the two.
     read_only: bool = False
+    #: The tool may change or remove something for good.
     destructive: bool = True
+    #: The tool reaches things outside this computer.
     open_world: bool = True
+    #: Where the call comes from (:class:`~clio.hooks.words.CallOrigin`).
     origin: CallOrigin = CallOrigin.agent
 
 
@@ -277,7 +296,9 @@ class ToolResultEvent(_CallEvent):
     """A tool gave a result, or raised an error."""
 
     event: str = HOOK_EVENTS[On.tool_result]
+    #: What the tool returned; the text of the error when it failed.
     output: Any = None
+    #: The call failed.
     is_error: bool = False
     #: A hook answered and the tool did not run.
     synthetic: bool = False
@@ -297,9 +318,13 @@ class StepEndEvent(_PointEvent):
     """A step of the agent is recorded: its reply and the calls it made."""
 
     event: str = HOOK_EVENTS[On.step_end]
+    #: What the agent wrote.
     text: str = ""
+    #: What it thought, where the provider shows it.
     thinking: str = ""
+    #: The calls it made, each a :class:`~clio.hooks.calls.CallRecord`.
     calls: tuple[CallRecord, ...] = ()
+    #: How full the model's context is: ``tokens``, ``limit`` and ``share``.
     context: ContextSize = ContextSize()
 
     def _released(self) -> dict[str, Any]:
@@ -317,6 +342,7 @@ class PreCompactEvent(_PointEvent):
     previous_summary: str = ""
     #: The size of ``messages``.
     tokens: int = 0
+    #: Why (:class:`~clio.hooks.words.CompactReason`).
     reason: CompactReason = CompactReason.threshold
     #: What the summary should be about.
     focus: str = ""
@@ -338,11 +364,15 @@ class PostCompactEvent(_PointEvent):
     """A compaction ended."""
 
     event: str = HOOK_EVENTS[On.post_compact]
+    #: Why it was done (:class:`~clio.hooks.words.CompactReason`).
     reason: CompactReason = CompactReason.threshold
     #: Why it failed; empty when it succeeded.
     error: str = ""
+    #: The summary that now stands for what was compacted.
     summary: str = ""
+    #: How full the context was: ``tokens``, ``limit`` and ``share``.
     before: ContextSize = ContextSize()
+    #: How full it is now.
     after: ContextSize = ContextSize()
 
 
@@ -351,7 +381,9 @@ class SubagentStartEvent(_PointEvent):
     """A subagent is about to start on ``task``."""
 
     event: str = HOOK_EVENTS[On.subagent_start]
+    #: The name of the subagent.
     subagent: str = ""
+    #: What it is asked to do.
     task: str = ""
     #: The handle ``host.tasks.observe`` takes.
     task_id: str = ""
@@ -365,10 +397,15 @@ class SubagentStopEvent(_PointEvent):
     """A subagent finished. Its caller has not read ``output`` yet."""
 
     event: str = HOOK_EVENTS[On.subagent_stop]
+    #: The name of the subagent.
     subagent: str = ""
+    #: What it was asked to do.
     task: str = ""
+    #: The handle ``host.tasks.observe`` takes.
     task_id: str = ""
+    #: Its answer.
     output: Any = None
+    #: How it ended (:class:`~clio.hooks.words.TurnStatus`).
     status: TurnStatus = TurnStatus.completed
     #: How often hooks have already sent it back to work.
     sent_back: int = 0
@@ -406,7 +443,9 @@ class AnswerEvent(_PointEvent):
     """The turn's final ``answer``, before it is saved."""
 
     event: str = HOOK_EVENTS[On.answer]
+    #: The id of the agent.
     agent_id: str = ""
+    #: The agent, as ``plugin/agent``.
     agent_ref: str = ""
 
     def _released(self) -> dict[str, Any]:
@@ -418,7 +457,9 @@ class TurnSettledEvent(_PointEvent):
     """The turn is over and published, with ``answer`` as its answer."""
 
     event: str = HOOK_EVENTS[On.turn_settled]
+    #: How it ended (:class:`~clio.hooks.words.TurnStatus`).
     status: TurnStatus = TurnStatus.completed
+    #: Who sent its message (:class:`~clio.hooks.words.PromptSource`).
     source: PromptSource = PromptSource.person
     #: How many turns in a row plugins have started, this one included.
     plugin_turns: int = 0

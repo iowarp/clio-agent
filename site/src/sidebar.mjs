@@ -103,6 +103,7 @@ export const sidebar = [
 				],
 			},
 			{ label: 'Check and test', slug: 'docs/plugins/check-and-test' },
+			{ label: 'Coming from pi', slug: 'docs/plugins/coming-from-pi' },
 			{ label: 'Share it', slug: 'docs/plugins/share' },
 			{ label: 'The package, file by file', slug: 'docs/plugins/package' },
 			{ label: 'Reference', slug: 'docs/plugins/reference' },
