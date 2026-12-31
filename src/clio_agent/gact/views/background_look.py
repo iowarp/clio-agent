@@ -13,7 +13,7 @@ alone, and is not shown here.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -178,7 +178,7 @@ def look(app: Any, session_id: str, target: Target) -> Seen:
         except (HTTPException, LookupError) as exc:
             raise NotShown("file_not_readable", f"CLIO does not show {target.title}.") from exc
         kept.append(view.opening.id)
-        return view, True
+        return replace(view, on_screen=False), True
 
     try:
         view, [trial] = show_page(

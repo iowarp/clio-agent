@@ -599,6 +599,7 @@ async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never
     assert plain.ok and plain.json() == {"path": "/a?b=1", "key": None, "own": "1"}
     assert (await host.web.request(f"http://{echo}/none")).status == 404
 
+    world.permission("deny")  # the person is asked for it, and does not give it now
     await refused(HostReason.sign_in_missing, host.web.request(f"http://{echo}/", sign_in="lab"))
     set_plugin_secret(BUILTIN_MARKETPLACE, PLUGIN, "lab", "s3cr3t-value")
     seen: list[str] = []
@@ -632,6 +633,7 @@ async def test_a_request_goes_to_a_declared_host_with_a_sign_in_the_plugin_never
     await refused(HostReason.invalid, host.web.request("file:///etc/passwd"))
     # The vault keeps it for this plugin alone.
     other = await world.host(plugin="other")
+    world.permission("allow")  # a yes with no key given is no key
     await refused(HostReason.sign_in_missing, other.web.request(f"http://{echo}/", sign_in="lab"))
 
 

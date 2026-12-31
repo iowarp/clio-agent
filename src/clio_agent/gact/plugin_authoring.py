@@ -848,6 +848,12 @@ async def _standing(
         opens = await asyncio.to_thread(made_viewers.opened_by, store, str(permit["ref"]))
         said["opens"] = opens
         message += _opening(opens, made_viewers.types_of(record))
+        from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+        from clio_agent.plugins.sign_ins import asked_later  # noqa: PLC0415
+
+        market = str(permit["ref"]).partition("/")[0]
+        if lacks := await asyncio.to_thread(asked_later, market, declaration_of(record)):
+            message += f" {lacks}"
     return {
         "state": state.value,
         "trusted": bool(permit.get("trusted")),

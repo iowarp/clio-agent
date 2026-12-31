@@ -65,6 +65,8 @@ class OpenView:
     file: FileSource | None
     #: The files the page loaded, by their address; kept for an exported conversation alone.
     loaded: set[str] | None = field(default=None, compare=False)
+    #: The app shows it, so a person can be asked above it. CLIO also opens views for itself alone.
+    on_screen: bool = True
 
 
 class ViewOpenings:

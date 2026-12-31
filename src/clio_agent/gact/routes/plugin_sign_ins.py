@@ -5,7 +5,8 @@
 * ``PUT .../sign-ins/{name}`` with ``{"secret": "..."}`` keeps a secret in the vault for that
   plugin; ``DELETE`` forgets it. A sign-in that uses a saved connection has nothing to give
   here: the person signs in to the connection itself. A running server that takes the secret
-  starts again with it on its next use.
+  starts again with it on its next use, and code that waits for it
+  (:mod:`clio_agent.plugin_host.key_question`) goes on.
 
 No answer and no error holds a value.
 """
@@ -99,6 +100,7 @@ def register_plugin_sign_in_routes(app: FastAPI) -> None:
         secret = body.get("secret")
 
         def keep() -> dict[str, Any]:
+            from clio_agent.plugin_host import key_question  # noqa: PLC0415
             from clio_agent.plugins.plugin_secrets import set_plugin_secret  # noqa: PLC0415
 
             _own_secret(app, marketplace, plugin, name)
@@ -108,6 +110,7 @@ def register_plugin_sign_in_routes(app: FastAPI) -> None:
                 set_plugin_secret(marketplace, plugin, name, secret)
             except ValueError as exc:
                 raise _error(422, "invalid_request", str(exc)) from exc
+            key_question.given(app, marketplace, plugin, name)
             return _rows(app, marketplace, plugin)
 
         return await _changed(app, marketplace, plugin, await run_off_loop(keep), name)

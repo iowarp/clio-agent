@@ -245,4 +245,7 @@ def test_clios_own_service_and_a_stored_sign_in_stay_closed(
         read_rules.check_read(vault)
     with pytest.raises(HostError, match="is for"):
         asyncio.run(_host(talk).web.request("https://elsewhere.example.org/", sign_in="ndp"))
+    # Nor can it stand in for a sign-in nobody gave: that fails at once.
+    with pytest.raises(HostError, match="nobody is there to give it"):
+        asyncio.run(_host(talk).web.request(f"https://{NDP}/", sign_in="ndp"))
     assert answers(talk.app, talk.sid) == [] and not talk.asked

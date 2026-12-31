@@ -6,7 +6,9 @@
       "plugin_title": "Crystals",
       "title": "Structures",
       "file": "",
-      "capability": ""
+      "capability": "",
+      "marketplace": "lab-tools",
+      "sign_in": null
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -14,7 +16,9 @@
       "plugin_title": "Crystals",
       "title": "Structures",
       "file": "/data/shared/raw.h5",
-      "capability": ""
+      "capability": "",
+      "marketplace": "lab-tools",
+      "sign_in": null
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -22,7 +26,32 @@
       "plugin_title": "Crystals",
       "title": "Structures",
       "file": "",
-      "capability": "microphone"
+      "capability": "microphone",
+      "marketplace": "lab-tools",
+      "sign_in": null
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "file": "",
+      "capability": "",
+      "marketplace": "lab-tools",
+      "sign_in": {
+        "name": "tracker",
+        "title": "Tracker API key",
+        "description": "From your profile page in the tracker",
+        "connection": null,
+        "connection_title": "",
+        "hosts": [
+          "tracker.example.org"
+        ],
+        "servers": [],
+        "optional": false,
+        "views": true,
+        "state": "needs_secret"
+      }
     }
   ],
   "refused": [
@@ -50,6 +79,31 @@
         "plugin": "crystals",
         "plugin_title": "Crystals",
         "title": "Structures"
+      }
+    },
+    {
+      "why": "a sign-in that does not say what it lacks",
+      "row": {
+        "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+        "plugin": "crystals",
+        "plugin_title": "Crystals",
+        "title": "Structures",
+        "file": "",
+        "capability": "",
+        "marketplace": "lab-tools",
+        "sign_in": {
+          "name": "tracker",
+          "title": "Tracker API key",
+          "description": "From your profile page in the tracker",
+          "connection": null,
+          "connection_title": "",
+          "hosts": [
+            "tracker.example.org"
+          ],
+          "servers": [],
+          "optional": false,
+          "views": true
+        }
       }
     }
   ]
