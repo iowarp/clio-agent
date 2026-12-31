@@ -139,7 +139,7 @@ def mark_attached(config_path: str, port: int | None) -> None:
 
 
 def mark_unavailable(reason: str, error: str, config_path: str, port: int | None) -> None:
-    """Record a failed attach (ARC degraded to LocalFS) with its typed ``reason``."""
+    """Record a failed attach with its typed ``reason``."""
     _set(ClioCoreAttachState(ClioCoreAttachPhase.UNAVAILABLE, reason, config_path, port, error))
 
 

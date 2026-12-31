@@ -328,12 +328,13 @@ def bounded_recall(text: str) -> str:
 
 def build_recall_context_tool() -> Any:
     """Build the auto-attached, read-only ``recall_context`` tool."""
-    from clio_agent.arc.history_plane import plane_for  # noqa: PLC0415
     from clio_agent.gact import context as ctx  # noqa: PLC0415
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
     from clio_agent.gact.recall_presentation import present_recall  # noqa: PLC0415
 
-    search_enabled = context_search_available(plane_for(ctx.active_app()))
+    search_enabled = context_search_available(
+        getattr(getattr(ctx.active_app(), "state", None), "arc", None)
+    )
 
     def recall_context(query: str = "", ids: list[str] | None = None, limit: int = 10) -> str:
         """Read back earlier context, compacted steps included, as it was recorded."""

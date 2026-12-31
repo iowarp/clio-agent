@@ -550,7 +550,6 @@ clio_agent/arc/context_view.py
 clio_agent/arc/crashed_clients.py
 clio_agent/arc/daemon_progress.py
 clio_agent/arc/fold_sessions.py
-clio_agent/arc/history_mode.py
 clio_agent/arc/home_import.py
 clio_agent/arc/home_namespace.py
 clio_agent/arc/home_runtime.py
@@ -608,6 +607,7 @@ clio_agent/context_sizing/adapters.py
 clio_agent/context_sizing/controls.py
 clio_agent/context_sizing/profile.py
 clio_agent/context_sizing/strategies.py
+clio_agent/core_binding.py
 clio_agent/env_file.py
 clio_agent/errors.py
 clio_agent/file_urls.py
@@ -1283,6 +1283,7 @@ clio_agent/gact/spotter_clearance.py
 clio_agent/gact/spotter_permission.py
 clio_agent/gact/spotter_quarantine.py
 clio_agent/gact/spotter_watcher.py
+clio_agent/gact/start_refusal.py
 clio_agent/gact/storage/__init__.py
 clio_agent/gact/storage/accounts.py
 clio_agent/gact/storage/adapters.py

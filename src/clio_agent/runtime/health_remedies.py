@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
+from clio_agent.core_binding import BINDING_ABSENT, INSTALL_BINDING
 from clio_agent.runtime.package_preparation import (
     HEALTH_PYTHON_MISSING_REPAIR_ACTION,
     HEALTH_PYTHON_MISSING_REPAIR_ACTION_KEY,
@@ -111,6 +112,7 @@ RESTART_REPORT = _remedy(
 )
 RESTART_ALL = _remedy("restart_all", "Quit every CLIO on this computer, then start CLIO again.")
 REINSTALL = _remedy("reinstall", "Reinstall CLIO.")
+INSTALL_CORE = _remedy("install_core", INSTALL_BINDING)
 REPORT = _remedy("report", "Report this with the technical details. CLIO keeps working meanwhile.")
 REPORT_KEEP_STORE = _remedy(
     "report_keep_store",
@@ -340,7 +342,7 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
         _ANY_ROW: {
             "clio_core_socket_probe_unavailable": TRY_AGAIN,
             "clio_core_starting": WAIT,
-            "clio_core_binding_absent": REINSTALL,
+            BINDING_ABSENT: INSTALL_CORE,
         },
         "api": {
             "gact_unreachable": START,

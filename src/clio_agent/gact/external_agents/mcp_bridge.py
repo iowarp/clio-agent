@@ -218,8 +218,9 @@ def _map_payload_paths(value: Any, mapper: Any) -> Any:
 
 def _memory_search(app: Any, session: Any, query: str, category: str, limit: int) -> dict[str, Any]:
     from clio_agent.arc import memory_document as md  # noqa: PLC0415
+    from clio_agent.arc.init_degradation import ArcStoreUnavailableError  # noqa: PLC0415
     from clio_agent.gact.memory.policy import session_policy  # noqa: PLC0415
-    from clio_agent.gact.memory.runtime import MemoryUnavailable, memory_service  # noqa: PLC0415
+    from clio_agent.gact.memory.runtime import memory_service  # noqa: PLC0415
 
     policy = session_policy(app, session)
     if not policy.enabled:
@@ -237,7 +238,7 @@ def _memory_search(app: Any, session: Any, query: str, category: str, limit: int
             category=category or None,
             limit=max(1, min(limit, _MAX_MEMORY_HITS)),
         )
-    except MemoryUnavailable as exc:
+    except ArcStoreUnavailableError as exc:
         return {"available": False, "reason": exc.reason}
     return {
         "available": True,

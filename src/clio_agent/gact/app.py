@@ -454,6 +454,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     app.state.child_reaper = install_child_reaper()
 
+    from clio_agent.gact import start_refusal  # noqa: PLC0415
+
+    if (refusal := start_refusal.refusal(app)) is not None:  # no clio-core: start nothing
+        async with start_refusal.refused(app, refusal):
+            yield
+        return
+
     sdk_preload = server_boot.start_mcp_sdk_preload(app)
 
     # #975: resolve the OS write-confinement backend (floor-first `none` + typed reason;
@@ -524,6 +531,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
+    if getattr(app.state, "server_boot", False):
+        readiness.add_done_callback(lambda _done: start_refusal.report_failure(app))
     # Optional background preparation (provider restores, bundled archives, openai/numpy/
     # pyarrow preload) starts right after task_runtime_ready.
     post_ready_task = server_boot.start_after_ready(app, readiness)

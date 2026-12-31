@@ -10,7 +10,7 @@ restart: nothing lives only in memory), and a finished run's last snapshot is it
 preference record (:func:`preference_records`), the log a DSPy optimizer reads.
 
 The lane is under ``_events``: search-excluded, never an agent context, erased with the
-session's log. In the loud History mode the plane is the in-memory History plane.
+session's log.
 """
 
 from __future__ import annotations
@@ -212,9 +212,7 @@ class PreferenceRecord:
 
 
 def _plane(app: Any) -> Any:
-    from clio_agent.arc.history_plane import plane_for  # noqa: PLC0415
-
-    plane = plane_for(app) if app is not None else None
+    plane = getattr(app.state, "arc", None) if app is not None else None
     if plane is None:
         from clio_agent.gact.agents.clio_react import NoContextStoreError  # noqa: PLC0415
 

@@ -41,7 +41,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Iterator, Optional
 
-from clio_agent.arc import history_mode
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.events import Event
 from clio_agent.gact.runtime.tool_session import (
@@ -343,13 +342,10 @@ def _emit_semantic_event(
     if sink is None:
         return {}
     arc = getattr(state, "arc", None) or _PROCESS_ARC
-    if arc is None and not history_mode.active():  # no ARC yet: build it (may decide History)
+    if arc is None:  # no ARC yet: build it
         from clio_agent.gact.server_boot import arc_for_first_event  # noqa: PLC0415
 
         arc = arc_for_first_event(app, event_type, sid)
-    history = arc is None and history_mode.active()
-    if history:  # loud History mode: no record to derive from; every event says so
-        payload = {**(payload or {}), "context_mode": "history"}
     event = _build_semantic_event(
         app,
         sid,
@@ -370,9 +366,7 @@ def _emit_semantic_event(
     )
     # ARC is the SOURCE of the highway: every semantic event enters through ARC, which
     # records it and DERIVES the highway (trace/SSE/hooks) from that record -- never a
-    # sink.emit bypass (trace ⊋ ARC). The one exception is the History mode above.
-    if history:
-        return sink.emit(event)
+    # sink.emit bypass (trace ⊋ ARC).
     rec = getattr(arc, "record_semantic_event", None)
     if rec is None:
         msg = (
