@@ -87,6 +87,14 @@ class PluginSource:
             SourceProblem: There is no plugin there.
         """
 
+        if not os.fspath(path):  # it would be the folder the server was started in
+            raise SourceProblem(
+                Finding(
+                    code=FindingCode.plugin_class_missing,
+                    message="No path was given to read a plugin from.",
+                    fix="Give the path of a .py file or of a folder.",
+                )
+            )
         given = Path(path)
         root = given.resolve()
         if _is_file(root) and root.suffix == ".py":

@@ -88,6 +88,7 @@ def open_turn(app: Any, session_id: str) -> None:
         return
     if setting_of(app, session_id) is not UnattendedTrust.accept:
         logger.info("run trust not renewed reason=unattended_trust_changed run=%s", root.id)
+        end_with_run(app, root.id)  # what it holds from before this turn goes with it all the same
         return
     store = plugin_service(app).store
     for row in rows:
@@ -128,8 +129,20 @@ def _take_again(store: Any, run: str, plugin: str, market: str, digest: str) -> 
         store.trust(market, reason=REASON, plugins=frozenset({AGENTS_DIGEST}), run=run)
 
 
+def end_with_turn(app: Any, run: str) -> None:
+    """Take back what was trusted for ``run`` just now, once its turn has ended.
+
+    Trusted between two turns, it is held for the next, which ends it (:func:`open_turn`), as what
+    a run is given before its first turn is. No turn runs then, so to wait for the end would take
+    it back at once, while the caller reads that the plugin is trusted.
+    """
+
+    if is_running(app, run):
+        end_with_run(app, run)
+
+
 def end_with_run(app: Any, run: str) -> None:
-    """Take back what ``run`` trusted once it has ended."""
+    """Take back what ``run`` trusted once it has ended: at once when no turn of it runs."""
 
     when_ended(app, run, "clio-run-trust", _end)
 
@@ -341,6 +354,7 @@ __all__ = [
     "Trusted",
     "delta_of",
     "end_with_run",
+    "end_with_turn",
     "open_turn",
     "refuse_unasked",
     "started",
