@@ -126,11 +126,15 @@ def wrap_udp_proxy(
     ``CLIO_UDP_SOCKS5`` naming it. One endpoint per child, ending with it. Each ``UDP
     ASSOCIATE`` opens a tunnel through this child's own proxy, so the chokepoint gates and
     records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
+    The same helper serves the child's ``gh`` and Git (:mod:`.net_github`).
     """
-    from clio_agent.runtime import net_udp_client  # noqa: PLC0415
+    from clio_agent.runtime import net_github, net_udp_client  # noqa: PLC0415
 
     helper = net_env.get(net_udp_client.HELPER_VARIABLE)
     if not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+        if net_env.get(net_github.ROUTE_VARIABLE):  # it says why there is no account
+            script = str(Path(net_github.__file__).resolve())
+            return sys.executable, ["-I", script, "--", command, *args]
         return command, list(args)
     return sys.executable, ["-I", helper, "socks5", "--", command, *args]
 

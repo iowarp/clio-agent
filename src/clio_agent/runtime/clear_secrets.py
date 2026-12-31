@@ -2,14 +2,16 @@
 
 A sign-in is kept in the vault. A few programs CLIO starts can only take one as a file, and
 read it again while they run: a plugin's MCP server follows a token that is renewed under it,
-``gh`` reads its account from its own configuration, a database reads its password. Those
+a database reads its password. Those
 files are stored secrets like the vault's own entries (:func:`.read_rules.secret_roots`): the
 file tools refuse them and every fence closes them. One is *handed* to a child by folder
 (``handed`` of :func:`.sandbox.wrap_confined`), and only that child reads it:
 
 * :func:`plugin_folder`: the accounts a plugin's own servers sign in with, and the credentials
-  relay takes to a site;
-* :func:`gh_folder`: the GitHub account of the ``gh`` in the agent's shell and kernels.
+  relay takes to a site.
+
+The agent's ``gh`` is no such program: CLIO adds its sign-in outside (:mod:`.github_forward`), with
+a certificate whose key is in :func:`github_authority_folder`, handed to nobody.
 
 The rest stay where the program that owns them keeps them, and :func:`outside_the_store` names
 their folders: the passwords of the databases CLIO set up, the sign-ins a plugin keeps itself
@@ -37,7 +39,7 @@ logger = logging.getLogger(__name__)
 #: What a program that keeps its own secrets in a file calls it: the services CLIO sets up
 #: (``gact.infrastructure``) and relay, with no keyring.
 CREDENTIALS_FILE = "credentials.json"
-#: The in-memory folders a site's ``gh`` account is kept in.
+#: The in-memory folders earlier releases kept a site's ``gh`` account in.
 SITE_MEMORY = (Path("/run/lock"), Path("/dev/shm"))  # noqa: S108 - found, never created here
 
 
@@ -61,10 +63,10 @@ def plugin_folder(plugin: str) -> Path:
     return plugin_folders_root() / plugin
 
 
-def gh_folder() -> Path:
-    """Where the configuration folders of the agent's ``gh`` are (it may not exist)."""
+def github_authority_folder() -> Path:
+    """Where the key is with which CLIO answers the agent's Git for GitHub (it may not exist)."""
 
-    return _store() / "gh"
+    return _store() / "github-tls"
 
 
 def private_folder(path: Path) -> Path:
@@ -199,12 +201,15 @@ def _server_records() -> Iterator[Path]:
             yield folder / "gact-servers"
 
 
-def _site_gh() -> Iterator[Path]:
-    """The in-memory ``gh`` folders of this user's servers on a site."""
+def _left_in_memory() -> Iterator[Path]:
+    """The in-memory ``gh`` folders earlier releases left on a site when they were killed."""
 
-    if sys.platform.startswith("linux") and os.environ.get("CLIO_VAULT_DIR", "").strip():
+    if sys.platform.startswith("linux"):
         for memory in SITE_MEMORY:
-            yield from memory.glob(f"clio-gh-{os.getuid()}-*")
+            for folder in memory.glob(f"clio-gh-{os.getuid()}-*"):
+                owner = folder.name.rpartition("-")[2]
+                if not Path("/proc", owner).exists():
+                    yield folder
 
 
 def outside_the_store() -> tuple[Path, ...]:
@@ -212,7 +217,7 @@ def outside_the_store() -> tuple[Path, ...]:
 
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
-    found: list[Path] = [*_site_gh()]
+    found: list[Path] = []
     for look in (plugin_sign_in_folders, service_password_folders, _server_records):
         try:
             found += look()
@@ -225,7 +230,7 @@ def retire_old_places() -> None:
     """Remove the copies earlier releases kept where the agent's tools could read them.
 
     Each was a copy of a sign-in the vault has, so nothing is signed out: the grant sync
-    writes the current one in its place in the secret store.
+    writes the current one in its place in the secret store, and holds the one of ``gh``.
     """
 
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
@@ -233,7 +238,8 @@ def retire_old_places() -> None:
 
     store = plugin_store_root(provision=False)
     gh = paths.user_cache_dir() / "github-cli"
-    for old in (store / "grants", store / "handoff", gh / "account", gh / "site-account"):
+    kept = (store / "grants", store / "handoff", gh / "account", gh / "site-account")
+    for old in (*kept, _store() / "gh", *_left_in_memory()):
         if not old.is_dir():
             continue
         try:
@@ -247,7 +253,7 @@ def retire_old_places() -> None:
 
 
 __all__ = [
-    "gh_folder",
+    "github_authority_folder",
     "outside_the_store",
     "plugin_data_root",
     "plugin_folder",

@@ -7,8 +7,9 @@ this module for it instead of keeping a sign-in of its own:
 
 * ``copilot``  -- the GitHub Copilot model provider;
 * ``sources``  -- GitHub data sources and their internal ``gh`` reads;
-* ``agent_gh`` -- ``gh`` in the agent's shell and kernels, through a gh config folder CLIO
-  owns (:mod:`clio_agent.runtime.github_cli_account`), kept current by :func:`sync_agent_gh`.
+* ``agent_gh`` -- ``gh`` and Git in the agent's shell and kernels. They never get the token: CLIO
+  adds it outside the fence (:mod:`clio_agent.runtime.github_forward`), from the account
+  :func:`sync_agent_gh` keeps current.
 
 A consumer gets the token, or a :class:`GitHubLinkStatus` whose typed ``reason`` and plain
 ``message`` say why not, which extra access is missing and how to link again. The reasons
@@ -45,7 +46,7 @@ LINK_EXPIRED = "github_link_expired"
 APP_CHANGED = "github_app_changed"
 ACCESS_MISSING = "github_access_missing"
 ACCESS_UNRECORDED = "github_access_unrecorded"
-#: ``GH_TOKEN``/``GITHUB_TOKEN`` in CLIO's environment: gh prefers it over any account.
+#: ``GH_TOKEN``/``GITHUB_TOKEN`` in CLIO's environment, used in place of the link.
 HOST_TOKEN = "github_cli_host_token"
 
 #: The existing step that links GitHub (one device-flow sign-in for every consumer).
@@ -74,8 +75,7 @@ _PURPOSE = {
     SOURCES: "GitHub data sources",
     AGENT_GH: "the agent's GitHub CLI (gh)",
 }
-_HOST_TOKEN_VARIABLES = ("GH_TOKEN", "GITHUB_TOKEN")
-#: Why the last :func:`sync_agent_gh` could not write a usable link, until one succeeds.
+#: Why the last :func:`sync_agent_gh` could not use a usable link, until one succeeds.
 _agent_gh_failure: GitHubLinkStatus | None = None
 
 
@@ -272,7 +272,10 @@ class GitHubLink:
         if consumer == AGENT_GH and status.usable and _agent_gh_failure is not None:
             return _agent_gh_failure
         if consumer == AGENT_GH and status.usable:
-            variable = next((v for v in _HOST_TOKEN_VARIABLES if os.environ.get(v)), "")
+            from clio_agent.runtime import github_cli_account, github_forward  # noqa: PLC0415
+
+            names = github_cli_account.TOKEN_VARIABLES
+            variable = next((name for name in names if os.environ.get(name)), "")
             if variable:
                 return replace(
                     status,
@@ -282,6 +285,8 @@ class GitHubLink:
                     f"that token instead of CLIO's GitHub link. Unset {variable} and restart "
                     "CLIO to use the link.",
                 )
+            if (problem := github_forward.last_problem()) is not None:
+                return replace(status, usable=False, reason=problem.reason, message=problem.message)
         return status
 
     def credential(self, consumer: str, *, refresh_within: float = 60.0) -> tuple[str, int]:
@@ -338,11 +343,11 @@ class GitHubLink:
 
 
 def sync_agent_gh(link: GitHubLink, *, refresh_within: float) -> GitHubLinkStatus:
-    """Keep the agent's gh account (CLIO's gh config) equal to the link: write or remove it.
+    """Keep the account CLIO uses for the agent's gh and Git equal to the link, or drop it.
 
-    Written only while the link is usable for ``agent_gh``; the access token is refreshed
-    when it expires within ``refresh_within`` seconds. A host ``GH_TOKEN`` does not stop the
-    write (gh prefers that token; :meth:`GitHubLink.status` reports it).
+    It is held only while the link is usable for ``agent_gh``; the access token is refreshed
+    when it expires within ``refresh_within`` seconds. A host ``GH_TOKEN`` is used in its
+    place, and :meth:`GitHubLink.status` reports that.
     """
 
     global _agent_gh_failure
@@ -354,21 +359,21 @@ def sync_agent_gh(link: GitHubLink, *, refresh_within: float) -> GitHubLinkStatu
         try:
             token, _ = link.credential(AGENT_GH, refresh_within=refresh_within)
             user = link.auth.account_name(link.principal, link.clio_id, PROVIDER)
-            # gh needs only the token; a profile label that is not a GitHub login is left out.
+            # Only the token is needed; a profile label that is not a GitHub login is left out.
             user = user if github_cli_account.valid_login(user) else ""
-            written = github_cli_account.write_account(token, user)
+            changed = github_cli_account.hold_account(token, user)
         except GitHubLinkUnavailable as exc:
             status = exc.status
         except ValueError as exc:  # GitHub refused the refresh, or an unexpected token format
             status = replace(status, usable=False, reason=LINK_EXPIRED, message=str(exc))
             _agent_gh_failure = status
-            logger.warning("agent gh account not written reason=%s detail=%s", status.reason, exc)
+            logger.warning("agent gh account not held reason=%s detail=%s", status.reason, exc)
         else:
-            if written:
-                logger.info("agent gh account written reason=github_linked")
+            if changed:
+                logger.info("agent gh account held reason=github_linked")
             return status
-    if github_cli_account.remove_account():
-        logger.info("agent gh account removed reason=%s", status.reason)
+    if github_cli_account.drop_account():
+        logger.info("agent gh account dropped reason=%s", status.reason)
     return status
 
 

@@ -160,7 +160,8 @@ The gate decides in this order:
    | --- | --- | --- |
    | An account a plugin declares (`accounts`): the access token, renewed while the server runs | `storage-auth/plugins/<plugin>/<provider>.json` | That plugin's own MCP servers |
    | The credentials relay takes to a site, deleted on delivery | `storage-auth/plugins/clio-relay/` | Relay's server |
-   | The linked GitHub account of the agent's `gh` | `storage-auth/gh/account` (in memory on a site) | The agent's shell and kernels, so also what the agent runs there |
+   | The key of the certificate CLIO shows the agent's Git for GitHub (below) | `storage-auth/github-tls` | CLIO alone |
+   | The person's own `gh` sign-in | The `gh` configuration folder | CLIO, and the person's `gh` outside it |
    | Passwords of the monitoring databases CLIO set up | `services/<host>/<name>/credentials.json` | The service, and a server given `${CLIO_PROVENANCE_CONFIG}` |
    | Sign-ins a plugin keeps itself, such as relay with no keyring | A `credentials.json` in the plugin's data folder, or in a folder in it | That plugin's servers, worker and hooks |
    | The access token of a running CLIO server | `gact-servers/` in the machine's state folder | The desktop app and `clio` |
@@ -189,8 +190,7 @@ The gate decides in this order:
    Windows accounts, so a file cannot be opened to one process alone. A plugin's
    server still gets the sign-in it declares, and from its start until CLIO
    stops any command of the agent, and any other plugin's process, can read that
-   file too. The same holds for the token of `gh` while a command runs. The file
-   has the access token, never the refresh token. The spawn records
+   file too. The file has the access token, never the refresh token. The spawn records
    `sign_in_readable_by_commands` with the folder, and
    `clio-agent doctor`, `clio sandbox status` and `GET /v1/system/sandbox` say
    it on such a computer. The file tools still refuse the file. With MXC, and on
@@ -205,40 +205,60 @@ The gate decides in this order:
    for every fenced process, so after a plugin with code ran, a fenced
    command of the agent, such as `git push` over SSH, may not reach them either.
 
-   **Limit: a command can read the token of the agent's `gh`.** `gh` runs in the
-   agent's shell and signs in with a file, so whatever the agent runs there can
-   read that file and send the token out. The token is the access token of the
-   person's GitHub link and works for at most 8 hours; the refresh token is never
-   there. With CLIO's GitHub App it reads and writes the code of the
-   repositories the app is installed on, and no other repository. With an app of
-   the person's own (`CLIO_STORAGE_GITHUB_CLIENT_ID`) it has what GitHub granted
-   (`repo` and `read:org` at least), which is every repository they can reach,
-   and it lasts as long as that app's tokens do. Unlinking GitHub, or removing
-   the app from a repository on GitHub, ends the access.
+   **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
+   Git use a GitHub account that stays in CLIO's process. They send a
+   placeholder or nothing, and CLIO adds the sign-in outside the fence
+   (`runtime/github_forward.py`). `gh auth token`, `gh auth git-credential` and
+   `git credential fill` print the placeholder in a command; no file or variable
+   there has the token.
 
-   Closing it needs the header added outside the fence, for `gh` and for Git:
+   - The account is, in this order: `GH_TOKEN` or `GITHUB_TOKEN` of CLIO's own
+     environment, the person's GitHub link in CLIO, the person's own `gh`
+     sign-in. No command sees those variables, unless a session's `sandbox.env`
+     names one. The folder of the person's `gh` is a stored secret like the
+     others here, also when its token is in the system's keyring. Their `gh`
+     and Git outside CLIO are untouched, and so are Git's SSH remotes and its
+     sign-ins for other hosts.
+   - `gh` sends its requests to a Unix socket (`http_unix_socket`) in a
+     configuration folder made for the command. Git's connection to
+     `github.com` ends in CLIO, which answers with a certificate of its own.
+     That Git alone trusts it, for GitHub's addresses alone
+     (`http.https://github.com/.proxy` and `.sslCAInfo`, set in its
+     environment). The key is made on this computer and kept in
+     `storage-auth/github-tls`, closed like the vault.
+   - Both reach CLIO through the child's own proxy, in a tunnel to
+     `[2001:db8::c112]:443`, on every system the same way
+     (`runtime/net_github.py`). A connection has to show a key that only this
+     child was given. CLIO puts each host to the network policy, records it as
+     `net.egress`, and connects over TLS that it verifies, through the proxy it
+     was given itself when there is one.
+   - The token goes to the hosts of its account alone: `github.com`,
+     `api.github.com`, `uploads.github.com` and `gist.github.com`, or the same
+     names of a GitHub Enterprise host the person's `gh` knows. A repository the
+     account cannot reach is tried with the person's own Git sign-in for GitHub,
+     which CLIO asks Git for outside the fence, and then with none.
+   - Shells and kernels use all of these accounts. An MCP server, a hook and an
+     external agent use the person's own `gh` sign-in, as they would outside
+     CLIO, and never CLIO's link. A plugin's worker has none.
 
-   - `gh` alone could do this: its `http_unix_socket` setting sends its requests
-     unencrypted to a socket, where CLIO could add the header for
-     `api.github.com` and `uploads.github.com`. `hosts.yml` would hold a
-     placeholder. A Linux fence reaches such a socket; whether the macOS and
-     Windows ones do is not known.
-   - `gh repo clone`, `gh pr checkout` and `gh pr create` run Git, which asks
-     `gh auth git-credential` for the token and sends it itself, over TLS. It
-     would send the placeholder. CLIO's network chokepoint carries that
-     connection unopened. To change the header it would have to end TLS for
-     `github.com` with a certificate of its own, trusted by Git alone
-     (`http.https://github.com/.proxy` and `.sslCAInfo`).
-   - Rewriting `https://github.com/` to a local address for Git is no way out: the
-     person's own Git sign-in is kept by that address and would stop working.
-   - Running `gh` outside the fence is none either: it runs the workspace's Git
-     configuration, hooks and extensions, which could then read the token.
+   A command can use the account while it runs, as it is meant to. It cannot
+   take the token along. With CLIO's GitHub App the account reaches the
+   repositories the app is installed on, and no other.
 
-   Until both halves exist, taking the token away would break the agent's `gh`,
-   so it stays.
+   Nothing falls back to handing the token out. The answer to `gh` or Git says
+   what is wrong, with a reason: `github_forwarder_unavailable` (CLIO does not
+   answer), `github_unreachable`, `github_blocked_by_network_policy`,
+   `github_sign_in_refused` (GitHub no longer takes the account) or
+   `github_not_for_this_program`. What concerns CLIO's link is also on the
+   GitHub row of `GET /v1/storage/providers`, until a request succeeds.
 
-   Releases up to 0.9.7.9 kept the first three in `plugins/grants`,
-   `plugins/handoff` and the cache. Those copies are deleted when the server
+   A sign-in the person's Git keeps in a file of its own, such as
+   `~/.git-credentials`, holds other hosts too. CLIO leaves it where it is, and
+   the person's read rules decide who reads it, like any of their files.
+
+   Releases up to 0.9.7.9 kept the first two in `plugins/grants` and
+   `plugins/handoff`, and the GitHub link in the cache or in `storage-auth/gh`.
+   Those copies are deleted when the server
    starts (`old_sign_in_copy_removed` in the log), and the current sign-in is
    written from the vault, so nobody has to sign in again.
 
@@ -830,7 +850,8 @@ Results recorded by the former built-in SSH tool in old sessions keep their
 recorded presentation and render through the generic tool view.
 
 Child egress defaults to **ALLOW + RECORD**: every spawned child routes through one
-clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), and each connection is
+clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), which opens no TLS but that of
+the agent's Git to GitHub (see "GitHub" above), and each connection is
 recorded as a trace-only `net.egress` event and joined into provenance as a
 `used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Windows) CLIO
 labels egress `proxy-enforced`; native MXC records external proxy enforcement and
@@ -1276,7 +1297,8 @@ Python SDK writes them as `Sandbox(write=, env=, network=)`.
   managed lock on `tools.file_policy.allowed_roots` refuses them all.
 - **`sandbox.env`** (`runtime/command_environment.py`): the variables commands and scripts
   see besides the basic ones. In every session, listed or not, a command sees none of
-  CLIO's own credentials, and by default none of the model providers' key variables. A
+  CLIO's own credentials, and by default none of the model providers' key variables nor
+  `GH_TOKEN` and `GITHUB_TOKEN`, which CLIO adds to what `gh` and Git send. A
   person who wants a command to use `OPENAI_API_KEY` from the server's environment has to
   give it another way, since only a session created with `sandbox.env` can name it.
 - **`sandbox.network`** (`gact/run_network.py`): the only hosts the session reaches. It is
