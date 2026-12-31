@@ -1,6 +1,6 @@
 {
  "id": "deep-research",
- "version": "0.6.2",
+ "version": "0.6.3",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",

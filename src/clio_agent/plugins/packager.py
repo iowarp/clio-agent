@@ -303,7 +303,12 @@ def _made(
     manifest = _facts(whole, hand)
     portable = {part.name for part in stated.of(McpServerPart) if needs_no_clio(part)}
     if portable:
-        rows = {name: _for_claude(entry) for name, entry in servers.items() if name in portable}
+        settings = {part.name: part.default for part in stated.of(SettingPart)}
+        rows = {
+            name: _for_claude(entry, settings)
+            for name, entry in servers.items()
+            if name in portable
+        }
         files[CLAUDE_FILE] = _json(
             {key: value for key, value in manifest.items() if key in _ORDER[1:-1]}
             | {"mcpServers": rows}
@@ -359,10 +364,18 @@ def _hooks_from_source(file: PackageFile) -> PackageFile:
         return file  # the check of the package says what is wrong with it
 
 
-def _for_claude(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """A server's entry of the package in the words of Claude Code."""
+def _for_claude(entry: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """A server's entry of the package in the words of Claude Code.
+
+    It has no place for a plugin's ``settings``, and starts no server with a variable nobody
+    set, so each has its default beside its name.
+    """
 
     text = json.dumps(entry, ensure_ascii=False)
+    for name, default in settings.items():
+        said = str(default).lower() if isinstance(default, bool) else str(default)
+        value = json.dumps(said, ensure_ascii=False)[1:-1]
+        text = text.replace(f"${{{name}}}", f"${{{name}:-{value}}}")
     for name, theirs in _CLAUDE_NAMES.items():
         text = text.replace(name, theirs)
     row = dict(json.loads(text))

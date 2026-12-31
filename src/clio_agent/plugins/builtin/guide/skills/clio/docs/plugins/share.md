@@ -103,6 +103,14 @@ lab-marketplace/
 
    The second command lets its code run, after they have read what each plugin can do.
 
+The class travels in the package, so the marketplace can be where you work on the plugin. Change `ai.iowarp.clio/source/plugin.py` there, and have the generated files written again:
+
+```console
+$ clio-agent plugin export lab-marketplace/plugins
+```
+
+It writes in place, for every package with a class. With `--check` it writes nothing and fails where a file is not what its class makes: run that in the repository's CI. Keep in `plugin.json` only [what no attribute of the class says](docs/plugins/package.md#pluginjson); it stays as you wrote it.
+
 A marketplace can also hold [agents](docs/sdk/agents.md), and list a plugin from another repository by its commit.
 
 ## CLIO's marketplace

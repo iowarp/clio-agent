@@ -1166,6 +1166,9 @@ or that is unattended, has no plugin files.
   `credential`, `tooling`) and `findings`; `report.left_out` says the same. A credential that a
   part names is `plugin_names_credential`, and nothing is exported. The rule is
   `package_contents.py`; the backup of the local marketplace uses it too.
+- `package_update.py` keeps packages that a repository holds with their class: `clio-agent plugin
+  export PATH...` writes in place, and `--check` fails where a file differs. CLIO's own
+  marketplace and the built-in plugins are kept so, and CI checks both.
 - `package` works without a version, so the store can use it for a snapshot. Only `export`
   asks for a version, an author and a license (`report.missing`, given as `Sharing`).
 - `${PLUGIN_ROOT}` is the package's root. A path in the class starts in the author's folder, so

@@ -3,6 +3,7 @@
 clio-agent plugin new NAME [--tab|--viewer EXT|--tool|--behavior] [--here]
 clio-agent plugin check PATH              what a file, folder or package can do, and its mistakes
 clio-agent plugin export PATH --out DIR [--version V] [--author A] [--license L]
+clio-agent plugin export PATH... [--check]  packages in a repository: up to date with their class?
 clio-agent plugin check --installed NAME  ... on an installed marketplace
 clio-agent plugin install SOURCE [--ref R] [--commit C] [--name N]
 clio-agent plugin trust NAME              the explicit trust step
@@ -208,10 +209,21 @@ def _new_and_export_arguments(sub: Any) -> None:
         help="Write a plugin as a package, to share it.",
         description="Writes the package of a plugin, the form marketplaces hold and other hosts "
         "read, and says which parts run in any host, which only in CLIO, and which files were "
-        "left out. Nothing of the plugin runs.",
+        "left out. Without --out it brings packages up to date where they are, for a repository "
+        "that holds them with their class. Nothing of a plugin runs.",
     )
-    p_export.add_argument("path", help="The plugin file or folder")
-    p_export.add_argument("--out", required=True, metavar="DIR", help="Where its folder goes")
+    p_export.add_argument(
+        "path",
+        nargs="+",
+        help="The plugin file or folder; without --out, packages or folders that hold them",
+    )
+    place = p_export.add_mutually_exclusive_group()
+    place.add_argument("--out", metavar="DIR", help="Where the package's folder goes")
+    place.add_argument(
+        "--check",
+        action="store_true",
+        help="Write nothing, and fail where a package is not what its class makes",
+    )
     p_export.add_argument("--version", default="", help="Its version, such as 1.0.0")
     p_export.add_argument("--author", default="", help="Who made it")
     p_export.add_argument("--license", default="", help="Its license, such as MIT")
@@ -254,14 +266,47 @@ def _export(args: argparse.Namespace, service: PluginService) -> int:
     from clio_agent.plugins.source import PluginSource, SourceProblem  # noqa: PLC0415
 
     sharing = Sharing(version=args.version, author=args.author, license=args.license)
+    if not args.out:
+        if sharing != Sharing():
+            print(
+                "error: a package says these in its class. To add them, use --out", file=sys.stderr
+            )
+            return 1
+        return _update(args)
+    if len(args.path) > 1:
+        print("error: --out takes one plugin", file=sys.stderr)
+        return 1
     try:
-        source = PluginSource.at(Path(args.path))
+        source = PluginSource.at(Path(args.path[0]))
         report = export(source, Path(args.out), sharing=sharing, store=service.store)
     except (SourceProblem, ExportError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     _print(report.model_dump(mode="json"), args.json, export_text(report))
     return 0 if report.folder else 1
+
+
+def _update(args: argparse.Namespace) -> int:
+    from clio_agent.plugins.package_update import (  # noqa: PLC0415
+        bring_up_to_date,
+        packages,
+        problems,
+        update_text,
+    )
+    from clio_agent.plugins.source import SourceProblem  # noqa: PLC0415
+
+    try:
+        found = packages(Path(path) for path in args.path)
+        rows = [problems(source) if args.check else bring_up_to_date(source) for source in found]
+    except (SourceProblem, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    _print(
+        [row.model_dump(mode="json") for row in rows],
+        args.json,
+        update_text(rows, checked=args.check),
+    )
+    return 1 if any(row.findings for row in rows) else 0
 
 
 def _install_text(summary: dict[str, Any]) -> str:

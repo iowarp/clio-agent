@@ -14,6 +14,7 @@ import pytest
 
 from clio._rules import MCP_SCHEMA, NAMESPACE
 from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.cli import run_plugin_cli
 from clio_agent.plugins.declaration import CommandPart, HookPart, PluginDeclaration
 from clio_agent.plugins.export import (
     ExportError,
@@ -320,8 +321,12 @@ def test_a_package_that_is_not_what_its_class_makes_is_out_of_date(
     assert "`license`" in found[0].message and "`network`" in found[0].message
     assert all("clio-agent plugin export" in finding.fix for finding in found[:2])
 
-    report = _export(tmp_path, root, root.parent)
-    assert Path(report.folder) == root.resolve()
+    # A repository of packages: --check writes nothing, and without it each is made again.
+    before = (root / "plugin.json").read_bytes()
+    assert run_plugin_cli(["export", str(root.parent), "--check"]) == 1
+    assert (root / "plugin.json").read_bytes() == before
+    # The skill the class does not list is for the person to settle, so the exit says so.
+    assert run_plugin_cli(["export", str(root.parent)]) == 1
     ext = json.loads((root / "plugin.json").read_text("utf-8"))["extensions"][NAMESPACE]
     assert ("network" in ext, ext["defer"]) == (False, True)
     assert [f.file for f in manifest_out_of_date(PluginSource.at(root))] == [

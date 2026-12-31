@@ -1,6 +1,6 @@
 {
  "id": "materials",
- "version": "0.6.1",
+ "version": "0.6.2",
  "marketplace": "clio",
  "kind": "plugin",
  "format": "agent-plugins",
