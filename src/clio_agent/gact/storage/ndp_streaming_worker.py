@@ -15,10 +15,33 @@ import os
 import sys
 import threading
 import time
+import types
 from collections import deque
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+
+def trust_this_machine(session: Any, source: str) -> None:
+    """Have the SDK's ``requests`` session trust what CLIO's own requests trust here.
+
+    ``source`` is CLIO's ``runtime/certificates.py``, which CLIO sends with the request: this
+    machine may have no CLIO, and its certificate settings are the ones that count.
+
+    Raises:
+        RuntimeError: The SDK's Python cannot run it; the message says what it lacks.
+    """
+    module = types.ModuleType("clio_certificates")
+    sys.modules[module.__name__] = module  # dataclasses look their module up
+    try:
+        exec(source, module.__dict__)  # noqa: S102 - CLIO's own code, over its private stdin
+        trusted = module.requests_session()
+    except ImportError as exc:
+        raise RuntimeError(
+            f"The Python of the streaming_v2 SDK cannot read this machine's certificates: {exc}. "
+            "It needs Python 3.11 or later, and on macOS and Windows the package truststore"
+        ) from exc
+    session.mount("https://", trusted.get_adapter("https://"))
 
 
 def catalog_topic(
@@ -185,7 +208,9 @@ def perform(request: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
         raise PermissionError("SDK broker profile is bound to a different approved Endpoint URL")
     broker = profile["kafka"]
     ep = APIClient(base_url=request["endpoint_url"], token=request.get("token"))
+    # As for every Endpoint request of CLIO: no login of .netrc in place of the token, no proxy.
     ep.session.trust_env = False
+    trust_this_machine(ep.session, request["certificates"])
     ep.get_kafka_details()  # Do not let the SDK hide an Endpoint authentication failure.
     client = StreamingClient(
         ep,
