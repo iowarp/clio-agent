@@ -7,6 +7,14 @@ skill's script, a file the person allowed) therefore needs an entry of its own o
 Windows reads before an inherited one. Codex makes such entries for what a child writes; for
 what it only reads, CLIO makes them here, before the child starts.
 
+A deny made for one child is there for the others as well, and stays. So no child is denied what
+another one needs (:func:`same_for_all`): a plugin's worker, closed off from CLIO's caches, kept
+every tool server from starting out of them.
+
+A program also looks at each folder on the way to a file. Windows tells it nothing of one that is
+closed inside a closed one, and Git, uv or Node then stop. The folders on the way to what a child
+reads or writes are therefore open to be listed, and nothing in them is (:func:`_on_the_way`).
+
 The same entry opens what was made in a private temporary folder and moved into place: on
 Windows Python makes that folder for its owner alone, and what is moved out of it keeps that.
 
@@ -31,6 +39,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +65,8 @@ Run = Callable[[list[str]], tuple[int, str]]
 _LOCK = threading.RLock()
 #: The paths found or made open for good, as the folder or file each was then.
 _KEPT: dict[Path, tuple[int, int]] = {}
+#: The folders that can be listed, on the way to a path.
+_LISTED: dict[Path, tuple[int, int]] = {}
 #: The paths that could not be opened, so that not every spawn tries again.
 _REFUSED: dict[Path, tuple[int, int]] = {}
 #: The paths open only while children run, and how many of those there are.
@@ -65,6 +76,33 @@ _HELD: dict[Path, int] = {}
 _HANDED: set[Path] = set()
 
 
+def same_for_all(reads: FenceReadSpec) -> FenceReadSpec:
+    """``reads`` without the folders that must stay readable to CLIO's other children.
+
+    What is left closed is closed to every child: sign-ins, CLIO's settings and records, what
+    plugins and services keep, and for a plugin's worker the person's keys. A worker can so read
+    CLIO's caches and the code of other plugins, as a command can. The folder in which a plugin
+    keeps a sign-in of its own is not denied either: its server would lose it.
+    """
+
+    from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415 - import cycle
+        plugin_data_root,
+        plugin_sign_in_folders,
+    )
+    from clio_agent.runtime.protected_folders import clio_closed, clio_folders  # noqa: PLC0415
+
+    closed = {folder.resolve() for folder in clio_closed()[0]}
+    needed = {folder for folder in clio_folders() if folder not in closed}
+    if plugin_data_root().resolve() in reads.denied:
+        needed |= {folder.resolve() for folder in plugin_sign_in_folders()}
+    inside = [folder for folder in closed if folder.exists()]
+    denied = [path for path in reads.denied if path not in needed]
+    if len(denied) < len(reads.denied):  # a folder closed whole: close its private parts
+        lost = [path for path in reads.denied if path in needed]
+        denied += [p for p in inside if any(p.is_relative_to(path) for path in lost)]
+    return replace(reads, denied=tuple(dict.fromkeys(denied)))
+
+
 def paths_to_open(
     reads: FenceReadSpec,
     write_roots: Sequence[Path] | Sequence[str],
@@ -72,27 +110,48 @@ def paths_to_open(
 ) -> tuple[Path, ...]:
     """The paths a child reads, and may not write, inside a folder that is closed to it.
 
-    ``runs_from`` are the folders its program is in, a plugin's own for its server.
+    ``runs_from`` are the folders its program is in, a plugin's own for its server. They are
+    opened wherever they are: one that was moved into place may still be its owner's alone.
     """
 
     def nearest(path: Path, covers: Sequence[Path]) -> int:
         return max((len(c.parts) for c in covers if path.is_relative_to(c)), default=0)
 
     writes = [Path(root).resolve() for root in write_roots]
+    own = [folder.resolve() for folder in runs_from]
     listed = [part for root in reads.reopened for part in _parts(Path(root).resolve(), reads)]
     return tuple(
         path
-        for path in dict.fromkeys((*listed, *(folder.resolve() for folder in runs_from)))
-        if (closed := nearest(path, reads.denied)) and nearest(path, writes) < closed
+        for path in dict.fromkeys((*listed, *own))
+        if path not in writes
+        and (path in own or nearest(path, writes) < nearest(path, reads.denied))
     )
 
 
-def _parts(path: Path, reads: FenceReadSpec) -> list[Path]:
-    """``path``, or the folders in it when it is one that CLIO closes whole to a plugin.
+def _on_the_way(
+    reads: FenceReadSpec, paths: Sequence[Path], write_roots: Sequence[Path] | Sequence[str]
+) -> list[Path]:
+    """The folders inside a closed one that lead to ``paths`` and to what the child writes.
 
-    A plugin's worker is denied the plugin store itself. That deny is on the folder, beside an
-    entry made there for ordinary commands, and wins over it for as long as it stays. The
-    entries inside are nearer to the files.
+    Not those that are closed themselves (Windows answers for them from the folder they are in),
+    and none that the person is asked about.
+    """
+
+    from clio_agent.runtime.protected_folders import is_clio_private  # noqa: PLC0415
+
+    found: dict[Path, None] = {}
+    for path in (*paths, *(Path(root).resolve() for root in write_roots)):
+        for folder in reversed(path.parents):
+            around = any(shut in folder.parents for shut in reads.denied)
+            if around and folder not in reads.denied and not is_clio_private(folder):
+                found[folder] = None
+    return list(found)
+
+
+def _parts(path: Path, reads: FenceReadSpec) -> list[Path]:
+    """``path``, or the folders in it when it is one of CLIO's, such as the plugin store.
+
+    An entry on the store would pass on to what plugins keep there, which is closed.
     """
 
     from clio_agent.runtime.clear_secrets import program_folders  # noqa: PLC0415
@@ -162,7 +221,17 @@ def open_for_child(
     failed: list[Path] = []
     shared: list[Path] = []
     with _LOCK:
-        for path in paths_to_open(reads, write_roots, runs_from):
+        wanted = paths_to_open(reads, write_roots, runs_from)
+        for folder in _on_the_way(reads, wanted, write_roots):
+            stat = folder.stat() if folder.is_dir() else None
+            if stat is None or _LISTED.get(folder) == (stat.st_dev, stat.st_ino):
+                continue
+            if not _is_open(folder, execute, whole=False):
+                entries += 1
+                if not _open(folder, run, whole=False):
+                    failed.append(folder)
+            _LISTED[folder] = (stat.st_dev, stat.st_ino)
+        for path in wanted:
             try:
                 stat = path.stat()
             except OSError:
@@ -276,30 +345,35 @@ def open_new_store(store: Path) -> None:
     _tell("opened", entries, started)
 
 
-def _is_open(path: Path, run: Run) -> bool:
-    """Whether ``path`` has an entry of its own for each account, not one it inherits."""
+def _is_open(path: Path, run: Run, *, whole: bool = True) -> bool:
+    """Whether ``path`` has an entry of its own for each account, not one it inherits.
+
+    ``whole`` asks that a folder's entry passes on to what is in it.
+    """
 
     if os.name == "nt":
         try:
-            return allows_read_execute(str(path), CODEX_SANDBOX_USERS, own=True)
+            return allows_read_execute(str(path), CODEX_SANDBOX_USERS, own=True, whole=whole)
         except FALLBACK_ERRORS as exc:
             logger.info("access list not read path=%s, using icacls: %s", path, exc)
     code, listed = run(["icacls", str(path)])
     inherit = r"\(OI\)\(CI\)" if path.is_dir() else ""
+    if not whole:
+        inherit = rf"(?:{inherit})?"
     return code == 0 and all(
         re.search(rf"\\{re.escape(user)}:{inherit}\(RX\)", listed, re.IGNORECASE)
         for user in CODEX_SANDBOX_USERS
     )
 
 
-def _open(path: Path, run: Run | None) -> bool:
+def _open(path: Path, run: Run | None, *, whole: bool = True) -> bool:
     from clio_agent.runtime.sandbox_cli import grant_fleet_runtime_access  # noqa: PLC0415
 
     grant = FleetGrant(
         label="read_access",
         path=str(path),
         users=CODEX_SANDBOX_USERS,
-        inherit=path.is_dir(),
+        inherit=whole and path.is_dir(),
         exists=True,
     )
     made = grant_fleet_runtime_access(
@@ -361,5 +435,6 @@ __all__ = [
     "open_new_store",
     "paths_to_open",
     "restored",
+    "same_for_all",
     "used_by",
 ]

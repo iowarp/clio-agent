@@ -397,8 +397,20 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
         return windows_read_access.open_for_child(spec, _writes(home), run=icacls)
 
     of_worker = {str(home.plugin.parent), str(home.environment.parent)}
-    worker = read_rules.profile_read_spec(_worker(home), _writes(home))
-    opened(worker).release()
+    profile = read_rules.profile_read_spec(_worker(home), _writes(home))
+    worker = windows_read_access.same_for_all(profile)
+    # A deny is there for every child: only what all are denied stays, and the person's keys.
+    shut = {home.vault, home.settings, home.conversation, home.other_data, home.ssh}
+    assert {f for f in shut if not any(f.is_relative_to(d) for d in worker.denied)} == set()
+    assert paths.user_cache_dir().resolve() not in worker.denied
+    assert plugin_store_root().resolve() not in worker.denied
+    runs_from = [home.plugin.parent, home.environment.parent]
+    writes = [*_writes(home), home.root]  # CLIO's home may be in a folder a child writes
+    windows_read_access.open_for_child(worker, writes, runs_from=runs_from, run=icacls)
+    # Git looks at every folder on the way to a file: those can be listed, and pass nothing on.
+    way = {name: listed.pop(name) for name in set(listed) - of_worker}
+    assert str(plugin_store_root()) in way and str(plugin_store_root() / "data") not in way
+    assert all("(OI)" not in entry and entry.count(":(RX)") == 2 for entry in way.values())
     assert set(listed) == of_worker
     for entry in listed.values():  # each account, to read and run all that is in it
         assert entry.count(":(OI)(CI)(RX)") == 2 and "Offline" in entry and "Online" in entry
@@ -416,12 +428,13 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
     # A plugin's server runs from the plugin's folder: opened by itself, not only the store.
     listed.clear()
     monkeypatch.setattr(windows_read_access, "_KEPT", {})
+    monkeypatch.setattr(windows_read_access, "_LISTED", {})
     spec = read_rules.fence_read_spec(sandbox.PROFILE_FLEET, _writes(home))
     runs_from = [home.plugin.parent]
     windows_read_access.open_for_child(spec, _writes(home), runs_from=runs_from, run=icacls)
     store = plugin_store_root()
     assert {str(home.plugin.parent), str(store / "snapshots")} <= set(listed)
-    assert str(store) not in listed and str(store / "data") not in listed
+    assert "(OI)" not in listed[str(store)] and str(store / "data") not in listed
 
     # A sign-in is for one child, and the account is every child's: the server gets it while it
     # runs, a renewed one too, and the spawn says who else can read it.

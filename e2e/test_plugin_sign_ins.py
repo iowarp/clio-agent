@@ -190,7 +190,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio) -> None:
             told = asked(
                 f"print kept file {number}", "shell_bash", {"command": f"{read}; echo ended"}
             )
-            assert "ended" in told and OWN not in told and KEPT not in told, told
+            assert "ended" in told and (shared or OWN not in told) and KEPT not in told, told
 
 
 def _kept_files(clio: Clio) -> tuple[Path, Path, Path]:

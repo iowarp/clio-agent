@@ -157,12 +157,12 @@ def grant_inherited_read_execute(
     }
 
 
-def allows_read_execute(path: str, users: Sequence[str], *, own: bool) -> bool:
+def allows_read_execute(path: str, users: Sequence[str], *, own: bool, whole: bool = True) -> bool:
     """Whether the access list of ``path`` lets each of ``users`` read and run it.
 
     It counts an entry for the account itself, before any entry that denies something to
-    anybody. For a folder the entry must pass on to what is in it. ``own`` counts only entries
-    made on ``path``, not those it inherits. No process is started for it.
+    anybody. With ``whole`` a folder's entry must pass on to what is in it. ``own`` counts only
+    entries made on ``path``, not those it inherits. No process is started for it.
 
     Raises:
         One of :data:`FALLBACK_ERRORS`: The list could not be read.
@@ -170,7 +170,7 @@ def allows_read_execute(path: str, users: Sequence[str], *, own: bool) -> bool:
     if sys.platform != "win32":
         raise ParallelGrantUnavailable("not Windows")
     api = _Api()
-    return api.allows(path, {api.sid(user) for user in users}, own=own)
+    return api.allows(path, {api.sid(user) for user in users}, own=own, whole=whole)
 
 
 def plan_split(root: str, workers: int) -> tuple[list[list[tuple[str, str]]], list[str]]:
@@ -359,10 +359,10 @@ class _Api:  # pragma: no cover - live win32 only
             raise self._fail()
         return found.raw[: 8 + 4 * found.raw[1]]
 
-    def allows(self, path: str, sids: set[bytes], *, own: bool) -> bool:
+    def allows(self, path: str, sids: set[bytes], *, own: bool, whole: bool) -> bool:
         """See :func:`allows_read_execute`."""
         ct, waiting = self.ct, set(sids)
-        passes_on = _SUB_CONTAINERS_AND_OBJECTS_INHERIT if os.path.isdir(path) else 0
+        passes_on = _SUB_CONTAINERS_AND_OBJECTS_INHERIT if whole and os.path.isdir(path) else 0
         sd = self.named_sd(path)
         try:
             dacl = self._dacl(sd)
