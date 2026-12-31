@@ -195,6 +195,31 @@ preventing repeated terminal output on completion or reconnect. Late terminal
 progress after completion is ignored. Shell deltas are published before process
 completion, not synthesized from the final exit code.
 
+### While the model writes the call
+
+A file, a script or a plugin is one argument, and a model can write it for minutes.
+`tool.input.delta` carries it as it comes (`gact/tool_input_stream.py`): the call's id, the
+tool, `state` (`writing`, `written`, `stopped` with a `reason`, or `dropped`) and `fields`,
+each with its `path` in the arguments, `form` (`text`, with the escapes undone, or `json` as
+it was written), the new text, its Unicode-character `offset`, the lines so far and `done`.
+Every string argument and every string member of an object argument is a text of its own;
+lists and deeper objects are JSON.
+
+- **For showing only.** The call runs on the finished reply. Arguments that are no JSON
+  object are refused before the permission gate and the tool: the row fails with the reason
+  and the model is told to send the call again.
+- **Live only.** The event is transient: at most one each 50 ms, never replayed, never
+  recorded. A stream that connects during the writing gets it whole, at offset 0.
+- **One row.** The id is the one the call has when it runs, so the preview becomes its row.
+- **Nothing is faked.** The fragments are the provider's: the Anthropic API sends them because
+  each tool asks for it (`eager_input_streaming`, `lm/append_only_wire.py`), an
+  OpenAI-compatible server and Codex send them anyway. A provider that gives the arguments
+  whole (Claude Code, Copilot) shows no preview. Neither does a reply that a hook may still
+  change, a variant's try, `submit` or a hand-off.
+
+A tool declares nothing for this on the server. Which argument is its main content is one row
+of `TOOL_MAIN_ARGUMENTS` in GACT's `tool-operation-contract.ts`; add it with the tool.
+
 Transport paging is independent of visual expansion: a client may retrieve all
 remaining pages in a separate viewer after one Show more action. File presenters
 emit a single basename link, and edit presenters retain one surrounding context

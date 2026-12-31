@@ -285,6 +285,9 @@ async def emit_tool_input(state: "TurnState", payload: dict[str, Any]) -> None:
     if transcript.frozen:
         transcript._audit_late_op("emit_tool_input", agent_id=payload["agent_id"])
         return
+    # What the agent said before the call is a finished part, as when the call's row lands:
+    # a page that is opened meanwhile reads it from the record.
+    await begin_model_call(state, payload["agent_id"] or None)
     payload = {**payload, "message_id": transcript.ensure_message()}
     _mirror_transcript_state(state.app, state.sid, transcript)
     state.app.state.bus.publish(

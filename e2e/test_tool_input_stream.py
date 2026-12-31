@@ -102,6 +102,8 @@ def test_a_file_shows_while_it_is_written(clio: Clio) -> None:
         wait_for(lambda: early.text().count("\n") > 50, 60, "the first lines")
         assert not (clio.workspace / "scan.py").exists()
         assert rows() == []  # what is only being written is on no record
+        listed = clio.get(f"/v1/sessions/{sid}/messages")["messages"]
+        assert "Writing it." in [p.get("text") for m in listed for p in m["parts"]]
         with watched(clio, sid) as late:
             wait_for(lambda: len(late.text()) > 1000, 30, "the lines written before it came")
             assert SCRIPT.startswith(late.text())
