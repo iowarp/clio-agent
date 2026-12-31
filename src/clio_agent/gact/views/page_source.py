@@ -26,7 +26,7 @@ from clio_agent.tools.request_locale import localized
 if TYPE_CHECKING:
     from clio_agent.plugins.records import PluginRecord
 
-__all__ = ["PageSource", "PageSourceError", "is_on", "page_source", "source_of"]
+__all__ = ["PageSource", "PageSourceError", "is_current", "is_on", "page_source", "source_of"]
 
 
 class PageSourceError(Exception):
@@ -54,6 +54,8 @@ class PageSource:
     plugin_version: str
     #: Identifies the installed plugin: its marketplace and id.
     plugin: tuple[str, str]
+    #: Identifies the version of it: what its code and its text are.
+    version: tuple[str, str]
     #: The conversation whose agent carries the plugin; ``None`` for a viewer, and for a tab
     #: before the conversation begins, which any installed and trusted plugin brings.
     session_id: str | None
@@ -77,14 +79,29 @@ def _held(
     return {row.id: row for row in carried_plugins(app, session_id, pinned=pinned)}
 
 
+def _record_now(app: Any, source: PageSource) -> PluginRecord | None:
+    marketplace, plugin = source.plugin
+    record = _held(app, source.workspace_id, source.session_id, pinned=True).get(plugin)
+    return record if record is not None and record.marketplace == marketplace else None
+
+
 def is_on(app: Any, source: PageSource) -> bool:
     """Whether the plugin a view was opened from is still installed, trusted and carried.
 
-    A newer version does not end a view: it shows after Reload.
+    Another version of it does not end a view: the app opens the new one in its place
+    (:func:`is_current`), once the person's edits in it are safe.
     """
-    marketplace, plugin = source.plugin
-    record = _held(app, source.workspace_id, source.session_id, pinned=True).get(plugin)
-    return record is not None and record.marketplace == marketplace and source.folder.is_dir()
+    return _record_now(app, source) is not None
+
+
+def is_current(app: Any, source: PageSource) -> bool:
+    """Whether a view shows the version of its plugin that is in use now."""
+    record = _record_now(app, source)
+    return (
+        record is not None
+        and (record.executable_digest, record.text_digest) == source.version
+        and source.folder.is_dir()
+    )
 
 
 def _find(record: PluginRecord, name: str, placement: ViewPlacement) -> TabPart | ViewerPart | None:
@@ -181,6 +198,7 @@ def source_of(
         plugin_title=plugin_title(record),
         plugin_version=record.version or record.executable_digest,
         plugin=(record.marketplace, record.id),
+        version=(record.executable_digest, record.text_digest),
         session_id=session_id,
         root=root,
         workspace_id=workspace_id,

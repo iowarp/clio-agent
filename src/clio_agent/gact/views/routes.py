@@ -38,7 +38,7 @@ from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable
 from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
 from clio_agent.gact.views.page_files import file_response
-from clio_agent.gact.views.page_source import PageSourceError
+from clio_agent.gact.views.page_source import PageSourceError, is_current
 from clio_agent.gact.views.page_tools import call_tool, deliver_action
 from clio_agent.gact.views.policy import (
     frame_headers,
@@ -225,11 +225,13 @@ def register_view_routes(app: FastAPI) -> None:
 
     @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/renew")
     async def renew_view_opening(workspace: str, opening: str) -> dict[str, Any]:
+        """Another lease, and whether the page is of the plugin's version that is in use now."""
         await of_workspace(workspace, opening)
         view = await asyncio.to_thread(view_openings(app).renew, app, opening)
         if view is None:
             raise _closed()
-        return {"lease_seconds": view.opening.lease_seconds}
+        current = await asyncio.to_thread(is_current, app, view.source)
+        return {"lease_seconds": view.opening.lease_seconds, "current": current}
 
     @app.delete("/v1/workspaces/{workspace}/views/openings/{opening}", status_code=204)
     async def close_view_opening(workspace: str, opening: str) -> Response:

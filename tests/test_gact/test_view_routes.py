@@ -214,11 +214,21 @@ def test_an_opening_ends(views: _Views) -> None:
     assert not served(closed)
     views.now += LEASE_SECONDS - 1
     reply = views.client.post(f"{views.openings}/{renewed['id']}/renew")
-    assert (reply.status_code, reply.json()) == (200, {"lease_seconds": LEASE_SECONDS})
+    assert (reply.status_code, reply.json()) == (
+        200,
+        {"lease_seconds": LEASE_SECONDS, "current": True},
+    )
     views.now += 2
     assert served(renewed)
     assert not served(left)
     assert views.client.post(f"{views.openings}/{left['id']}/renew").status_code == 404
+
+    # Its plugin changes: it goes on, and the app is told to open the new version.
+    (views.plugin / "views" / "crystal.js").write_text("export const next = 1")
+    views.store.update(views.market)
+    views.store.trust(views.market)
+    reply = views.client.post(f"{views.openings}/{renewed['id']}/renew")
+    assert (reply.status_code, reply.json()["current"]) == (200, False)
 
     views.store.uninstall(views.market)
     assert not served(renewed)

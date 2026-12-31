@@ -337,7 +337,8 @@ class ViewOpening(_Row):
     placement: ViewPlacement
     title: Text
     plugin_title: str
-    #: The plugin version the page comes from; a newer one shows after Reload.
+    #: The plugin version the page comes from; the app opens a newer one in its place
+    #: once renewing says that this is not the current one.
     plugin_version: Text
     scope: ViewScope
     workspace_id: Text

@@ -652,6 +652,22 @@ def _look_route(app: Any, view: ViewIdentity) -> tuple[ViewLooks, Any]:
     return look_table(app), publish_look
 
 
+def _older_words(app: Any, sid: str, view: ViewIdentity) -> list[str]:
+    """That a window still has the view as it was before its plugin changed; empty: none has."""
+    from clio_agent.gact.views.openings import older_open  # noqa: PLC0415
+
+    if view.kind == "app":
+        return []
+    path, tab = (view.resource_uri, "") if view.kind == "file" else ("", view.resource_uri)
+    if not older_open(app, view.workspace_id, path=path, tab=(tab, sid)):
+        return []
+    return [
+        "The person's window still shows this view as it was before its plugin changed: what is new "
+        "is not on their screen yet. It takes the new version by itself, or, where they have "
+        "changes in the view that are not saved, once they save them or let them go."
+    ]
+
+
 def _pictured(
     app: Any,
     sid: str,
@@ -723,6 +739,7 @@ def _behind(
         f"This image is what {target.title} looks like in the {view.renderer}, {width}x{height} "
         "pixels. CLIO showed it to itself: it is not on the person's screen, and nothing they have "
         "open changed.",
+        *_older_words(app, sid, view),
         *seen.lines(),
     ]
     trace.event("APPS", "background_look view=%s ready=%s", target.view, seen.facts["ready"])
@@ -860,7 +877,7 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         (width_px, height_px),
         look.call_id,
         (context, context_sha),
-        _model_text(chosen, context, answer),
+        "\n".join([_model_text(chosen, context, answer), *_older_words(app, sid, chosen)]),
         coverage={"painted": answer.get("painted") or {}, "skipped": skipped},
     )
 
