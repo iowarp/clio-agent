@@ -302,28 +302,31 @@ def _failure(reason: str, message: str) -> ToolFailure:
     return ToolFailure({"ok": False, "reason": reason, "error": message, "text": message})
 
 
-def try_plugin_page(
+_DESCRIPTION = """\
+See the page of a plugin you are making, before the person is asked about it.
+
+It shows a tab or a viewer of the version make_plugin wrote last, accepted or not, in CLIO's own
+browser as the app would, and gives you a picture in the light and the dark look, the page's
+view.state lines, the errors of its scripts with file and line, and the files and hosts it asked
+for and did not get. Use it in place of a page or a stand-in for the page library of your own.
+
+A viewer needs ``file``, a real file of the workspace. Nothing of the plugin's Python runs before
+the person accepted it: give what its data functions return in ``data``, by their names. A tool
+a button calls is answered from there too, and never run. No host is reached. ``steps`` are taken
+before the picture: point at a value, press a button, type."""
+
+
+def _try(
+    pictures: bool,
     plugin: str,
-    view: str = "",
-    file: str = "",
-    data: dict[str, Any] | None = None,
-    steps: list[dict[str, Any]] | None = None,
-    theme: str = "both",
-    width: int = _WIDTH,
-    height: int = _HEIGHT,
+    view: str,
+    file: str,
+    data: Mapping[str, Any],
+    steps: Sequence[Mapping[str, Any]],
+    theme: str,
+    size: tuple[int, int],
 ) -> dict[str, Any]:
-    """See the page of a plugin you are making, before the person is asked about it.
-
-    It shows a tab or a viewer of the version make_plugin wrote last, accepted or not, in CLIO's own
-    browser as the app would, and gives you a picture in the light and the dark look, the page's
-    view.state lines, the errors of its scripts with file and line, and the files and hosts it asked
-    for and did not get. Use it in place of a page or a stand-in for the page library of your own.
-
-    A viewer needs ``file``, a real file of the workspace. Nothing of the plugin's Python runs before
-    the person accepted it: give what its data functions return in ``data``, by their names. A tool
-    a button calls is answered from there too, and never run. No host is reached. ``steps`` are taken
-    before the picture: point at a value, press a button, type.
-    """
+    """One call: read it, try the page, and say what came of it."""
 
     from clio_agent.gact.builder.tools import _active  # noqa: PLC0415
     from clio_agent.gact.documents.html_render import HtmlRenderError  # noqa: PLC0415
@@ -342,10 +345,10 @@ def try_plugin_page(
             plugin.strip(),
             view.strip(),
             file.strip(),
-            data or {},
-            _steps(steps or []),
+            data,
+            _steps(steps),
             themes,
-            (min(max(width, low), high), min(max(height, low), high)),
+            (min(max(size[0], low), high), min(max(size[1], low), high)),
         )
         # The browser may still be on its way: this waits for it, as browser_open does.
         if (missing := managed_runtimes.wait("chromium")) is not None:
@@ -355,13 +358,19 @@ def try_plugin_page(
         return _failure(exc.reason, str(exc))
     except HtmlRenderError as exc:
         return _failure(exc.code, str(exc))
-    return _shown(app, session_id, opened, trials, asked)
+    return _shown(app, session_id, opened, trials, asked, pictures)
 
 
 def _shown(
-    app: Any, session_id: str, view: OpenView, trials: list[Trial], asked: _Asked
+    app: Any,
+    session_id: str,
+    view: OpenView,
+    trials: list[Trial],
+    asked: _Asked,
+    pictures: bool,
 ) -> dict[str, Any]:
-    """The picture as the call's image, with what the page said."""
+    """The picture as the call's image, with what the page said; a model that takes no images gets
+    the words, and the person the picture."""
 
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
         declare_structured_content,
@@ -397,19 +406,25 @@ def _shown(
         len(errors),
         len(failed),
     )
+    said = _model_text(facts)
+    kept = {
+        "sha256": hashlib.sha256(png).hexdigest(),
+        **({"artifact_id": saved["artifact_id"]} if "artifact_id" in saved else {}),
+        **facts,
+    }
+    if not pictures:
+        return {"picture": "This model takes no images: judge the page by its words.", **kept}
     delivered = deliver(
         {
+            **kept,
             "type": VIEW_IMAGE_DESCRIPTOR_TYPE,
             "path": saved["path"],
             "media_type": "image/png",
             "size_bytes": len(png),
-            "sha256": hashlib.sha256(png).hexdigest(),
             "snapshot": saved["snapshot"],
             "snapshot_sha256": saved["snapshot_sha256"],
-            **({"artifact_id": saved["artifact_id"]} if "artifact_id" in saved else {}),
             "pixels": list(pixels),
-            **facts,
-            "model_text": _model_text(facts),
+            "model_text": said,
         },
         tool="try_plugin_page",
     )
@@ -417,18 +432,31 @@ def _shown(
     return delivered
 
 
-def build_try_plugin_page_tool() -> Any:
-    """Build the declared native tool."""
+def build_try_plugin_page_tool(*, pictures: bool = True) -> Any:
+    """Build the declared native tool. ``pictures``: the agent's model takes images."""
 
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
-    from clio_agent.gact.builder.presentation import try_plugin_page as shown  # noqa: PLC0415
+    from clio_agent.gact.builder import presentation  # noqa: PLC0415
+
+    def try_plugin_page(
+        plugin: str,
+        view: str = "",
+        file: str = "",
+        data: dict[str, Any] | None = None,
+        steps: list[dict[str, Any]] | None = None,
+        theme: str = "both",
+        width: int = _WIDTH,
+        height: int = _HEIGHT,
+    ) -> dict[str, Any]:
+        size = (width, height)
+        return _try(pictures, plugin, view, file, data or {}, steps or [], theme, size)
 
     return native_tool(
         try_plugin_page,
         name="try_plugin_page",
         domain="agents",
         title="Try plugin page",
-        desc=try_plugin_page.__doc__,
+        desc=_DESCRIPTION,
         args={
             "plugin": {"type": "string", "description": "The plugin's name."},
             "view": {
@@ -478,6 +506,6 @@ def build_try_plugin_page_tool() -> Any:
             "width": {"type": "integer", "default": _WIDTH, "description": "360 is a phone."},
             "height": {"type": "integer", "default": _HEIGHT},
         },
-        presentation=shown,
+        presentation=presentation.try_plugin_page,
         read_only=True,
     )

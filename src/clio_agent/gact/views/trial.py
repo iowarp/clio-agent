@@ -82,7 +82,7 @@ _MOST_ROWS = 20
 _HOST = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}
 </style></head><body><script>
-const opening = %(opening)s;
+const opening = OPENING;
 const pack = (v) => v instanceof ArrayBuffer
   ? { $bytes: btoa(Array.from(new Uint8Array(v), (b) => String.fromCharCode(b)).join('')) }
   : Array.isArray(v) ? v.map(pack)
@@ -100,7 +100,7 @@ addEventListener('message', async ({ source, data }) => {
   if (answer) frame.contentWindow.postMessage({ opening, message: unpack(answer) }, '*');
 });
 frame.setAttribute('sandbox', 'allow-scripts');
-frame.src = %(frame)s;
+frame.src = FRAME;
 document.body.append(frame);
 </script></body></html>"""
 
@@ -351,11 +351,9 @@ class _Served:
         url = str(route.request.url)
         trial = self._host.trial
         if url == f"{_SERVICE}/":
-            names = {
-                "opening": json.dumps(self.opening),
-                "frame": json.dumps(f"{_SERVICE}{self._view.opening.frame}"),
-            }
-            await route.fulfill(body=_HOST % names, content_type="text/html; charset=utf-8")
+            frame = json.dumps(f"{_SERVICE}{self._view.opening.frame}")
+            body = _HOST.replace("OPENING", json.dumps(self.opening)).replace("FRAME", frame)
+            await route.fulfill(body=body, content_type="text/html; charset=utf-8")
         elif url == f"{_SERVICE}{self._view.opening.frame}":
             body = frame_document(
                 opening=self.opening,
@@ -397,6 +395,11 @@ _NO_HOST = "a page that is tried reaches no host"
 _BLOCKED = re.compile(r"'?((?:https?|wss?)://[^\s']+?)'?[\s.]")
 
 
+#: What the browser says that is no fault of the page: a file that is not there is among those that
+#: failed, by name, and a newer directive of CLIO's own policy is unknown to some versions.
+_NOT_THE_PAGE = ("Failed to load resource", "Unrecognized Content-Security-Policy directive")
+
+
 async def try_page(
     browser: Any,
     host: TrialHost,
@@ -427,8 +430,8 @@ async def try_page(
             if line.type != "error":
                 return
             text = served.named(str(line.text))
-            if "Failed to load resource" in text:
-                return  # it is among those that failed, by name
+            if any(known in text for known in _NOT_THE_PAGE):
+                return
             place = served.named(str((line.location or {}).get("url") or ""))
             number = int((line.location or {}).get("lineNumber") or 0) + 1
             blocked = _BLOCKED.search(text) if "Content Security Policy" in text else None

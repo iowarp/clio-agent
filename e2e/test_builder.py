@@ -1,8 +1,9 @@
 """Journey: a person asks for a tab, and CLIO makes it from the builder's own references.
 
-The model loads the skill, writes the notes tab, and gets a mistake back with its line. The
-corrected plugin is saved and shown on its card, and once the person accepts it the tab is
-there: its page is served, and its data function answers with the notes the agent kept. The
+The model loads the skill, writes the notes tab once, and gets two mistakes back with their
+lines. It corrects them with changes, tries the page in CLIO's own browser, which shows a third one,
+and corrects that. Only then is the person asked, on one card, and a last fix after their yes, which
+changes nothing of what the card says, asks no second time. The tab is there: its page is served, and its data function answers with the notes the agent kept. The
 page's button keeps a note too, and the agent reads what the tab shows with the next message. It
 is in that conversation alone, until the person asks for it in another or has it in all of theirs.
 """
@@ -10,7 +11,9 @@ is in that conversation alone, until the person asks for it in another or has it
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -18,6 +21,7 @@ import pytest
 from conftest import Clio, tool_turn, wait_for
 from test_plugin_in_conversation import Talk
 
+from clio_agent.gact.browser import install
 from clio_agent.plugins.examples import Example, example_files
 
 pytestmark = pytest.mark.e2e
@@ -40,38 +44,81 @@ def _loads(user: str, tool: str) -> list[dict[str, Any]]:
     return [{"when": {"user": user, "step": 0}, "reply": {"calls": [call]}}]
 
 
-def _rules() -> list[dict[str, Any]]:
-    """What the model does: read how, write it with two mistakes, correct them, answer."""
+def _chromium(clio: Clio) -> bool:
+    """Give CLIO the Chromium this computer has, if any: no journey downloads one."""
 
-    right = example_files(Example.tab)
-    wrong = {
-        **right,
-        "plugin.py": right["plugin.py"].replace("    capabilities = [Capability.records]\n", ""),
-        "views/notes.html": right["views/notes.html"].replace(
-            '<ul id="notes">', '<ul id="notes" onclick="pick()">'
-        ),
-    }
+    named = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or "/opt/pw-browsers")
+    found = install.chromium_executable()
+    folders = sorted(named.glob("chromium-*/INSTALLATION_COMPLETE"))
+    folder = found.parents[1] if found else folders[-1].parent if folders else None
+    if folder is None:
+        return False
+    browsers = clio.home / "cache" / "browser" / install.browsers_root().name
+    browsers.mkdir(parents=True)
+    (browsers / f"chromium-{install.chromium_revision()}").symlink_to(folder)
+    # Chromium's own sandbox does not start for root, or where a container refuses namespaces.
+    clio.extra_env["CLIO_BROWSER_ALLOW_UNSANDBOXED"] = "1"
+    return True
 
-    def makes(files: dict[str, str]) -> list[dict[str, Any]]:
-        return [{"name": "make_plugin", "arguments": {"name": "notes-tab", "files": files}}]
 
-    def then(tools: int, reply: dict[str, Any]) -> dict[str, Any]:
-        return {"when": {"user": ASKED, "step": tools}, "reply": reply}
+RIGHT = example_files(Example.tab)
+#: The page's script with a mistake that only running it shows.
+SLIP = RIGHT["views/notes.js"].replace("value.map(row)", "value.map(line)")
+WRONG = {
+    "plugin.py": RIGHT["plugin.py"].replace("    capabilities = [Capability.records]\n", ""),
+    "views/notes.html": RIGHT["views/notes.html"].replace(
+        '<ul id="notes">', '<ul id="notes" onclick="pick()">'
+    ),
+    "views/notes.js": SLIP,
+}
+LISTED = "    tools = ["
+
+
+def _edit(path: str, old: str, new: str) -> dict[str, str]:
+    return {"path": path, "old_string": old, "new_string": new}
+
+
+def _rules(tries: bool) -> list[dict[str, Any]]:
+    """What the model does: read how, write it with mistakes, correct them, try it, ask."""
+
+    def makes(**more: Any) -> dict[str, Any]:
+        arguments = {"name": "notes-tab", **more}
+        return {"calls": [{"name": "make_plugin", "arguments": arguments}]}
+
+    def tried() -> dict[str, Any]:
+        arguments = {
+            "plugin": "notes-tab",
+            "data": {"notes": NOTES, "take_note": "Kept."},
+            "steps": [
+                {"action": "fill", "selector": "#text", "text": "Oil it"},
+                {"action": "click", "selector": "#add"},
+            ],
+        }
+        return {"calls": [{"name": "try_plugin_page", "arguments": arguments}]}
 
     skill = {"skill_id": "capture"}
+    listed = _edit("plugin.py", LISTED, f"    capabilities = [Capability.records]\n{LISTED}")
+    unhook = _edit("views/notes.html", ' onclick="pick()"', "")
+    found = _edit("views/notes.js", "value.map(line)", "value.map(row)")
+    after = _edit("views/notes.js", "No notes yet.", "There are no notes yet.")
+    looks = [tried(), makes(changes=[found]), tried()] if tries else [makes(changes=[found])]
+    replies: list[dict[str, Any]] = [
+        {"text": "One moment.", "calls": [{"name": "load_skill", "arguments": skill}]},
+        {"calls": [{"name": "load_skill", "arguments": {**skill, "files": GUIDES}}]},
+        {
+            "calls": [
+                {"name": "search_tools", "arguments": {"query": f"+{name}"}}
+                for name in ("make_plugin", "try_plugin_page")
+            ]
+        },
+        makes(files=WRONG),
+        makes(changes=[listed, unhook]),
+        *looks,
+        makes(ask=True),
+        makes(changes=[after]),
+        {"text": "{{tool_json:state}}: {{tool_json:message}}"},
+    ]
     return [
-        then(0, {"text": "One moment.", "calls": [{"name": "load_skill", "arguments": skill}]}),
-        then(
-            1,
-            {"calls": [{"name": "load_skill", "arguments": {**skill, "files": GUIDES}}]},
-        ),
-        then(
-            2,
-            {"calls": [{"name": "search_tools", "arguments": {"query": "+make_plugin"}}]},
-        ),
-        then(3, {"calls": makes(wrong)}),
-        then(4, {"calls": makes(right)}),
-        then(5, {"text": "{{tool_json:state}}: {{tool_json:message}}"}),
         # Three notes in one step: they are kept in the order they were taken.
         *_loads("the pump is loud", "take_note"),
         {
@@ -88,6 +135,16 @@ def _rules() -> list[dict[str, Any]]:
             say="",
             then="{{tool_json:message}}",
         ),
+        # A picture comes as a message of its own, so a step is known by the results before it.
+        {"when": {"user": ASKED, "step": 0}, "reply": replies[0]},
+        *(
+            {
+                "when": {"tool_count": sum(len(it.get("calls", [])) for it in replies[:step])},
+                "reply": reply,
+            }
+            for step, reply in enumerate(replies)
+            if step
+        ),
     ]
 
 
@@ -95,8 +152,9 @@ def _rules() -> list[dict[str, Any]]:
 @pytest.mark.timeout(900)
 def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Clio]) -> None:
     clio = own_clio()
+    tries = _chromium(clio)
     clio.start()
-    clio.model.play(_rules())
+    clio.model.play(_rules(tries))
     talk = Talk(clio)
 
     talk.say(f"I need {ASKED} beside the chat.")
@@ -104,18 +162,36 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
     card = row["tool_call"]["input"]["card"]
     lines = {(line["kind"], line.get("name")) for line in card["lines"]}
     assert ("view", "notes") in lines and card["title"] == "Notes", card
+
+    def results(tool: str) -> list[dict[str, Any]]:
+        """What the calls of a tool gave, in order."""
+        rows = clio.get(f"/v1/sessions/{talk.id}/messages")["messages"]
+        parts = [part for message in rows for part in message["parts"]]
+        return [p for p in parts if p["type"] == "tool_result" and p.get("tool_name") == tool]
+
     # Two mistakes came back, each where it is, and nothing of that attempt was saved.
-    rows = clio.get(f"/v1/sessions/{talk.id}/messages")["messages"]
-    parts = [json.dumps(part) for message in rows for part in message["parts"]]
-    said = next(part for part in parts if "check_failed" in part)
-    for part in ("capability_not_listed", "host.records", "views/notes.html", "onclick"):
-        assert part in said, said
-    assert "Nothing was saved" in said
+    wrote = [json.dumps(part) for part in results("make_plugin")]
+    for part in ("check_failed", "capability_not_listed", "host.records", "views/notes.html"):
+        assert part in wrote[0], wrote[0]
+    assert "onclick" in wrote[0] and "Nothing was saved" in wrote[0]
+    # The changes were made to what was held, and nobody was asked about that version.
+    assert '\\"written\\"' in wrote[1] or '"written"' in wrote[1], wrote[1]
+    if tries:
+        first, second = (json.dumps(part) for part in results("try_plugin_page"))
+        assert "line is not defined" in first and "notes.js:" in first, first
+        assert "Runs take_note" in second and "is not defined" not in second, second
+        assert "3 notes are listed" in second and "Oil it" in second, second
+        kept = clio.get(f"/v1/sessions/{talk.id}/artifacts")
+        assert "trial_" in json.dumps(kept), kept
     mine = clio.get("/v1/plugins/mine", timeout=120)["plugins"]
     assert [(it["plugin"], bool(it["running"])) for it in mine] == [("notes-tab", False)], mine
 
     talk.answer(row, action="allow")
     talk.ended()
+    # The fix after the yes is taken under it: its card says the same, and nobody is asked again.
+    assert talk.questions() == []
+    last = json.dumps(results("make_plugin")[-1])
+    assert "accepted_with_version" in last, last
 
     def tab() -> bool:
         rows = clio.get(f"/v1/sessions/{talk.id}/plugin-tabs", timeout=120)["tabs"]
@@ -138,9 +214,9 @@ def test_a_tab_asked_for_is_made_from_the_references(own_clio: Callable[..., Cli
         timeout=120,
     )
     page = f"{clio.url}/v1/views/{opening['id']}/page/"
-    files = example_files(Example.tab)
-    assert httpx.get(f"{page}notes.html").text == files["views/notes.html"]
-    assert httpx.get(f"{page}notes.js").text == files["views/notes.js"]
+    assert httpx.get(f"{page}notes.html").text == RIGHT["views/notes.html"]
+    script = RIGHT["views/notes.js"].replace("No notes yet.", "There are no notes yet.")
+    assert httpx.get(f"{page}notes.js").text == script
     assert httpx.get(f"{page}@clio/view-kit.js").status_code == 200
     data = clio.post(f"{views}/{opening['id']}/data/notes", {"args": {}}, timeout=120)
     assert data == NOTES, f"{data}{clio.explain()}"

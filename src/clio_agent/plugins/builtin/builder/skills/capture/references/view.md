@@ -20,12 +20,9 @@ the card says so: "Opens your .scan files, in place of plain text." Name the typ
 that has a viewer already (a table, a picture, a PDF, a mesh, a web page, a document, a plugin's) the
 card asks, and leaves it as it is unless they tick it. So list only the types they asked about.
 
-Load the closest example whole and change it:
-
-- `examples/notes-tab/`: a tab, a button that runs a tool, and what the agent sees of it.
-- `examples/live-plot/`: a chart that grows; colours for both themes; a CSV export.
-- `examples/table-viewer/`: a viewer; reading the file, selection, remembered settings.
-- `examples/tracker-tab/`: a service with a key, buttons in CLIO's frame, a tool that asks a model.
+Load the one example closest to it whole, and change it: `examples/table-viewer` for a file,
+`examples/notes-tab` for a list the agent keeps, `examples/live-plot` for a chart that grows,
+`examples/tracker-tab` for a service with a key.
 
 ## In the class
 
@@ -126,10 +123,61 @@ For something the agent has to think about, `view.draft('Summarize the open issu
 request in the message box, and the person sends it. A page cannot save a file yet: say so when
 they ask for an editor.
 
+## A chart
+
+Draw it as SVG, in a viewer too; no library is needed. Take its colours from CSS, so that both looks
+work, and say the value under the pointer in a line of text beside it.
+
+```text
+const EDGE = { left: 56, right: 12, top: 10, bottom: 22 };
+const svg = (tag, attributes, text = '') => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.textContent = text;
+  return node;
+};
+const range = (values) => values.reduce(([a, b], v) => [Math.min(a, v), Math.max(b, v)], [Infinity, -Infinity]);
+
+function draw(points) {                          // [[x, y], ...]; reading is an <output>, plot a <div>
+  const [width, height] = [Math.max(240, plot.clientWidth), 260];
+  const [[x0, x1], [y0, y1]] = [0, 1].map((at) => range(points.map((point) => point[at])));
+  const left = (x) => EDGE.left + ((x - x0) / (x1 - x0 || 1)) * (width - EDGE.left - EDGE.right);
+  const top = (y) => height - EDGE.bottom - ((y - y0) / (y1 - y0 || 1)) * (height - EDGE.top - EDGE.bottom);
+  const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': 'Intensity' });
+  const dot = svg('circle', { class: 'dot', r: 4 });
+  chart.append(
+    svg('text', { x: EDGE.left - 6, y: top(y1) + 4, 'text-anchor': 'end' }, y1),
+    svg('text', { x: EDGE.left - 6, y: top(y0) + 4, 'text-anchor': 'end' }, y0),
+    svg('text', { x: EDGE.left, y: height - 6 }, x0),
+    svg('text', { x: width - EDGE.right, y: height - 6, 'text-anchor': 'end' }, x1),
+    svg('polyline', { class: 'line', points: points.map(([x, y]) => `${left(x)},${top(y)}`).join(' ') }),
+    dot,
+  );
+  chart.onpointermove = ({ offsetX }) => {       // the nearest point
+    const [x, y] = points.reduce((a, b) => (Math.abs(left(b[0]) - offsetX) < Math.abs(left(a[0]) - offsetX) ? b : a));
+    dot.setAttribute('cx', left(x));
+    dot.setAttribute('cy', top(y));
+    reading.textContent = `${y} at ${x}`;
+  };
+  plot.replaceChildren(chart);
+}
+new ResizeObserver(() => draw(points)).observe(plot);
+```
+
+```text
+svg { display: block; width: 100%; }
+svg text { fill: var(--color-text-secondary); font-size: 12px; }
+.line { fill: none; stroke: #1f6fb2; stroke-width: 1.5; }      a dark one: :root[data-theme='dark'] .line
+.dot { fill: var(--color-text-primary); }
+```
+
+Name the axes with their units. A log scale, a second curve or a zoom comes on top of this.
+
 ## Trying it
+
+Before the person is asked: `try_plugin_page`, as "Write, try, ask" of the skill says.
 
 A tab is there once the person accepted it and this turn ended. A viewer is there at once: the types
 in `opens` of the result open with it, and a file that is open already changes to it. For another
-type of its files it is under **Open with…** in the file's **Open options**. With it on screen,
-`look_at_view` in a later message shows you a tab or a viewer as they see it, with its `view.state`
-lines: look, and correct what is wrong, before you ask them how it looks.
+type of its files it is under **Open with…** in the file's **Open options**. When they have it on
+screen, `look_at_view` in a later message shows you what they see, with their own data.

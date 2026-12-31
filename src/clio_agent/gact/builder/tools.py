@@ -15,9 +15,9 @@ from typing import Any
 from clio_agent.gact.builder import presentation
 from clio_agent.gact.builder.records import write_records
 from clio_agent.gact.builder.scope import ScopeRefused, build_scope, report_shown
-from clio_agent.gact.builder.try_page import build_try_plugin_page_tool
 
-#: Every builder tool name a plugin may claim (``make_plugin`` is registered on its own).
+#: Every builder tool name a plugin may claim (``make_plugin`` and ``try_plugin_page`` are
+#: registered on their own).
 BUILDER_TOOLS: tuple[str, ...] = (
     "session_record",
     "optimize_scope",
@@ -190,7 +190,6 @@ def build_optimize_report_shown_tool() -> Any:
 BUILDERS = {
     "session_record": build_session_record_tool,
     "plugin_files": build_plugin_files_tool,
-    "try_plugin_page": build_try_plugin_page_tool,
     "optimize_scope": build_optimize_scope_tool,
     "optimize_report_shown": build_optimize_report_shown_tool,
 }
