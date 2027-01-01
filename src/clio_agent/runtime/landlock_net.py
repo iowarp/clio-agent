@@ -32,7 +32,6 @@ from __future__ import annotations
 import array
 import ctypes
 import errno
-import fcntl
 import ipaddress
 import json
 import os
@@ -236,6 +235,8 @@ class _Helper:
 
     def answer(self) -> None:
         """Take one waiting ``connect`` and settle it."""
+        import fcntl  # noqa: PLC0415 - Unix only, and CLIO imports this module on Windows too
+
         request = array.array("B", bytes(_NOTIF_SIZE))
         try:
             fcntl.ioctl(self._listener, _IOCTL_RECV, request, True)
@@ -368,6 +369,8 @@ class _Helper:
         return found[1:]
 
     def _settle(self, token: int, number: int) -> None:
+        import fcntl  # noqa: PLC0415 - Unix only, and CLIO imports this module on Windows too
+
         response = array.array("B", struct.pack("=QqiI", token, 0, -number, 0))
         try:
             fcntl.ioctl(self._listener, _IOCTL_SEND, response, False)
