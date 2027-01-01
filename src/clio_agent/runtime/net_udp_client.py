@@ -494,6 +494,7 @@ def _run_program(program: list[str], listener: socket.socket | None, env: dict[s
     else:
         import net_github as _github  # type: ignore[no-redef]
 
+    _connect.own_temporary_folder()
     os.environ.update(env)
     github = _github.prepare()
     if sys.platform != "win32":

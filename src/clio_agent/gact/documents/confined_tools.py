@@ -44,7 +44,7 @@ def run_confined(
             pdeathsig=False,
         )
         command = [confined.command, *confined.args]
-        env = {**os.environ, **confined.env_overlay}
+        env = confined.launch_env(os.environ)
     try:
         return run(command, cwd=cwd, timeout=timeout_seconds, env=env)
     finally:

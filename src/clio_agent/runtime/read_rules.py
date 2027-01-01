@@ -50,9 +50,11 @@ import contextlib
 import fnmatch
 import json
 import os
+import re
 import shutil
 import sys
 import threading
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -560,11 +562,8 @@ def _expand(rules: Iterable[ReadRule]) -> tuple[list[Path], list[str]]:
             continue
         if rule.pattern in (CLIO_FOLDERS, SIGN_INS):
             # As entries, none of which holds a readable one.
-            from clio_agent.runtime.landlock_exec import readable_beside  # noqa: PLC0415
-
             closed, readable = _named_folders(rule.pattern)
-            inside = [str(path) for path in readable]
-            roots.extend(Path(p) for top in closed for p in readable_beside(str(top), inside))
+            roots.extend(entry for top in closed for entry in closed_entries(top, readable))
             continue
         head, tail = _split_glob(rule.pattern)
         if tail and set(tail.replace("\\", "/").strip("/")) - {"*"}:
@@ -573,6 +572,35 @@ def _expand(rules: Iterable[ReadRule]) -> tuple[list[Path], list[str]]:
         if head:
             roots.append(_resolve(head))
     return roots, unfenced
+
+
+#: A file CLIO writes beside its final name and renames or removes at once.
+_IN_PASSING = re.compile(r"\.(?:tmp|partial)\b")
+#: How old such a file is when nobody writes it any more: then it is closed like the rest.
+_LEFT_BEHIND_S = 60.0
+
+
+def closed_entries(folder: Path | str, opened: Iterable[Path | str]) -> list[Path]:
+    """What closes ``folder`` when something in it stays open: its entries, one by one.
+
+    A fence that is given these fails to start when one is gone by then, so none is named that
+    another program's end removes: a spawn's own Codex profile, which is no secret, and a file
+    that is just being replaced. Close a folder whole wherever nothing in it has to stay open.
+    """
+    from clio_agent.runtime.landlock_exec import readable_beside  # noqa: PLC0415 - import cycle
+    from clio_agent.runtime.sandbox_codex_profile import CODEX_LAYER_GLOB  # noqa: PLC0415
+
+    def stays(path: Path) -> bool:
+        if path.match(CODEX_LAYER_GLOB):
+            return False
+        try:
+            age = time.time() - path.lstat().st_mtime
+        except OSError:
+            return False
+        return age > _LEFT_BEHIND_S or not _IN_PASSING.search(path.name)
+
+    inside = [str(path) for path in opened]
+    return [path for path in map(Path, readable_beside(str(folder), inside)) if stays(path)]
 
 
 def _split_glob(pattern: str) -> tuple[str, str]:
@@ -901,6 +929,7 @@ __all__ = [
     "ReadProfile",
     "ReadRule",
     "blocked_roots",
+    "closed_entries",
     "caller_permitted",
     "check_read",
     "closed_paths",

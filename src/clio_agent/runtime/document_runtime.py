@@ -880,13 +880,8 @@ def _run_document_worker(runtime: dict[str, Any], args: list[str], *, cwd: Path)
                 [confined.command, *confined.args],
                 cwd=cwd,
                 env={
-                    **environment,
-                    **confined.env_overlay,
-                    **{
-                        key: value
-                        for key, value in runtime.get("shell_environment", {}).items()
-                        if key in {"TEMP", "TMP", "TMPDIR"}
-                    },
+                    **confined.launch_env(environment),
+                    **{key: environment[key] for key in ("TEMP", "TMP") if key in environment},
                 },
                 accepted_exit_codes=(0, 1),
                 # It runs until it finishes or the person stops the turn.

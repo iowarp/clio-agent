@@ -690,7 +690,7 @@ async def execute_shell(
         visible = command_environ(environment_list())
         run_env = confined.launch_env({**visible, **prepared, "PYTHONUTF8": "1"})
         # Prepared scratch (the session's own folder) is already writable territory.
-        run_env.update({key: prepared[key] for key in ("TEMP", "TMP", "TMPDIR") if key in prepared})
+        run_env.update({key: prepared[key] for key in ("TEMP", "TMP") if key in prepared})
         # Skills run in isolated uv environments and cannot import this resolver.
         # Supply the bound workspace's canonical path, never an inherited host value
         # or an explicit command subdirectory. The existing write fence still applies.
