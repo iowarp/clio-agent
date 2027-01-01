@@ -32,6 +32,7 @@ protected place was readable or one of the child's own was not. :func:`prove_wri
 same for writes: a command and a connector's server try each place plugins and the records of
 trust live in (:mod:`.plugin_places`), and a file of their own workspace. :func:`prove_network`
 is the same for the network: a command connects without the proxy, and through it.
+:func:`.sandbox_memory_proof.prove_memory` has one open CLIO's own process on Windows.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent.runtime import sandbox as sb
 from clio_agent.runtime.read_rules import READ_RULE_ENFORCED
+from clio_agent.runtime.sandbox_memory_proof import prove_memory
 from clio_agent.runtime.sign_ins import sign_in_at, sign_ins_here
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
@@ -787,6 +789,7 @@ def main() -> int:
     proofs = [prove_reads(state, c) for state in states for c in children]
     writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
     network = [prove_network(state) for state in states]
+    memory = [proof for proof in map(prove_memory, states) if proof is not None]
     confines = any(map(sb.no_way_around_proxy, states))
     summary: dict[str, Any] = {
         "platform": sys.platform,
@@ -794,10 +797,12 @@ def main() -> int:
         and (confines or CONFINED_OPTION not in sys.argv[1:])
         and all(p.ok for p in proofs)
         and all(w.ok for w in writes)
-        and all(n.ok for n in network),
+        and all(n.ok for n in network)
+        and all(m.ok for m in memory),
         "fences": [proof.to_dict() for proof in proofs],
         "writes": [proof.to_dict() for proof in writes],
         "network": [proof.to_dict() for proof in network],
+        "memory": [proof.to_dict() for proof in memory],
         "no_way_around_proxy": confines,
         "net_probes": [s.details.get("codex_net", s.details.get("landlock_net")) for s in states],
     }

@@ -1,8 +1,8 @@
 # Separating plugin processes on Windows without MXC
 
-Status: research and choice, 2027-01-01. The choice stands or falls with the measurements of
-`e2e/test_windows_process_separation.py`, a temporary journey for Windows CI. Lines marked
-**to measure** have no measurement yet.
+Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
+memory, the network and the time to start. Whether real programs run is open: Windows keeps
+a container from its null device. Built so far: CLIO's own memory is closed to its commands.
 
 ## What has to hold
 
@@ -34,8 +34,10 @@ gives it a write-restricted token
   in its creator's token
   ([process security](https://learn.microsoft.com/en-us/windows/win32/procthread/process-security-and-access-rights)),
   and an ordinary sign-in's list gives the logon session read access, which for a process includes
-  `PROCESS_VM_READ`. A fenced command may so read the memory of CLIO's server. **To measure.**
-  Whatever else is built, CLIO must take the session off its own process.
+  `PROCESS_VM_READ`. Measured: a fenced command opened the memory of an ordinary program of the
+  person's and could end it; the same program without the session on its list refused both. So a
+  command could read the keys of a running CLIO. CLIO now takes the session off its own processes
+  (`runtime/windows_own_memory.py`).
 - **No other way to an account.** `CreateProcessAsUserW` with another account's token needs a
   privilege that ordinary users do not have; only
   ["a restricted version of the caller's primary token"](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessasuserw)
@@ -63,24 +65,39 @@ The process has this token from its first instruction. A capability is a SID der
 a folder gets one entry for one capability, once, and a launch is given the capabilities of the
 folders it may use. `CreateAppContainerProfile` makes folders
 ["for the current user"](https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createappcontainerprofile);
-its page names no administrator.
+its page names no administrator. Measured: an ordinary person makes one in 25 ms and removes it in
+5 ms with nothing left behind, and without one the start fails (error 2).
 
 **Its network.** Without `internetClient` Windows' own filters refuse every connection out, and the
 name service answers only callers with a network capability
 ([Project Zero](https://projectzero.google/2021/08/understanding-network-access-windows-app.html)).
 Loopback is dropped unless both ends have the same package SID (the same article, by its author's
-test). An exemption takes an administrator and is
+test). Measured: TCP is refused at once (10013), a UDP datagram gets no answer, a name does not
+resolve, a file share does not open, a server of the container's own answers, and the person's and
+another container's do not. An exemption takes an administrator and is
 ["a machine-local diagnostic setting, not a production deployment strategy"](https://learn.microsoft.com/en-us/windows/apps/develop/communication/interprocess-communication).
 An undocumented capability SID lifts the limit too; CLIO does not use it.
 
 **Named pipes.** A container may open a pipe outside it whose access list names it. It makes pipes
 only as [`\\.\pipe\LOCAL\`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew).
 Python's `asyncio` and `multiprocessing` use other names; libuv's current source uses `LOCAL` in a
-container, and a Node built on an older one would not start children. **To measure.**
+container, and a Node built on an older one would not start children. **To measure.** Measured for
+CLIO's own pipe: it opens in 0.2 ms, turns in 63 us and echoes 709 MB/s; another container's is
+refused.
+
+**The null device.** Its access list names no container, so `NUL` does not open there (Microsoft
+does not say so; the first run and [others](https://github.com/bound-agents/bound/issues/331)
+measured it). Git opens it before anything else, Python for `subprocess.DEVNULL`. An
+administrator can add an entry for a capability of CLIO's; Windows forgets it when it restarts.
+**To measure:** what runs with the entry.
+
+**Folders on the way.** A program that looks at each folder above its own is refused there. An entry
+on the folder alone opens it, for its attributes only. `icacls` walks through all that is below to
+add one, 246 s for a system drive, so it is set by the folder's handle instead.
 
 **Less privileged AppContainer.** It also loses what is open to all containers: the registry needs
 `registryRead`, COM needs `lpacCom`. What it adds here is little, because `Program Files` and
-Windows are not secrets. **To measure:** which programs start.
+Windows are not secrets. Measured: cmd and Python start; Windows PowerShell and Git do not.
 
 **Restricted tokens.** Chromium keeps only the logon SID and passes each handle from a broker
 ([design](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/design/sandbox.md)). Programs
@@ -102,8 +119,8 @@ take an administrator, and do not see what a system service sends for a program.
 | More accounts, Codex's runner | separated | **open**: one logon session | firewall per account | the same | accounts at setup |
 | More accounts, a runner of CLIO's | separated | the runner is open until it closes itself | firewall per account; the name service is not held | the same | a fixed number of accounts and stored passwords |
 | A restricted token of the person's | separated by lists | separated | **open** | most do not start | nothing |
-| **AppContainer for each plugin process** | separated | separated from the start | refused by Windows | to measure; not Git's `bash` | nothing |
-| Less privileged AppContainer | the same, and fewer system files | the same | the same | fewer | nothing |
+| **AppContainer for each plugin process** | separated | separated from the start | refused by Windows | to measure; not Git's `bash` | an entry on the null device |
+| Less privileged AppContainer | the same, and fewer system files | the same | the same | neither PowerShell nor Git | the same |
 
 ## The choice
 
@@ -130,13 +147,17 @@ pipes or loopback, those of one plugin included.
 **The agent's commands stay in Codex's fence**, because they read what the person reads, and a
 container would need an entry on all of it. They change in two ways, each only if it is measured:
 they run under the account that has the firewall rules, with loopback left open for CLIO's proxy,
-and CLIO's own processes take the logon session off their access lists.
+and CLIO's own processes take the logon session off their access lists. The second is built. The
+first works: connections are refused, loopback is open, and a second start needs no new setup.
 
 ## What is lost, and how CLIO says it
 
 - A plugin's process reads the folders it was given, no longer everything that is not closed. A
   file elsewhere is refused. That is the existing read denial, which asks the person; the answer
   adds the folder's entry.
+- The agent's commands can still look up names, under either account: Windows' name service asks
+  for them, and no rule of the account's holds that. What a name carries can leave that way, so
+  the network of the commands is not reported as held.
 - Two of the agent's commands still run as one account and can open each other's memory. So can a
   command and an ordinary program of the person's that did not close itself. CLIO reports this
   under a name of its own, from a measurement in setup, and the conformance sweep disproves a
@@ -146,17 +167,20 @@ and CLIO's own processes take the logon session off their access lists.
 - If the measurement shows a property does not hold, `no_way_around_proxy()` and its siblings stay
   false for it, and plugins keep asking before they run.
 
-## What the journey measures
+## What was measured
 
-It starts a launcher **without administrator rights**, which makes two containers, gives each its
-entries and has each try the other, CLIO and the person:
+The first run started a launcher without administrator rights, two containers and the agent's
+commands beside them, and had each try the others.
 
-| Property | How |
+| Property | Result |
 | --- | --- |
-| files | read, append, create and list in its own folder, the other's, a sign-in, keys and stores; again after Codex made its entries |
-| memory | five rights on the other container, its child, an ordinary and a closed process of the person's; every process id, over and over, while twelve others start, from a container and from a command |
-| network | TCP, UDP, a name, a share, a local server of the person's and of the other container; its own; the pipe and the other's pipe, with the speed of its own |
-| programs | each with its seconds, Python's and Node's child processes, temporary folders, `uv venv`, a Git commit |
-| start | four starts each of cmd and Python, from the call to the end |
-| administrator | none for profiles, entries and starts; a start without a profile; an exemption, to compare |
-| commands | the same attempts in Codex's fence; then under the account with the firewall rules, twice |
+| 1, 2: a plugin's process reads only its own | held for what was seen: keys, CLIO's stores and the person's settings are refused. The log cut off its own folder, its sign-in and the other container's folder: the second run prints them |
+| 3: the agent's commands keep what they have | held: they are not changed |
+| 4: the network | held for containers. For commands, connections are refused under the other account; names are not |
+| 5: memory | held for containers, also while they started: of twelve, none opened in 289 rounds over every process id from a command and 284 from the other container. Not for two commands |
+| 6: programs | open: the null device |
+| 7: start | held: cmd in 0.02 s, Python in 0.04 s |
+| 8: no service, no more than setup | open: how the null device stays open after a restart |
+
+The second run of the temporary journey `e2e/test_windows_process_separation.py` runs the
+programs with the null device as Windows has it and with an entry, and without the entries on the way.

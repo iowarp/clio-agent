@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from clio_agent import conf
 from clio_agent.plugins.personal_state import holder_of
 from clio_agent.plugins.records import PRODUCT_MARKETPLACES
-from clio_agent.runtime import sandbox, trace
+from clio_agent.runtime import sandbox, trace, windows_own_memory
 
 if TYPE_CHECKING:
     from clio_agent.plugin_host._scope import HostScope
@@ -69,10 +69,11 @@ def can_confine() -> bool:
 
     For the network that is a fence whose child leaves the computer only through CLIO's proxy
     (:data:`~clio_agent.runtime.sandbox.NET_NO_WAY_AROUND` says where each guarantee comes from).
+    A fence whose programs can read CLIO's own memory holds nothing: the keys are there.
     """
 
     state = sandbox.current_state() or sandbox.install_sandbox()
-    if not sandbox.no_way_around_proxy(state):
+    if not sandbox.no_way_around_proxy(state) or windows_own_memory.is_open(state.details):
         return False
     with _LOCK:
         if id(state) not in _PROVEN:

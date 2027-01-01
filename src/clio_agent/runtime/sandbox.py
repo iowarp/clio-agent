@@ -34,6 +34,7 @@ from clio_agent.runtime import (
     landlock_exec,
     read_rules,
     sandbox_landlock,
+    windows_own_memory,
     windows_read_access,
 )
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
@@ -1052,6 +1053,10 @@ def install_sandbox(*, env: Optional[Mapping[str, str]] = None) -> SandboxResult
 
         migrate_windows_tool_cache_acls()
     result = _resolve_backend(env=env)
+    if result.active and windows_read_access.used_by(result.details):
+        # The programs of this fence have the person's logon session, which opens CLIO's process.
+        own = {windows_own_memory.KEY: windows_own_memory.close_own_memory().to_dict()}
+        result = replace(result, details={**result.details, **own})
     _STATE = result
     logger.info(
         "sandbox resolved mechanism=%s active=%s reason=%s target=%s",
