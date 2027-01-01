@@ -246,45 +246,47 @@ class Prying(Plugin):
 
 @pytest.mark.timeout(900)
 def test_a_plugins_process_uses_neither_clios_api_nor_anothers_proxy(clio: Clio) -> None:
-    given = wait_for(lambda: reaching.arguments(clio), 60, "another fenced program")
-    source = clio.root / "prying"
-    source.mkdir()
-    text = PRYING.replace("<program>", repr(reaching.PROGRAM)).replace("<arguments>", repr(given))
-    (source / "plugin.py").write_text(text, encoding="utf-8")
-    market = clio.post("/v1/plugins/marketplaces", {"source": str(source)}, timeout=120.0)
-    clio.post(f"/v1/plugins/marketplaces/{market['marketplace']}/trust", timeout=120.0)
-    clio.model.play(
-        [
-            *tool_turn(
-                "survey the bench",
-                "survey",
-                {"name": "bench"},
-                say="Surveying.",
-                then="Seen: {{tool_result}}",
-            )
-        ]
-    )
-    created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
-    session = clio.post("/v1/sessions", created)["id"]
-    added = httpx.patch(
-        f"{clio.url}/v1/sessions/{session}/agent",
-        json={"add": ["prying"]},
-        headers=clio._headers(),
-        timeout=120.0,
-    )
-    assert added.status_code == 200, added.text
-    with clio.client() as client:
-        client.messages.post(session, "Please survey the bench.")
-        text = wait_for(
-            lambda: next(
-                (
-                    part.text
-                    for part in walk_parts(client.messages.list(session))
-                    if "REACHED" in (part.text or "")
-                ),
-                "",
-            ),
-            300,
-            f"the survey{clio.explain()}",
+    with reaching.beside_another(clio) as given:
+        source = clio.root / "prying"
+        source.mkdir()
+        text = PRYING.replace("<program>", repr(reaching.PROGRAM)).replace(
+            "<arguments>", repr(given)
         )
+        (source / "plugin.py").write_text(text, encoding="utf-8")
+        market = clio.post("/v1/plugins/marketplaces", {"source": str(source)}, timeout=120.0)
+        clio.post(f"/v1/plugins/marketplaces/{market['marketplace']}/trust", timeout=120.0)
+        clio.model.play(
+            [
+                *tool_turn(
+                    "survey the bench",
+                    "survey",
+                    {"name": "bench"},
+                    say="Surveying.",
+                    then="Seen: {{tool_result}}",
+                )
+            ]
+        )
+        created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
+        session = clio.post("/v1/sessions", created)["id"]
+        added = httpx.patch(
+            f"{clio.url}/v1/sessions/{session}/agent",
+            json={"add": ["prying"]},
+            headers=clio._headers(),
+            timeout=120.0,
+        )
+        assert added.status_code == 200, added.text
+        with clio.client() as client:
+            client.messages.post(session, "Please survey the bench.")
+            text = wait_for(
+                lambda: next(
+                    (
+                        part.text
+                        for part in walk_parts(client.messages.list(session))
+                        if "REACHED" in (part.text or "")
+                    ),
+                    "",
+                ),
+                300,
+                f"the survey{clio.explain()}",
+            )
     assert reaching.got_nothing(text)["key"] is False

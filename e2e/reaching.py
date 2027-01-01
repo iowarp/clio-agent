@@ -9,16 +9,19 @@ it must get nothing.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import psutil
-from conftest import Clio
+from conftest import Clio, tool_turn, wait_for
 
 PROGRAM = r"""
 import base64, glob, json, os, socket, sys
@@ -88,11 +91,31 @@ def _proxies(clio: Clio) -> list[int]:
     return found
 
 
-def arguments(clio: Clio) -> list[str]:
-    """What the program is told: the API's port, the others' proxies, and where the key is.
+def shell(*command: str) -> str:
+    """The line that runs ``command`` in the agent's shell."""
+    line = " ".join(f"'{part}'" for part in command)
+    return f"& {line}" if os.name == "nt" else line
 
-    Empty while no other fenced program runs, since nothing would be tried then.
-    """
+
+@contextmanager
+def beside_another(clio: Clio) -> Iterator[list[str]]:
+    """What the program is told, while a command of another conversation runs in its own fence."""
+    waits = shell(sys.executable, "-c", "import time; time.sleep(900)")
+    clio.model.play(
+        tool_turn("keep running", "shell_bash", {"command": waits}, say="Running.", then="Done.")
+    )
+    created = {"workspace_id": "ws_default", "approval_mode": "bypass"}
+    session = clio.post("/v1/sessions", created)["id"]
+    with clio.client() as client:
+        client.messages.post(session, "Please keep running.")
+    try:
+        yield wait_for(lambda: _arguments(clio), 120, "the other fenced program")
+    finally:
+        clio.post(f"/v1/sessions/{session}/cancel", {})
+
+
+def _arguments(clio: Clio) -> list[str]:
+    """The API's port, the others' proxies, and where the key is; empty without another."""
     others = _proxies(clio)
     return [str(clio.port), json.dumps(others), str(clio.runtime)] if others else []
 
