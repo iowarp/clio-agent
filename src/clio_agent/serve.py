@@ -112,6 +112,10 @@ _SERVE_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
         "managed": False,
         "detail": "spawned server did not become healthy before the timeout; torn down",
     },
+    "spawn_exited": {
+        "managed": False,
+        "detail": "the CLIO server stopped before it was ready",
+    },
     "binary_not_found": {
         "managed": False,
         "detail": "the clio-agent console script could not be located on this system",
@@ -184,7 +188,8 @@ class ServeError(RuntimeError):
     def __init__(self, payload: dict[str, Any]) -> None:
         self.payload = payload
         self.reason = str(payload.get("reason", ""))
-        super().__init__(payload.get("detail", self.reason))
+        said = f". Its last lines:\n{payload['output']}" if payload.get("output") else ""
+        super().__init__(f"{payload.get('detail', self.reason)}{said}")
 
 
 class ServerBinaryNotFound(ServeError):
@@ -192,7 +197,8 @@ class ServerBinaryNotFound(ServeError):
 
 
 class ServerStartTimeout(ServeError):
-    """A spawned server did not become healthy before the timeout (and was torn down)."""
+    """A spawned server did not become healthy before the timeout (and was torn down), or
+    stopped before it was ready."""
 
 
 # --- last-action record (readable by Part 3 / tests) --------------------------
@@ -515,6 +521,7 @@ def ensure_server(
         **({LAUNCH_SETTINGS_ENV: str(settings_path)} if launch_settings else {}),
     }
     log_fh = open(log_path, "ab")  # noqa: SIM115 - closed in finally after Popen
+    said_before = log_path.stat().st_size  # the file keeps earlier starts
     try:
         proc = subprocess.Popen(
             [server_bin, "serve", "--host", host, "--port", str(port)],
@@ -557,11 +564,14 @@ def ensure_server(
 
     # Timed out (or crashed): tear down what we spawned; no silent fallback.
     payload = _serve_reason(
-        "spawn_timeout",
+        "spawn_timeout" if proc.poll() is None else "spawn_exited",
         base_url=base_url,
         pid=proc.pid,
         timeout_s=timeout_s,
         log=str(log_path),
+        output="\n".join(
+            log_path.read_bytes()[said_before:].decode("utf-8", "replace").splitlines()[-15:]
+        ),
     )
     _terminate_tree(proc.pid, record_create_time=None, trusted=True)
     _remove_pidfile(pidfile)

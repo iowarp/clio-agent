@@ -441,9 +441,9 @@ live legs before any removal.
     - The web UI browser check comes with Phase 4's fix events (DoD 4).
 
 **No platform fallback (2026-12-31).** CLIO needs clio-core. Without its Python binding the
-server does not start: the typed reason is `clio_core_binding_absent`, with the fix, in the
-command's output, `clio doctor`, `/v1/health` and the start screens (`core_binding.py`,
-`gact/start_refusal.py`). `LocalFSStore` and the later in-memory mode are deleted. Losing
+server exits before it starts anything, with the typed reason `clio_core_binding_absent` and
+the fix on its error output (`core_binding.py`); `clio start` and the Desktop show the last
+lines of a server that stops before it is ready. `LocalFSStore` and the later in-memory mode are deleted. Losing
 ARC mid-turn is a typed turn failure (`ContextReadError`).
 
 ### Phase 3 progress (2026-09-29)
