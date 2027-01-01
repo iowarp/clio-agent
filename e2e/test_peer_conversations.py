@@ -364,6 +364,17 @@ def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
     _call(clio, "PATCH", f"/v1/sessions/{sid}/agent", {"add": [f"{market}/lab", f"{second}/field"]})
     named = {row["id"] for row in clio.get(f"/v1/sessions/{sid}/summon-targets")["subagents"]}
     assert {"weather@lab", "weather@field", "notebook"} <= named and "weather" not in named
+    # Asked for by the id alone, the agent reads which there are, and so does the person's app.
+    call = {"agent": "weather", "task": "Oslo forecast"}
+    clio.model.play(tool_turn("either", "spawn_agent_task", call, say="Asking.", then="Which?"))
+    _say(clio, sid, "Please ask either.")
+    wait_for(lambda: "Which?" in json.dumps(clio.get(f"/v1/sessions/{sid}/messages")), 120, "it")
+    _settled(clio, sid)
+    bare = {"parts": [{"type": "summon", "target_kind": "subagent", "target": "weather"}]}
+    path = f"{clio.url}/v1/sessions/{sid}/messages"
+    refused = httpx.post(path, headers=clio._headers(), json=bare, timeout=60).text
+    for said in (refused, clio.model.requests()[-1]["tool_result"]):
+        assert "weather@lab, weather@field" in said, said
     for plugin_id, hears in (("field", other), ("lab", station)):
         heard = len(hears.messages)
         bound = ask(f"weather@{plugin_id}", "Oslo forecast")

@@ -950,6 +950,14 @@ def peer_targets(resolution: Resolution) -> list[dict[str, str]]:
     ]
 
 
+def peers_of_several(resolution: Resolution, name: str) -> str:
+    """What to say when ``name`` is that of the peers of several plugins here; else empty."""
+
+    called = [row["id"] for row in peer_targets(resolution)]
+    found = [target for target in called if target.startswith(f"{name}@")]
+    return peer_names.ambiguous(name, found) if len(found) > 1 else ""
+
+
 def _peer_rows(record: PluginRecord) -> list[dict[str, Any]]:
     """The peers of a plugin in a resolution. A script's own are whole, as the session reads
     them from there; of the others the server has the rest."""

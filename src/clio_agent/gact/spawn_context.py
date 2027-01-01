@@ -121,6 +121,7 @@ def resolve_child_agent(
         ResolutionError,
         delegable_subagents,
         peer_targets,
+        peers_of_several,
     )
 
     if agent_id.startswith(FORK_TARGET):
@@ -183,6 +184,8 @@ def resolve_child_agent(
             AGENT_RESOLUTION_KEY: parent.digest,
             "external_agent": binding,
         }
+    if several := peers_of_several(parent, agent_id):
+        raise ValueError(several)
     trust_child(app, parent_id, agent_id)
     try:
         child = resolve_for_session(app, agent_id, session_id=parent_id)
