@@ -64,3 +64,43 @@ def test_a_server_starts_from_what_its_launcher_prepared(environment: Path, tmp_
 def test_without_an_answer_the_launcher_starts_it(environment: Path) -> None:
     assert _started(_spec("uvx", "other"), "error: no such package") is None
     assert _started(_spec("uvx", "missing-program"), str(environment)) is None
+
+
+def test_an_npx_server_starts_from_its_package(environment: Path, tmp_path: Path) -> None:
+    """A real ``npx`` names the folder; here its answer stands in for it."""
+    launcher = tmp_path / "node" / "npx"
+    npm = launcher.parent / "node_modules" / "npm" / "bin"
+    npm.mkdir(parents=True)
+    node = launcher.with_name(f"node{END}")
+    for file in (launcher, node, npm / "npx-cli.js"):
+        file.touch()
+    modules = tmp_path / "_npx" / "1f" / "node_modules"
+    package = modules / "@lab" / "runs"
+    (package / "dist").mkdir(parents=True)
+    (package / "dist" / "main.js").write_text("#!/usr/bin/env node", encoding="utf-8")
+    about = {"name": "@lab/runs", "bin": {"runs-mcp": "dist/main.js", "other": "gone.js"}}
+    (package / "package.json").write_text(json.dumps(about), encoding="utf-8")
+    answer = os.pathsep.join([str(tmp_path / "missing" / ".bin"), str(modules / ".bin"), "x"])
+
+    def started(*args: str) -> tuple[str, list[str]] | None:
+        spec = _spec("npx", *args)
+        plan = mcp_prepare.provision_plan(spec, str(launcher))
+        assert isinstance(plan, mcp_prepare.ProvisionPlan)
+        assert plan.argv[:2] == (str(node), str(npm / "npx-cli.js"))
+        assert "--package=@lab/runs@1" in plan.argv
+        prepared_launch.remember(spec, plan.argv, f"npm notice\n{answer}\n", plan.launcher)
+        found = prepared_launch.prepared_launch(spec, {"PATH": "x"})
+        if found is None:
+            return None
+        assert found[2]["PATH"].split(os.pathsep) == [str(modules / ".bin"), "x"]
+        return found[0], found[1]
+
+    script = str(package / "dist" / "main.js")
+    assert started("-y", "--package", "@lab/runs@1", "runs-mcp", "--stdio") == (
+        str(node),
+        [script, "--stdio"],
+    )
+    assert started("-y", "--package=@lab/runs@1", "other") is None  # no such file
+    about["bin"] = {"runs": "dist/main.js"}
+    (package / "package.json").write_text(json.dumps(about), encoding="utf-8")
+    assert started("-y", "@lab/runs@1", "-v") == (str(node), [script, "-v"])

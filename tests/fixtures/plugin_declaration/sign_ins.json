@@ -83,6 +83,7 @@
   "capabilities": [
     "web"
   ],
+  "accounts": [],
   "requirements": [],
   "runtimes": [],
   "findings": []

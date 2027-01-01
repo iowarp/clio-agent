@@ -159,12 +159,18 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
         servers = [row for row in rows if row["name"] == tool.partition("_")[0]]
         raise AssertionError(f"{tool} never joined: {servers}{clio.explain()}")
 
-    counted = asked("count the readings", "desk_count", {"path": str(readings)})
-    assert "lines=3" in counted, counted + clio.explain()
     windows = os.name == "nt"
-    assert f"container={'1' if windows else 'no'}" in counted, counted
-    # A child with pipes works, or Node is told at once why not.
-    assert "child=42" in counted or (windows and "ERR_CLIO_CONTAINER_PIPES" in counted), counted
+    # It gives a child pipes, which Node 22 cannot in a Windows container. CLIO sees that on the
+    # first call, records it, and starts the server beside the agent's commands.
+    for _ in range(5):
+        counted = asked("count the readings", "desk_count", {"path": str(readings)})
+        if "child=42" in counted:
+            break
+    assert "lines=3 child=42" in counted, counted + clio.explain()
+    if "container=no" in counted and windows:
+        log = clio.log_path().read_text(encoding="utf-8", errors="replace")
+        assert "sandbox container left" in log, clio.explain()
+    assert windows or "container=no" in counted, counted
 
     path = {"file_path": str(readings)}
     pressed = asked("compress the readings", "press_compress_file_tool", path)

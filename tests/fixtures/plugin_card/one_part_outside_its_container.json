@@ -12,9 +12,7 @@
       "part": "mcp_server",
       "name": "runs",
       "command": [
-        "npx",
-        "-y",
-        "runs"
+        "runs.cmd"
       ]
     },
     {
@@ -25,6 +23,13 @@
         "python",
         "desk.py"
       ]
+    },
+    {
+      "kind": "secret",
+      "name": "RUNS_KEY",
+      "part": "mcp_server",
+      "holder": "runs",
+      "host": ""
     },
     {
       "kind": "adds",
@@ -41,7 +46,8 @@
     {
       "kind": "shares_sandbox",
       "part": "mcp_server",
-      "name": "runs"
+      "name": "runs",
+      "signs_in": true
     }
   ],
   "findings": []

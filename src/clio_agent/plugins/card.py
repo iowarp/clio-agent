@@ -458,6 +458,9 @@ class SharesSandboxLine(_Line):
     kind: Literal[LineKind.shares_sandbox] = LineKind.shares_sandbox
     part: PartKind
     name: str
+    #: It is given a sign-in or a secret, which the agent's commands and the other programs
+    #: there can read while it runs.
+    signs_in: bool = False
 
     def key(self) -> tuple[Any, ...]:
         return (self.kind, self.part, self.name)
@@ -773,11 +776,25 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
         for part in declaration.in_server:
             yield OwnAccessLine(part=part.kind, name=part.name)
         if setting.can_confine:
-            for program, argv in _programs(declaration):
-                if setting.outside_containers(argv):
-                    yield SharesSandboxLine(part=program.kind, name=program.name)
+            for program, signs_in in sharing_parts(declaration, setting.outside_containers):
+                yield SharesSandboxLine(part=program.kind, name=program.name, signs_in=signs_in)
     if setting.project:
         yield ProjectLine()
+
+
+def sharing_parts(
+    declaration: PluginDeclaration, outside_containers: Callable[[tuple[str, ...]], bool]
+) -> Iterable[tuple[AnyPart, bool]]:
+    """The parts that run beside the agent's commands, each with whether it is given a sign-in
+    or a secret."""
+
+    for program, argv in _programs(declaration):
+        if outside_containers(argv):
+            if isinstance(program, McpServerPart):
+                given = program.secrets or identities_of(program.entry) or declaration.accounts
+            else:
+                given = program.env if isinstance(program, HookPart) else ()
+            yield program, bool(given)
 
 
 def _programs(declaration: PluginDeclaration) -> Iterable[tuple[AnyPart, tuple[str, ...]]]:

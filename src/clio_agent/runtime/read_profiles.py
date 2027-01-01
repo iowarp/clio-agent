@@ -77,18 +77,25 @@ def plugin_worker_profile(
 
 
 def plugin_program_profile(
-    plugin_root: Path | None, command: str, args: Sequence[str], writes: Sequence[Path]
+    plugin_root: Path | None,
+    command: str,
+    args: Sequence[str],
+    writes: Sequence[Path],
+    prepared: Path | None = None,
 ) -> ReadProfile:
     """What a program a plugin brings has in a Windows container (:mod:`.windows_containers`):
     it reads its plugin, itself and what its command line names, and writes ``writes``, which
     leaves out CLIO's shared cache and the temporary folders of the computer.
 
-    The plugin wrote that line, so naming one of :func:`protected_paths` opens nothing."""
+    The plugin wrote that line, so naming one of :func:`protected_paths` opens nothing.
+    ``prepared`` is the folder of packages CLIO had made for it, which is in CLIO's cache."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
+    from clio_agent.tools.npx_launch import packages_folder  # noqa: PLC0415 - import cycle
 
     program = read_rules.command_read_roots(command, path_folders=False)
-    own = (*((plugin_root,) if plugin_root else ()), *program, *writes)
+    brought = tuple(folder for folder in (plugin_root, prepared) if folder is not None)
+    own = (*brought, *program, *writes)
     closed = [path.resolve() for path in protected_paths()]
     inside = [folder.resolve() for folder in own]
 
@@ -108,6 +115,9 @@ def plugin_program_profile(
             if not may_be_named(path):
                 continue
             named.append(path)
+            modules = packages_folder(path)  # a Node script loads from all over it
+            if modules is not None and may_be_named(modules):
+                named.append(modules)
         # The folder of a script, with what it loads from beside it; not one like the person's
         # home, which holds closed places.
         for folder in read_rules.command_read_roots(part, path_folders=False):
@@ -117,7 +127,7 @@ def plugin_program_profile(
     return ReadProfile(
         denied=protected_paths(),
         roots=(
-            *((plugin_root,) if plugin_root else ()),
+            *brought,
             *program,
             *named,
         ),
@@ -145,6 +155,7 @@ def plugin_server_profile(
     workspace: str,
     own: Sequence[Path],
     kit: bool = False,
+    prepared: Path | None = None,
 ) -> ReadProfile:
     """What a plugin's MCP server has in a Windows container: :func:`plugin_program_profile`.
 
@@ -157,7 +168,7 @@ def plugin_server_profile(
     from clio_agent.tools.file_policy import workspace_allowed_roots  # noqa: PLC0415
 
     writes = (*workspace_allowed_roots(workspace), *own, *(kit_folders() if kit else ()))
-    return plugin_program_profile(plugin_root, command, args, writes)
+    return plugin_program_profile(plugin_root, command, args, writes, prepared)
 
 
 def documents_helper_profile(

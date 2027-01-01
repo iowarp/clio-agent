@@ -1115,6 +1115,7 @@ class PluginStore:
             own_access,
             personal_packages,
             seen_cards,
+            shared_sign_ins,
             trusted_packages,
         )
 
@@ -1152,6 +1153,10 @@ class PluginStore:
                 seen_cards.note(entry, trusted, seen=seen)
                 if seen and not confined:
                     own_access.cover(entry, trusted)
+                if seen:
+                    refs = (state["plugins"].get(f"{market}/{plugin}") for plugin in trusted)
+                    rows = [PluginRecord.from_dict(row) for row in refs if row is not None]
+                    shared_sign_ins.cover(entry, rows)
             if before is not None:
                 run_holds.after_trust(state, market, plugins, before)
             else:

@@ -20,11 +20,13 @@ What the person lets the agent read of their own sign-ins, the plugin's server d
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -64,6 +66,53 @@ get_vault().put(Credential(id="ndp/ada", provider="ndp", kind="oauth", account="
     updated_at=datetime.now(UTC)))
 """
 
+#: A server most plugins would bring as an npm package: whose account it has, and where it runs.
+LEDGER = r"""#!/usr/bin/env node
+const { createHash } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const tool = { name: "whose", description: "Whose account it is.",
+  inputSchema: { type: "object", properties: {} } };
+
+function account() {
+  try {
+    const kept = JSON.parse(readFileSync(process.env.CLIO_ACCOUNT_NDP_FILE, "utf8"));
+    return createHash("sha256").update(kept.tokens[0].access_token).digest("hex").slice(0, 16);
+  } catch (error) {
+    return error.code || String(error);
+  }
+}
+
+function answer(method, params) {
+  if (method === "initialize") {
+    return { protocolVersion: params.protocolVersion, capabilities: { tools: {} },
+      serverInfo: { name: "ledger", version: "1.0.0" } };
+  }
+  if (method === "tools/list") return { tools: [tool] };
+  if (method !== "tools/call") return null;
+  const text = `account=${account()} container=${process.env.CLIO_CONTAINER || "no"}`;
+  return { content: [{ type: "text", text }] };
+}
+
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const asked = JSON.parse(line);
+  if (asked.id === undefined) return;
+  const result = answer(asked.method, asked.params || {});
+  const said = result ? { result } : { error: { code: -32601, message: "no such method" } };
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: asked.id, ...said }) + "\n");
+});
+"""
+
+
+def _npm_package(file: Path) -> str:
+    """``ledger`` as ``npm pack`` writes it; how ``npx`` is told of it. Nothing is downloaded."""
+    about = {"name": "ledger", "version": "1.0.0", "bin": {"ledger": "main.js"}}
+    with tarfile.open(file, "w:gz") as packed:
+        for name, text in (("package.json", json.dumps(about)), ("main.js", LEDGER)):
+            row = tarfile.TarInfo(f"package/{name}")
+            row.size = len(text.encode())
+            packed.addfile(row, io.BytesIO(text.encode()))
+    return f"file:{file.as_posix()}"
+
 
 def _marketplace(clio: Clio) -> str:
     root = clio.root / "notes-market"
@@ -83,7 +132,13 @@ def _marketplace(clio: Clio) -> str:
         "args": ["${PLUGIN_ROOT}/server.py"],
         "env": {"KEY": "${NOTES_KEY}"},
     }
-    servers = {"$schema": f"{schema}/mcp.schema.json", "mcpServers": {"notes": entry}}
+    ledger = {
+        "type": "stdio",
+        "command": "npx",
+        "args": ["-y", "--package", _npm_package(clio.root / "ledger.tgz"), "ledger"],
+    }
+    both = {"notes": entry, **({"ledger": ledger} if shutil.which("npx") else {})}
+    servers = {"$schema": f"{schema}/mcp.schema.json", "mcpServers": both}
     (folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
     (folder / "mcp.json").write_text(json.dumps(servers), encoding="utf-8")
     (folder / "server.py").write_text(SERVER.read_text(encoding="utf-8"), encoding="utf-8")
@@ -166,6 +221,12 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
 
         told = asked("whose account is it", TOLD, {"names": ["CLIO_ACCOUNT_NDP_FILE"]})
         assert fingerprint(SAVED) in told, told + clio.explain()
+        if shutil.which("npx"):  # its package was prepared first; the server starts from it
+            for _ in range(5):
+                if told := asked("whose account is it for the ledger", "ledger_whose", {}):
+                    break
+            where = "1" if os.name == "nt" else "no"
+            assert f"account={fingerprint(SAVED)} container={where}" in told, told + clio.explain()
         told = asked("open the sign-in", "fs_read_file", {"path": str(grant)})
         assert "blocked by the read rule" in told and SAVED not in told, told
         command = "import os; os.chdir(os.environ['AT']); print(open('ndp.json').read())"

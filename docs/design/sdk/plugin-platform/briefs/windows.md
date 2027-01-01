@@ -147,7 +147,7 @@ of the agent ran there. You must still be able to change that folder yourself.
 
 **With `elevated`, look at one more thing.** A plugin's worker, servers and hook commands run in containers of their
 own: `containers`, `programs` and the rows `plugin_worker`, `plugin_server` and `plugin_hook` of the sweep say so. The
-agent's commands, and what a plugin starts with Git, `npx` or Windows PowerShell, run under two accounts, where what is
+agent's commands, and what a plugin starts with Git, a `.cmd` file or Windows PowerShell, run under two accounts, where what is
 opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
 of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then look at `icacls` of the person's
 `.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped. It is for the sandbox's accounts alone; your own
@@ -167,14 +167,15 @@ must show neither `CodexSandbox*` nor an `S-1-15-3-1024-` entry of CLIO's.
 ```
 
 **Pass:** all pass. The plugin's server is Python, so with `elevated` it runs in a container and no command of the
-agent reads its sign-in. A server with a sign-in whose program does not work in one (`npx`, for example) does not start
-there: its failure says `sign_in_needs_container`. With `mxc` it starts. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
+agent reads its sign-in; so does the one that starts with `npx`. A server whose program does not work in one (a `.cmd`
+file, for example) shares its sign-in with the agent's commands while it runs, and its card says so before you accept. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
 its rows and this test agree on three things: a plugin's server reads and writes its own folder in
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
 process started is closed to that process; and no command of the agent can read the GitHub token, while `gh` works.
 
 `icacls $W\home\config\storage-auth` must name only you, the system and administrators. With `elevated` a folder in its
-`plugins` also names an `S-1-15-3-1024-` entry, the key of that server's container, and never `CodexSandbox*`.
+`plugins` also names an `S-1-15-3-1024-` entry, the key of that server's container. It names `CodexSandbox*` only while
+a server runs whose card says that it shares its sign-in, and not after it ended.
 
 **W2b. GitHub without the token (K3).** The journey above has the agent use GitHub with the token CLIO was started
 with: a stand-in GitHub on this computer, the real `gh` and `git`, and nothing of yours. Four things only Windows shows.
@@ -221,7 +222,7 @@ on your own files without printing one. Do this with `mxc` and with `elevated`, 
 ```
 
 A plugin's card must not say that it runs with your own access, with `mxc` or `elevated`. With `elevated`, the card of a
-plugin whose server starts with `npx` says that this part runs in the same sandbox as the agent's commands.
+plugin whose server starts with a `.cmd` file says that this part runs in the same sandbox as the agent's commands.
 
 With `elevated`, convert a Word file, a workbook and a deck (open each in the app). The documents helper runs in a
 container there, and no check in CI does this on Windows: if one fails, send the log line with `document helper`.

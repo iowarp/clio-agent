@@ -9,6 +9,7 @@ import sys
 import tempfile
 import zipfile
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -191,7 +192,7 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
         (work / name).chmod(0o755)
     monkeypatch.setenv("PATH", str(work))
     monkeypatch.setattr(windows_containers, "_TRIED", {})
-    monkeypatch.setattr(windows_containers, "_NEEDS_NULL", set())
+    monkeypatch.setattr(windows_containers, "_LEFT", set())
     tried = []
 
     def fails(argv: list[str], *_rest: object, **_more: object) -> str:
@@ -203,8 +204,8 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
     assert windows_containers.settings_for(line, ()) == {} and set(tried) == {"cmd", "node"}
     with pytest.raises(windows_containers.NotExpressible):
         windows_containers.settings_for(("cmd", "/c", "node index.js && git push"), ())
-    assert not windows_containers.needs_null_device(line, "it broke")
-    assert windows_containers.needs_null_device(line, "/dev/null: Permission denied")
+    assert not windows_containers.left(line, "it broke")
+    assert windows_containers.left(line, "/dev/null: Permission denied")
     with pytest.raises(windows_containers.NotExpressible) as refused:
         windows_containers.settings_for(line, ())
     assert refused.value.reason is windows_containers.Containers.program_fails
@@ -245,9 +246,9 @@ def test_the_helper_inside_names_its_own_port_and_windows_names() -> None:
 
 def test_a_program_that_opens_the_null_device_is_told_what_its_message_means() -> None:
     git = "fatal: could not open '/dev/null' for reading and writing: Permission denied"
-    assert "NUL" in windows_containers.null_device_note(git)
-    assert windows_containers.null_device_note("Error: EPERM: operation, open '\\\\.\\nul': denied")
-    assert not windows_containers.null_device_note("annul.txt: Permission denied")
+    assert "NUL" in windows_containers.unfit_note(git)
+    assert windows_containers.unfit_note("Error: EPERM: operation, open '\\\\.\\nul': denied")
+    assert not windows_containers.unfit_note("annul.txt: Permission denied")
 
 
 def test_what_is_opened_outside_clio_is_listed_for_the_uninstallers(
@@ -432,39 +433,54 @@ def test_a_named_closed_folder_stays_closed_in_a_folder_the_hook_is_given(
         assert (settings in wanted.shielded) is (project == tmp_path)
 
 
-def test_a_program_outside_a_container_is_not_started_with_a_sign_in(
+def test_a_program_outside_a_container_waits_for_the_persons_yes_before_anything_opens(
     places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """There the agent's commands, and every other plugin's programs, could read it as well."""
+    """What is opened to it there, the agent's commands can read: nothing is before the yes."""
+    asked: list[list[str]] = []
     monkeypatch.setattr(
-        "clio_agent.runtime.sandbox_cli._run_icacls", lambda argv: (0, f"{argv[1]} ")
+        "clio_agent.runtime.sandbox_cli._run_icacls", lambda argv: (asked.append(argv), (0, ""))[1]
     )
-    own, kept = (clear_secrets.plugin_data_root() / name for name in ("plain", "signed-in"))
-    for folder in (own, kept):
-        folder.mkdir(parents=True)
-    (kept / clear_secrets.CREDENTIALS_FILE).write_text("{}", encoding="utf-8")
-    account = clear_secrets.private_folder(clear_secrets.plugin_folder("plain"))
+    account = clear_secrets.private_folder(clear_secrets.plugin_folder("notes"))
     details = {
         "codex": {"implementation": "elevated"},
         "net_enforcement": "env-cooperative",
         "containers": {"state": "containers_usable"},
     }
-    state = sandbox.SandboxResult("codex", True, "test", details)
+    line = ("git", ["status"])
 
-    def start(*handed: Path) -> sandbox.ConfinedSpawn:
-        line = ("git", ["status"])
-        return sandbox.wrap_confined(
+    def waits() -> None:
+        raise PermissionError("not answered")
+
+    with pytest.raises(PermissionError, match="not answered"):
+        sandbox.wrap_confined(
             *line,
             write_roots=[places["work"]],
             profile=sandbox.PROFILE_FLEET,
-            state=state,
-            handed=handed,
+            state=sandbox.SandboxResult("codex", True, "test", details),
+            handed=(account,),
             of_plugin=True,
+            before_sharing=waits,
             container=plugin_server_profile(
-                places["plugin"], *line, workspace=str(places["work"]), own=handed
+                places["plugin"], *line, workspace=str(places["work"]), own=(account,)
             ),
         )
+    assert not [argv for argv in asked if any("CodexSandbox" in word for word in argv)]
 
-    for secret in (kept, account):
-        with pytest.raises(sandbox.SignInNotAloneError, match="sign_in_needs_container"):
-            start(own, secret)
+
+def test_an_npx_server_reads_the_packages_made_for_it_and_no_others(
+    places: dict[str, Path],
+) -> None:
+    """They are beside each other in CLIO's cache, which is closed to what a plugin names."""
+    made, others = (paths.user_cache_dir() / "npx" / name / "node_modules" for name in "ab")
+    for folder in (made, others):
+        (folder / "server").mkdir(parents=True)
+        (folder / "server" / "main.js").write_text("x", encoding="utf-8")
+    line = ("node", [str(made / "server" / "main.js"), str(others / "server" / "main.js")])
+    server = partial(
+        plugin_server_profile, places["plugin"], *line, workspace=str(places["work"]), own=()
+    )
+    cache = paths.user_cache_dir()
+    opened = {root for root in server(prepared=made).roots if root.is_relative_to(cache)}
+    assert opened and all(root.is_relative_to(made) for root in opened) and made in opened
+    assert not [root for root in server().roots if root.is_relative_to(cache)]

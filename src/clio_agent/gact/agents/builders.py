@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from clio_agent.flows.call_metadata import active_workflow_step, maybe_append_outcome_field
 from clio_agent.gact import context as _ctx
+from clio_agent.gact import shared_sign_in_question
 from clio_agent.gact.agents import replaced_tools, toolset_inventory, typed_output
 from clio_agent.gact.agents import skill_runtime as _skill_runtime
 from clio_agent.gact.agents.agent_prompt import final_agent_prompt
@@ -209,6 +210,13 @@ def _agent_tools(
         )
     namespaces = sorted(resolution.mcp_servers) if agent_def.tools else []
     mount_failures: dict[str, str] = {}
+    if namespaces or resolution.hooks:
+        with _build_phase("tools.shared_sign_ins"):
+            shared_sign_in_question.ask(
+                _ctx.active_app(),
+                _ctx.active_session_id() or "",
+                {str(row.get("id") or "") for row in resolution.plugins},
+            )
     if gateway_names or namespaces:
         try:
             tool_executor = _active_base_agent_tool_executor(base_agent)

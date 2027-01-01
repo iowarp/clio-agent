@@ -168,8 +168,8 @@ pipes or loopback, those of one plugin included.
   file). The first container of an environment pays for it; later ones look at one file a package.
 - **A command of an environment** (`Scripts\name.exe`) is run by the environment's Python. `uv`'s
   starter looks up its own full path, which Windows refuses in a container (measured).
-- **A launcher prepares, and the server starts without it** (`tools/prepared_launch.py`). `uvx`, `uv
-  run --script` and `clio-kit` build a server's environment before its first start, outside the
+- **A launcher prepares, and the server starts without it** (`tools/prepared_launch.py`). `npx`, `uvx`,
+  `uv run --script` and `clio-kit` build a server's environment before its first start, outside the
   fence, as before. CLIO now asks them which one it is and starts the server's program from there.
 - **A program is tried once** for each version of it while CLIO runs, and a Python environment by
   the Python it was made from. CLIO's own Python is not tried: it is what starts in every
@@ -178,8 +178,11 @@ pipes or loopback, those of one plugin included.
   there can be opened. Windows names the profile folders of the container to a program that asks
   for them, so the launcher also sets the variables `platformdirs` reads first.
 - **A program that does not work in a container** stays in Codex's fence. Its launch's record has
-  the reason (`container`, `container_detail`), and the plugin's card names the part. With a
-  sign-in it does not start (`sign_in_needs_container`): under the accounts all could read it.
+  the reason (`container`, `container_detail`), and the plugin's card names the part. Where it is
+  given a sign-in, the card says that the others under the accounts can read it while it runs, and
+  accepting the card is the yes (`plugins/shared_sign_ins.py`).
+- **A Node program that needs a child's pipes** is found when it asks for them. It ends, and CLIO
+  starts it under the accounts from then on.
 - **What a command line names** is opened, except what is closed to plugins; the nearest folder
   around a path decides. The plugin wrote that line.
 - **Folders Windows opens to every container**, its own and most installed programs', get no entry.
@@ -201,7 +204,8 @@ shim inside the fence takes that back, since CLIO's proxy is there.
 
 - A plugin's process reads the folders it was given, no longer everything that is not closed. A
   file elsewhere is refused.
-- A server with a sign-in whose program does not work in a container does not start.
+- A server whose program does not work in a container shares its sign-in with what else runs under
+  the accounts, while it runs. Its card says so, and nothing starts that way before the yes.
 - The agent's commands can still look up names, under either account: Windows' name service asks
   for them, and no rule of the account's holds that. What a name carries can leave that way, so
   setup tries it and the network is reported as not held, by the name `codex_windows_names_open`.
@@ -209,7 +213,7 @@ shim inside the fence takes that back, since CLIO's proxy is there.
   ["RPC filters only apply to remote clients"](https://www.akamai.com/blog/security/guide-rpc-filter),
   and the access list of the name service's own port is made anew at each start of Windows. Closing
   it would take a service of CLIO's.
-- Git, Git's shell, Windows PowerShell, `npx` and programs CLIO cannot try still run under the
+- Git, Git's shell, Windows PowerShell, `.cmd` launchers and programs CLIO cannot try still run under the
   accounts when a plugin starts them. `docs/PERMISSIONS.md` lists what such a program can reach.
 - Where Windows starts no container, a plugin's worker and the documents helper run under the
   accounts too. A folder closed to one child there is closed to all, so they are closed off from no
