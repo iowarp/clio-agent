@@ -223,7 +223,7 @@ def _cards(
     from clio_agent.plugins.card import CardSetting, card, difference  # noqa: PLC0415
     from clio_agent.plugins.code import CodeHome, home_of  # noqa: PLC0415
     from clio_agent.plugins.declaration import RuntimeId, TabPart, ViewerPart  # noqa: PLC0415
-    from clio_agent.plugins.own_access import can_confine  # noqa: PLC0415
+    from clio_agent.plugins.own_access import can_confine, outside_containers  # noqa: PLC0415
     from clio_agent.plugins.sign_ins import sign_in_rows  # noqa: PLC0415
     from clio_agent.runtime.managed_runtimes import download_bytes  # noqa: PLC0415
 
@@ -243,6 +243,7 @@ def _cards(
         setting = CardSetting(
             pinned=home_of(record.marketplace, declared.requirements) is CodeHome.server,
             can_confine=confines,
+            outside_containers=outside_containers,
             download_bytes=sizes,
         )
         before = running.get((record.marketplace, record.id))

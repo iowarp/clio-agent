@@ -717,7 +717,11 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         diet = spawn_diet.diet_transport_args(spec.name, resolved, tuple(resolved_args), env)
         direct = None
         needs_deferred_provision = False
-        if diet is None and bundled is None:
+        if diet is None:
+            from clio_agent.tools.prepared_launch import prepared_launch  # noqa: PLC0415
+
+            direct = prepared_launch(spec, env)
+        if diet is None and direct is None and bundled is None:
             from clio_agent.tools.uv_provisioned_launch import provisioned_launch  # noqa: PLC0415
 
             # A provisioned ``uv run --project`` server starts from its environment,
@@ -732,6 +736,13 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
                     mcp_prepare.provision_plan(spec, resolved), mcp_prepare.ProvisionPlan
                 ):
                     needs_deferred_provision = True
+        elif diet is None and direct is None and bundled is not None:
+            from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+
+            # The desktop's own clio-kit: where its server starts from is known once prepared.
+            needs_deferred_provision = mcp_prepare.builds_outside_fence() and isinstance(
+                mcp_prepare.bundled_provision_plan(bundled), mcp_prepare.ProvisionPlan
+            )
         if diet is not None:
             diet_command, diet_args, env = diet
             final_command, final_args = diet_command, diet_args
@@ -739,19 +750,31 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
             final_command, final_args, env = direct
         else:
             final_command, final_args = resolved, resolved_args
+        from clio_agent.runtime.sandbox import (  # noqa: PLC0415 - import cycle
+            ConfinedSpawn,
+            SignInNotAloneError,
+        )
         from clio_agent.tools.mcp_confine import confine_stdio_server  # noqa: PLC0415
 
-        confined, env = confine_stdio_server(
-            spec.name,
-            final_command,
-            final_args,
-            env,
-            cwd,
-            connector=spec.connector or "",
-            source=spec.source or "",
-            handed=spec.handed,
-            kit=Path(spec.command).stem == "clio-kit",
-        )
+        try:
+            confined, env = confine_stdio_server(
+                spec.name,
+                final_command,
+                final_args,
+                env,
+                cwd,
+                connector=spec.connector or "",
+                source=spec.source or "",
+                handed=spec.handed,
+                kit=Path(spec.command).stem == "clio-kit",
+            )
+        except SignInNotAloneError as exc:
+            if not needs_deferred_provision:
+                raise
+            # It starts from its prepared environment, which is another launch than this one.
+            # Without one, this says why there is none.
+            say = ["-c", "import sys; sys.exit(sys.argv[1])", str(exc)]
+            confined = ConfinedSpawn(sys.executable, say, {}, {}, exc.state)
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
         transport = spawn_diet_transport.stdio_transport(
             spec, cwd, diet is not None, deferred_provision=needs_deferred_provision

@@ -30,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -38,7 +39,7 @@ from typing import Any
 
 from clio_agent.runtime import plugin_places, windows_entries, windows_linked_files
 from clio_agent.runtime import windows_container_launch as launch
-from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS
+from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS, FileLists
 from clio_agent.runtime.read_rules import FenceReadSpec
 from clio_agent.runtime.storage_access import storage_access_roots
 
@@ -223,6 +224,8 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
                 _SHIELDED[place] = identity
         for path, write in wanted.entries:
             sid, identity = capability(path, write=write), _identity(path)
+            if not write and _open_to_all(path):
+                continue
             if _GIVEN.get((path, write)) != identity:
                 # It is kept on the folder, so a later server finds it there.
                 code, listed = execute(["icacls", str(path)])
@@ -234,6 +237,8 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
         for folder in wanted.given:
             around = [entry for entry in wanted.entries if folder.is_relative_to(entry[0])]
             if not around or windows_linked_files.packages_folder(folder) is None:
+                continue
+            if _open_to_all(folder):
                 continue
             path, write = max(around, key=lambda entry: len(entry[0].parts))
             sid = capability(path, write=write)
@@ -255,6 +260,24 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
     ms = (time.perf_counter() - started) * 1000
     logger.info("sandbox container given entries=%d ms=%.1f", made, ms)
     return round(ms, 1)
+
+
+#: What of it every container may read, as Windows' own folders and installed programs.
+_FOR_ALL: dict[Path, bool] = {}
+_ALL_CONTAINERS = "S-1-15-2-1"
+
+
+def _open_to_all(path: Path) -> bool:
+    """Whether Windows lets every container read ``path``. CLIO could not change the list of such
+    a folder either, which is mostly the system's."""
+    if os.name != "nt":
+        return False
+    if path not in _FOR_ALL:
+        try:
+            _FOR_ALL[path] = FileLists().readable(str(path), _ALL_CONTAINERS, own=False)
+        except FALLBACK_ERRORS:
+            _FOR_ALL[path] = False
+    return _FOR_ALL[path]
 
 
 def restored(path: Path, run: Run | None = None) -> None:
@@ -341,6 +364,27 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
     return found
 
 
+def fits(argv: Sequence[str]) -> bool:
+    """Whether CLIO runs ``argv`` in a container, from its name and what was found before, without
+    a trial: what the plugin's card says before the person decides."""
+    if tuple(argv) in _NEEDS_NULL:
+        return False
+    programs = [argv[0]]
+    if Path(argv[0]).stem.lower() in _SHELLS:
+        programs += [word for word in _WORDS.findall(" ".join(argv[1:])) if shutil.which(word)]
+    return all(map(_may_work, programs))
+
+
+def _may_work(program: str) -> bool:
+    found = _python_of(Path(shutil.which(program) or program))
+    known = any(pattern.fullmatch(found.stem.lower()) for pattern, _ in _TRIES)
+    failed = any(
+        Path(key[0]) == Path(os.path.normcase(found)) and isinstance(said, str)
+        for key, said in _TRIED.items()
+    )
+    return known and not failed and found.suffix.lower() not in (".cmd", ".bat")
+
+
 def needs_null_device(argv: Sequence[str], said: str) -> str:
     """:func:`null_device_note` on what a failed ``argv`` said. It is then not run in a container
     again while CLIO runs: what a script starts is known only by running it."""
@@ -380,8 +424,11 @@ def _python_of(program: Path) -> Path:
     ``clio-kit``'s own is left as it is: it starts ``uv``, which does not work in a container.
     CLIO starts its servers from their environments once it knows them."""
     beside = program.with_name("python.exe" if os.name == "nt" else "python")
-    of_environment = (program.parent.parent / "pyvenv.cfg").is_file() and beside.is_file()
-    return beside if of_environment and program.stem.lower() != "clio-kit" else program
+    if not beside.is_file() or not (program.parent.parent / "pyvenv.cfg").is_file():
+        return program
+    # Its script is packed behind the starter. ``uv`` is a program of its own, not Python's.
+    script = program.stem.lower() != "clio-kit" and zipfile.is_zipfile(program)
+    return beside if script else program
 
 
 def started_by_python(command: str, args: Sequence[str]) -> tuple[str, list[str]]:

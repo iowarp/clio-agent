@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 
 from clio_agent import paths
 from clio_agent.runtime import (
+    clear_secrets,
     read_profiles,
     read_rules,
     sandbox,
@@ -377,14 +379,18 @@ def test_an_environments_command_is_run_by_its_python(tmp_path: Path) -> None:
     scripts.mkdir()
     (tmp_path / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
     python = scripts / ("python.exe" if os.name == "nt" else "python")
-    for program in (python, scripts / "relay.exe", scripts / "clio-kit.exe"):
-        program.touch()
+    for program in (python, scripts / "uv.exe"):
+        program.write_bytes(b"MZ")
+    for program in (scripts / "relay.exe", scripts / "clio-kit.exe"):  # a script behind a starter
+        with zipfile.ZipFile(program, "w") as packed:
+            packed.writestr("__main__.py", "")
     run = windows_containers.started_by_python
     relay = str(scripts / "relay.exe")
     assert run(relay, ["--stdio"]) == (str(python), [relay, "--stdio"])
     assert run(str(python), ["x.py"]) == (str(python), ["x.py"])
-    kit = str(scripts / "clio-kit.exe")
-    assert run(kit, ["mcp-server"]) == (kit, ["mcp-server"])
+    for other in ("clio-kit.exe", "uv.exe"):  # one starts uv, and the other is no script
+        program = str(scripts / other)
+        assert run(program, ["x"]) == (program, ["x"])
 
 
 def test_a_plugins_command_line_opens_no_closed_place(
@@ -424,3 +430,41 @@ def test_a_named_closed_folder_stays_closed_in_a_folder_the_hook_is_given(
         assert settings not in (path for path, _ in wanted.entries)
         assert plugin in wanted.reads
         assert (settings in wanted.shielded) is (project == tmp_path)
+
+
+def test_a_program_outside_a_container_is_not_started_with_a_sign_in(
+    places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There the agent's commands, and every other plugin's programs, could read it as well."""
+    monkeypatch.setattr(
+        "clio_agent.runtime.sandbox_cli._run_icacls", lambda argv: (0, f"{argv[1]} ")
+    )
+    own, kept = (clear_secrets.plugin_data_root() / name for name in ("plain", "signed-in"))
+    for folder in (own, kept):
+        folder.mkdir(parents=True)
+    (kept / clear_secrets.CREDENTIALS_FILE).write_text("{}", encoding="utf-8")
+    account = clear_secrets.private_folder(clear_secrets.plugin_folder("plain"))
+    details = {
+        "codex": {"implementation": "elevated"},
+        "net_enforcement": "env-cooperative",
+        "containers": {"state": "containers_usable"},
+    }
+    state = sandbox.SandboxResult("codex", True, "test", details)
+
+    def start(*handed: Path) -> sandbox.ConfinedSpawn:
+        line = ("git", ["status"])
+        return sandbox.wrap_confined(
+            *line,
+            write_roots=[places["work"]],
+            profile=sandbox.PROFILE_FLEET,
+            state=state,
+            handed=handed,
+            of_plugin=True,
+            container=plugin_server_profile(
+                places["plugin"], *line, workspace=str(places["work"]), own=handed
+            ),
+        )
+
+    for secret in (kept, account):
+        with pytest.raises(sandbox.SignInNotAloneError, match="sign_in_needs_container"):
+            start(own, secret)

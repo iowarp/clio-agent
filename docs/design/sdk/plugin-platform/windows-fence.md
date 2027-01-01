@@ -2,9 +2,9 @@
 
 Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
 files, memory, the network and the time to start. Built so far: CLIO's own processes are closed to
-its commands, a plugin's worker, its MCP servers and its hook commands run in containers, and the
-agent's commands run in Codex's fence under the account that has the firewall rules. That last
-part is not measured with CLIO's own setup yet.
+its commands, a plugin's worker, its MCP servers, its hook commands and the documents helper run in
+containers, and the agent's commands run in Codex's fence under the account that has the firewall
+rules (measured with CLIO's own setup: connections are refused, names are not).
 
 ## What has to hold
 
@@ -168,8 +168,9 @@ pipes or loopback, those of one plugin included.
   file). The first container of an environment pays for it; later ones look at one file a package.
 - **A command of an environment** (`Scripts\name.exe`) is run by the environment's Python. `uv`'s
   starter looks up its own full path, which Windows refuses in a container (measured).
-- **A server of `clio-kit`'s** starts from `clio-kit`, which starts `uv`, so its first start is in
-  Codex's fence, recorded. Once CLIO knows its environment it starts from there, in a container.
+- **A launcher prepares, and the server starts without it** (`tools/prepared_launch.py`). `uvx`, `uv
+  run --script` and `clio-kit` build a server's environment before its first start, outside the
+  fence, as before. CLIO now asks them which one it is and starts the server's program from there.
 - **A program is tried once** for each version of it while CLIO runs, and a Python environment by
   the Python it was made from. CLIO's own Python is not tried: it is what starts in every
   container. CLIO's log says what a trial took (`sandbox container tried`).
@@ -177,7 +178,11 @@ pipes or loopback, those of one plugin included.
   there can be opened. Windows names the profile folders of the container to a program that asks
   for them, so the launcher also sets the variables `platformdirs` reads first.
 - **A program that does not work in a container** stays in Codex's fence. Its launch's record has
-  the reason (`container`, `container_detail`).
+  the reason (`container`, `container_detail`), and the plugin's card names the part. With a
+  sign-in it does not start (`sign_in_needs_container`): under the accounts all could read it.
+- **What a command line names** is opened, except what is closed to plugins; the nearest folder
+  around a path decides. The plugin wrote that line.
+- **Folders Windows opens to every container**, its own and most installed programs', get no entry.
 - **Removal.** The entries on CLIO's folders go with the folders. Entries on a person's folders
   name SIDs nothing else uses, or the sandbox's accounts. Each is written in the setup receipt when
   it is made (`runtime/windows_entries.py`), and both uninstallers take them off from that list.
@@ -196,8 +201,7 @@ shim inside the fence takes that back, since CLIO's proxy is there.
 
 - A plugin's process reads the folders it was given, no longer everything that is not closed. A
   file elsewhere is refused.
-- A server whose program does not work in a container has its sign-in in Codex's fence, where the
-  agent's commands can read it while it runs. The sandbox's status says so for that time.
+- A server with a sign-in whose program does not work in a container does not start.
 - The agent's commands can still look up names, under either account: Windows' name service asks
   for them, and no rule of the account's holds that. What a name carries can leave that way, so
   setup tries it and the network is reported as not held, by the name `codex_windows_names_open`.
@@ -205,15 +209,18 @@ shim inside the fence takes that back, since CLIO's proxy is there.
   ["RPC filters only apply to remote clients"](https://www.akamai.com/blog/security/guide-rpc-filter),
   and the access list of the name service's own port is made anew at each start of Windows. Closing
   it would take a service of CLIO's.
-- The documents helper, and a plugin's program that does not work in a container, still run under
-  the accounts. What is opened to one of them is opened to all, so what one child has closed stays
-  closed for the others while it runs (`windows_read_access.same_for_all`).
+- Git, Git's shell, Windows PowerShell, `npx` and programs CLIO cannot try still run under the
+  accounts when a plugin starts them. `docs/PERMISSIONS.md` lists what such a program can reach.
+- Where Windows starts no container, a plugin's worker and the documents helper run under the
+  accounts too. A folder closed to one child there is closed to all, so they are closed off from no
+  more than every child is (`windows_read_access.same_for_all`, which only they need).
 - Two of the agent's commands still run as one account and can open each other's memory. So can a
   command and an ordinary program of the person's that did not close itself. CLIO reports this
   under a name of its own, from a measurement in setup, and the conformance sweep disproves a
   false claim.
-- If the measurement shows a property does not hold, `no_way_around_proxy()` and its siblings stay
-  false for it, and plugins keep asking before they run.
+- Whether a plugin is held to its card is read from composing its worker's launch
+  (`plugins/own_access.can_confine`): true in a container, and false where Windows starts none, so
+  the plugin asks there. For the agent's commands `no_way_around_proxy()` stays false.
 
 ## What was measured
 
@@ -236,4 +243,4 @@ memory and its token and for ending it. The one that closed itself as CLIO does,
 entry, refused everything.
 
 `python -m clio_agent.runtime.sandbox_conformance` repeats this on each Windows run: `fences` with a
-plugin's worker and server, `network`, `memory` and `programs`.
+plugin's worker, server and hook command, `network`, `memory` and `programs`.

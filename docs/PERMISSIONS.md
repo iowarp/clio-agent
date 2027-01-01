@@ -187,16 +187,13 @@ The gate decides in this order:
    active nothing can keep a command from these files; the file tools still
    refuse them.
 
-   **Limit on Windows without MXC: a server whose program does not run in a
-   container.** There a plugin's MCP server runs in a container of its own (see
-   below), and only it reads the sign-in it declares. A program that does not
-   work in one, such as `uv` or a program CLIO cannot try, runs under the same
-   Windows accounts as the agent's commands, where a file cannot be opened to one
-   process alone. Until CLIO stops it they can read that file too, and a sign-in
-   the plugin keeps in its own data folder. The file has the access token, never
-   the refresh token. The spawn records `sign_in_readable_by_commands`, and
-   `clio-agent doctor`, `clio sandbox status` and `GET /v1/system/sandbox` say it
-   while it is so. The file tools still refuse the file.
+   **On Windows without MXC a plugin's sign-in is read in a container only.**
+   There a plugin's programs run in a container each (see below). One that does
+   not, runs under the same Windows accounts as the agent's commands, where a file
+   cannot be opened to one process alone. So CLIO does not start such a program
+   with a sign-in, neither one the plugin declares nor one it keeps in its own
+   data folder: the server or hook fails at once with
+   `sign_in_needs_container` and what kept it out of a container.
 
    Under those accounts nothing can be closed to one process alone. What CLIO
    closes is closed to all: its settings and records, stored sign-ins and what
@@ -219,16 +216,40 @@ The gate decides in this order:
 
    **A plugin's worker, its MCP servers, its hook commands and the programs it
    starts with `host.processes` run in Windows containers**, one for each
-   (`runtime/windows_containers.py`). Such a process reads the folders it is
-   given: its plugin, its packages, its program, its data, its sign-in, its
-   workspace, and what its command line names unless that is closed to plugins. No other fenced process opens its memory, and its one way out is
-   its channel of CLIO's proxy. CLIO tries a container at each start
-   (`details["containers"]`) and each program before its first use: Python and
-   Node work there, while Git and `uv` open `NUL`, which Windows does not let a
-   container do. A program that does not work, or that CLIO has no way to try,
-   stays under the accounts, and its spawn's `container` says why. Of a shell
-   CLIO tries what its line names. A hook whose script runs such a program fails
-   once, with the reason, and then runs under the accounts.
+   (`runtime/windows_containers.py`); so does CLIO's documents helper. Such a
+   process reads the folders it is given: its plugin, its packages, its program,
+   its data, its sign-in and its workspace. It also reads what its command line
+   names, except what is closed to plugins: the nearest folder around a named
+   path decides, so a closed folder inside an open one stays closed. A script
+   is opened with the folder it is in, unless that folder holds closed ones, as
+   the person's home does. No other fenced process opens its memory, and its one
+   way out is its channel of CLIO's proxy. CLIO tries a container at each start
+   (`details["containers"]`) and each program before its first use. Python, Node,
+   PowerShell 7 and `cmd` work there. A server declared with `uvx`, `uv run` or
+   `clio-kit` starts from the environment CLIO had that launcher prepare
+   (`tools/prepared_launch.py`), since the launcher itself works in none.
+
+   Git, Git's shell, Windows PowerShell, `npx` and other `.cmd` launchers, a
+   launcher whose environment CLIO could not find, and a program CLIO has no way
+   to try stay under the accounts, and the spawn's `container` says why. Of a
+   shell CLIO tries what its line names. A hook whose script runs such a program
+   fails once, with the reason, and then runs under the accounts. There it can
+   reach what one in a container cannot:
+
+   - every file the agent's commands read: the person's own files, and CLIO's
+     caches and the code of other plugins. Not CLIO's settings and records, not
+     the person's keys, and not a stored sign-in;
+   - what is open to another process of these accounts while that runs: the data
+     folder of another plugin whose program is there too, and a sign-in of the
+     person's that they allowed the agent or an external agent is using;
+   - the memory of those other processes, so also a secret one has in a variable;
+   - this computer's own ports, and the name service, by which something can be
+     carried out. Connections to other computers are refused.
+
+   The plugin's card names such a part ("runs in the same sandbox as the agent's
+   commands"), and says nothing of the kind where all have containers. Where
+   Windows starts no container at all, it says that the plugin runs with the
+   person's own access.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a

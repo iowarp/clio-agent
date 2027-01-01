@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import logging
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -151,6 +151,14 @@ def _run(
     command = helper_command(node, program)
     output_dir = request.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
+    # The sandbox gives a folder a child writes a cache of its own; this one is used once. The
+    # helper reads a copy of the document there: letting it read the original would leave an
+    # access entry of CLIO's on a file of the person's.
+    cache = paths.workspace_cache_dir(str(output_dir))
+    original, copy = request.source, cache / "source" / request.source.name
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(original, copy)
+    request = replace(request, source=copy)
     try:
         confined = sandbox.wrap_confined(
             command[0],
@@ -188,7 +196,7 @@ def _run(
     env = {
         name: value
         for name, value in confined.launch_env(command_environ(())).items()
-        if not name.startswith("NODE_")
+        if not name.startswith("NODE_") or name in confined.env_overlay
     }
     try:
         done = complete(
@@ -211,8 +219,7 @@ def _run(
     finally:
         release_child_hosts(channel)
         confined.release()
-        # The sandbox gives each folder a child writes a cache of its own; this one is used once.
-        shutil.rmtree(paths.workspace_cache_dir(str(output_dir)), ignore_errors=True)
+        shutil.rmtree(cache, ignore_errors=True)
     if done.stderr.strip():
         logger.info("document helper source=%s said=%s", request.source.name, done.stderr[-2000:])
     return HelperRun(read_answer(done.stdout, done.returncode), held)

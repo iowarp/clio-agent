@@ -191,6 +191,11 @@ _LOGS: dict[Path, int] = {}
 #: What that was for each journey: ``[milliseconds, access entries, children]``.
 _READS: dict[str, list[float]] = {}
 _READS_LINE = re.compile(rb"sandbox reads (opened|closed) entries=(\d+) ms=([\d.]+)")
+#: What plugins' containers took of the whole run, by step: ``[milliseconds, how often]``.
+_CONTAINERS: dict[bytes, list[float]] = {}
+_CONTAINER_LINE = re.compile(
+    rb"sandbox (container given|container tried|packages opened) .*?ms=([\d.]+)"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -207,6 +212,10 @@ def _what_opening_reads_took(request: pytest.FixtureRequest) -> Iterator[None]:
                 row[0] += float(ms)
                 row[1] += int(entries)
                 row[2] += kind == b"opened"
+            for step, ms in _CONTAINER_LINE.findall(new):
+                took = _CONTAINERS.setdefault(step, [0.0, 0])
+                took[0] += float(ms)
+                took[1] += 1
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
@@ -221,6 +230,12 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 def pytest_terminal_summary(terminalreporter: Any) -> None:
     """Say what the fence's read grants cost, most first (nothing where the fence needs none)."""
     rows = sorted((row, name) for name, row in _READS.items() if row[2])[::-1]
+    if _CONTAINERS:
+        terminalreporter.section("time spent on the containers of plugins' programs")
+    for step, (ms, times) in _CONTAINERS.items():
+        terminalreporter.write_line(
+            f"{ms / 1000:7.1f} s  {times:5.0f} times  {ms / times:7.1f} ms each  {step.decode()}"
+        )
     if not rows:
         return
     terminalreporter.section("time spent opening reads to fenced children")
@@ -513,7 +528,11 @@ class Clio:
 
     def confines(self) -> bool:
         """Whether the fence here holds a plugin to its card. CLIO asks about its tools if not."""
-        return bool(self.get("/v1/system/sandbox")["network"]["enforced"])
+        fence = self.get("/v1/system/sandbox")
+        # On Windows its programs run in containers, which hold the network where the sandbox of
+        # the agent's commands does not. The fence check proves that containers start there.
+        contained = os.name == "nt" and fence["active"]
+        return contained or bool(fence["network"]["enforced"])
 
     def printed(self) -> str:
         """The end of what each MCP server that started last wrote to its error output."""

@@ -180,12 +180,18 @@ def _card(record: PluginRecord) -> Card | None:
     if record.format != "agent-plugins":
         return None
     declaration = PluginClassReader().read(PluginSource.at(record.root))
-    from clio_agent.plugins.own_access import can_confine  # noqa: PLC0415 - heavy
+    from clio_agent.plugins.own_access import can_confine, outside_containers  # noqa: PLC0415 - heavy
 
     own = Path(record.root).is_relative_to(BUILTIN_ROOT)
     known = {RuntimeId(name.value): size for name, size in download_bytes().items()}
     return card(
-        declaration, CardSetting(pinned=own, can_confine=can_confine(), download_bytes=known)
+        declaration,
+        CardSetting(
+            pinned=own,
+            can_confine=can_confine(),
+            outside_containers=outside_containers,
+            download_bytes=known,
+        ),
     )
 
 

@@ -304,13 +304,16 @@ def market_question(
     was asked for: a marketplace's plugin joins only the conversations it is added to."""
 
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+    from clio_agent.plugins.own_access import outside_containers  # noqa: PLC0415
     from clio_agent.plugins.personal import can_confine  # noqa: PLC0415
     from clio_agent.runtime.managed_runtimes import download_bytes  # noqa: PLC0415
 
     stated = declaration_of(record)
     confined = can_confine(record.marketplace)
     sizes = {RuntimeId(name.value): size for name, size in download_bytes().items()}
-    setting = CardSetting(can_confine=confined, download_bytes=sizes)
+    setting = CardSetting(
+        can_confine=confined, outside_containers=outside_containers, download_bytes=sizes
+    )
     running = next(
         (
             row

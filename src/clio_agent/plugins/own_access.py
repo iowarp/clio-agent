@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -36,6 +36,7 @@ __all__ = [
     "can_confine",
     "cover",
     "forbidden",
+    "outside_containers",
 ]
 
 #: Where it is kept in the plugin store's record of a marketplace, by plugin.
@@ -73,17 +74,34 @@ def can_confine() -> bool:
     """
 
     state = sandbox.current_state() or sandbox.install_sandbox()
-    if not sandbox.no_way_around_proxy(state) or windows_own_memory.is_open(state.details):
+    if not state.active or windows_own_memory.is_open(state.details):
         return False
     with _LOCK:
         if id(state) not in _PROVEN:
             _PROVEN.clear()
-            _PROVEN[id(state)] = _reads_hold(state)
+            _PROVEN[id(state)] = all(_holds(state))
         return _PROVEN[id(state)]
 
 
-def _reads_hold(state: sandbox.SandboxResult) -> bool:
-    """Whether the fence applies a plugin's read rules, from composing one."""
+def outside_containers(argv: Sequence[str]) -> bool:
+    """Whether a plugin's program ``argv`` runs in the sandbox of the agent's commands, where its
+    other programs have a Windows container each: there it reads what they read, and can carry
+    something out in the computer names it looks up."""
+    from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
+    from clio_agent.tools.prepared_launch import starts_from_environment  # noqa: PLC0415
+
+    state = sandbox.current_state()
+    return (
+        state is not None
+        and windows_containers.usable(state.details)
+        and not starts_from_environment(argv[0], argv[1:])
+        and not windows_containers.fits(argv)
+    )
+
+
+def _holds(state: sandbox.SandboxResult) -> tuple[bool, bool]:
+    """Whether a plugin's process is held to its read rules, and to CLIO's proxy, from
+    composing one. On Windows its container says it, not the sandbox around the commands."""
 
     import sys  # noqa: PLC0415
 
@@ -103,9 +121,9 @@ def _reads_hold(state: sandbox.SandboxResult) -> bool:
         )
     except sandbox.SandboxCompositionError as exc:
         logger.warning("plugin fence not proven reason=composition_failed: %s", exc)
-        return False
+        return False, False
     try:
-        return composed.reads_enforced
+        return composed.reads_enforced, sandbox.no_way_around_proxy(composed.result)
     finally:
         composed.release()
 
@@ -221,7 +239,7 @@ def lacks() -> Lacks:
     """What is missing here, where :func:`can_confine` says no."""
 
     state = sandbox.current_state()
-    held = state is not None and state.active and _reads_hold(state)
+    held = state is not None and state.active and _holds(state)[0]
     return "network" if held else "sandbox"
 
 
