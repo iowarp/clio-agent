@@ -312,6 +312,12 @@ jobs:
           # Keep the journeys' separate stores on the work drive. The system drive
           # can run out of space before the older release checks its file tier.
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          # This runner has no sign-ins of a person. The sweep below tries files that are there, so
+          # make one of each kind the agent's Git and ssh use. None of them signs in anywhere.
+          mkdir -p ~/.ssh
+          echo "no key" > ~/.ssh/id_proof
+          echo "https://nobody:nothing@example.invalid" > ~/.git-credentials
+          echo "machine example.invalid login nobody password nothing" > ~/.netrc
       - name: Prove what every fence here keeps a program from
         # Windows' runner has no MXC, and its restricted accounts do not hold the network. CLIO
         # says so, which passes; without --confined only a claim that the sweep disproves fails.
