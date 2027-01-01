@@ -183,13 +183,16 @@ pipes or loopback, those of one plugin included.
   accepting the card is the yes (`plugins/shared_sign_ins.py`). A part without one says it of the
   plugin's data folder, where it may keep a sign-in of its own. A connector has no card: its
   question comes where the person turns it on (`connectors/shared_sandbox.py`).
-- **A Node program that needs a child's pipes** is found when it asks for them, and ends. A server
-  that asks while it starts is started again at once, under the accounts, so no call fails. One
-  that asks only during a call fails that call, since CLIO cannot know what a tool will start
-  without calling it. Either way it is written in the setup receipt
+- **A Node program that needs a child's pipes** gets them from a stand-in
+  (`_container_site/child_pipes.cjs`), which makes them under `LOCAL` with Node's own `net`, and
+  has a child that is waited for write to files. CLIO tries it once for each Node. Where it does
+  not work, and for a child with a channel (`fork`), the program ends and says so. At its start CLIO
+  starts it again at once, under the accounts, and no call fails. During a call that call fails,
+  since repeating it could do twice what it had done. It is written in the setup receipt
   (`runtime/windows_container_findings.py`) with the program, its Python or Node and the code of
-  its package, so it happens once: CLIO starts it under the accounts, also after a restart, until
-  one of these changes. What needs the null device is kept the same way.
+  its package, so it happens once, also after a restart, until one of these changes.
+- **A launch that is not started yet opens nothing.** Composing one under the accounts opens its
+  sign-in, so it is composed when the server starts, and closed when its connection ends.
 - **What a command line names** is opened, except what is closed to plugins; the nearest folder
   around a path decides. The plugin wrote that line.
 - **Folders Windows opens to every container**, its own and most installed programs', get no entry.

@@ -72,8 +72,16 @@ def stamp_net_child(target: Any, net_child: str) -> None:
 
 
 def net_child_of(target: Any) -> str:
-    """The channel ``target`` carries (``""`` for an unfenced or remote server)."""
+    """The channel ``target`` carries (``""`` for an unfenced or remote server).
 
+    A proxy of a server asks its transport, which gets another one where the launch is composed
+    when the server starts."""
+
+    from clio_agent.tools.namespace_instances import _TRANSPORT  # noqa: PLC0415 - import cycle
+
+    started = getattr(target, _TRANSPORT, None)
+    if started is not None and (child := getattr(started, NET_CHILD_ATTR, "")):
+        return str(child)
     return str(getattr(target, NET_CHILD_ATTR, "") or "")
 
 

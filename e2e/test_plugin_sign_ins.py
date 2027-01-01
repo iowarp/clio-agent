@@ -234,7 +234,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
         if os.name == "nt":
             read = f"Get-Content -LiteralPath (Join-Path '{grant.parent}' 'ndp.json')"
         told = asked("print the sign-in", "shell_bash", {"command": f"{read}; echo ended"})
-        assert "ended" in told and SAVED not in told, told
+        assert "ended" in told and SAVED not in told, told + clio.explain()
 
         # GitHub knows the agent's commands by the token CLIO has, and they do not know it.
         if shutil.which("gh"):

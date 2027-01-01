@@ -20,11 +20,13 @@ the declared command inside the same confinement) and spawns that, with the type
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
 from fastmcp.client.transports import StdioTransport
+from fastmcp.client.transports.base import TransportOptions
 
 from clio_agent.runtime import trace
 from clio_agent.tools import spawn_diet
@@ -49,6 +51,9 @@ class RootedStdioTransport(StdioTransport):
     _clio_prepared_replacement: Any = None
     #: Its server runs in a Windows container of its own.
     _clio_contained: bool = False
+    #: For a server given a sign-in beside the agent's commands: what closes that again, and what
+    #: composes its next start, which opens it.
+    _clio_shared: tuple[Callable[[], None], Callable[[], Any]] | None = None
 
     def _apply_prepared_transport(self, fresh: Any) -> None:
         from clio_agent.tools.fleet_serving import net_child_of, stamp_net_child  # noqa: PLC0415
@@ -67,14 +72,16 @@ class RootedStdioTransport(StdioTransport):
         self._clio_prepared_replacement = fresh
         self._clio_prepare_before_spawn = getattr(fresh, "_clio_prepare_before_spawn", None)
         self._clio_contained = getattr(fresh, "_clio_contained", False)
+        self._clio_shared = getattr(fresh, "_clio_shared", None)
 
     async def prepare_for_spawn(self) -> None:
         """Finish a deferred build before the caller locks the launcher cache for startup."""
 
-        spawning = self._connect_task is None or self._connect_task.done()
-        if spawning and self._clio_prepare_before_spawn is not None:
-            import asyncio  # noqa: PLC0415
-
+        task = self._connect_task
+        if task is not None and (task.done() or self._is_session_dead()):
+            # Its server has exited. FastMCP would start the same one again in its place.
+            await self.disconnect()
+        if self._connect_task is None and self._clio_prepare_before_spawn is not None:
             prepare = self._clio_prepare_before_spawn
             fresh = await asyncio.to_thread(prepare)
             if fresh is not None and self._clio_prepare_before_spawn is prepare:
@@ -83,8 +90,10 @@ class RootedStdioTransport(StdioTransport):
     async def connect(self, **kwargs: Any) -> Any:
         """Spawn (or reuse) the server, in its working directory made again if it went."""
 
+        if self._other_options(kwargs):  # FastMCP would start it anew, as it was prepared before
+            await self.disconnect()
         await self.prepare_for_spawn()
-        spawning = self._connect_task is None or self._connect_task.done()
+        spawning = self._connect_task is None
         if self.cwd and spawning:
             from clio_agent.tools.mount_failures import recreate_root  # noqa: PLC0415
 
@@ -104,8 +113,6 @@ class RootedStdioTransport(StdioTransport):
             # pipe open; disconnect() drains it off-loop after the child exits.
             if self._connect_task is None or self._connect_task.done():
                 self._clio_stderr_pipe = None
-                import asyncio  # noqa: PLC0415
-
                 await asyncio.to_thread(pipe.drain, timeout=0.5)
             raise
         finally:
@@ -120,17 +127,36 @@ class RootedStdioTransport(StdioTransport):
             task.add_done_callback(_close_writer)
         return session
 
+    def _other_options(self, wanted: Mapping[str, Any]) -> bool:
+        """Whether an idle connection was made with other options than ``wanted``, or on another
+        event loop: FastMCP replaces such a one (``StdioTransport.connect``)."""
+
+        task = self._connect_task
+        if task is None or self._active_sessions or self._connect_lock.locked():
+            return False
+        options = wanted.get("transport_options") or TransportOptions()
+        return (
+            self._session_options != options
+            or self._session_read_timeout != wanted.get("read_timeout_seconds")
+            or task.get_loop() is not asyncio.get_running_loop()
+        )
+
     async def disconnect(self) -> None:
-        """Disconnect the server and flush any trailing child stderr bytes."""
+        """Disconnect the server, flush any trailing child stderr bytes, and close a sign-in it
+        shared."""
 
         pipe = getattr(self, "_clio_stderr_pipe", None)
         self._clio_stderr_pipe = None
         try:
             await super().disconnect()
         finally:
+            if self._clio_shared is not None:
+                (close, self._clio_prepare_before_spawn), self._clio_shared = (
+                    self._clio_shared,
+                    None,
+                )
+                await asyncio.to_thread(close)
             if pipe is not None:
-                import asyncio  # noqa: PLC0415
-
                 await asyncio.to_thread(pipe.drain, timeout=0.5)
 
 
@@ -177,7 +203,7 @@ class DietStdioTransport(RootedStdioTransport):
     async def connect(self, **kwargs: Any) -> Any:
         """Spawn (or reuse) the server; a spawn whose plan was dropped re-declares first."""
 
-        if self._connect_task is None or self._connect_task.done():
+        if self._connect_task is None or self._connect_task.done() or self._is_session_dead():
             self._redeclare_if_stale()
         return await super().connect(**kwargs)
 
@@ -243,13 +269,15 @@ def stdio_transport(
     *,
     deferred_provision: bool = False,
     contained: tuple[str, ...] = (),
+    shared: Callable[[], None] | None = None,
 ) -> Callable[..., Any]:
     """The constructor ``transport_for`` builds a stdio transport with.
 
     A dieted launch gets :class:`DietStdioTransport`, bound to the plan it applied and to
     a rebuild of the same spec; any other launch is a :class:`RootedStdioTransport` (with
     a deferred outside-fence provision hook when ``deferred_provision`` is set, or else one that
-    sees whether the command line ``contained`` can stay in its container).
+    sees whether the command line ``contained`` can stay in its container). ``shared`` closes the
+    sign-in that was opened for this start alone; the launch is then composed again for each.
     """
 
     from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
@@ -265,7 +293,7 @@ def stdio_transport(
             plan_key=spawn_diet.plan_key_for(spec.name),
             rebuild=partial(transport_for, spec, cwd=cwd),
         )
-    if not deferred_provision and not contained:
+    if not deferred_provision and not contained and shared is None:
         return make
 
     if contained:
@@ -275,12 +303,13 @@ def stdio_transport(
 
     def _make(*args: Any, **kwargs: Any) -> RootedStdioTransport:
         transport = make(*args, **kwargs)
-        transport._clio_contained = not deferred_provision
-        transport._clio_prepare_before_spawn = (
-            _deferred_provision_builder(spec, cwd)
-            if deferred_provision
-            else _left_container(transport, spec, cwd, contained)
-        )
+        transport._clio_contained = bool(contained)
+        if shared is not None:
+            transport._clio_shared = shared, partial(transport_for, spec, cwd=cwd, starting=True)
+        elif deferred_provision:
+            transport._clio_prepare_before_spawn = _deferred_provision_builder(spec, cwd)
+        else:
+            transport._clio_prepare_before_spawn = _left_container(transport, spec, cwd, contained)
         return transport
 
     return _make

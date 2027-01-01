@@ -250,12 +250,13 @@ The gate decides in this order:
 
    Git, Git's shell, Windows PowerShell, other `.cmd` and `.bat` launchers, a
    launcher whose environment CLIO could not find, and a program CLIO has no way
-   to try stay under the accounts, and the spawn's `container` says why. So does
-   a Node program that gives a child process pipes, which Node 22 cannot do in a
-   container. CLIO learns that when it happens: the program ends with
-   `ERR_CLIO_CONTAINER_PIPES`, and CLIO starts it under the accounts. At its
-   start that happens at once and nothing fails; during a call that call fails.
-   CLIO writes it in the setup receipt
+   to try stay under the accounts, and the spawn's `container` says why. Node 22
+   makes a child's pipes where no container may; CLIO has it make them where one
+   may (`runtime/_container_site/child_pipes.cjs`). A Node where that does not
+   work, and one that starts a child with a channel (`fork`), says so
+   (`ERR_CLIO_CONTAINER_PIPES`) and ends, and CLIO starts it under the accounts.
+   At its start that happens at once and nothing fails; during a call that call
+   fails. CLIO writes it in the setup receipt
    (`runtime/windows_container_findings.py`), so it does not happen again, also
    after CLIO is started again, until the program, its Node or the code of its
    package changes. Of a shell CLIO tries what its line names. A hook whose

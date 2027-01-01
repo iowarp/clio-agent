@@ -180,7 +180,7 @@ process started is closed to that process; and no command of the agent can read 
 ```
 
 **Pass:** all pass. A connector whose program is a `.cmd` file asks before it is given its key, and does not start before
-the yes. A Node server that gives a child process pipes fails at most one call; after CLIO is started again none.
+the yes. A Node server that gives a child process pipes answers its first call, from its container.
 
 `icacls $W\home\config\storage-auth` must name only you, the system and administrators. With `elevated` a folder in its
 `plugins` also names an `S-1-15-3-1024-` entry, the key of that server's container. It names `CodexSandbox*` only while

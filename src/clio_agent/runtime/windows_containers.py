@@ -60,7 +60,7 @@ NULL_DEVICE_NOTE = (
     "a program that does not open it."
 )
 #: How CLIO's own stand-in says it in a Node that cannot make a child's pipes there
-#: (``_container_site/no_children.cjs``).
+#: (``_container_site/refused.cjs``).
 _PIPES_REFUSED = "ERR_CLIO_CONTAINER_PIPES"
 PIPES_NOTE = (
     "CLIO: this program gives a child process pipes, which its version of Node cannot do in a "
@@ -344,7 +344,8 @@ _TRIES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
 #: a script's path as it is given.
 NODE_AS_GIVEN = "--preserve-symlinks --preserve-symlinks-main"
 #: Node 22 waits for ever for a child it gives pipes, since it may not make them where it does.
-#: This has it say so instead.
+#: The first makes them where it may. The second, for a Node where that does not work, says so.
+NODE_CHILD_PIPES = f'--require "{(_SITE / "child_pipes.cjs").as_posix()}"'
 NODE_NO_CHILDREN = f'--require "{(_SITE / "no_children.cjs").as_posix()}"'
 #: Programs whose arguments are a program of their own.
 _SHELLS = frozenset({"cmd", "pwsh", "powershell", "sh", "bash", "zsh"})
@@ -507,7 +508,11 @@ def _try(
         return said
     child = [str(program), str(_SITE / "try_child.cjs")]
     if _fails(child, capabilities, {"NODE_OPTIONS": options}, timeout=8):
-        options = f"{options} {NODE_NO_CHILDREN}".strip()
+        piped = f"{options} {NODE_CHILD_PIPES}".strip()
+        if said := _fails(child, capabilities, {"NODE_OPTIONS": piped}):
+            logger.warning("sandbox container node without children's pipes: %s", said)
+            piped = f"{options} {NODE_NO_CHILDREN}".strip()
+        options = piped
     return {"NODE_OPTIONS": options} if options else {}
 
 

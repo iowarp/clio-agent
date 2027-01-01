@@ -11,7 +11,7 @@ import json
 import os
 import shutil
 import sys
-from collections.abc import Callable
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -108,15 +108,20 @@ def _in_a_container(clio: Clio, name: str) -> bool:
     return any("windows_container_launch.py" in line and name in line for line in found)
 
 
+@pytest.fixture
+def compression(clio: Clio) -> Iterator[None]:
+    """The person uses ``clio-kit``'s compression server, which is off until they say so."""
+    clio.post("/v1/connectors/compression/enable", timeout=120.0)
+    yield
+    clio.post("/v1/connectors/compression/disable", timeout=120.0)
+
+
 # The environment of clio-kit's server is built on first use.
 @pytest.mark.timeout(1200)
 @pytest.mark.skipif(shutil.which("node") is None, reason="a server of the plugin runs on Node")
 def test_each_program_a_plugin_brings_works_on_the_persons_file(
-    own_clio: Callable[..., Clio],
+    clio: Clio, compression: None
 ) -> None:
-    clio = own_clio()
-    clio.start()
-    clio.post("/v1/connectors/compression/enable", timeout=120.0)  # off until the person says so
     added = clio.post("/v1/plugins/marketplaces", {"source": str(_plugin(clio))}, timeout=120.0)
     clio.post(f"/v1/plugins/marketplaces/{added['marketplace']}/trust", timeout=120.0)
     readings = clio.workspace / "readings.txt"
@@ -155,17 +160,10 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
         raise AssertionError(f"{tool} never joined: {servers}{clio.explain()}")
 
     windows = os.name == "nt"
-    # It gives a child pipes, which Node 22 cannot in a Windows container. CLIO sees that on the
-    # first call, records it, and starts the server beside the agent's commands.
-    for _ in range(5):
-        counted = asked("count the readings", "desk_count", {"path": str(readings)})
-        if "child=42" in counted:
-            break
-    assert "lines=3 child=42" in counted, counted + clio.explain()
-    if "container=no" in counted and windows:
-        log = clio.log_path().read_text(encoding="utf-8", errors="replace")
-        assert "sandbox container left" in log, clio.explain()
-    assert windows or "container=no" in counted, counted
+    # It gives a child pipes, which Node 22 does not make where a Windows container lets it.
+    counted = asked("count the readings", "desk_count", {"path": str(readings)})
+    where = "1" if windows else "no"
+    assert f"lines=3 child=42 container={where}" in counted, counted + clio.explain()
 
     path = {"file_path": str(readings)}
     pressed = asked("compress the readings", "press_compress_file_tool", path)
@@ -181,9 +179,3 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
     mine = [row for row in rows if row["hook_id"].startswith("bench.")]
     assert len({row["hook_id"] for row in mine}) == 2, rows
     assert not [row for row in mine if row.get("failure")], mine
-
-    # What the server showed of itself holds after CLIO starts again: no call fails for it twice.
-    clio.stop()
-    clio.start()
-    counted = asked("count them once more", "desk_count", {"path": str(readings)})
-    assert "lines=3 child=42" in counted, counted + clio.explain()

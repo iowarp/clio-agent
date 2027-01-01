@@ -2,21 +2,12 @@
 // it would wait for them for ever. A child that shares the streams of its parent works.
 "use strict";
 const children = require("node:child_process");
+const refused = require("./refused.cjs");
 
 function shares(options) {
   const stdio = options && options.stdio;
   const each = Array.isArray(stdio) ? stdio : [stdio];
   return stdio !== undefined && each.every((one) => one === "inherit" || typeof one === "number");
-}
-
-// It ends the program: CLIO reads why, and runs it beside the agent's commands from then on.
-function refused(name) {
-  require("node:fs").writeSync(
-    2,
-    `ERR_CLIO_CONTAINER_PIPES: ${name} gives a child process pipes, which this version of Node ` +
-      "cannot make in a Windows container. CLIO starts this program outside one from now on.\n",
-  );
-  process.exit(1);
 }
 
 for (const name of ["spawn", "spawnSync"]) {

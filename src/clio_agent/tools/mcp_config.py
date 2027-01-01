@@ -756,32 +756,44 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
             ConfinedSpawn,
             current_state,
         )
-        from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
+        from clio_agent.runtime.windows_containers import Containers, usable  # noqa: PLC0415
+        from clio_agent.runtime.windows_read_access import REASON_SIGN_IN_SHARED  # noqa: PLC0415
         from clio_agent.tools.mcp_confine import confine_stdio_server  # noqa: PLC0415
 
-        try:
-            confined, env = confine_stdio_server(
-                spec.name,
-                final_command,
-                final_args,
-                env,
-                cwd,
-                connector=spec.connector or "",
-                source=spec.source or "",
-                handed=spec.handed,
-                kit=Path(spec.command).stem == "clio-kit",
-            )
-        except NotAnsweredError as exc:
-            state = current_state()
-            if starting or state is None:
-                raise
-            # By its start the person may have answered, and what it starts from may be
-            # prepared. This stands in until then, and is never what starts.
-            say = ["-c", "import sys; sys.exit(sys.argv[1])", str(exc)]
-            confined, needs_deferred_provision = (
-                ConfinedSpawn(sys.executable, say, {}, {}, state),
-                True,
-            )
+        state, shared = current_state(), None
+        waits = ""
+        if needs_deferred_provision and not starting and state and usable(state.details):
+            # Its launcher runs in no container. Composing that launch would share the sign-in
+            # of a server that then starts in one, from what is prepared.
+            waits = "its environment is prepared when it starts"
+        else:
+            try:
+                confined, env = confine_stdio_server(
+                    spec.name,
+                    final_command,
+                    final_args,
+                    env,
+                    cwd,
+                    connector=spec.connector or "",
+                    source=spec.source or "",
+                    handed=spec.handed,
+                    kit=Path(spec.command).stem == "clio-kit",
+                )
+            except NotAnsweredError as exc:
+                if starting or state is None:
+                    raise
+                waits = str(exc)  # by its start the person may have answered
+            else:
+                if confined.result.details.get(REASON_SIGN_IN_SHARED):
+                    shared = confined.release
+                    if not starting:  # it is open from composing the launch on
+                        shared()
+                        waits = "its sign-in is opened when it starts"
+        if waits and state is not None:
+            # This stands in until the launch is composed at its start, and is never what starts.
+            say = ["-c", "import sys; sys.exit(sys.argv[1])", waits]
+            confined, shared = ConfinedSpawn(sys.executable, say, {}, {}, state), None
+            needs_deferred_provision = True
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
         transport = spawn_diet_transport.stdio_transport(
             spec,
@@ -791,6 +803,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
             contained=(final_command, *final_args)
             if confined.result.details.get("container") == Containers.usable
             else (),
+            shared=shared,
         )(
             command=confined.command,
             args=confined.args,
