@@ -167,7 +167,7 @@ A script, or the person who starts it, can set every such question to be refused
 
 ## When several apply
 
-Behaviors that change something run first, each on what the one before left. Those that refuse or ask run after them, on the final form. One that may do both is asked again when something changed after it ran, so let it return nothing when there is nothing left to change. All questions about one call are on one card, and the call runs when each has a yes.
+Behaviors that change something run first, each on what the one before left. Those that refuse or ask run after them, on the final form. All questions about one call are on one card, and the call runs when each has a yes.
 
 > **Tip**
 >

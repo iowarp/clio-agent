@@ -123,7 +123,7 @@ An MCP server is another program or service, so it must be given the key:
 
 - `Secret.env("WIKI_AUTHORIZATION")` is a name, not a value. The person gives the value on the card, and CLIO passes it to this server alone. A header's secret is its whole value, with `Bearer` in front if the server wants that.
 - `"${CLUSTER}"` is filled with the setting of that name. A setting may be in a server's arguments and address. A secret may not: other programs can read them.
-- `"${CLIO_SSH_AGENT:-}"` lets the server sign in to other machines with the person's SSH keys: those their SSH agent holds, and the files in `~/.ssh`, which are closed to every other plugin. The card says "can sign in to other machines as you". For a Kerberos ticket, write `"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"`.
+- `"${CLIO_SSH_AGENT:-}"` lets the server sign in to other machines with the SSH keys the person has loaded. The card says "can sign in to other machines as you". For a Kerberos ticket, write `"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"`.
 - CLIO's own environment is never read for a plugin. A name that is neither a secret nor a setting is reported as [`plugin_variable_undeclared`](docs/plugins/reference.md#findings).
 
 > **Caution**

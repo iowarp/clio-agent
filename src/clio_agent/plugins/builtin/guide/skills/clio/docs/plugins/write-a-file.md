@@ -138,7 +138,7 @@ A variable of your module does not keep its value. The process ends when it is i
 
 ## Change it
 
-Save the file. CLIO notices, and asks you about the new version in the conversation. Until you answer, the version you accepted goes on. With a mistake in the file, the conversation shows what is wrong, the file and the line, until you fix it. A change to text alone, such as a skill in My plugins, applies without a question.
+Save the file. CLIO notices, and asks you about the new version in the conversation. Until you answer, the version you accepted goes on. A change to text alone, such as a skill in My plugins, applies without a question.
 
 A file with a mistake changes nothing: the version from before stays in use, and CLIO names the line.
 
