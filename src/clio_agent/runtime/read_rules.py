@@ -74,6 +74,8 @@ REASON_READ_BLOCKED = "read_blocked"
 REASON_READ_RULE_UNENFORCED = "read_rule_unenforced"
 #: What a spawn records when its fence applies them.
 READ_RULE_ENFORCED = "enforced"
+#: Places a fence closes only if they are there when its child starts (:attr:`FenceReadSpec.later`).
+REASON_READ_RULE_AT_START = "read_rule_at_start"
 #: Block rule paths the fence cannot express; the file tools still apply them.
 REASON_READ_RULE_UNFENCED = "read_rule_unfenced"
 #: Where the policy file lives when the server's is elsewhere (set by the serving process).
@@ -155,6 +157,8 @@ class FenceReadSpec:
 
     ``reopened`` are the paths that stay readable under a denied folder. ``handed`` are the
     denied folders this one child may read (:mod:`.clear_secrets`); ``denied`` leaves them out.
+    ``later`` are closed places where nothing is yet: a key the person makes while the child
+    runs. A fence that rules on what exists cannot name them (:mod:`.sandbox_linux_reads`).
     """
 
     anywhere: bool
@@ -163,6 +167,7 @@ class FenceReadSpec:
     unfenced: tuple[str, ...] = ()
     reopened: tuple[str, ...] = ()
     handed: tuple[Path, ...] = ()
+    later: tuple[Path, ...] = ()
 
     def closes(self, paths: Iterable[Path]) -> tuple[Path, ...]:
         """``paths`` that others are denied, less the ones handed to this child."""
@@ -477,7 +482,12 @@ def closed_paths(
 
     The Block rules' paths and what the Ask rules name, less what the person allowed.
     """
-    rules = current_rules() if rules is None else rules
+    closed, opened = _closed_places(current_rules() if rules is None else rules)
+    return tuple(p for p in closed if p.exists()), tuple(p for p in opened if p.exists())
+
+
+def _closed_places(rules: Sequence[ReadRule]) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    """:func:`closed_paths`, with the places where nothing is."""
     shut = [r for r in rules if r.action != ACTION_ALLOW and r.pattern not in _ALL]
     closed, _ = _expand(r for r in shut if r.pattern not in (CLIO_FOLDERS, SIGN_INS))
     opened: list[Path] = []
@@ -490,9 +500,22 @@ def closed_paths(
     opened += [
         path for path in (*allowed, *_granted()) if any(_names(rule, path) for rule in asking)
     ]
-    return (
-        tuple(p for p in dict.fromkeys(closed) if p.exists()),
-        tuple(p for p in dict.fromkeys(_resolve(o) for o in opened) if p.exists()),
+    return tuple(dict.fromkeys(closed)), tuple(dict.fromkeys(_resolve(o) for o in opened))
+
+
+def _later(closed: Iterable[Path], opened: Sequence[Path] = ()) -> tuple[Path, ...]:
+    """Those of ``closed`` where nothing is yet, for :attr:`FenceReadSpec.later`.
+
+    CLIO's own folders are not among them: it makes the closed ones itself before it starts a
+    child, and a fence that had to name each would also close what CLIO puts beside them.
+    """
+    from clio_agent.runtime.protected_folders import clio_folders  # noqa: PLC0415
+
+    left_out = [_key(one) for one in (*clio_folders(), *opened)]
+    return tuple(
+        path
+        for path in dict.fromkeys(closed)
+        if not path.exists() and not any(_within(_key(path), one) for one in left_out)
     )
 
 
@@ -778,7 +801,10 @@ def fence_read_spec(
         # A server is shared by every conversation of its workspace.
         rules = tuple(rule for rule in rules if not rule.session)
     _, unfenced = _expand(r for r in rules if _blocks(r))
-    denied, opened = closed_paths(rules)
+    closed, readable_in = _closed_places(rules)
+    later = _later(closed, readable_in)
+    denied = tuple(path for path in closed if path.exists())
+    opened = tuple(path for path in readable_in if path.exists())
     if profile == "fleet":
         denied = tuple(dict.fromkeys((*denied, *programs)))
         opened = tuple(
@@ -789,6 +815,7 @@ def fence_read_spec(
     if of_plugin:
         listed, readable = sign_ins.sign_ins_closed()
         denied = tuple(dict.fromkeys((*denied, *(path for path in listed if path.exists()))))
+        later = tuple(dict.fromkeys((*later, *_later(listed))))
         opened = tuple(path for path in opened if sign_ins.sign_in_at(path) is None)
         opened += tuple(path for path in readable if path.exists())
     given = _handed(rules, handed)
@@ -800,6 +827,7 @@ def fence_read_spec(
         if keys not in given if of_plugin else asks:
             denied += (agent,)
     denied = tuple(path for path in denied if path not in given)
+    later = tuple(path for path in later if path not in given)
     opened += tuple(
         path for path in given if any(_within(_key(path), _key(shut)) for shut in denied)
     )
@@ -810,6 +838,7 @@ def fence_read_spec(
             denied=denied,
             unfenced=tuple(unfenced),
             reopened=tuple(str(path) for path in opened),
+            later=later,
         )
     allowed, unexpressed = _expand(
         r for r in rules if r.action == ACTION_ALLOW and r.pattern not in _ALL
@@ -832,6 +861,7 @@ def fence_read_spec(
         reopened=tuple(
             root for root in existing if any(_within(_key(root), _key(o)) for o in opened)
         ),
+        later=later,
     )
 
 
@@ -858,8 +888,8 @@ def profile_read_spec(
         if any(_within(_key(folder), root) for root in own)
     )
     blocked = [path for path in blocked if path not in kept_by_it]
-    denied = [_resolve(path) for path in (*blocked, *profile.denied)]
-    denied = [p for p in dict.fromkeys(denied) if p.exists() and p not in kept_by_it]
+    closed = [_resolve(path) for path in (*blocked, *profile.denied)]
+    denied = [p for p in dict.fromkeys(closed) if p.exists() and p not in kept_by_it]
     roots = [
         *profile.roots,
         *write_roots,
@@ -889,15 +919,20 @@ def profile_read_spec(
         unfenced=tuple(unfenced),
         reopened=tuple(reopened),
         handed=kept_by_it,
+        later=_later(closed),
     )
 
 
 def fence_detail(spec: FenceReadSpec, *, enforced: bool) -> dict[str, Any]:
-    """The read rules' outcome on one spawn's record, typed where the fence falls short."""
+    """The read rules' outcome on one spawn's record, typed where the fence falls short.
+
+    ``spec.later`` is what the fence left of it: the places it closes only from the start.
+    """
     return {
         "read_anywhere": spec.anywhere,
         "read_rule": READ_RULE_ENFORCED if enforced else REASON_READ_RULE_UNENFORCED,
         **({REASON_READ_RULE_UNFENCED: list(spec.unfenced)} if spec.unfenced else {}),
+        **({REASON_READ_RULE_AT_START: [str(path) for path in spec.later]} if spec.later else {}),
     }
 
 
@@ -916,6 +951,7 @@ __all__ = [
     "READ_SECRETS_ID",
     "READ_SIGN_INS_ID",
     "REASON_READ_BLOCKED",
+    "REASON_READ_RULE_AT_START",
     "REASON_READ_RULE_UNENFORCED",
     "REASON_READ_RULE_UNFENCED",
     "SECRETS_REASON",

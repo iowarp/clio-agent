@@ -47,6 +47,30 @@ def opened_by_answer(path: Path | str) -> bool:
     return read_rules.opened_by_answer(path)
 
 
+def made_since(path: Path | str, began: float) -> bool:
+    """Whether ``path`` is in something that appeared beside a sign-in of the person's after
+    ``began``: a fence on Linux shows a running child nothing new there
+    (:mod:`.sandbox_linux_reads`)."""
+    real = Path(path).resolve()
+    places = [one.path for one in sign_ins.sign_ins()]
+    for part in (real, *real.parents):
+        if any(place.is_relative_to(part.parent) for place in places):
+            try:
+                return part.stat().st_ctime >= began
+            except OSError:
+                return False  # it is gone again
+    return False
+
+
+def made_since_message(paths: Sequence[str]) -> str:
+    """What the model reads when a script's Python could not read what is newer than it."""
+    return (
+        f"{kept_from(paths)} This script's Python was started before, and the sandbox lets a "
+        "running program read nothing that appears later beside the person's keys. Nobody has to "
+        "be asked: read it with a file tool or a shell_bash call."
+    )
+
+
 def blocked(path: Path | str) -> bool:
     """Whether a Block read rule names ``path``: closed to every child, never a grant."""
     return read_rules.read_decision(path).action == read_rules.ACTION_BLOCK
@@ -154,6 +178,8 @@ __all__ = [
     "blocked",
     "closed_sign_in",
     "kept_from",
+    "made_since",
+    "made_since_message",
     "missed_message",
     "missed_sign_ins",
     "opened_by_answer",

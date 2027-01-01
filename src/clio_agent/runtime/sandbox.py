@@ -24,6 +24,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -31,9 +32,9 @@ from typing import Any, Literal, Optional
 
 from clio_agent import paths
 from clio_agent.runtime import (
-    landlock_exec,
     read_rules,
     sandbox_landlock,
+    sandbox_linux_reads,
     windows_containers,
     windows_own_memory,
     windows_read_access,
@@ -59,7 +60,6 @@ KNOWN_MECHANISMS: frozenset[str] = frozenset(
 
 REASON_KERNEL_TOO_OLD = "kernel_too_old"  # Landlock rung (no Landlock)
 REASON_LANDLOCK_UNAVAILABLE = "landlock_unavailable"  # Landlock rung (Landlock off / not compiled)
-REASON_LANDLOCK_DEFERRED = "landlock_activation_deferred"  # kept for compat
 REASON_DISABLED = "disabled_by_config"
 REASON_NOT_INSTALLED = "sandbox_not_installed"  # wrap_confined ran before install_sandbox()
 #: Positive reason token stamped on an ACTIVE fence (reason is never blank — house rule).
@@ -103,8 +103,6 @@ CONFINEMENT_EXCLUDED: Confinement = "excluded"
 
 #: Census child kinds descending from a wrapped seam (the MCP fleet + python MCP servers).
 _WRAPPED_KINDS: frozenset[str] = frozenset({"mcp_stdio", "mcp_launcher", "python_child"})
-#: Kinds EXCLUDED from confinement: the clio-core daemon + provider LLM CLI links (own net/cache).
-_EXCLUDED_KINDS: frozenset[str] = frozenset({"clio_core_daemon", "sdk_cli", "codex_cli"})
 
 
 def confinement_for_kind(kind: str) -> Confinement:
@@ -180,7 +178,7 @@ class ConfinedSpawn:
             from clio_agent.runtime.net_connect import TMPDIR_VARIABLE  # noqa: PLC0415
 
             result[TMPDIR_VARIABLE] = result.get("TMPDIR", "")
-            result["TMPDIR"] = _SHARED_TMPDIR
+            result["TMPDIR"] = _codex_tmpdir(result.get("CODEX_HOME", ""))
         return result
 
     def release(self) -> None:
@@ -207,6 +205,18 @@ class ConfinedSpawn:
 
 #: Where every Codex on a Linux computer looks unless told otherwise, the person's included.
 _SHARED_TMPDIR = "/tmp"  # noqa: S108 - a shared place is what is wanted
+
+
+def _codex_tmpdir(codex_home: str) -> str:
+    """The temporary folder Codex starts a child with: the computer's.
+
+    Codex makes the links to its own program in its home, but in no home that is inside its
+    temporary folder, and says so on the error output of every child. For such a home it is the
+    computer's other one, where every CLIO with a home like that keeps the list.
+    """
+    home = Path(codex_home).expanduser().resolve()
+    inside = codex_home and home.is_relative_to(Path(_SHARED_TMPDIR).resolve())
+    return "/var/tmp" if inside else _SHARED_TMPDIR  # noqa: S108 - shared on purpose
 
 
 def _is_bubblewrap(state: SandboxResult) -> bool:
@@ -655,139 +665,6 @@ class SignInNotAloneError(SandboxCompositionError):
         self.state = state
 
 
-def _landlock_reads(
-    spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
-) -> tuple[landlock_exec.Reads, bool]:
-    """What the Landlock shim is told to let a child read, and whether that is all of ``spec``.
-
-    Landlock cannot deny a folder under an allowed one, so a write territory that holds a
-    protected folder is allowed entry by entry, and what the child then creates at its top
-    is not readable. A child with a profile of its own (``own``) takes that; an ordinary one
-    keeps reading what it may write, the rest stays closed, and its record says so. A socket
-    is not read but connected to, which the network's side closes.
-    """
-    from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
-
-    writes = [Path(root).expanduser().resolve() for root in write_roots]
-    denied = list(dict.fromkeys((*spec.denied, *spec.closes(storage_access_roots()[1]))))
-    denied = [path for path in denied if not path.is_socket()]
-    left = [] if own else [p for p in denied if any(p.is_relative_to(root) for root in writes)]
-    denied = [path for path in denied if path not in left]
-    roots = [
-        root
-        for root in (*spec.roots, *(str(root) for root in writes))
-        if not any(Path(root).resolve().is_relative_to(path) for path in denied)
-        or any(Path(root).resolve().is_relative_to(path) for path in spec.reopened)
-    ]
-    return landlock_exec.Reads(
-        denied=tuple(str(path) for path in denied),
-        roots=tuple(dict.fromkeys((*roots, *spec.reopened))),
-        strict=not spec.anywhere,
-        names=not own and spec.anywhere,
-    ), not left
-
-
-def _without_open_keys(spec: read_rules.FenceReadSpec) -> read_rules.FenceReadSpec:
-    """``spec`` with each sign-in folder that has a readable file in it, such as
-    ``~/.ssh/config``, closed entry by entry.
-
-    Codex on Linux cannot open one file in a closed folder, and Landlock inside it would also
-    keep a long-running child from every new folder beside the closed one, in the home folder.
-    So a key made while a child runs is closed to the next one.
-    """
-    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415
-
-    opened = [Path(path) for path in spec.reopened]
-    files = [path for path in opened if not path.is_dir()]
-    denied: list[Path] = []
-    split: list[Path] = []
-    for folder in spec.denied:
-        if any(f.is_relative_to(folder) for f in files) and sign_in_at(folder) is not None:
-            inside = [str(path) for path in opened if path.is_relative_to(folder)]
-            denied += read_rules.closed_entries(folder, inside)
-            split.append(folder)
-        else:
-            denied.append(folder)
-    kept = [p for p in opened if not any(p.is_relative_to(folder) for folder in split)]
-    return replace(spec, denied=tuple(denied), reopened=tuple(map(str, kept)))
-
-
-def _linux_reads(
-    spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
-) -> tuple[read_rules.FenceReadSpec, list[str], bool]:
-    """``(spec, prefix, enforced)`` of a Codex spawn on Linux that reopens a denied folder.
-
-    Codex denies a folder whole, which holds while CLIO replaces the files in it, but can
-    only bind a folder reopened inside as writable. ``prefix`` runs the child behind Landlock
-    in Codex's fence, which allows writing the child's own territory and nothing else. A
-    child with a :class:`ReadProfile` (``own``) also gets its read list there.
-
-    A single file cannot be bound that way: the folder that holds it is then left to
-    Landlock's read list alone. Where the writable territory holds the denied folder, that list
-    cannot be applied: the folder with the opened file is denied entry by entry, and only that
-    one. Without a Landlock that lets files move between folders, every folder with something
-    open in it is. A file CLIO then replaces in such a folder is readable, so the spawn is not
-    ``enforced``.
-
-    The program Codex starts a child with is reopened too when the Codex home is closed
-    (:func:`.sandbox_codex_probe.codex_helper_folders`). The home stays closed as a folder,
-    not by the names of its secrets: Codex replaces ``auth.json`` and adds files.
-    """
-    from clio_agent.runtime.sandbox_codex_probe import codex_helper_folders  # noqa: PLC0415
-
-    helper = [
-        str(folder)
-        for folder in codex_helper_folders()
-        if any(folder.is_relative_to(path) for path in spec.denied)
-    ]
-    if not own:
-        spec = _without_open_keys(spec)
-    spec = replace(spec, reopened=(*spec.reopened, *helper))
-    if not spec.reopened:
-        return spec, [], True
-    probe = sandbox_landlock.probe_landlock()
-    opened = [Path(path) for path in spec.reopened]
-    files = [path for path in opened if not path.is_dir()]
-    if probe.available and (probe.refer_supported or own):
-        reads, whole = _landlock_reads(spec, write_roots, own=own)
-        if whole or not files:
-            denied = [d for d in spec.denied if not any(file.is_relative_to(d) for file in files)]
-            return (
-                replace(spec, denied=tuple(denied)),
-                sandbox_landlock.landlock_shim_prefix(
-                    write_roots, reads=reads if own or files else None
-                ),
-                True,
-            )
-        holding = [d for d in spec.denied if any(file.is_relative_to(d) for file in files)]
-        others = [d for d in spec.denied if d not in holding]
-        entries = [e for d in holding for e in read_rules.closed_entries(d, spec.reopened)]
-        return (
-            replace(
-                spec,
-                denied=tuple(dict.fromkeys((*others, *entries))),
-                reopened=tuple(
-                    str(path) for path in opened if any(path.is_relative_to(d) for d in others)
-                ),
-                handed=(*spec.handed, *holding),
-            ),
-            sandbox_landlock.landlock_shim_prefix(write_roots),
-            False,
-        )
-    if own:
-        # The caller is told; what it asked to keep readable stays so.
-        asked = [path for path in opened if str(path) not in helper]
-        denied = [d for d in spec.denied if not any(path.is_relative_to(d) for path in asked)]
-        inside: Sequence[str] = helper
-    else:
-        denied, inside = list(spec.denied), spec.reopened
-    entries = [entry for path in denied for entry in read_rules.closed_entries(path, inside)]
-    # A Block rule closes its folder in Codex's profile too, where it would hide the opened one.
-    split = [d for d in denied if any(Path(path).is_relative_to(d) for path in inside)]
-    handed = (*spec.handed, *split)
-    return replace(spec, denied=tuple(entries), reopened=(), handed=handed), [], False
-
-
 def _compose_fence_prefix(
     state: SandboxResult,
     profile: Profile,
@@ -799,7 +676,7 @@ def _compose_fence_prefix(
     cwd: Path | str | None = None,
     reads: read_rules.FenceReadSpec,
     own_reads: bool = False,
-) -> tuple[str, list[str], bool]:
+) -> tuple[str, list[str], bool, tuple[Path, ...]]:
     """Compose the active fence's argv prefix around ``(command, args)`` (B-codex / Landlock).
 
     Per active mechanism: Codex delegates to :func:`sandbox_codex.compose_codex_spawn`; Landlock
@@ -807,7 +684,8 @@ def _compose_fence_prefix(
     spawn fails loud, never unconfined. ``profile``/``proxy_port`` are accepted for seam parity but
     are not consumed by the surviving backends (Codex/Landlock derive everything from the roots).
     ``reads`` is what the child may read, ``own_reads`` whether a :class:`ReadProfile` said so.
-    The last value returned is whether this composition applies it.
+    The last two values returned are whether this composition applies it, and the closed places
+    it closes only to what is there now (:attr:`.read_rules.FenceReadSpec.later`).
     """
     mechanism = state.mechanism
     roots: list[str] = [str(r) for r in write_roots]
@@ -817,9 +695,14 @@ def _compose_fence_prefix(
 
             enforced = True
             if sys.platform.startswith("linux"):
-                reads, inner, enforced = _linux_reads(reads, roots, own=own_reads)
+                reads, inner, enforced = sandbox_linux_reads.codex_reads(
+                    reads, roots, own=own_reads
+                )
                 if inner:
                     command, args = inner[0], [*inner[1:], command, *args]
+            elif sys.platform == "darwin":
+                # Seatbelt rules on paths, whether or not anything is there.
+                reads = replace(reads, denied=(*reads.denied, *reads.later), later=())
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
             fenced = sandbox_codex.compose_codex_spawn(
                 roots,
@@ -831,9 +714,9 @@ def _compose_fence_prefix(
                 windows_sandbox=str(state.details.get("codex", {}).get("implementation", "")),
                 read_spec=reads,
             )
-            return *fenced, enforced
+            return *fenced, enforced, reads.later
         if mechanism == MECHANISM_LANDLOCK:
-            allowed, whole = _landlock_reads(reads, roots, own=own_reads)
+            allowed, left, reads = sandbox_linux_reads.landlock_reads(reads, roots, own=own_reads)
             held = no_way_around_proxy(state)
             network = (
                 sandbox_landlock.network_policy(roots, reads.denied, reads.reopened)
@@ -841,7 +724,7 @@ def _compose_fence_prefix(
                 else None
             )
             prefix = sandbox_landlock.landlock_shim_prefix(roots, network=network, reads=allowed)
-            return prefix[0], [*prefix[1:], command, *args], whole
+            return prefix[0], [*prefix[1:], command, *args], not left, reads.later
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(
             f"fence composition failed mechanism={mechanism} reason={type(exc).__name__}: {exc}"
@@ -1015,6 +898,7 @@ def wrap_confined(
         )
 
     cmd: str = command
+    composed_at = time.time()
     roots = [str(root) for root in write_roots]
     reads = (
         read_rules.profile_read_spec(read_profile, roots, command)
@@ -1045,7 +929,9 @@ def wrap_confined(
             resolved_state.active,
             tuple(Path(root) for root in write_roots),
             reads_enforced=resolved_state.mechanism == MECHANISM_LANDLOCK
-            and _landlock_reads(reads, roots, own=read_profile is not None)[1],
+            and sandbox_linux_reads.keeps_stored_secrets(
+                reads, roots, own=read_profile is not None
+            ),
         )
     except PermissionError as exc:
         raise SandboxCompositionError(str(exc)) from exc
@@ -1122,7 +1008,7 @@ def wrap_confined(
             env_overlay.update(contained.settings)
             reads_enforced = True
         else:
-            cmd, arg_list, reads_enforced = _compose_fence_prefix(
+            cmd, arg_list, reads_enforced, at_start = _compose_fence_prefix(
                 resolved_state,
                 profile,
                 cmd,
@@ -1133,6 +1019,7 @@ def wrap_confined(
                 reads=reads,
                 own_reads=read_profile is not None,
             )
+            reads = replace(reads, later=at_start)
         if resolved_state.mechanism == MECHANISM_CODEX and contained is None:
             codex_layer = layer_hold(arg_list)
             if windows_read_access.used_by(resolved_state.details):
@@ -1162,6 +1049,7 @@ def wrap_confined(
             "write_roots": [str(r) for r in (contained.writes if contained else write_roots)],
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
+            "composed_at": composed_at,
             **read_rules.fence_detail(reads, enforced=reads_enforced),
             # What opening its reads took on Windows, and how many access entries were made.
             **(
@@ -1317,7 +1205,6 @@ __all__ = [
     "KNOWN_MECHANISMS",
     "REASON_KERNEL_TOO_OLD",
     "REASON_LANDLOCK_UNAVAILABLE",
-    "REASON_LANDLOCK_DEFERRED",
     "REASON_DISABLED",
     "REASON_NOT_INSTALLED",
     "REASON_FENCE_ACTIVE",

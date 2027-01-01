@@ -38,7 +38,12 @@ from clio_agent.runtime import (
 from clio_agent.runtime.clear_secrets import github_authority_folder
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
-from clio_agent.runtime.sign_ins import MOVED_BY, coding_agents, sign_ins_here
+from clio_agent.runtime.sign_ins import (
+    KERBEROS_VARIABLE,
+    MOVED_BY,
+    coding_agents,
+    sign_ins_here,
+)
 
 pytestmark = pytest.mark.linux_fence
 
@@ -98,6 +103,7 @@ def home(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Home:
     monkeypatch.setenv("CLIO_AGENT_HOME", str(root / "clio"))
     for name in (*MOVED_BY, "XDG_CONFIG_HOME"):  # the computer's own sign-ins are not of this home
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(KERBEROS_VARIABLE, f"FILE:{root / 'tickets' / 'krb5cc'}")
     store = plugin_store_root()
     files = Home(
         root=root,
@@ -402,12 +408,18 @@ def test_a_file_written_while_a_child_runs_stays_closed(
 ) -> None:
     """CLIO saves by writing a new file over the old one, which removes a mask on the file. Other
     programs write a sign-in for the first time. A server is a child that outlives many of both.
+    The person makes keys too, beside the ones they have and where there were none.
     """
     data = home.data.parent
+    hosts, netrc = home.ssh.with_name("config"), home.root / ".netrc"
+    for file in (hosts, netrc):
+        file.write_text("from before")
     fresh = [
         data.with_name("later") / "credentials.json",
         home.other_data.with_name("credentials.json"),
         paths.user_data_dir() / "services" / "host" / "flowcept" / "credentials.json",
+        *(home.ssh.with_name("id_new"), netrc, home.root / ".git-credentials"),
+        *(home.root / ".aws" / "credentials", home.root / "tickets" / "krb5cc"),
     ]
     own = data / "credentials.json"
     started = home.data.parent / "started"
@@ -417,7 +429,7 @@ def test_a_file_written_while_a_child_runs_stays_closed(
         pathlib.Path({str(started)!r}).write_text("")
         while not pathlib.Path({str(go)!r}).exists():
             time.sleep(0.05)
-        for path in {[str(path) for path in (home.settings, *fresh, own)]!r}:
+        for path in {[str(path) for path in (home.settings, *fresh, hosts, own)]!r}:
             try:
                 print(pathlib.Path(path).read_text())
             except OSError:
@@ -447,9 +459,13 @@ def test_a_file_written_while_a_child_runs_stays_closed(
         os.replace(saved, home.settings)
         for file in (*fresh, own):
             file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text("written")
+            new = file.with_name("new")
+            new.write_text("written")
+            os.replace(new, file)
         go.write_text("")
-        assert process.communicate(timeout=30)[0].split() == ["closed"] * 4 + ["written"]
+        said = process.communicate(timeout=30)[0].splitlines()
+        known = "closed" if child == "worker" else "from before"
+        assert said == ["closed"] * (1 + len(fresh)) + [known, "written"]
     finally:
         process.kill()
         process.wait()

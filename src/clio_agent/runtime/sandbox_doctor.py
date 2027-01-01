@@ -21,6 +21,13 @@ from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 logger = logging.getLogger(__name__)
 
 
+#: What Landlock alone cannot do, in the doctor's row.
+LANDLOCK_NOTE = (
+    "It cannot close a folder inside a workspace: where a workspace holds your keys or CLIO's own "
+    "folders, CLIO asks you before a command runs there."
+)
+
+
 def emit_boot_state_event(app: Any, state: "sb.SandboxResult | None") -> None:
     """Emit the boot ``sandbox.state`` conformance event (#975), best-effort.
 
@@ -113,13 +120,17 @@ def probe_sandbox(
             else ""
         )
         exposed = windows_own_memory.is_open(resolved.details)
+        notes = [
+            *([windows_own_memory.OPEN_NOTE] if exposed else []),
+            *([LANDLOCK_NOTE] if resolved.mechanism == sb.MECHANISM_LANDLOCK else []),
+        ]
         return IntegrationStatus(
             name="sandbox",
             state=IntegrationState.READY,
             summary=(
                 f"OS write-confinement active (mechanism={resolved.mechanism}"
                 f"{f', network={net}' if net else ''})."
-                f"{f' {windows_own_memory.OPEN_NOTE}' if exposed else ''}"
+                f"{''.join(f' {note}' for note in notes)}"
             ),
             config_source="runtime:sandbox",
             next_action="No action required.",

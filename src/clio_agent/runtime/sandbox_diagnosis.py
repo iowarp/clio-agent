@@ -255,6 +255,7 @@ def diagnose_boundary(
     seam: Seam = "shell",
     narrowed: bool = False,
     stdout: str = "",
+    began: float | None = None,
 ) -> BoundaryDiagnosis | None:
     """Diagnose one failed confined call; ``None`` when the fence did not cause it.
 
@@ -268,6 +269,7 @@ def diagnose_boundary(
     names the folders the call may write instead of a retry. An exit code of 0 is no
     failure and gets nothing but the reads the fence kept it from (:func:`_kept_reads`).
     ``stdout`` is looked at for those alone, since a command may send its errors there.
+    ``began`` is when the fence was composed, for a program that runs for long.
     """
     if not mechanism or mechanism == "none":
         return None
@@ -337,6 +339,16 @@ def diagnose_boundary(
             signature=signature,
         )
     outside = [p for p in resolved if not within_roots(p, write_roots, platform=platform)]
+    newer = [p for p in outside if began is not None and rd.made_since(p, began)]
+    if newer and seam == "script" and sys.platform.startswith("linux"):
+        return BoundaryDiagnosis(
+            kind=rd.KIND_READ_DENIED,
+            confidence=POSSIBLE,
+            mechanism=mechanism,
+            paths=tuple(newer),
+            message=rd.made_since_message(newer),
+            signature=signature,
+        )
     blocked = [p for p in outside if _person_could_write(p, flavor) and _grantable(p, flavor)]
     unread = rd.unreadable(outside, write_roots) if flavor.native else []
     blocked = [p for p in unread if _grantable(p, flavor)] or blocked  # reading off: ask
@@ -409,6 +421,7 @@ def diagnose_confined(
         seam=seam,
         narrowed=_scope_narrowed() if narrowed is None else narrowed,
         stdout=stdout,
+        began=details.get("composed_at"),
     )
     return diagnosis.to_payload() if diagnosis is not None else None
 
