@@ -14,7 +14,7 @@ from typing import Any
 
 from clio_agent.gact.auth import has_valid_bearer
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
-from clio_agent.gact.external_agents.script_peers import binding_key, is_script_binding
+from clio_agent.gact.external_agents.script_peers import is_script_binding
 from clio_agent.gact.external_agents.types import ExternalAgentError, ExternalAgentTurnOutcome
 from clio_agent.gact.off_loop import join_cleanup, run_off_loop
 from clio_agent.gact.runtime.command_table import command_cwd_for_request, command_row
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def _owner(manager: Any, binding: Mapping[str, Any]) -> tuple[AcpExternalAgent, Any]:
-    agent = manager.get_agent(binding_key("", binding))
+    agent = manager.session_agent("", binding)
     if not isinstance(agent, AcpExternalAgent) or (
         not agent.declaration.trusted or binding.get("plugin_id") != agent.declaration.plugin_id
     ):
@@ -161,9 +161,8 @@ async def run_command(
     async with AsyncExitStack() as gates:
         with _command_errors():
             gates.enter_context(runner.session_change(sid))
-            await gates.enter_async_context(
-                manager._registry.session(sid, row["external_agent_id"])
-            )
+            held = manager._key(sid, manager.session_binding(sid) or {})
+            await gates.enter_async_context(manager._registry.session(sid, held))
             session = app.state.sessions.get(sid)
             binding = manager.session_binding(sid) or {}
             if (

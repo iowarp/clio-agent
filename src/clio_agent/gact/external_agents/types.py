@@ -13,6 +13,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from clio_agent.plugins import peer_names
+
 ExternalAgentProtocol = Literal["acp", "a2a"]
 ExternalAgentTurnStatus = Literal["completed", "waiting", "failed", "cancelled"]
 ExternalAgentSettingType = Literal["select", "boolean"]
@@ -420,6 +422,8 @@ class ExternalAgentDeclaration:
     #: The folder of the project whose plugin brings it; empty for a peer every
     #: conversation can have.
     project: str = ""
+    #: The name of its entry in ``peers`` of the user's configuration.
+    setting: str = ""
     #: The one session it is for, when that session's script defined the peer.
     session_id: str = ""
     #: The :mod:`~clio_agent.run_secrets` token of that session's run.
@@ -427,11 +431,18 @@ class ExternalAgentDeclaration:
 
     @property
     def key(self) -> str:
-        """What the manager knows the peer by: its id, or its id in the session or the project
-        it is for."""
+        """What the manager knows the peer by: its id with its plugin
+        (:func:`clio_agent.plugins.peer_names.key`), or with the session it is for."""
 
-        only_in = self.session_id or (self.project and self.marketplace)
-        return f"{self.id}@{only_in}" if only_in else self.id
+        if self.session_id:
+            return f"{self.id}@{self.session_id}"
+        return peer_names.key(self.id, self.plugin_id, self.marketplace)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """What a request may call it (:func:`clio_agent.plugins.peer_names.names`)."""
+
+        return peer_names.names(self.id, self.plugin_id, self.marketplace)
 
     def to_dict(self) -> dict[str, Any]:
         return {

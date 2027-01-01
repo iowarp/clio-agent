@@ -32,7 +32,6 @@ from functools import cache
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from clio_agent.runtime.certificates import tls_context
 from clio_coder import git_ops
 from clio_coder.fx_packaging import (
     FX_RELEASE_MANIFEST,
@@ -42,6 +41,7 @@ from clio_coder.fx_packaging import (
     verify_file_sha256,
 )
 from clio_coder.types import CoderError
+from clio_tls import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -1008,6 +1008,9 @@ def provision_wsl_distro(
     wsl = wsl_executable()
     if wsl is None:
         raise CoderError("wsl.exe was not found", reason=WSL_UNAVAILABLE, fix="wsl --install")
+    from clio_coder.guest_host import guest_packages
+
+    guest_packages()
     target_distro = distro.strip() or DEFAULT_WSL_DISTRO
     key = (platform_key or _detect_host_linux_platform_key()).strip()
     asset = WSL_ROOTFS_MANIFEST.get(key)

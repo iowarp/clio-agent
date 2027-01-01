@@ -29,7 +29,7 @@ from clio_agent.gact.external_agents.types import (
     ExternalAgentDeclaration,
     ExternalAgentError,
 )
-from clio_agent.plugins import person_peers
+from clio_agent.plugins import peer_names, person_peers
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.policy import script_peers as policy
 from clio_agent.runtime import trace
@@ -38,8 +38,6 @@ logger = logging.getLogger(__name__)
 
 #: What a session's binding says of a script's own peer.
 ORIGIN = "script"
-#: What it says of the peer of a project's plugin.
-PROJECT_ORIGIN = "project"
 #: Typed: the peer takes a token, and it is known only while a run of its script has it.
 TOKEN_WITH_RUN = "token_given_with_run"
 #: Typed: a peer whose class says nothing, and whose card could not be read either.
@@ -54,20 +52,16 @@ def is_script_binding(binding: Mapping[str, Any] | None) -> bool:
     return (binding or {}).get("origin") == ORIGIN
 
 
-def binding_key(session_id: str, binding: Mapping[str, Any]) -> str:
-    """What the manager knows the peer of a session by
+def session_key(session_id: str, binding: Mapping[str, Any]) -> str:
+    """What the manager knows the script's peer of a session by
     (:attr:`~.types.ExternalAgentDeclaration.key`)."""
 
-    peer_id = str(binding.get("id") or "").strip()
-    if is_script_binding(binding):
-        return f"{peer_id}@{session_id}"
-    if binding.get("origin") == PROJECT_ORIGIN:
-        return f"{peer_id}@{binding['marketplace']}"
-    return peer_id
+    return f"{str(binding.get('id') or '').strip()}@{session_id}"
 
 
-def find(resolution: Any, peer_id: str) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
-    """The plugin row and the declaration of ``peer_id`` among the script's own peers."""
+def find(resolution: Any, name: str) -> tuple[Mapping[str, Any], Mapping[str, Any]] | None:
+    """The plugin row and the declaration of the peer called ``name``
+    (:func:`.peer_names.names`) among the script's own peers."""
 
     return next(
         (
@@ -75,7 +69,7 @@ def find(resolution: Any, peer_id: str) -> tuple[Mapping[str, Any], Mapping[str,
             for plugin in resolution.plugins
             if plugin.get("marketplace") == SCRIPT_MARKETPLACE
             for peer in plugin.get("peers", ())
-            if peer["id"] == peer_id
+            if name in peer_names.names(peer["id"], plugin["id"], SCRIPT_MARKETPLACE)
         ),
         None,
     )
@@ -164,13 +158,13 @@ def texts_read(app: Any, session_id: str, resolution: Any) -> dict[str, str]:
     """
 
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+    from clio_agent.plugins.resolve import peer_targets  # noqa: PLC0415 - import cycle
 
     kept = per_app_dict("script_peer_cards", app=app)
     found = {
-        peer["subagent"]["id"]: kept.get(_run_key(app, session_id, plugin["id"], peer["id"]))
-        for plugin in resolution.plugins
-        if plugin.get("marketplace") == SCRIPT_MARKETPLACE
-        for peer in plugin.get("peers", ())
+        row["id"]: kept.get(_run_key(app, session_id, row["plugin"], row["peer_id"]))
+        for row in peer_targets(resolution)
+        if find(resolution, peer_names.key(row["peer_id"], row["plugin"], ""))
     }
     return {name: text for name, text in found.items() if text}
 
@@ -198,7 +192,8 @@ def described(app: Any, session_id: str, targets: Iterable[Mapping[str, Any]]) -
         rows.append(target)
         if target.get("description") or app is None or not session_id or not policy.allowed():
             continue
-        found = find(session_resolution(app, session_id), str(target["peer_id"]))
+        name = peer_names.key(target["peer_id"], target["plugin"], "")
+        found = find(session_resolution(app, session_id), name)
         if found is None or found[1]["protocol"] != "a2a":
             continue
         plugin, peer = found
@@ -241,7 +236,7 @@ class ScriptPeers:
         return dict(self._declared) if self._declared and policy.allowed() else {}
 
     def read(self, session_id: str, binding: Mapping[str, Any], *, again: bool = False) -> str:
-        """Know the session's peer, with the token it has now, and return its key.
+        """Know the peer its script gave the session, with the token it has now, and return its key.
 
         Args:
             session_id: The session.
@@ -253,9 +248,7 @@ class ScriptPeers:
                 this one.
         """
 
-        key = binding_key(session_id, binding)
-        if not is_script_binding(binding):
-            return key
+        key = session_key(session_id, binding)
         require_allowed("session")
         if key in self._declared and not again:
             return key
@@ -331,12 +324,11 @@ def binding(app: Any, found: tuple[Mapping[str, Any], Mapping[str, Any]]) -> dic
 
 __all__ = [
     "ORIGIN",
-    "PROJECT_ORIGIN",
     "ScriptPeers",
     "TOKEN_WITH_RUN",
     "UNDESCRIBED",
     "binding",
-    "binding_key",
+    "session_key",
     "declaration",
     "described",
     "find",

@@ -50,7 +50,7 @@ from clio_agent.platform_paths import (
     _replace_with_backoff,
     remove_tree,
 )
-from clio_agent.plugins import marketplace_updates, peer_owners, personal_state, run_holds
+from clio_agent.plugins import marketplace_updates, peer_names, personal_state, run_holds
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.environment_errors import PluginPackagesError
@@ -247,7 +247,6 @@ class PluginStore:
         return data
 
     def _write_state(self, state: dict[str, Any]) -> None:
-        state[peer_owners.KEY] = peer_owners.settled(state)
         temporary = self.state_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
         _replace_with_backoff(temporary, self.state_path)
@@ -334,15 +333,11 @@ class PluginStore:
             if record.marketplace == name
         ]
 
-    def peers_of_others(self, record: PluginRecord) -> dict[str, str]:
-        """The peers of ``record`` whose id another plugin has (:mod:`.peer_owners`)."""
+    def peers_by_id(self, record: PluginRecord) -> frozenset[str]:
+        """The peers of ``record`` that a setting with their id alone is about
+        (:func:`.peer_names.by_id`)."""
 
-        return peer_owners.others(self._view().state, record)
-
-    def peer_owner(self, ref: str, peer_id: str) -> str:
-        """The plugin that has ``peer_id`` instead of the plugin ``ref``, or ``""``."""
-
-        return peer_owners.owner(self._view().state, ref, peer_id)
+        return peer_names.by_id(self._view().state, record)
 
     def pending(self, project: str | Path | None = None) -> list[PluginRecord]:
         """The versions that wait for trust; ``project`` as in :meth:`records`."""
@@ -693,11 +688,6 @@ class PluginStore:
                 state, market, entry, prepared, preserve_failed=bool(current_entry)
             )
             self._write_state(state)
-        summary["diagnostics"] += [
-            row.to_dict()
-            for record in prepared["records"]
-            for row in peer_owners.diagnostics(record, peer_owners.others(state, record))
-        ]
         for pin in summary.pop("federated_pins", []):
             try:
                 federated = self.install(pin.url, commit=pin.commit, name=pin.name, parent=market)

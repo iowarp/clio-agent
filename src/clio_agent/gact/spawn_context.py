@@ -160,6 +160,7 @@ def resolve_child_agent(
     peer = next((row for row in peer_targets(parent) if row["id"] == agent_id), None)
     if peer is not None:
         from clio_agent.gact.external_agents.binding import peer_binding  # noqa: PLC0415
+        from clio_agent.plugins import peer_names  # noqa: PLC0415
 
         parent_session = app.state.sessions.get(parent_id)
         if parent_session is None:
@@ -168,7 +169,7 @@ def resolve_child_agent(
         binding = peer_binding(
             app,
             parent,
-            peer["peer_id"],
+            peer_names.key(peer["peer_id"], peer["plugin"], ""),
             parent_session.workspace_id,
             alias=agent_id,
             cwd=metadata.get("cwd"),
@@ -193,7 +194,8 @@ def resolve_child_agent(
                 "not in this conversation. Add that plugin to the conversation first "
                 "(offer_plugin), then start the subagent again."
             ) from exc
-        defined = ", ".join(row["id"] for row in delegable_subagents(parent)) or "none"
+        named = [row["id"] for row in (*delegable_subagents(parent), *peer_targets(parent))]
+        defined = ", ".join(named) or "none"
         raise ValueError(
             f"Requested child agent {agent_id!r} is neither a subagent of "
             f"{parent.agent.get('ref')} (subagents: {defined}) nor a resolvable installed agent: {exc}"

@@ -18,6 +18,7 @@ resolution with errors raises :class:`ResolutionError` naming each one.
 from __future__ import annotations
 
 import heapq
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -25,6 +26,7 @@ from typing import Any
 from clio.agent import CORE_PLUGIN, AgentSpec
 from clio.versions import PluginRef, VersionRangeError
 from clio_agent.flows import REACT
+from clio_agent.plugins import peer_names
 from clio_agent.plugins.compose import ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
@@ -576,6 +578,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
     skill_owner: dict[str, str] = {}
     subagents: list[tuple[str, SubagentRecord]] = []
     sub_owner: dict[str, str] = {}
+    peer_aliases: set[str] = set()
     flows: list[dict[str, Any]] = [_react_row()]
     flow_owner = {REACT: "CLIO itself"}
     catalogs: list[dict[str, Any]] = []
@@ -653,12 +656,13 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
         for peer in record.peers:
             if not (alias := (peer.get("subagent") or {}).get("id")):
                 continue
-            if alias in sub_owner:
+            if alias in sub_owner and alias not in peer_aliases:
                 builder.error(
                     "subagent_collision",
                     f"subagent {alias!r} is defined by both {sub_owner[alias]} and {record.id}",
                     record.id,
                 )
+            peer_aliases.add(alias)  # those of two plugins are told apart (peer_targets)
             sub_owner[alias] = record.id
         for sub in record.subagents:
             if sub.id in sub_owner:
@@ -927,13 +931,22 @@ def resolve_agent(
 
 
 def peer_targets(resolution: Resolution) -> list[dict[str, str]]:
-    """The peer aliases in this exact plugin selection, not every installed peer."""
+    """The peer aliases in this exact plugin selection, not every installed peer.
 
-    return [
+    Two plugins may have a peer with one alias. Each of these is offered by its alias and its
+    plugin, such as ``weather@lab``.
+    """
+
+    rows = [
         {**alias, "plugin": plugin["id"], "peer_id": peer["id"]}
         for plugin in resolution.plugins
         for peer in plugin.get("peers", ())
         if (alias := peer.get("subagent"))
+    ]
+    times = Counter(row["id"] for row in rows)
+    return [
+        {**row, "id": peer_names.key(row["id"], row["plugin"], "")} if times[row["id"]] > 1 else row
+        for row in rows
     ]
 
 

@@ -25,7 +25,7 @@ from urllib.parse import quote
 def trust_this_machine(session: Any, source: str) -> None:
     """Have the SDK's ``requests`` session trust what CLIO's own requests trust here.
 
-    ``source`` is CLIO's ``runtime/certificates.py``, which CLIO sends with the request: this
+    ``source`` is CLIO's ``clio_tls``, which CLIO sends with the request: this
     machine may have no CLIO, and its certificate settings are the ones that count.
 
     Raises:

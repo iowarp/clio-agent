@@ -104,8 +104,9 @@ def session_to_v3(session: Any) -> dict[str, Any]:
             key: peer[key]
             for key in (
                 "id",
+                "plugin_id",
+                "marketplace",
                 "protocol",
-                "plugin_ref",
                 "worktree_path",
                 "branch",
                 "base_branch",

@@ -24,6 +24,9 @@ from clio_agent.gact.off_loop import run_off_loop
 #: What Stop does to the work the conversation started.
 StopChildren = Literal["keep", "stop"]
 
+#: How a conversation's last turn ended. With no turn to stop, a Stop leaves it as it is.
+_ENDED_STATUSES = frozenset({"idle", "error", "cancelled"})
+
 #: The reason recorded on a cancellation that a conversation Stop requested.
 CONVERSATION_STOP = "conversation_stop"
 
@@ -260,10 +263,11 @@ async def cancel_session_state_async(
         from clio_agent.gact.session_warmup import release_session_fleet  # noqa: PLC0415
 
         release_session_fleet(sid)
+        before: dict[str, str] = {}
         if stopping:
             app.state.conversations.retain_control(
                 "stop-reservation:" + sid,
-                asyncio.create_task(_let_go_when_stopped(app, sid, reservation)),
+                asyncio.create_task(_let_go_when_stopped(app, sid, reservation, before)),
             )
         if assignment is None:
             with runner.holding(sid, reservation) as still_stopping:
@@ -316,6 +320,7 @@ async def cancel_session_state_async(
             sid,
             reservation,
             effect,
+            before,
             _superseded,
             _assignment_advanced,
         )
@@ -326,13 +331,18 @@ def _project_stop(
     sid: str,
     reservation: threading.Event | None,
     effect: dict[str, Any],
+    before: dict[str, str],
     superseded: bool | Callable[[], bool] = False,
     assignment_advanced: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Show ``stopping`` while the stopped turn still holds the session, and only then.
 
     The turn settles by itself, often before this request is done, and its terminal status
-    is the last word: written after it, ``stopping`` would never be cleared.
+    is the last word: written after it, ``stopping`` would never be cleared. A Stop that
+    finds no turn (a run's own time limit firing as the run ends) keeps that word too.
+
+    ``before`` receives, when this writes ``stopping``, the status to go back to if no turn
+    settles: how the last turn ended, or ``idle``.
     """
     shown = {"session_id": sid, **effect}
 
@@ -343,14 +353,21 @@ def _project_stop(
             Event(type="session.status_changed", session_id=sid, payload=dict(shown))
         )
 
+    def ended() -> str:
+        session = app.state.sessions.get(sid)
+        return session.status if session and session.status in _ENDED_STATUSES else "idle"
+
     advanced = assignment_advanced() if assignment_advanced is not None else False
     with app.state.turn_runner.holding(sid, reservation) as held:
         busy = app.state.turn_runner.working(sid, include_transcript_replacement=False)
         is_superseded = advanced or (superseded() if callable(superseded) else superseded)
         if held:
+            session = app.state.sessions.get(sid)
+            if session is not None and session.status != "stopping":
+                before["status"] = ended()  # else the Stop that wrote it goes back from it
             show("stopping")
         elif reservation is None and not busy and not is_superseded:
-            show(effect["status"])
+            show(ended())
     if held or (reservation is None and not busy and not is_superseded):
         return shown
     settled = app.state.sessions.get(sid)
@@ -358,8 +375,14 @@ def _project_stop(
     return shown
 
 
-async def _let_go_when_stopped(app: Any, sid: str, reservation: threading.Event) -> None:
-    """Once the stop is over, end a ``stopping`` that no turn settled (none was admitted)."""
+async def _let_go_when_stopped(
+    app: Any, sid: str, reservation: threading.Event, before: dict[str, str]
+) -> None:
+    """Once the stop is over, end a ``stopping`` that no turn settled (none was admitted).
+
+    The conversation goes back to ``before``, which :func:`_project_stop` wrote: how its
+    last turn ended is not undone by a Stop that reached only a check for pending input.
+    """
     runner = app.state.turn_runner
     released = asyncio.Event()
     with runner.holding(sid, reservation) as held:
@@ -369,16 +392,19 @@ async def _let_go_when_stopped(app: Any, sid: str, reservation: threading.Event)
             released.set()
     await released.wait()
 
-    def project_idle() -> None:
+    def go_back() -> None:
         session = app.state.sessions.get(sid)
-        if session is None or session.status != "stopping" or runner.working(sid):
+        status = before.get("status")
+        if status is None or session is None or session.status != "stopping":
             return
-        app.state.sessions.update(sid, status="idle")
+        if runner.working(sid):
+            return
+        app.state.sessions.update(sid, status=status)
         app.state.bus.publish(
-            Event(type="session.status_changed", session_id=sid, payload={"status": "idle"})
+            Event(type="session.status_changed", session_id=sid, payload={"status": status})
         )
 
-    await app.state.task_history.io.run(project_idle)
+    await app.state.task_history.io.run(go_back)
 
 
 def cancel_session_state(

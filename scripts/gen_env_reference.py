@@ -921,7 +921,7 @@ def render_markdown(resolved: list[ResolvedVar], env_only: list[EnvOnlyVar]) -> 
         "A variable that names something CLIO cannot use stops every HTTPS connection with "
         "`certificate_setting_missing`, `certificate_setting_unreadable` or "
         "`certificate_setting_no_certificates`. The `certificates` row of `clio-agent doctor` "
-        "says what is in use. The code is `src/clio_agent/runtime/certificates.py`.",
+        "says what is in use. The code is `src/clio_tls/__init__.py`.",
         "",
         "Programs and libraries with their own TLS read their own settings. Model calls trust the "
         "system's certificates, or `SSL_CERT_FILE` in their place; Hugging Face downloads read "

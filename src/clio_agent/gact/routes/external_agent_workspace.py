@@ -80,6 +80,7 @@ HTTP_STATUS_BY_REASON: dict[str, int] = {
     "script_peers_not_allowed": 403,
     "peers_locked": 403,
     "peer_id_taken": 409,
+    "peer_ambiguous": 409,
     "peer_not_removable": 409,
     "peer_field_not_editable": 422,
     "peer_card_invalid": 422,

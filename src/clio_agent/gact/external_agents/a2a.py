@@ -156,7 +156,7 @@ class A2aExternalAgent(ExternalAgent):
             return ExternalAgentAvailability(
                 available=False,
                 reason="a2a_url_missing",
-                message=address.unset(self.declaration.id),
+                message=address.unset(self.declaration.setting),
                 route="unavailable",
             )
         try:

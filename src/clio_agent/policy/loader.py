@@ -9,8 +9,9 @@ Resolves the highest-precedence policy envelope in deterministic order:
    Linux: ``/etc/clio-agent/policy.{yaml,yml,json}``
 
 Integrity: when ``sha256`` is supplied in the envelope, it is checked against
-the canonical JSON of ``{profile, locked, defaults}``; tampered envelopes are
-rejected with a structured warning instead of silently accepted.
+the JSON of ``{profile, locked, defaults}`` as deployed, before any retired key
+is dropped; envelopes that do not match are rejected with a structured warning
+instead of silently accepted. ``signature`` is carried and not checked.
 """
 
 from __future__ import annotations
@@ -39,26 +40,69 @@ _CACHED_ENVELOPE: PolicyEnvelope | None = None
 _CACHED_SOURCE_PATH: str = ""
 
 
+#: ``rollout`` is no longer part of a profile, but the digest of ``clio.policy_profile.v1``
+#: covers it: every CLIO that reads this schema fills these values in before it checks.
+_DIGEST_ROLLOUT: dict[str, Any] = {
+    "ring_required": None,
+    "canary_percent": 5,
+    "pilot_percent": 25,
+    "cohort_overrides": {},
+}
+
+
+def _payload_sha256(profile: Any, locked: Any, defaults: Any) -> str:
+    """Return the SHA-256 hex digest of the three parts an envelope's ``sha256`` covers."""
+    payload = {"profile": profile, "locked": locked, "defaults": defaults}
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def canonical_policy_sha256(
     profile: PolicyProfile,
     locked: Mapping[str, Any],
     defaults: Mapping[str, Any],
+    *,
+    rollout: Mapping[str, Any] | None = None,
 ) -> str:
-    """Compute canonical SHA-256 hex digest over profile + compiled locks/defaults."""
-    payload = {
-        "profile": profile.model_dump(mode="json"),
-        "locked": dict(sorted(locked.items())),
-        "defaults": dict(sorted(defaults.items())),
-    }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    """Compute the canonical SHA-256 hex digest over profile + compiled locks/defaults.
+
+    Args:
+        profile: The profile, with every default filled in.
+        locked: The compiled locked keys.
+        defaults: The compiled default keys.
+        rollout: The ``rollout`` values of a document deployed by an earlier CLIO.
+
+    Returns:
+        The digest, the same in every CLIO that reads ``clio.policy_profile.v1``.
+    """
+    full = profile.model_dump(mode="json")
+    full["rollout"] = {**_DIGEST_ROLLOUT, **(rollout or {})}
+    return _payload_sha256(full, dict(locked), dict(defaults))
+
+
+def _digest_matches(data: Mapping[str, Any], envelope: PolicyEnvelope) -> bool:
+    """Whether the envelope's ``sha256`` is that of the document as it was deployed.
+
+    ``data`` is the document before any retired key was dropped. A document that leaves out
+    values which are defaults is compared with its canonical form.
+    """
+    profile = data["profile"]
+    deployed = _payload_sha256(profile, data.get("locked") or {}, data.get("defaults") or {})
+    rollout = profile.get("rollout")
+    canonical = canonical_policy_sha256(
+        envelope.profile,
+        envelope.locked,
+        envelope.defaults,
+        rollout=rollout if isinstance(rollout, Mapping) else None,
+    )
+    return envelope.sha256.lower() in (deployed, canonical)
 
 
 def _strip_deprecated_policy_fields(
     data: Mapping[str, Any],
     *,
     source: PolicyDeliverySource,
-) -> tuple[dict[str, Any], bool]:
+) -> dict[str, Any]:
     """Strip retired policy fields from older managed policy documents before validation."""
     cleaned: dict[str, Any] = dict(data)
     dropped = False
@@ -95,7 +139,7 @@ def _strip_deprecated_policy_fields(
             "managed_policy_deprecated_field_dropped field=allowed_issuer_locations source=%s",
             source,
         )
-    return cleaned, dropped
+    return cleaned
 
 
 def _parse_policy_document(
@@ -114,39 +158,18 @@ def _parse_policy_document(
 
     if not isinstance(data, Mapping) or not data:
         return None
-    cleaned, dropped = _strip_deprecated_policy_fields(data, source=source)
+    cleaned = _strip_deprecated_policy_fields(data, source=source)
     if "profile" in cleaned and isinstance(cleaned["profile"], Mapping):
         raw = dict(cleaned)
         raw.setdefault("source", source)
         envelope = PolicyEnvelope.model_validate(raw)
-        if envelope.sha256:
-            expected = canonical_policy_sha256(envelope.profile, envelope.locked, envelope.defaults)
-            if envelope.sha256.lower() != expected.lower():
-                raw_matches = False
-                if dropped:
-                    orig_payload = {
-                        "profile": dict(data["profile"]),
-                        "locked": dict(sorted((data.get("locked") or {}).items()))
-                        if isinstance(data.get("locked"), Mapping)
-                        else {},
-                        "defaults": dict(sorted((data.get("defaults") or {}).items()))
-                        if isinstance(data.get("defaults"), Mapping)
-                        else {},
-                    }
-                    orig_sha = hashlib.sha256(
-                        json.dumps(orig_payload, sort_keys=True, separators=(",", ":")).encode(
-                            "utf-8"
-                        )
-                    ).hexdigest()
-                    raw_matches = envelope.sha256.lower() == orig_sha.lower()
-                if not raw_matches:
-                    logger.warning(
-                        "managed_policy_rejected reason=sha256_mismatch source=%s expected=%s got=%s",
-                        source,
-                        expected,
-                        envelope.sha256,
-                    )
-                    return None
+        if envelope.sha256 and not _digest_matches(data, envelope):
+            logger.warning(
+                "managed_policy_rejected reason=sha256_mismatch source=%s got=%s",
+                source,
+                envelope.sha256,
+            )
+            return None
         return envelope
 
     # Allow raw PolicyProfile YAML/JSON (compile via PolicyFactory).

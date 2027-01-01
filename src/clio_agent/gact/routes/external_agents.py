@@ -14,6 +14,9 @@
   to an external agent (optional ``workspace_id`` filter).
 * ``POST /v1/external-agents/{agent_id}/sessions`` — create a CLIO session bound
   to an external agent and start its connection.
+
+  ``agent_id`` is the ``key`` a row of the list has, or a shorter name of the peer while no
+  other has it (:mod:`clio_agent.plugins.peer_names`); else the answer is ``peer_ambiguous``.
 * ``GET  /v1/sessions/{sid}/external-agent/settings`` — unified ACP/A2A settings.
 * ``POST /v1/sessions/{sid}/external-agent/settings`` — apply one setting change.
 * ``POST /v1/sessions/{sid}/external-agent/steer`` — steer an active turn.
@@ -106,40 +109,40 @@ def _card_error(exc: ExternalAgentError) -> HTTPException:
     return error
 
 
-def _read_card(peer_id: str) -> person_peers.CardReader:
-    """How the card of the person's peer ``peer_id`` is read while it is being saved."""
+def _read_card(peer_id: str, url: str, token: str | None) -> dict[str, Any]:
+    """Read the card of the person's peer ``peer_id`` while it is being saved
+    (:data:`.person_peers.CardReader`)."""
 
-    def read(url: str, token: str | None) -> dict[str, Any]:
-        at = (
-            address.configured(peer_id)
-            if token is None
-            else address.with_token(url, token, missing="The token cannot be sent")
-            if token
-            else address.Address(url)
-        )
-        from clio_agent.gact.external_agents.a2a_card import read_now  # noqa: PLC0415 - heavy
+    at = (
+        address.configured(peer_id)
+        if token is None
+        else address.with_token(url, token, missing="The token cannot be sent")
+        if token
+        else address.Address(url)
+    )
+    from clio_agent.gact.external_agents.a2a_card import read_now  # noqa: PLC0415 - heavy
 
-        try:
-            return read_now(url, at.headers).snapshot()
-        except ExternalAgentError as exc:
-            raise person_peers.PeerRefused(exc.reason, str(exc), **exc.details) from exc
-
-    return read
+    try:
+        return read_now(url, at.headers).snapshot()
+    except ExternalAgentError as exc:
+        raise person_peers.PeerRefused(exc.reason, str(exc), **exc.details) from exc
 
 
-def _card_target(body: Mapping[str, Any]) -> tuple[str, Mapping[str, str]]:
+def _card_target(
+    manager: ExternalAgentManager, body: Mapping[str, Any]
+) -> tuple[str, Mapping[str, str]]:
     """The address and headers that ``POST /v1/external-agents/card`` asks about."""
 
     if "id" in body:
-        peer_id = _optional_string(body, "id")
-        at = address.configured(peer_id)
-        if not at.url:
+        name = _optional_string(body, "id")
+        peer = manager.get_declaration(name)
+        if peer is None or not peer.url:
             raise ExternalAgentError(
-                f"No peer {peer_id!r} has an address here", reason="peer_not_found"
+                f"No peer {name!r} has an address here", reason="peer_not_found"
             )
-        if at.problem:
-            raise ExternalAgentError(at.problem, reason="peer_invalid", field="token")
-        return at.url, at.headers
+        if peer.binding_error:
+            raise ExternalAgentError(peer.binding_error, reason="peer_invalid", field="token")
+        return peer.url, peer.headers
     card, token = body.get("card"), _optional_string(body, "token")
     if problem := card_problem(card):
         raise ExternalAgentError(f"card {problem}", reason="peer_invalid", field="card")
@@ -271,7 +274,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         def with_installed() -> Any:
             service = plugin_service(app)
             service.ready()  # a new server is still installing plugins, whose ids are taken
-            return act(*args, service.store.records())
+            return act(*args, service.store)
 
         try:
             result = await join_off_loop(with_installed)
@@ -282,9 +285,9 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         await _manager(app).retire_changed_plugins()
         return result
 
-    async def _one(agent_id: str) -> dict[str, Any]:
+    async def _one(key: str) -> dict[str, Any]:
         try:
-            rows = await _manager(app).list_agents(only=agent_id)
+            rows = await _manager(app).list_agents(only=key)
         except ExternalAgentError as exc:
             raise _http_error(exc) from exc
         return {"agent": rows[0] if rows else None}
@@ -292,14 +295,13 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.post("/v1/external-agents", status_code=201)
     async def add_external_agent(request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/external-agents")
-        peer_id = str(body.get("id") or "").strip()
-        return await _one(await _configure(person_peers.add, body, _read_card(peer_id)))
+        return await _one(await _configure(person_peers.add, body, _read_card))
 
     @app.post("/v1/external-agents/card")
     async def read_agent_card(request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/external-agents/card")
         try:
-            url, headers = await run_off_loop(_card_target, body)
+            url, headers = await run_off_loop(_card_target, _manager(app), body)
             await load_a2a()
             from clio_agent.gact.external_agents.a2a_card import read  # noqa: PLC0415 - load_a2a()
 
@@ -310,8 +312,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.patch("/v1/external-agents/{agent_id}")
     async def change_external_agent(agent_id: str, request: Request) -> dict[str, Any]:
         body = await json_body(request, route="PATCH /v1/external-agents/{agent_id}")
-        await _configure(person_peers.change, agent_id, body, _read_card(agent_id))
-        return await _one(agent_id)
+        return await _one(await _configure(person_peers.change, agent_id, body, _read_card))
 
     @app.delete("/v1/external-agents/{agent_id}")
     async def remove_external_agent(agent_id: str) -> dict[str, Any]:
@@ -355,7 +356,11 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
         limit: int = 20,
         cursor: str = "",
     ) -> dict[str, Any]:
-        if not await run_off_loop(_manager(app).knows, agent_id):
+        try:
+            of_it = await run_off_loop(_manager(app).sessions_of, agent_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        if of_it is None:
             raise _http_error(
                 ExternalAgentError(
                     f"External agent {agent_id!r} is not installed",
@@ -386,7 +391,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 for row in rows:
                     meta = row.metadata if isinstance(row.metadata, dict) else {}
                     ext = meta.get(EXTERNAL_AGENT_METADATA_KEY)
-                    if isinstance(ext, dict) and str(ext.get("id") or "").strip() == agent_id:
+                    if isinstance(ext, dict) and ext.get("id") and of_it(row.id, ext):
                         matched.append(row)
                         if len(matched) > limit:
                             break
@@ -415,8 +420,12 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
     async def create_external_agent_session(agent_id: str, request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/external-agents/{agent_id}/sessions")
         mgr = _manager(app)
-        decl = mgr.get_declaration(agent_id)
-        if decl is None:
+        try:
+            decl = await run_off_loop(mgr.get_declaration, agent_id)
+        except ExternalAgentError as exc:
+            raise _http_error(exc) from exc
+        # A project's peer starts from a conversation of that project, which has its plugin.
+        if decl is None or decl.project:
             raise _http_error(
                 ExternalAgentError(
                     f"External agent {agent_id!r} is not installed",
@@ -439,7 +448,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
                 logger.warning("external_agent_session_close_failed session=%s", sid, exc_info=True)
 
         try:
-            avail = await mgr.check_availability(agent_id)
+            avail = await mgr.check_availability(decl.key)
             if not avail.available:
                 raise ExternalAgentError(
                     avail.message or f"External agent {agent_id!r} is unavailable",
@@ -468,6 +477,7 @@ def register_external_agent_routes(app: FastAPI, deps: "GactDeps") -> None:
             binding: dict[str, Any] = {
                 "id": decl.id,
                 "plugin_id": decl.plugin_id,
+                "marketplace": decl.marketplace,
                 "protocol": decl.protocol,
                 "title": decl.title,
                 "workspace_mode": decl.workspace_mode,
