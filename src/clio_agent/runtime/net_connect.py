@@ -96,6 +96,20 @@ class ProxyRefused(OSError):
         self.clio_error = ""
 
 
+#: The temporary folder of a program in Codex's Linux fence, empty when it has none set. Codex
+#: itself starts with the computer's (:meth:`.sandbox.ConfinedSpawn.launch_env`).
+TMPDIR_VARIABLE = "CLIO_CHILD_TMPDIR"
+
+
+def own_temporary_folder() -> None:
+    """Give this process, and the program it becomes, the child's own ``TMPDIR`` back."""
+    if (folder := os.environ.pop(TMPDIR_VARIABLE, None)) is None:
+        return
+    os.environ.pop("TMPDIR", None)
+    if folder:
+        os.environ["TMPDIR"] = folder
+
+
 def _say(message: str) -> None:
     sys.stderr.write(f"clio: {message}\n")
     sys.stderr.flush()
@@ -1193,6 +1207,7 @@ def forward_main(args: list[str]) -> int:
     if "--" not in args or args.index("--") == len(args) - 1:
         _say("usage: net_connect.py <shim-dir> forward <bind:port=host:port>... -- <program>")
         return 2
+    own_temporary_folder()
     split = args.index("--")
     specs, program = args[:split], args[split + 1 :]
     remap: dict[str, str] = {}

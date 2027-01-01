@@ -117,7 +117,7 @@ class Agent:
     def run(self, command: str) -> subprocess.CompletedProcess[str]:
         spawn = self.spawn(command)
         self.confinement = spawn.result
-        env = {**spawn.launch_env(command_environ(None)), **self.variables}
+        env = spawn.launch_env({**command_environ(None), **self.variables})
         try:
             return subprocess.run(
                 [spawn.command, *spawn.args],
@@ -243,7 +243,7 @@ def test_a_refused_sign_in_is_said_and_not_handed_out(
     done = subprocess.run(
         [spawn.command, *spawn.args],
         cwd=agent.workspace,
-        env={**spawn.launch_env(command_environ(None)), **agent.variables},
+        env=spawn.launch_env({**command_environ(None), **agent.variables}),
         capture_output=True,
         text=True,
         timeout=60,
@@ -273,7 +273,7 @@ def test_another_program_does_not_get_the_agents_account(github: GitHub, agent: 
     done = subprocess.run(
         [spawn.command, *spawn.args],
         cwd=agent.workspace,
-        env={**spawn.launch_env(os.environ), **agent.variables},
+        env=spawn.launch_env({**os.environ, **agent.variables}),
         capture_output=True,
         text=True,
         timeout=60,

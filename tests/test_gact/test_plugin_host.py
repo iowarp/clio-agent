@@ -455,7 +455,8 @@ async def test_programs_run_with_a_clean_environment_and_can_be_talked_to(
     )
     assert (ran.exit_code, ran.ok) == (3, False)
     assert ran.stdout.split() == ["sub", "None", "mm", "in"]
-    assert ran.stderr.strip() == "bad"
+    # Before it, Codex notes that this test keeps its home in the temporary folder.
+    assert ran.stderr.splitlines()[-1] == "bad"
 
     echo = "import sys\nfor line in sys.stdin: print('>' + line.strip(), flush=True)"
     running = await host.processes.start([sys.executable, "-c", echo])

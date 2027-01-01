@@ -170,6 +170,16 @@ class ConfinedSpawn:
                     if value := os.environ.get(key):
                         result[key] = value
         result.update(self.env_overlay)
+        if _is_bubblewrap(self.result):
+            # Codex closes ``.git`` and the like in every folder a child writes. Where one is
+            # missing it makes it, and removes it again when the last child that closes it has
+            # ended, by a list in its temporary folder. With a folder per conversation each had
+            # a list of its own, and one child's end took another's away as it started. So all
+            # use the computer's; the helper inside gives the child its own back.
+            from clio_agent.runtime.net_connect import TMPDIR_VARIABLE  # noqa: PLC0415
+
+            result[TMPDIR_VARIABLE] = result.get("TMPDIR", "")
+            result["TMPDIR"] = _SHARED_TMPDIR
         return result
 
     def release(self) -> None:
@@ -192,6 +202,15 @@ class ConfinedSpawn:
             github_forward.forget(child)
 
             close_child_channel(child)
+
+
+#: Where every Codex on a Linux computer looks unless told otherwise, the person's included.
+_SHARED_TMPDIR = "/tmp"  # noqa: S108 - a shared place is what is wanted
+
+
+def _is_bubblewrap(state: SandboxResult) -> bool:
+    """Whether this is Codex's Linux fence."""
+    return state.active and state.mechanism == MECHANISM_CODEX and sys.platform.startswith("linux")
 
 
 def no_way_around_proxy(state: SandboxResult | None) -> bool:
@@ -677,7 +696,7 @@ def _without_open_keys(spec: read_rules.FenceReadSpec) -> read_rules.FenceReadSp
     for folder in spec.denied:
         if any(f.is_relative_to(folder) for f in files) and sign_in_at(folder) is not None:
             inside = [str(path) for path in opened if path.is_relative_to(folder)]
-            denied += map(Path, landlock_exec.readable_beside(str(folder), inside))
+            denied += read_rules.closed_entries(folder, inside)
             split.append(folder)
         else:
             denied.append(folder)
@@ -696,10 +715,11 @@ def _linux_reads(
     child with a :class:`ReadProfile` (``own``) also gets its read list there.
 
     A single file cannot be bound that way: the folder that holds it is then left to
-    Landlock's read list alone. What neither can apply (no Landlock that lets files move
-    between folders, or one opened file while the writable territory holds the denied
-    folder) is denied entry by entry instead: a file CLIO then replaces is readable, so the
-    spawn is not ``enforced``.
+    Landlock's read list alone. Where the writable territory holds the denied folder, that list
+    cannot be applied: the folder with the opened file is denied entry by entry, and only that
+    one. Without a Landlock that lets files move between folders, every folder with something
+    open in it is. A file CLIO then replaces in such a folder is readable, so the spawn is not
+    ``enforced``.
 
     The program Codex starts a child with is reopened too when the Codex home is closed
     (:func:`.sandbox_codex_probe.codex_helper_folders`). The home stays closed as a folder,
@@ -731,6 +751,21 @@ def _linux_reads(
                 ),
                 True,
             )
+        holding = [d for d in spec.denied if any(file.is_relative_to(d) for file in files)]
+        others = [d for d in spec.denied if d not in holding]
+        entries = [e for d in holding for e in read_rules.closed_entries(d, spec.reopened)]
+        return (
+            replace(
+                spec,
+                denied=tuple(dict.fromkeys((*others, *entries))),
+                reopened=tuple(
+                    str(path) for path in opened if any(path.is_relative_to(d) for d in others)
+                ),
+                handed=(*spec.handed, *holding),
+            ),
+            sandbox_landlock.landlock_shim_prefix(write_roots),
+            False,
+        )
     if own:
         # The caller is told; what it asked to keep readable stays so.
         asked = [path for path in opened if str(path) not in helper]
@@ -738,9 +773,7 @@ def _linux_reads(
         inside: Sequence[str] = helper
     else:
         denied, inside = list(spec.denied), spec.reopened
-    entries = [
-        Path(entry) for path in denied for entry in landlock_exec.readable_beside(str(path), inside)
-    ]
+    entries = [entry for path in denied for entry in read_rules.closed_entries(path, inside)]
     # A Block rule closes its folder in Codex's profile too, where it would hide the opened one.
     split = [d for d in denied if any(Path(path).is_relative_to(d) for path in inside)]
     handed = (*spec.handed, *split)
@@ -951,7 +984,9 @@ def wrap_confined(
         held = resolved_state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(
             resolved_state
         )
-        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, udp=not held)
+        cmd, arg_list = sandbox_net.wrap_udp_proxy(
+            cmd, arg_list, net_env, udp=not held, always=_is_bubblewrap(resolved_state)
+        )
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(

@@ -350,8 +350,12 @@ The gate decides in this order:
    replacing it, and a rule about the old file would not cover the new one. On
    Linux Codex can only reopen a folder inside a denied one as writable, so the
    child also runs behind Landlock there, which allows writing its own
-   territory and nothing else. A kernel whose Landlock is older than ABI 2 gets
-   entry-by-entry denials, recorded as `read_rule_unenforced`. A child of a
+   territory and nothing else. Two cases are closed entry by entry instead, and
+   recorded as `read_rule_unenforced`: every such folder on a kernel whose
+   Landlock is older than ABI 2, and a folder in which the person opened one
+   file while it lies inside what the command writes (a CLIO home under `/tmp`).
+   Those lists leave out the profiles CLIO writes for Codex and files that are
+   being replaced: a fence does not start when a path it names is gone. A child of a
    root server also gives up `CAP_SYS_PTRACE`, `CAP_SYS_ADMIN` and
    `CAP_PERFMON`, with which it could read the server's environment.
 

@@ -159,7 +159,7 @@ def _run(
     else:
         reason = confined.result.reason or confined.result.mechanism or "no_fence"
         network = f"unrestricted: no egress channel ({reason})"
-    env = {**os.environ, **confined.env_overlay, "TECTONIC_CACHE_DIR": str(cache_dir)}
+    env = confined.launch_env({**os.environ, "TECTONIC_CACHE_DIR": str(cache_dir)})
     flags: dict[str, Any] = {}
     if os.name == "nt":
         flags["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
