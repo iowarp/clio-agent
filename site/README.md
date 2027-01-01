@@ -27,11 +27,11 @@ The build reads the CLIO version from `../pyproject.toml`, so run it from inside
 
 | Path | What it holds |
 |---|---|
-| `src/content/docs/index.mdx` | The overview page. Its sections are components in `src/components/overview/`, and its copy is in `src/data/overview.ts`. |
+| `src/pages/index.astro` | The home page. Its interactive parts are in `src/components/home/`. |
 | `src/content/docs/docs/widgets.mdx` | The interactive Widgets page, backed by the production gact-tui gallery. |
 | `src/content/docs/docs/` | User docs. Add a page here, then list it in the `sidebar` in `astro.config.mjs`. |
 | `src/content/docs/tutorials/guides/` | Tutorials. They appear in the sidebar automatically. |
-| `src/assets/captures/` | Product captures used on the overview. |
+| `src/assets/captures/` | Pictures of the app, shown in the docs. |
 | `src/assets/tutorials/<slug>/` | Images for one tutorial. |
 | `src/styles/global.css` | Brand tokens for both themes, mapped onto Starlight and onto the shadcn/reui components. |
 | `src/lib/downloads.ts` | Chooses the right desktop installer from the latest GitHub release. It is covered by `downloads.test.ts`. |
@@ -57,4 +57,6 @@ Drafts show up in `pnpm dev` and are left out of production builds, so a half-fi
 
 ## Refresh product captures
 
-Captures must come from a real session of the current release. Do not use mockups or edited images. Replace a file in `src/assets/captures/` and keep its name, and the overview picks it up. Astro converts each capture to responsive WebP at build time. The capture plan lives in [`docs/CLIO_INSTALL_PAGE_IMAGE_MANIFEST.md`](../docs/CLIO_INSTALL_PAGE_IMAGE_MANIFEST.md).
+Captures must come from a real session of the current release, on public or fictional data. Do not use mockups or edited images, and show no account, private folder or private conversation. Replace a file in `src/assets/captures/` and keep its name, and its page picks it up; delete one that no page shows. Astro converts each capture to responsive WebP at build time.
+
+Choose the window for the largest result, in the dark theme, with the left bar folded: 1440 x 900 at two device pixels for each CSS pixel. Keep axes, legends, file names and stated limits in view. Keep a failure that belongs to what is shown. Look at the picture on its page, at desktop and phone widths.

@@ -11,8 +11,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 /** Milliseconds a key: readable while it is typed, and not slow. */
 const KEY_MS = 34;
 
-/** Draw the pointer and the clock above everything in the page, dialogs included. */
-function drawOverlay() {
+/** Draw the pointer and the clock, which runs since `started`, above everything in the page. */
+function drawOverlay(started) {
   const onTop = (element) => {
     element.setAttribute('popover', 'manual');
     Object.assign(element.style, { padding: '0', inset: 'auto', margin: '0', overflow: 'visible' });
@@ -28,15 +28,15 @@ function drawOverlay() {
   const clock = document.createElement('div');
   onTop(clock);
   clock.style.cssText +=
-    'position:fixed;left:75%;bottom:8px;transform:translateX(-50%);border-radius:999px;' +
+    'position:fixed;right:60px;bottom:8px;border-radius:999px;' +
     'font:600 12px/1 ui-monospace,monospace;color:#fff;border:1px solid rgba(255,255,255,.25);' +
     'padding:6px 12px;pointer-events:none;white-space:nowrap;';
-  const started = Date.now();
   let speed = 1;
+  let wait = '';
   const draw = () => {
     const seconds = Math.floor((Date.now() - started) / 1000);
     const time = `real time ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    clock.textContent = speed > 1 ? `${time}   ▶▶ waiting for the model, played ×${speed}` : time;
+    clock.textContent = speed > 1 ? `${time}   ▶▶ waiting for ${wait}, played ×${speed}` : time;
     clock.style.background = speed > 1 ? 'rgba(180,90,0,.88)' : 'rgba(0,0,0,.72)';
   };
   // A dialog opens in the browser's top layer after these: put them back above it.
@@ -59,8 +59,9 @@ function drawOverlay() {
       dot.style.transform = on ? 'scale(1.9)' : '';
       dot.style.background = on ? 'rgba(255,140,40,.8)' : 'rgba(255,196,64,.55)';
     },
-    speed(times) {
+    speed(times, what) {
       speed = times;
+      wait = what;
       draw();
     },
   };
@@ -78,7 +79,8 @@ function drawOverlay() {
  */
 export async function startFilm(page, folder) {
   mkdirSync(folder, { recursive: true });
-  await page.evaluate(drawOverlay);
+  const started = Date.now();
+  await page.evaluate(drawOverlay, started);
   const session = await page.context().newCDPSession(page);
   const record = { stamps: [], fast: [], captions: [], sounds: [], poster: null };
   let count = 0;
@@ -130,6 +132,7 @@ export async function startFilm(page, folder) {
       await film.glide({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
       await page.waitForTimeout(rest);
       if (!click) return;
+      if (!(await locator.isEnabled())) throw new Error(`It cannot be pressed: ${locator}`);
       await film.down();
       await page.waitForTimeout(90);
       await film.up();
@@ -162,6 +165,13 @@ export async function startFilm(page, folder) {
       }
     },
 
+    /** Go to another address in the same window, such as a file that was just saved. */
+    async goto(address) {
+      await page.goto(address);
+      await page.evaluate(drawOverlay, started);
+      await page.evaluate(([x, y]) => window.__film.at(x, y), [position.x, position.y]);
+    },
+
     /** Let a finished screen be read. */
     async rest(seconds) {
       await page.waitForTimeout(seconds * 1000);
@@ -178,9 +188,9 @@ export async function startFilm(page, folder) {
     },
 
     /** A stretch where nothing is done but wait: played fast, and the clock says so. */
-    async waiting(speed, body) {
+    async waiting(speed, body, what = 'the model') {
       const from = now();
-      await page.evaluate((times) => window.__film.speed(times), speed);
+      await page.evaluate(([times, text]) => window.__film.speed(times, text), [speed, what]);
       try {
         return await body();
       } finally {

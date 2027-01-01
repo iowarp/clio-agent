@@ -1,0 +1,79 @@
+--- a/site/src/content/docs/docs/working-with-files.mdx
++++ b/site/src/content/docs/docs/working-with-files.mdx
+@@ -5,6 +5,7 @@
+ 
+ import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+ import Capture from '../../../components/overview/Capture';
++import WidgetRecording from '../../../components/WidgetRecording.astro';
+ import { captureImage } from '../../../lib/captures';
+ 
+ import files50 from "../../../assets/captures/working-with-files-50.png";
+@@ -46,6 +47,45 @@
+ and outlier rows, then save a clean summary report and a 5-slide deck.
+ ```
+ 
++## Make a report or slides
++
++Ask for the document you need, and say who it is for:
++
++```text
++Write a two-page Word report from co2_mm_mlo.csv for our group meeting: how fast
++has CO2 at Mauna Loa risen in each decade since 1960? Include a chart and a table.
++```
++
++CLIO writes the file into your workspace and its card stands under the answer. Choose the card to read the pages beside the conversation. **Download** saves the original file, to edit in the program you use.
++
++<WidgetRecording name="docs-word-report"
++  title="A Word report from a data file"
++  caption="CLIO reads NOAA's monthly CO2 record, works out the rise by decade and writes two pages with a chart and a table."
++  timingNote="One take. Waiting for the model is played 8 times faster, and the clock shows the real time."
++  formatLabel="One take, real model" />
++
++The same data can become slides for another audience:
++
++<WidgetRecording name="docs-slide-deck"
++  title="Five slides from the same data"
++  caption="A PowerPoint file for a ten-minute talk, read slide by slide beside the conversation."
++  timingNote="One take. Waiting for the model is played 8 times faster, and the clock shows the real time."
++  formatLabel="One take, real model" />
++
++Both films use the [monthly CO2 record of NOAA's Global Monitoring Laboratory](https://gml.noaa.gov/ccgg/trends/data.html), so you can repeat them. Check the numbers of a document against your data before you share it.
++
++To change a document, [comment on the part you mean](/docs/comments/).
++
++## Ask about a PDF
++
++Open the PDF beside the conversation and ask. Ask where it says so, and check the page yourself.
++
++<WidgetRecording name="docs-read-pdf"
++  title="A question about a paper, answered from its pages"
++  caption="A question about NOAA's description of how CO2 is measured on Mauna Loa. The table the answer rests on is opened beside it."
++  timingNote="One take. Waiting for the model is played 4 times faster, and the clock shows the real time."
++  formatLabel="One take, real model" />
++
+ ## Review, comment, and export
+ 
+ - **Preview in the side panel:** Click any image, PDF, CSV, Markdown file, or HTML report in **Files** to open it beside the conversation.
+--- a/site/src/content/docs/docs/comments.mdx
++++ b/site/src/content/docs/docs/comments.mdx
+@@ -5,6 +5,7 @@
+ 
+ import { Aside, Steps } from "@astrojs/starlight/components";
+ import Capture from "../../../components/overview/Capture";
++import WidgetRecording from "../../../components/WidgetRecording.astro";
+ import { captureImage } from "../../../lib/captures";
+ 
+ import comments50 from "../../../assets/captures/comments-50.png";
+@@ -47,6 +48,12 @@
+   caption="Maximize the workbench to 100% when reviewing dense tables and figures."
+   sizes="(min-width: 50rem) 46rem, 100vw" />
+ 
++<WidgetRecording name="docs-comment-revision"
++  title="Revise a Word report with two comments"
++  caption="One comment on a sentence, one on the chart. CLIO changes both in the Word file, and each comment keeps its answer."
++  timingNote="One take. Waiting for the model is played 8 times faster, and the clock shows the real time."
++  formatLabel="One take, real model" />
++
+ ## What CLIO receives
+ 
+ Each comment reaches CLIO as a short entry with its label: the words you selected and
