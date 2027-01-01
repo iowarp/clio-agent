@@ -24,7 +24,7 @@ Select an observation with a click, drag a box around several, or Ctrl-click to 
 Ask about a specific change or an unusual observation without describing where it is or copying its values. CLIO receives the data behind your selection.
 **Mark a visual region**
 
-Choose **Capture labeled regions**, draw a box, and add a comment. **Add region to message** carries the image and marked area into your request.
+Choose **Capture labelled regions**, draw a box, and add a comment. **Add 1 mark to message** carries the image and marked area into your request.
 
 *Recording on the site: Mark a region. Turn it into a figure..* Draw a box, add a comment, and open the attached image before asking for a PNG. The figure appears directly in the answer. Review it, ask for more detailed coastlines, then open the complete close-up with both peak UTC labels.
 

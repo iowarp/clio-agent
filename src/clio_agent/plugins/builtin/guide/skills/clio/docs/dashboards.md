@@ -70,8 +70,7 @@ Most dashboards show data fixed when they were built. A dashboard can also read 
 - a file followed at its newest version, so the view moves to each new version.
 
 Ask for it in plain words, such as "keep an eye on the run and show me how it's
-doing". A view bound to a stream that has stopped says so and shows its last rows. See
-[Watch something live](https://clio.iowarp.ai/docs/live-sources/).
+doing". A view bound to a stream that has stopped says so and shows its last rows.
 
 ## Find the export buttons
 
