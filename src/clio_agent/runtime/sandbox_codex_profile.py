@@ -33,10 +33,8 @@ REASON_CODEX_PROFILE_REJECTED = "codex_profile_rejected"
 #: layer name AND the ``<name>.config.toml`` file stem carry it so pruning only ever reaps
 #: clio's OWN layers — never the user's ``config.toml`` or any unrelated file.
 CODEX_LAYER_PREFIX = "clio-sb"
-#: Glob matching only clio's layer files (used by the bounded prune).
+#: Glob matching only clio's layer files (used by the prune).
 CODEX_LAYER_GLOB = f"{CODEX_LAYER_PREFIX}-*.config.toml"
-#: Keep at most this many clio layer files in the shared home (most-recently-written win).
-CODEX_LAYER_KEEP = 16
 
 
 class CodexProfileError(ValueError):
@@ -606,7 +604,6 @@ def _render_layer_toml(
 
 __all__ = [
     "CODEX_LAYER_GLOB",
-    "CODEX_LAYER_KEEP",
     "CODEX_LAYER_PREFIX",
     "REASON_CODEX_PROFILE_REJECTED",
     "CodexProfileError",

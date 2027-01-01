@@ -1,14 +1,15 @@
-"""Codex ``-p`` layer files in the person's Codex home: write, hold, release and bound.
+"""Codex ``-p`` layer files in the person's Codex home: write, hold, release and clear.
 
 Codex reads a spawn's permission layer from ``<codex_home>/<layer>.config.toml`` when it
 starts (see :mod:`sandbox_codex` for why the layer must live in the real ``~/.codex``). A
 layer is CLIO's file in the person's home, so it stays only while a spawn needs it: each
 write takes a hold, :func:`release_codex_layer` drops it when the child exits and removes the
-file at the last one, and :func:`_prune_layers` bounds what a crashed process left behind.
+file at the last one, and :func:`_prune_layers` removes what a process that is gone left behind.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import sys
@@ -19,7 +20,6 @@ from typing import Any, Optional, Sequence
 from .sandbox_codex_probe import codex_home_dir
 from .sandbox_codex_profile import (
     CODEX_LAYER_GLOB,
-    CODEX_LAYER_KEEP,
     _render_layer_toml,
     codex_layer_name,
     validate_codex_profile,
@@ -38,41 +38,24 @@ def _writer_pid(path: Path) -> int:
     return int(parts[3]) if len(parts) == 4 and parts[3].isdigit() else 0
 
 
-def _prune_layers(codex_home: Path, *, keep: int = CODEX_LAYER_KEEP) -> None:
-    """Remove layers whose writer has exited, then bound the rest to ``keep`` most-recent.
+def _prune_layers(codex_home: Path) -> None:
+    """Remove the layers a CLIO that is gone left behind.
 
-    Reaps ONLY files matching :data:`CODEX_LAYER_GLOB` (clio's ``clio-sb-*`` prefix) â€” NEVER the
-    user's ``config.toml`` or any unrelated file. Released layers are removed by
-    :func:`release_codex_layer`. A layer named for a process that no longer exists has no
-    spawn left to read it, so a killed CLIO's layers go at the next write; the bound is the
-    backstop for layers named without a writer. Best-effort + guarded: a prune failure must
-    never break a spawn, and a concurrent-unlink race is ignored.
+    Only files matching :data:`CODEX_LAYER_GLOB`, never the person's ``config.toml``. A layer
+    whose writer runs stays, however many there are: a command may be starting on it, and
+    :func:`release_codex_layer` removes it in time. Best effort: what cannot be removed now
+    goes at a later write, and no spawn fails for it.
     """
     import psutil  # noqa: PLC0415
 
     try:
-        files = sorted(
-            (p for p in codex_home.glob(CODEX_LAYER_GLOB) if p.is_file()),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
+        layers = list(codex_home.glob(CODEX_LAYER_GLOB))
     except OSError:
         return
-    live = []
-    for path in files:
-        pid = _writer_pid(path)
-        if pid and not psutil.pid_exists(pid):
-            try:
+    for path in layers:
+        if not psutil.pid_exists(_writer_pid(path) or -1):
+            with contextlib.suppress(OSError):
                 path.unlink()
-            except OSError:
-                live.append(path)
-        else:
-            live.append(path)
-    for old in live[keep:]:
-        try:
-            old.unlink()
-        except OSError:
-            pass  # a peer spawn may have pruned it already â€” benign
 
 
 def _layer_path(layer: str, codex_home: Optional[Path | str] = None) -> Path:
@@ -118,12 +101,12 @@ def write_codex_layer(
     """Write the ``-p`` layer file into codex's DEFAULT home and return its layer name.
 
     The layer lives at ``<codex_home>/<clio-sb-sha8>.config.toml`` inside the REAL ``~/.codex``
-    (resolved from ``codex_home`` arg, else ``$CODEX_HOME``, else ``~/.codex``) â€” a fresh/custom
+    (resolved from ``codex_home`` arg, else ``$CODEX_HOME``, else ``~/.codex``) — a fresh/custom
     home was proven to silently drop the write grant. The ``[windows] sandbox = "elevated"``
     block is emitted ONLY when ``elevated`` on win32. Verified MXC uses its own
     explicit backend, managed proxy and content-addressed layer (a no-op elsewhere).
     Validation runs FIRST (:func:`validate_codex_profile`, typed) so a drift never reaches disk;
-    the file is UTF-8 **WITHOUT a BOM** (a BOM breaks codex's TOML parser â€” verified live). The
+    the file is UTF-8 **WITHOUT a BOM** (a BOM breaks codex's TOML parser — verified live). The
     user's own ``config.toml`` is NEVER touched; only clio's ``clio-sb-*`` layers are pruned.
     Each call takes a hold on the layer; :func:`release_codex_layer` drops it and removes the
     file once no spawn of this process needs it. The name carries this process's id, so one
