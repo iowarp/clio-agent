@@ -382,6 +382,28 @@ def go_back(state: dict[str, Any], entry: dict[str, Any], plugin: str) -> Plugin
     return earlier
 
 
+def withdraw(state: dict[str, Any], entry: dict[str, Any], plugin: str) -> PluginRecord | None:
+    """Take back a version that runs and that no person accepted: it waits, set aside.
+
+    Returns:
+        The version accepted before it, which runs again; ``None`` when there was none.
+    """
+
+    try:
+        return go_back(state, entry, plugin)
+    except LookupError:
+        pass
+    current = running(state, entry, plugin)
+    if current is None:
+        raise LookupError(plugin)
+    for row in versions(entry, plugin):
+        row["undone"] = True
+    entry["trusted_digests"].pop(plugin, None)
+    set_aside(entry, plugin, current.root)
+    wait(state, entry, current)
+    return None
+
+
 def reapply(
     state: dict[str, Any],
     market: str,

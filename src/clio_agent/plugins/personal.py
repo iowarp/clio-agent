@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.plugins import applies_to as places
-from clio_agent.plugins import authored, personal_packages, personal_state
+from clio_agent.plugins import authored, personal_packages, personal_state, seen_cards
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import Card, CardDifference, CardSetting, card, difference
@@ -65,6 +65,7 @@ from clio_agent.plugins.personal_versions import (
     is_version,
     keep_card,
     left_out_rows,
+    load_version,
     lock_of,
     plugin_files,
     read_file,
@@ -718,7 +719,7 @@ class PersonalPlugins:
                 :meth:`set_applies_to`.
         """
 
-        from clio_agent.plugins import own_access, seen_cards, shared_sign_ins  # noqa: PLC0415 - heavy
+        from clio_agent.plugins import own_access, shared_sign_ins  # noqa: PLC0415 - heavy
 
         folder, plugin = self._folder(ref)
         if applies_to is not None and self._place_for(folder, applies_to) != folder:
@@ -746,8 +747,11 @@ class PersonalPlugins:
             entry, record = self._candidate(state, folder, plugin, running=True)
             if _files(record) != _files(shown):  # its packages may be there now, and no more
                 raise _changed(plugin)
-            if not seen and personal_state.candidate(state, entry, plugin) is None:
-                return record  # the person was first, and saw its card
+            if not seen:
+                if personal_state.candidate(state, entry, plugin) is None:
+                    return record  # the person was first, and saw its card
+                if personal_state.is_aside(entry, plugin, record.root):
+                    raise _none_waits(plugin)  # the person was first, and said no
             if keep_applying and not self._can_keep(folder, record):
                 raise _no_keeping(ref)
             first = not entry["accepted"].get(plugin)
@@ -795,18 +799,61 @@ class PersonalPlugins:
         except PluginPackagesError as exc:
             raise _no_packages(exc) from exc
 
+    def asked_about(self, ref: str) -> tuple[PluginRecord | None, PluginRecord | None]:
+        """The version of a plugin the person is asked about, and the one that ran before it.
+
+        It is the one that waits. When none does, it is the one that runs: its card may still be
+        before the person when a conversation that accepts everything takes it, and their answer
+        says what they chose on that card.
+
+        Raises:
+            StoreError: ``snapshot_missing``: the version from before is not on disk any more.
+        """
+
+        folder, plugin = self._folder(ref)
+        state = self.store.view()
+        entry = state["marketplaces"].get(folder.market)
+        if entry is None:
+            return None, None
+        runs = personal_state.running(state, entry, plugin)
+        if (waits := personal_state.candidate(state, entry, plugin)) is not None or runs is None:
+            return waits, runs
+        roots = [row["root"] for row in personal_state.versions(entry, plugin)]
+        before = [root for root in roots if root != runs.root]
+        if not before:
+            return runs, None
+        try:
+            earlier = load_version(Path(before[-1]), folder.market, plugin, trusted=False)
+        except (PluginLoadError, OSError) as exc:
+            raise StoreError("snapshot_missing", f"a kept version cannot be read: {exc}") from exc
+        return runs, earlier
+
     def decline(self, ref: str, version: str) -> None:
         """The person says no to a version: they are not asked about it again. Where CLIO had
         rewritten a file of theirs, the file is put back.
 
+        A version that runs already because a conversation accepts everything, and whose card
+        nobody had seen, does not go on: the one accepted before it runs again, or none.
+
         Raises:
-            StoreError: As for :meth:`accept`.
+            StoreError: As for :meth:`accept`. A version somebody accepted on its card is not
+                declined any more: :meth:`undo` takes it back.
         """
 
         folder, plugin = self._folder(ref)
+        earlier: PluginRecord | None = None
         with self._changing() as state:
-            entry, record = self._candidate(state, folder, plugin, version)
-            personal_state.set_aside(entry, plugin, record.root)
+            unseen = not seen_cards.was_seen(state, folder.market, plugin)
+            entry, record = self._candidate(state, folder, plugin, version, running=unseen)
+            if personal_state.candidate(state, entry, plugin) is None:
+                earlier = personal_state.withdraw(state, entry, plugin)
+                seen_cards.note(entry, [plugin], seen=True)
+                personal_state.end_run_hold(state, folder.market, plugin)
+                personal_state.close(state, self.store.root, folder.market)
+            else:
+                personal_state.set_aside(entry, plugin, record.root)
+        if earlier is not None:
+            personal_packages.install(earlier)
         if authored.put_back(self.store.root, plugin, folder.market, folder.path):
             self.refresh()  # the person's file is as it was before CLIO rewrote it
 
