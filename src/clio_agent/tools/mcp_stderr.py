@@ -329,6 +329,9 @@ class MCPLogSink:
         self._lock = threading.Lock()
         self._total_bytes = 0
         self._run_start_total = 0
+        #: The offset up to which a container's refusal in it was acted on
+        #: (:mod:`clio_agent.tools.spawn_diet_transport`).
+        self.acted_on = 0
         self._launched = False
 
     @property

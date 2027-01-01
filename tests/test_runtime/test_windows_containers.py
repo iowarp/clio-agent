@@ -20,6 +20,7 @@ from clio_agent.runtime import (
     read_profiles,
     read_rules,
     sandbox,
+    windows_container_findings,
     windows_containers,
     windows_entries,
     windows_linked_files,
@@ -192,7 +193,7 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
         (work / name).chmod(0o755)
     monkeypatch.setenv("PATH", str(work))
     monkeypatch.setattr(windows_containers, "_TRIED", {})
-    monkeypatch.setattr(windows_containers, "_LEFT", set())
+    monkeypatch.setattr(windows_container_findings, "_KNOWN", {})
     tried = []
 
     def fails(argv: list[str], *_rest: object, **_more: object) -> str:
@@ -209,6 +210,33 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
     with pytest.raises(windows_containers.NotExpressible) as refused:
         windows_containers.settings_for(line, ())
     assert refused.value.reason is windows_containers.Containers.program_fails
+
+
+def test_a_program_that_left_its_container_stays_out_until_its_package_changes(
+    places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also after CLIO starts again and the sandbox is set up again."""
+    monkeypatch.setattr(windows_container_findings, "_KNOWN", {})
+    package = places["plugin"]
+    (package / "package.json").write_text("{}", encoding="utf-8")
+    script, helper = package / "index.js", package / "helper.js"
+    for file in (script, helper):
+        file.write_text("1", encoding="utf-8")
+    line = (sys.executable, str(script), "--token", "sesame")
+    declared = ("npx", "-y", "runs@latest")
+    assert windows_containers.left(line, "ERR_CLIO_CONTAINER_PIPES: spawn", declared)
+
+    monkeypatch.setattr(windows_container_findings, "_KNOWN", {})  # CLIO started again
+    windows_entries.write_receipt({"codex_version": "2"})
+    assert "sesame" not in windows_entries.receipt_path().read_text(encoding="utf-8")
+    other = (sys.executable, str(script), "--token", "another")
+    for known in (line, other, declared):
+        assert windows_containers.known_outside(known) and not windows_containers.fits(known)
+    windows_containers.stays(declared)  # it starts another version now
+    assert not windows_containers.known_outside(declared)
+
+    helper.write_text("23", encoding="utf-8")
+    assert not windows_containers.known_outside(line)
 
 
 def test_a_sign_in_clio_renews_stays_its_servers(places: dict[str, Path]) -> None:

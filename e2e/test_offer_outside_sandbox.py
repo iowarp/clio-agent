@@ -6,10 +6,14 @@ once, a second card asks whether it may run outside the sandbox; nothing has sta
 the two cards wait. Allowing it keeps the decision on the connector, and the server's first
 start is the unconfined one. The fixture server records every start it makes, so "no start
 before the answer" is read from what the servers wrote. A later turn-on asks nothing.
+
+On Windows without its newer sandbox a connector whose program runs in no container of its own
+shares its key with the agent's commands. That is asked about at the same place.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from collections.abc import Callable
@@ -18,20 +22,21 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 from conftest import BUSY, Clio, tool_parts, tool_turn, wait_for
 
 pytestmark = pytest.mark.e2e
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 CONNECTOR = "fixture-outside"
-SCOPE = "connector_outside_sandbox"
+SCOPES = ("connector_outside_sandbox", "connector_shared_sign_in")
 
 
 def _pending(clio: Clio, session_id: str, *, question: bool) -> dict[str, Any] | None:
     """The pending offer card (``question`` false) or the outside-sandbox question."""
     if question:
         rows = clio.get(f"/v1/permissions?session_id={session_id}&status=pending")["permissions"]
-        return next((r for r in rows if (r.get("consent") or {}).get("scope") == SCOPE), None)
+        return next((r for r in rows if (r.get("consent") or {}).get("scope") in SCOPES), None)
     body = clio.get(f"/v1/sessions/{session_id}/interactions")
     return next(
         (
@@ -130,3 +135,66 @@ def test_the_outside_sandbox_question_comes_at_add_before_any_start(
         messages = client.messages.list(sid)
 
     assert tool_parts(messages, "offer_plugin"), f"the agent never offered{clio.explain()}"
+
+
+# Two servers' starts under the fence, as above.
+@pytest.mark.timeout(480)
+@pytest.mark.skipif(os.name != "nt", reason="only Windows' older fence has programs share one")
+def test_a_connectors_key_is_shared_only_after_a_yes(
+    own_clio: Callable[..., Clio], tmp_path: Path
+) -> None:
+    key, catalog = "the-key-of-the-person", tmp_path / "catalog"
+    catalog.mkdir()
+    server = FIXTURES / "connector_fixture_server.py"
+    (catalog / "bridge.cmd").write_text(
+        f'@"{sys.executable}" -B "{server}" --mode secret\n', encoding="utf-8"
+    )
+    entry = {
+        "id": "bridge",
+        "name": "Bridge",
+        "description": "A test connector whose program is a command file",
+        "server": {
+            "command": str(catalog / "bridge.cmd"),
+            "args": [],
+            "env": {"FIXTURE_TOKEN": "${need.token}"},
+        },
+        "needs": [{"key": "token", "kind": "secret", "label": "Access token"}],
+    }
+    (catalog / "connectors.yaml").write_text(yaml.safe_dump([entry]), encoding="utf-8")
+    clio = own_clio(extra_env={"CLIO_CONNECTOR_CATALOG_DIRS": str(catalog)})
+    offer = {"plugin": "bridge", "reason": "The task needs the bridge.", "required": True}
+    play = tool_turn("use the bridge", "offer_plugin", offer, say="Offering it.", then="Done.")
+    clio.model.play(play)
+    clio.start()
+    with clio.client() as client:
+        sid = client.sessions.create(title="Offer", approval_mode="ask").id
+        client.messages.post(sid, "Please use the bridge.")
+        card = wait_for(lambda: _pending(clio, sid, question=False), 240, "the offer card", 1.0)
+        outcome: dict[str, Any] = {}
+
+        def press_add() -> None:
+            outcome["response"] = httpx.post(
+                f"{clio.url}/v1/sessions/{sid}/interactions/{card['id']}/respond",
+                json={"action": "submit", "values": {"token": key}},
+                headers=clio._headers(),
+                timeout=300.0,
+            )
+
+        adding = threading.Thread(target=press_add)
+        adding.start()
+        try:
+            question = wait_for(
+                lambda: _pending(clio, sid, question=True), 120, "the question", step=0.5
+            )
+        except pytest.fail.Exception as exc:
+            pytest.fail(f"{exc}{clio.explain()}")
+        assert question["consent"]["scope"] == "connector_shared_sign_in"
+        assert "can read the key" in question["summary"] and key not in str(question)
+        clio.post(f"/v1/permissions/{question['id']}", {"action": "allow"})
+        adding.join(timeout=300.0)
+        assert outcome["response"].status_code == 200, outcome["response"].text
+        wait_for(lambda: client.sessions.get(sid).status not in BUSY, 300, "the turn", 1.0)
+    row = clio.get("/v1/connectors/bridge")
+    assert row["state"]["status"] == "ready", f"{row['state']}{clio.explain()}"
+    log = clio.log_path().read_text(encoding="utf-8", errors="replace")
+    assert "reason=sign_in_shared part=bridge/token" in log and key not in log, clio.explain()

@@ -90,7 +90,7 @@ CARD_LINES: Mapping[str, tuple[str, str]] = {
     "names": ("Adds", "`mentions`"),
     "adds": ("Adds", "Every part no other line names, such as a skill, a command or a setting"),
     "own_access": ("Your own access", "A flow, a peer's launcher or a `host_call` function; every part where this computer has no sandbox that can confine a plugin"),
-    "shares_sandbox": ("Your own access", "On Windows without its newer sandbox, a server or hook command whose program runs in no container of its own, such as Git or a `.cmd` file"),
+    "shares_sandbox": ("Your own access", "On Windows without its newer sandbox, a server or hook command whose program runs in no container of its own, such as Git or a `.cmd` file. While it runs, the agent's commands can read what the plugin keeps in its data folder"),
     "project": ("Comes with", "The place of the file: `.clio-agent/shared/plugins/` of a workspace"),
 }  # fmt: skip
 

@@ -199,9 +199,20 @@ The gate decides in this order:
    message has its tools, and until then the part waits
    (`sign_in_not_answered`). A no leaves that part out. Where nobody is there
    `trust.unattended` answers. The spawn records `sign_in_shared` with the
-   folders. CLIO does not ask about a sign-in a plugin keeps in its own data
-   folder by itself, which it cannot know from the plugin; it is recorded the
-   same way.
+   folders and the parts. The card also says, of each such part, that what the
+   plugin keeps in its data folder can be read there while it runs, sign-ins
+   included: CLIO cannot know from a plugin whether it keeps one.
+
+   **A connector's key is asked about the same way**
+   (`connectors/shared_sandbox.py`). Where its server would run under those
+   accounts with a key in a variable, CLIO asks where the person turns it on in
+   a conversation, next to the question about running outside the sandbox
+   (`consent.scope: connector_shared_sign_in`). For one turned on before, or in
+   Settings, it asks with the next message that uses it. The server does not
+   start before the yes, which is kept in `connectors.yaml` for that server
+   declaration. After a no it is asked again only when the person turns the
+   connector on again. `DELETE /v1/connectors/{id}/outside-sandbox` takes the
+   answer back.
 
    Under those accounts nothing can be closed to one process alone. What CLIO
    closes is closed to all: its settings and records, stored sign-ins and what
@@ -242,10 +253,14 @@ The gate decides in this order:
    to try stay under the accounts, and the spawn's `container` says why. So does
    a Node program that gives a child process pipes, which Node 22 cannot do in a
    container. CLIO learns that when it happens: the program ends with
-   `ERR_CLIO_CONTAINER_PIPES`, and CLIO starts it under the accounts from then
-   on, until CLIO itself is started again. Of a shell CLIO tries what its line
-   names. A hook whose script runs such a program fails once, with the reason,
-   and then runs under the accounts. There it can reach what one in a container
+   `ERR_CLIO_CONTAINER_PIPES`, and CLIO starts it under the accounts. At its
+   start that happens at once and nothing fails; during a call that call fails.
+   CLIO writes it in the setup receipt
+   (`runtime/windows_container_findings.py`), so it does not happen again, also
+   after CLIO is started again, until the program, its Node or the code of its
+   package changes. Of a shell CLIO tries what its line names. A hook whose
+   script runs such a program fails once in the same way, with the reason, and
+   then runs under the accounts. There it can reach what one in a container
    cannot:
 
    - every file the agent's commands read: the person's own files, and CLIO's

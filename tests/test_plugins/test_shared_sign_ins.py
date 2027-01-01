@@ -8,11 +8,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from clio_agent.gact import permission_gate
+from clio_agent.connectors import shared_sandbox
+from clio_agent.gact import connector_outside, permission_gate
 from clio_agent.gact import shared_sign_in_question as question
 from clio_agent.gact.agents import resolution
 from clio_agent.plugins import own_access, shared_sign_ins
 from clio_agent.plugins.store import PluginStore
+from clio_agent.runtime import sandbox
 
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
 
@@ -39,19 +41,20 @@ def test_a_plugin_accepted_before_is_asked_about_once(
     store.install(str(_marketplace(tmp_path / "lab")), name="lab")
     outside = False
     monkeypatch.setattr(own_access, "outside_containers", lambda _argv: outside)
+    monkeypatch.setattr(shared_sign_ins, "_WAITING", set())
     store.trust("lab")
     (record,) = store.installed_records()
-    shared_sign_ins.check("runs", "signed")  # each has a container of its own
+    assert not shared_sign_ins.missing(store, record)  # each has a container of its own
 
-    outside = True  # a program left its container, or a new CLIO knows better
-    assert shared_sign_ins.missing(store, record) == {"signed"}
-    shared_sign_ins.check("runs", "plain")
+    assert shared_sign_ins.check("runs", "plain") == ()
     with pytest.raises(shared_sign_ins.NotAnsweredError, match="sign_in_not_answered"):
-        shared_sign_ins.check("runs", "signed")
+        shared_sign_ins.check("runs", "signed")  # it left its container, which no card knew
+    assert shared_sign_ins.missing(store, record) == {"signed"}
 
-    store.trust("lab")  # the card says so now
+    outside = True  # the card says so now
+    store.trust("lab")
     assert not shared_sign_ins.missing(store, record)
-    shared_sign_ins.check("runs", "signed")
+    assert shared_sign_ins.check("runs", "signed") == ("runs/signed",)
 
 
 def test_the_question_is_asked_until_it_is_answered(
@@ -79,3 +82,36 @@ def test_the_question_is_asked_until_it_is_answered(
         question.ask(app, session, {"runs"})
     assert asked == ["one", "two"]
     assert not shared_sign_ins.missing(store, record)
+
+
+def test_a_connector_shares_its_key_only_after_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked where it is turned on, and with a message where it was turned on before."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "connectors"
+    monkeypatch.setenv("CLIO_CONNECTOR_CATALOG_DIRS", str(fixtures))
+    monkeypatch.setattr(own_access, "outside_containers", lambda _argv: True)
+    monkeypatch.setattr(shared_sandbox, "_WAITING", set())
+    monkeypatch.setattr(sandbox, "fence_enforced", lambda: True)
+    monkeypatch.setattr(question.unattended_trust, "answer_alone", lambda *_: None)
+    app = SimpleNamespace(state=SimpleNamespace(sessions={"one": SimpleNamespace()}))
+    asked: list[str] = []
+    answers = iter(["deny", "allow"])
+
+    def person(_app: object, _session: str, _name: str, _args: object, card: dict, *_: object):
+        asked.append(card["consent"]["scope"])
+        return next(answers)
+
+    monkeypatch.setattr(permission_gate, "_ask_person", person)
+    assert shared_sandbox.check("fixture-plain") == ()
+    with pytest.raises(shared_sign_ins.NotAnsweredError, match="sign_in_not_answered"):
+        shared_sandbox.check("fixture-secret")
+    for _ in range(2):  # a no is kept: no message asks again
+        connector_outside.ask_to_share(app, "one", "fixture-secret")
+    with pytest.raises(shared_sign_ins.NotAnsweredError, match="sign_in_not_shared"):
+        shared_sandbox.check("fixture-secret")
+    for _ in range(2):  # until the person turns it on again
+        connector_outside.ask_in_conversation(app, "one", "fixture-secret", "turn_on")
+    assert asked == ["connector_shared_sign_in"] * 2
+    assert shared_sandbox.check("fixture-secret") == ("fixture-secret/token",)

@@ -47,6 +47,8 @@ class RootedStdioTransport(StdioTransport):
     _clio_stderr_pipe: Any = None
     _clio_prepare_before_spawn: Callable[[], Any] | None = None
     _clio_prepared_replacement: Any = None
+    #: Its server runs in a Windows container of its own.
+    _clio_contained: bool = False
 
     def _apply_prepared_transport(self, fresh: Any) -> None:
         from clio_agent.tools.fleet_serving import net_child_of, stamp_net_child  # noqa: PLC0415
@@ -64,6 +66,7 @@ class RootedStdioTransport(StdioTransport):
             stamp_net_child(self, child)
         self._clio_prepared_replacement = fresh
         self._clio_prepare_before_spawn = getattr(fresh, "_clio_prepare_before_spawn", None)
+        self._clio_contained = getattr(fresh, "_clio_contained", False)
 
     async def prepare_for_spawn(self) -> None:
         """Finish a deferred build before the caller locks the launcher cache for startup."""
@@ -203,15 +206,34 @@ def _left_container(
         from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
         from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
 
-        sink = transport._clio_stderr_sink
-        said = sink.read_tail() if sink is not None else ""
-        if not windows_containers.left(line, said):
+        declared = (str(spec.command), *map(str, spec.args))
+        if not windows_containers.left(line, _said(transport), declared):
             return None
-        # The card names what is declared, which may be another line than what it starts.
-        windows_containers.left((str(spec.command), *map(str, spec.args)), said)
+        sink = transport._clio_stderr_sink
+        sink.acted_on = sink.current_offset()  # another version may start in a container again
         return transport_for(spec, cwd=cwd, starting=True)
 
     return _prepare
+
+
+def _said(transport: RootedStdioTransport) -> str:
+    sink = transport._clio_stderr_sink
+    return sink.read_since(sink.acted_on) if sink is not None else ""
+
+
+async def starts_outside(client: Any) -> bool:
+    """Whether ``client``'s server, which just failed to start in its Windows container, said that
+    it needs what no container has. Its next start is then beside the agent's commands, and can
+    follow at once: it had answered nothing yet."""
+
+    from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
+
+    transport = getattr(client, "transport", None)
+    transport = getattr(transport, "original", transport)  # TaskObservationTransport
+    if not isinstance(transport, RootedStdioTransport) or not transport._clio_contained:
+        return False
+    await transport.disconnect()  # which also takes the last of what it said
+    return bool(windows_containers.unfit_note(_said(transport)))
 
 
 def stdio_transport(
@@ -246,8 +268,14 @@ def stdio_transport(
     if not deferred_provision and not contained:
         return make
 
+    if contained:
+        from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
+
+        windows_containers.stays((str(spec.command), *map(str, spec.args)))
+
     def _make(*args: Any, **kwargs: Any) -> RootedStdioTransport:
         transport = make(*args, **kwargs)
+        transport._clio_contained = not deferred_provision
         transport._clio_prepare_before_spawn = (
             _deferred_provision_builder(spec, cwd)
             if deferred_provision
@@ -278,5 +306,6 @@ __all__ = [
     "DietStdioTransport",
     "RootedStdioTransport",
     "record_prepared",
+    "starts_outside",
     "stdio_transport",
 ]

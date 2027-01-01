@@ -50,7 +50,7 @@
   {
    "id": "clio",
    "description": "Answer questions about CLIO itself from the documentation of the installed version - what CLIO can do, how to do or set up something in it, which of its features fit a goal, what a feature, setting or message means, and why it behaved some way. Use when the person asks \"how do I...\", \"can CLIO...\", \"how should I set up CLIO for...\", \"what's the best way to ... in CLIO\", \"where is...\", \"what does ... mean\" or \"why did CLIO...\" about the app, not about their data. For advice on setting CLIO up, the docs describe the options to choose from.",
-   "content": "1e7cac93f06b3fa2"
+   "content": "9be18a954c95f0d7"
   }
  ],
  "commands": [],
