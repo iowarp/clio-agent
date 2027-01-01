@@ -515,7 +515,9 @@ def _later(closed: Iterable[Path], opened: Sequence[Path] = ()) -> tuple[Path, .
     return tuple(
         path
         for path in dict.fromkeys(closed)
-        if not path.exists() and not any(_within(_key(path), one) for one in left_out)
+        if not path.exists()
+        and next(one for one in path.parents if one.exists()).is_dir()  # else nothing can come
+        and not any(_within(_key(path), one) for one in left_out)
     )
 
 

@@ -316,6 +316,7 @@ The gate decides in this order:
    | Saved sign-ins for other hosts | `~/.netrc`, `_netrc`, `~/.authinfo`, `NETRC` | |
    | GitHub | `gh`, `hub` and `glab` in `~/.config` (the person's `gh` is never open) | |
    | Cloud | `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.boto`, `~/.oci`, `doctl`, OpenStack | |
+   | Kerberos tickets kept in files | `/tmp/krb5cc_<uid>` and those other logins have beside it, `/run/user/<uid>/krb5cc`, `default_ccache_name` of `krb5.conf`, `KRB5CCNAME` | |
    | Clusters and registries | `~/.kube`, `~/.docker`, `containers/auth.json`, Terraform, Vault | Docker's `cli-plugins` and `contexts/meta`, Terraform's plugins |
    | Packages and models | `~/.pypirc`, `~/.npmrc`, Cargo's `credentials`, Hugging Face, Kaggle | |
    | Data | Globus, rclone, `s3cmd`, `~/.pgpass`, Databricks, Snowflake | |
@@ -330,7 +331,7 @@ The gate decides in this order:
    | --- | --- |
    | A command or kernel of the agent, a server the person declared | What the person allowed |
    | A plugin's worker or hook | Nothing, whatever was allowed |
-   | A plugin's server | Nothing. One that names `${CLIO_SSH_AGENT}` has the SSH keys: its card says it signs in with them |
+   | A plugin's server | Nothing. One that names `${CLIO_SSH_AGENT}` has the SSH keys, one that names `${CLIO_KERBEROS_TICKET}` the ticket of `KRB5CCNAME`: its card says it signs in with them |
    | An external agent | The sign-ins of coding agents, and what the person allowed |
 
    A program without its sign-in seldom names the file: Git says it has no user
@@ -341,10 +342,27 @@ The gate decides in this order:
    of a declared server that names such a file says how to ask; a yes for the
    workspace restarts the server with it.
 
-   Three cases remain. In a workspace that holds the home folder, Landlock
-   cannot close them (`read_rule_unenforced`). On Linux with Codex a key made
-   while a program runs is closed to the next one. Where no fence is active
-   only the file tools ask.
+   The places are closed, whether or not anything is there yet, so a key the
+   person makes while a program runs is closed to it too. On Linux both fences
+   do that with a Landlock list of what may be read
+   (`runtime/sandbox_linux_reads.py`), worked out when the program starts. What
+   appears later beside such a place, a new folder at the top of the home folder
+   for one, is not on it: a running kernel or server cannot read it, the next one
+   can, and a script's result says so.
+
+   **Inside a folder a command writes** Landlock cannot do that, as where the
+   workspace is the home folder. With Landlock as the only fence CLIO then asks
+   before the first command or script runs: the question names the places and says
+   that the sandbox cannot close them. A no keeps commands from running there, a
+   yes is the same rule as for any of them. The servers of such a workspace read
+   them, with `read_rule_unenforced` on their record. Codex closes what is there
+   when the program starts. What is made or replaced after that it does not:
+   `read_rule_at_start` on the record names those places. A Kerberos ticket in
+   `/tmp` is one wherever commands may write there (`paths.allow_system_temp`):
+   renewing it makes a new file. So are all of them for a program that was given
+   a sign-in kept in a single file, which has to read that file when it is
+   renewed, and on a kernel whose Landlock is older than ABI 2. Where no fence is
+   active only the file tools ask.
 
    Releases up to 0.9.7.9 kept the first two in `plugins/grants` and
    `plugins/handoff`, and the GitHub link in the cache or in `storage-auth/gh`.
@@ -372,7 +390,8 @@ The gate decides in this order:
    contains a blocked folder, which then stays readable and the others closed), and a Block pattern no fence
    folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
    while the file tools still apply it. Deny entries cover what exists at
-   spawn. Landlock can only allow, so there the rules are applied as an allow
+   spawn, and on macOS and Linux the person's sign-ins that do not exist yet.
+   Landlock can only allow, so there the rules are applied as an allow
    list of everything beside the blocked paths, worked out at each start;
    names can still be listed, contents cannot be read.
 

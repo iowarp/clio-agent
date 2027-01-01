@@ -281,8 +281,7 @@ def read_reason(paths: list[str], unclosed: Container[str] = ()) -> str:
             "The sandbox on this computer cannot close a folder inside the ones a command may "
             "change, and this workspace holds these. So any command or script the agent runs here "
             "could read them, use your sign-ins as you and copy them. Without your yes none runs. "
-            "Opening a workspace that does not hold them needs no such yes, nor does CLIO's full "
-            "sandbox: `clio sandbox setup`."
+            "A conversation in a folder that does not hold them needs no such yes."
         )
     rules = [read_rules.read_decision(path).rule for path in paths]
     shipped = (read_rules.CLIO_FOLDERS, read_rules.SIGN_INS)

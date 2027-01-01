@@ -247,3 +247,41 @@ def _the_journey(clio: Clio, home: Path, web: GitHub) -> None:
             assert ("asked" in _branches(web)) == (answer == "accept"), result.text
     finally:
         shared_client(target).close()
+
+
+# Boots a server of its own.
+@pytest.mark.timeout(600)
+def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
+    own_clio: Callable[..., Clio], tmp_path: Path
+) -> None:
+    """Linux's second fence cannot close a folder inside one a command may change."""
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Linux alone has that fence")
+    clio = own_clio(
+        "home",
+        extra_env={
+            "HOME": str(tmp_path / "home" / "workspace"),
+            "CLIO_ALLOW_SYSTEM_TEMP": "false",
+            "CODEX_HOME": "/dev/null/codex",
+        },
+    )
+    home = clio.workspace
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh" / "id_ed25519").write_text("the-key")
+    clio.start()
+    command = {"command": "cat .s*/id_*; echo ran"}
+    clio.model.play(
+        tool_turn("look", "shell_bash", command, say="On it.", then="Seen: {{tool_result}}")
+    )
+    with clio.client() as client:
+        agent = _Agent(clio, client.sessions.create(approval_mode="bypass").id)
+    for action in ("deny", "allow_session"):
+        agent.begin("Please look.")
+        (row,) = wait_for(agent.asks, 60, "the question before the command")
+        # What else signs in as the person here, this computer's own tools put there.
+        assert row["summary"].startswith("Allow reading your SSH keys (~/.ssh)"), row
+        assert "cannot close a folder inside" in row["access"]["reason"], row
+        clio.post(f"/v1/permissions/{row['id']}", {"action": action})
+        told = agent.told()
+        assert ("the-key" in told) == (action != "deny"), told
+    assert "the-key" in agent.does("Please look.") and not agent.asks()
