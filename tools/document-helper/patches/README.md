@@ -330,6 +330,25 @@ it. The box was as much too low, and all that is under it on the page too high.
 - **Shown by** `documents.test.mjs`, "a text box that follows its text has the space after its last paragraph", with mark-scheme.docx of the corpus.
 - **The pull request** has the change of `33-word-text-boxes.patch`, and a test in the library's own form of the one above.
 
+## 34: `fix(pptx): shrink the space between paragraphs with text that is fitted to its box`
+
+A box that shrinks its text (`a:normAutofit` with a `fontScale`) kept the space before and after its
+paragraphs at the size it has for the text before it is shrunk. Each paragraph of a list was lower than
+the one above it, a line's height too low after eight.
+
+- **Shown by** `slides.test.mjs`, "paragraphs of text that is shrunk to fit its box stand closer together", with lean-sectors-pt.pptx of the corpus.
+- **The pull request** has the change of `34-space-of-fitted-paragraphs.patch`, after 30 and 32, and a test in the library's own form of the one above.
+
+## 35: `fix(docx): do not round lines of Indic text up to the line grid`
+
+A line on a grid (`w:docGrid`) has as many steps of it as its text needs. The fonts of the Indic scripts
+are so tall that body text needed two, and a page of Nepali became almost two. Word gives such text its
+own height where that is more than a step: in its PDF of scan-explanation-nepali.doc of the corpus, lines
+of Mangal at 10.5 points are 17.65 points apart on a grid of 15, and were 30 apart here.
+
+- **Shown by** `scripts.test.mjs`, "a line of Devanagari has its own height on a line grid", with grid.docx of `test/files/`.
+- **The pull request** has the change of `35-indic-lines-on-a-grid.patch`, after 11 and 17, and a test in the library's own form of the one above.
+
 ## `dependencies.json`
 
 Edits of packages the library uses, made while the helper is built.

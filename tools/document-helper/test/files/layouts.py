@@ -123,6 +123,22 @@ def scripts() -> None:
     file.save(HERE / "scripts.docx")
 
 
+def grid() -> None:
+    """Two lines of Devanagari in Mangal, on a grid of 15 points."""
+    file = docx.Document()
+    line = file.sections[0]._sectPr.find(qn("w:docGrid"))
+    line.set(qn("w:type"), "lines")
+    line.set(qn("w:linePitch"), "300")
+    fonts = '<w:rFonts w:ascii="Mangal" w:hAnsi="Mangal" w:cs="Mangal"/><w:sz w:val="21"/>'
+    file.add_paragraph()._p.append(
+        parse_xml(
+            f"<w:r {W}><w:rPr>{fonts}</w:rPr>"
+            f"<w:t>{chr(0x0915) * 3}</w:t><w:br/><w:t>{chr(0x0915) * 3}</w:t></w:r>"
+        )
+    )
+    file.save(HERE / "grid.docx")
+
+
 def frames() -> None:
     """A shaded frame with a height of its own, and a line in Arial Black, which is a wide font."""
     file = docx.Document()
@@ -340,5 +356,5 @@ def slides() -> None:
 
 def layouts() -> None:
     """All of them."""
-    for make in (shapes_font, scripts, frames, sheets, slides):
+    for make in (shapes_font, scripts, grid, frames, sheets, slides):
         make()
