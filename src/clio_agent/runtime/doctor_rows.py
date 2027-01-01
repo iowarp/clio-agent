@@ -94,8 +94,56 @@ def probe_secret_store() -> Any:
     )
 
 
+def managed_policy_rows() -> list[Any]:
+    """The row of this computer's managed policy, or none when nothing about one is to say."""
+    from clio_agent.policy.loader import (  # noqa: PLC0415
+        active_managed_policy,
+        active_managed_policy_source_path,
+        managed_policy_notices,
+    )
+    from clio_agent.policy.sources import VARIABLE, PolicyNoticeReason  # noqa: PLC0415
+    from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
+
+    envelope, notices = active_managed_policy(), managed_policy_notices()
+    if envelope is None and not notices:
+        return []
+    # What matters most first: its sentence is the one the health row shows.
+    remedies = {
+        PolicyNoticeReason.policy_not_loaded: (
+            "Ask whoever manages this computer to put the policy in place again."
+        ),
+        PolicyNoticeReason.variable_ignored: f"Start CLIO without {VARIABLE}.",
+        PolicyNoticeReason.policy_changeable: (
+            "Let only an administrator write the policy file and its folder."
+        ),
+        PolicyNoticeReason.policy_ignored: "Ask whoever manages this computer to keep one policy.",
+    }
+    reasons = [reason for reason in remedies if any(n.reason is reason for n in notices)]
+    in_force = (
+        f"A managed policy applies: {envelope.profile.name}."
+        if envelope is not None
+        else "No managed policy applies."
+    )
+    unread = PolicyNoticeReason.policy_not_loaded in reasons
+    state = IntegrationState.DEGRADED if notices else IntegrationState.READY
+    return [
+        IntegrationStatus(
+            name="managed_policy",
+            state=IntegrationState.MISCONFIGURED if unread else state,
+            summary=" ".join([in_force, *(notice.message for notice in notices)]),
+            config_source=active_managed_policy_source_path() or "clio_agent.policy",
+            next_action=" ".join(remedies[reason] for reason in reasons) or "No action required.",
+            details={
+                "reason": reasons[0].value if reasons else "",
+                "notices": [notice.to_wire() for notice in notices],
+            },
+            required=False,
+        )
+    ]
+
+
 def optional_rows() -> list[Any]:
-    """The compaction prompt, certificates, browser, ripgrep, fenced-ssh and secret_store rows."""
+    """The optional pieces' rows, and the managed policy's when there is one to report."""
     from clio_agent.compaction_prompt import probe_compaction_prompt  # noqa: PLC0415
     from clio_agent.gact.browser.install import probe_browser  # noqa: PLC0415
     from clio_agent.runtime.certificates import probe_certificates  # noqa: PLC0415
@@ -109,4 +157,5 @@ def optional_rows() -> list[Any]:
         probe_ripgrep(),
         probe_fence_ssh(),
         probe_secret_store(),
+        *managed_policy_rows(),
     ]

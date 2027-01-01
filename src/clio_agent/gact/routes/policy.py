@@ -27,6 +27,7 @@ from clio_agent.policy.loader import (
     lock_reason,
     locked_keys,
     managed_defaults,
+    managed_policy_notices,
     recent_policy_violations,
     reload_managed_policy,
 )
@@ -129,6 +130,7 @@ def register_policy_routes(app: FastAPI) -> None:
             "defaults": managed_defaults(),
             "effective": effective,
             "violations": recent_policy_violations(),
+            "notices": [notice.to_wire() for notice in managed_policy_notices()],
         }
 
     @app.get("/v1/policy/template")

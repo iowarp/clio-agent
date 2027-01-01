@@ -10,6 +10,7 @@ from clio_agent.policy.loader import (
     lock_reason,
     locked_keys,
     managed_defaults,
+    managed_policy_notices,
     reload_managed_policy,
 )
 
@@ -40,6 +41,7 @@ __all__ = [
     "lock_reason",
     "locked_keys",
     "managed_defaults",
+    "managed_policy_notices",
     "organization_policy_template",
     "reload_managed_policy",
 ]
