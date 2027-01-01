@@ -93,10 +93,13 @@ def plugin_program_profile(
     inside = [folder.resolve() for folder in own]
 
     def may_be_named(path: Path) -> bool:
+        """Whether the nearest folder around ``path`` that is its own or closed is its own."""
         real = path.resolve()
-        return any(real.is_relative_to(folder) for folder in inside) or not any(
-            real.is_relative_to(folder) for folder in closed
+        mine, shut = (
+            max((len(f.parts) for f in folders if real.is_relative_to(f)), default=0)
+            for folders in (inside, closed)
         )
+        return mine >= shut
 
     named: list[Path] = []
     for part in args:

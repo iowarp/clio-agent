@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ import pytest
 from clio_agent import paths
 from clio_agent.runtime import (
     read_profiles,
+    read_rules,
     sandbox,
     windows_containers,
     windows_entries,
@@ -401,3 +404,23 @@ def test_a_plugins_command_line_opens_no_closed_place(
     assert {script.parent, home / "tool.py", places["plugin"], places["work"]} <= {*profile.roots}
     assert home not in profile.roots
     assert not [r for r in profile.roots if r.is_relative_to(settings) or r.is_relative_to(keys)]
+
+
+def test_a_named_closed_folder_stays_closed_in_a_folder_the_hook_is_given(
+    places: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLIO's home may lie in the workspace, or in the temporary folder a hook is offered."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    settings = paths.user_config_dir()
+    plugin = settings / "plugins" / "snapshots" / "mine"
+    plugin.mkdir(parents=True)
+    for project in (places["work"], tmp_path):
+        profile = plugin_hook_profile(
+            plugin, [sys.executable, str(settings)], (project, tmp_path), project
+        )
+        assert settings not in profile.roots and plugin in profile.roots
+        spec = read_rules.profile_read_spec(replace(profile, strict=True), profile.writes or ())
+        wanted = windows_containers.plan(spec, profile.writes or ())
+        assert settings not in (path for path, _ in wanted.entries)
+        assert plugin in wanted.reads
+        assert (settings in wanted.shielded) is (project == tmp_path)
