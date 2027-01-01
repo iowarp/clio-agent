@@ -717,7 +717,7 @@ class PersonalPlugins:
                 :meth:`set_applies_to`.
         """
 
-        from clio_agent.plugins import own_access, seen_cards  # noqa: PLC0415 - heavy
+        from clio_agent.plugins import own_access, seen_cards, shared_sign_ins  # noqa: PLC0415 - heavy
 
         folder, plugin = self._folder(ref)
         if applies_to is not None and self._place_for(folder, applies_to) != folder:
@@ -761,6 +761,8 @@ class PersonalPlugins:
             seen_cards.note(entry, [plugin], seen=seen)
             if seen and not confined:  # the card said so
                 own_access.cover(entry, [plugin])
+            if seen:
+                shared_sign_ins.cover(entry, [accepted])
             self._keep(folder, accepted)
             personal_state.close(state, self.store.root, folder.market)
         personal_packages.install(accepted)

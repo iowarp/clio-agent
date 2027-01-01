@@ -12,7 +12,7 @@ A process can so read what it is given here, and not the rest of the computer.
 Windows keeps a container from its null device, ``NUL``. CLIO gives each program pipes for its
 streams, so a program needs the device only when it opens it itself, as Git does at each start.
 Python's library is fitted to that (``_container_site``); another program fails, and where CLIO
-hands its output on, :func:`null_device_note` says what its message means.
+hands its output on, :func:`unfit_note` says what its message means.
 
 :func:`check` tries a container at start; what it found is ``details["containers"]`` of the
 sandbox's state. A program is tried there before it is used (:func:`settings_for`); one that does
@@ -57,6 +57,13 @@ NULL_DEVICE_NOTE = (
     "CLIO: this program opened NUL, Windows' null device, which Windows does not let a program in "
     "a container do. CLIO runs a plugin's programs in one. Give it a file of its own instead, or "
     "a program that does not open it."
+)
+#: How CLIO's own stand-in says it in a Node that cannot make a child's pipes there
+#: (``_container_site/no_children.cjs``).
+_PIPES_REFUSED = "ERR_CLIO_CONTAINER_PIPES"
+PIPES_NOTE = (
+    "CLIO: this program gives a child process pipes, which its version of Node cannot do in a "
+    "container, where CLIO runs a plugin's programs."
 )
 #: It is only Windows' own programs and a start: what takes longer is broken.
 _CHECK_S = 30
@@ -343,8 +350,8 @@ _SHELLS = frozenset({"cmd", "pwsh", "powershell", "sh", "bash", "zsh"})
 _WORDS = re.compile(r"[^\s;|&()<>\"'`=,]+")
 #: What was found for a program: its variables, or why it does not work.
 _TRIED: dict[tuple[str, int, int], dict[str, str] | str] = {}
-#: The command lines whose program said, in a container, that it could not open the null device.
-_NEEDS_NULL: set[tuple[str, ...]] = set()
+#: The command lines whose program said, in a container, that it needs what there is none of.
+_LEFT: set[tuple[str, ...]] = set()
 
 
 def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, str]:
@@ -354,8 +361,8 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
     Raises:
         NotExpressible: One does not work there, or CLIO has no way to try it.
     """
-    if tuple(argv) in _NEEDS_NULL:
-        raise NotExpressible(Containers.program_fails, f"{argv[0]} runs a program that opens NUL")
+    if tuple(argv) in _LEFT:
+        raise NotExpressible(Containers.program_fails, f"{argv[0]} needs what no container has")
     found = _settings(argv[0], capabilities)
     if Path(argv[0]).stem.lower() in _SHELLS:
         for word in _WORDS.findall(" ".join(argv[1:])):
@@ -367,7 +374,7 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
 def fits(argv: Sequence[str]) -> bool:
     """Whether CLIO runs ``argv`` in a container, from its name and what was found before, without
     a trial: what the plugin's card says before the person decides."""
-    if tuple(argv) in _NEEDS_NULL:
+    if tuple(argv) in _LEFT:
         return False
     programs = [argv[0]]
     if Path(argv[0]).stem.lower() in _SHELLS:
@@ -385,12 +392,12 @@ def _may_work(program: str) -> bool:
     return known and not failed and found.suffix.lower() not in (".cmd", ".bat")
 
 
-def needs_null_device(argv: Sequence[str], said: str) -> str:
-    """:func:`null_device_note` on what a failed ``argv`` said. It is then not run in a container
+def left(argv: Sequence[str], said: str) -> str:
+    """:func:`unfit_note` on what a failed ``argv`` said. It is then not run in a container
     again while CLIO runs: what a script starts is known only by running it."""
-    if note := null_device_note(said):
+    if note := unfit_note(said):
         logger.warning("sandbox container left reason=%s: %s", Containers.program_fails, argv[0])
-        _NEEDS_NULL.add(tuple(argv))
+        _LEFT.add(tuple(argv))
     return note
 
 
@@ -571,8 +578,10 @@ def usable(details: Mapping[str, Any]) -> bool:
     return isinstance(found, dict) and found.get("state") == Containers.usable
 
 
-def null_device_note(text: str) -> str:
+def unfit_note(text: str) -> str:
     """What to tell beside ``text``, a failed program's own words, when it is about ``NUL``."""
+    if _PIPES_REFUSED in text:
+        return PIPES_NOTE
     return NULL_DEVICE_NOTE if _NULL_REFUSED.search(text) else ""
 
 
@@ -600,8 +609,8 @@ __all__ = [
     "command",
     "give",
     "kit_folders",
-    "needs_null_device",
-    "null_device_note",
+    "left",
+    "unfit_note",
     "plan",
     "restored",
     "settings_for",

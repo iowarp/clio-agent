@@ -187,13 +187,21 @@ The gate decides in this order:
    active nothing can keep a command from these files; the file tools still
    refuse them.
 
-   **On Windows without MXC a plugin's sign-in is read in a container only.**
-   There a plugin's programs run in a container each (see below). One that does
-   not, runs under the same Windows accounts as the agent's commands, where a file
-   cannot be opened to one process alone. So CLIO does not start such a program
-   with a sign-in, neither one the plugin declares nor one it keeps in its own
-   data folder: the server or hook fails at once with
-   `sign_in_needs_container` and what kept it out of a container.
+   **On Windows without MXC a plugin's sign-in is for its own container, or is
+   told to be shared.** There each of a plugin's programs runs in a container
+   (see below), and only it reads the sign-in it is given. One that cannot runs
+   under the same Windows accounts as the agent's commands, where a file cannot
+   be opened to one process alone. Its sign-in is opened there while it runs, a
+   renewed one too, and closed when it ends; until then those commands and the
+   other programs there can read it. The plugin's card says so on that part, and
+   accepting the card is the yes. A plugin accepted before its card said so is
+   asked about once (`plugin_shared_sign_in`), before the agent of the next
+   message has its tools, and until then the part waits
+   (`sign_in_not_answered`). A no leaves that part out. Where nobody is there
+   `trust.unattended` answers. The spawn records `sign_in_shared` with the
+   folders. CLIO does not ask about a sign-in a plugin keeps in its own data
+   folder by itself, which it cannot know from the plugin; it is recorded the
+   same way.
 
    Under those accounts nothing can be closed to one process alone. What CLIO
    closes is closed to all: its settings and records, stored sign-ins and what
@@ -225,23 +233,28 @@ The gate decides in this order:
    the person's home does. No other fenced process opens its memory, and its one
    way out is its channel of CLIO's proxy. CLIO tries a container at each start
    (`details["containers"]`) and each program before its first use. Python, Node,
-   PowerShell 7 and `cmd` work there. A server declared with `uvx`, `uv run` or
-   `clio-kit` starts from the environment CLIO had that launcher prepare
+   PowerShell 7 and `cmd` work there. A server declared with `npx`, `uvx`, `uv
+   run` or `clio-kit` starts from the environment CLIO had that launcher prepare
    (`tools/prepared_launch.py`), since the launcher itself works in none.
 
-   Git, Git's shell, Windows PowerShell, `npx` and other `.cmd` launchers, a
+   Git, Git's shell, Windows PowerShell, other `.cmd` and `.bat` launchers, a
    launcher whose environment CLIO could not find, and a program CLIO has no way
-   to try stay under the accounts, and the spawn's `container` says why. Of a
-   shell CLIO tries what its line names. A hook whose script runs such a program
-   fails once, with the reason, and then runs under the accounts. There it can
-   reach what one in a container cannot:
+   to try stay under the accounts, and the spawn's `container` says why. So does
+   a Node program that gives a child process pipes, which Node 22 cannot do in a
+   container. CLIO learns that when it happens: the program ends with
+   `ERR_CLIO_CONTAINER_PIPES`, and CLIO starts it under the accounts from then
+   on, until CLIO itself is started again. Of a shell CLIO tries what its line
+   names. A hook whose script runs such a program fails once, with the reason,
+   and then runs under the accounts. There it can reach what one in a container
+   cannot:
 
    - every file the agent's commands read: the person's own files, and CLIO's
      caches and the code of other plugins. Not CLIO's settings and records, not
-     the person's keys, and not a stored sign-in;
+     the person's keys, and not a stored sign-in it was not given;
    - what is open to another process of these accounts while that runs: the data
-     folder of another plugin whose program is there too, and a sign-in of the
-     person's that they allowed the agent or an external agent is using;
+     folder and the sign-in of another plugin whose program is there too, and a
+     sign-in of the person's that they allowed the agent or an external agent is
+     using;
    - the memory of those other processes, so also a secret one has in a variable;
    - this computer's own ports, and the name service, by which something can be
      carried out. Connections to other computers are refused.

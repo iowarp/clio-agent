@@ -20,8 +20,10 @@ Windows Python makes that folder for its owner alone, and what is moved out of i
 
 A part of CLIO that tools run from keeps its entry. A path the person was asked about, such as
 CLIO's settings, has it only while a child that may read it runs. All children use the same
-accounts, so an entry made for one of them is there for the others that run at that time. So a
-plugin's program that reads a sign-in does not start here (``sandbox._keep_sign_ins_apart``).
+accounts, so an entry made for one of them is there for the others that run at that time. That
+is so for a stored sign-in handed to one child too. Only a plugin's program that runs in no
+container is handed one here, after the person's yes (:mod:`clio_agent.plugins.shared_sign_ins`),
+and the spawn records :data:`REASON_SIGN_IN_SHARED`.
 
 An entry is made once for a folder while the server runs. Windows carries it to what is in the
 folder and to what is made there later, so nothing in a folder that is open is opened again. Each
@@ -44,12 +46,15 @@ from typing import Any
 from clio_agent.runtime import windows_entries
 from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS, allows_read_execute
 from clio_agent.runtime.fleet_runtime_paths import CODEX_SANDBOX_USERS, FleetGrant
-from clio_agent.runtime.read_rules import FenceReadSpec
+from clio_agent.runtime.read_rules import FenceReadSpec, secret_roots
 
 logger = logging.getLogger(__name__)
 
 #: A child may read these paths by its rules and Windows will not let it: a spawn records them.
 REASON_READ_NOT_OPENED = "read_not_opened"
+#: A stored sign-in was opened for one child, and while it runs the other children under these
+#: accounts can read it too.
+REASON_SIGN_IN_SHARED = "sign_in_shared"
 
 #: Runs one ``icacls`` command: its exit code and what it printed.
 Run = Callable[[list[str]], tuple[int, str]]
@@ -74,13 +79,17 @@ def same_for_all(reads: FenceReadSpec) -> FenceReadSpec:
     What is left closed is closed to every child: sign-ins, CLIO's settings and records, what
     plugins and services keep, and for a plugin's worker the person's keys. Only a worker and
     the documents helper are closed off from more, and they run here only where Windows starts no
-    container: there they can read CLIO's caches and the code of plugins, as a command can.
+    container: there they can read CLIO's caches and the code of plugins, as a command can. The
+    folder in which a plugin keeps a sign-in of its own is not denied: its server would lose it.
     """
 
+    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.protected_folders import clio_closed, clio_folders  # noqa: PLC0415
 
     closed = {folder.resolve() for folder in clio_closed()[0]}
     needed = {folder for folder in clio_folders() if folder not in closed}
+    if (data := plugin_data_root().resolve()) in reads.denied:
+        needed |= {path for path in reads.denied if data in path.parents}
     inside = [folder for folder in closed if folder.exists()]
     denied = [path for path in reads.denied if path not in needed]
     if len(denied) < len(reads.denied):  # a folder closed whole: close its private parts
@@ -189,6 +198,7 @@ class OpenedReads:
         self,
         held: Sequence[Path],
         failed: Sequence[Path],
+        shared: Sequence[Path],
         run: Run,
         *,
         entries: int = 0,
@@ -197,6 +207,8 @@ class OpenedReads:
         self._held, self._run = list(held), run
         #: How many entries were made for this child, and the milliseconds spent on its reads.
         self.entries, self.ms = entries, round(ms, 1)
+        #: The stored sign-ins this child was given, which the others can read while it runs.
+        self.shared = tuple(str(path) for path in shared)
         #: The paths that could not be opened.
         self.failed = tuple(str(path) for path in failed)
 
@@ -234,6 +246,7 @@ def open_for_child(
     execute = run or _run_icacls
     held: list[Path] = []
     failed: list[Path] = []
+    shared: list[Path] = []
     with _LOCK:
         wanted, way = _plan(reads, write_roots, runs_from)
         for folder in way:
@@ -276,13 +289,21 @@ def open_for_child(
                     files = _files(path)
                     entries += len(files)
                     failed += [file for file in files if not _open(file, run)]
+                if any(
+                    path.is_relative_to(one) or one.is_relative_to(path)
+                    for one in secret_roots()
+                    if one.exists()
+                ):
+                    shared.append(path)
             if private:
                 _HELD[path] = _HELD.get(path, 0) + 1
                 held.append(path)
             else:
                 _KEPT[path] = identity
+    for path in shared:
+        logger.warning("sandbox sign-in shared reason=%s path=%s", REASON_SIGN_IN_SHARED, path)
     ms = _tell("opened", entries, started)
-    return OpenedReads(held, failed, execute, entries=entries, ms=ms)
+    return OpenedReads(held, failed, shared, execute, entries=entries, ms=ms)
 
 
 def _tell(what: str, entries: int, started: float) -> float:
@@ -319,6 +340,17 @@ def _open_from_above(path: Path, reads: FenceReadSpec) -> bool:
 
 def _files(folder: Path) -> list[Path]:
     return [path for path in folder.rglob("*") if path.is_file()]
+
+
+def restored(path: Path, *, run: Run | None = None) -> None:
+    """Open ``path`` again after CLIO made it its own user's alone, if a running child reads it.
+
+    CLIO renews a sign-in by writing a new file, which starts with no entry but its user's.
+    """
+
+    with _LOCK:
+        if any(path == held or path.is_relative_to(held) for held in _HELD):
+            _open(path, run)
 
 
 def open_new_store(store: Path) -> None:
@@ -432,10 +464,12 @@ def used_by(details: Mapping[str, Any]) -> bool:
 
 __all__ = [
     "REASON_READ_NOT_OPENED",
+    "REASON_SIGN_IN_SHARED",
     "OpenedReads",
     "open_for_child",
     "open_new_store",
     "paths_to_open",
+    "restored",
     "same_for_all",
     "used_by",
 ]

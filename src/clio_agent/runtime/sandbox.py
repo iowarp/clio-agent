@@ -24,7 +24,7 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -647,14 +647,6 @@ class SandboxCompositionError(RuntimeError):
     """A fence prefix could not be composed at spawn time — typed, loud (no silent hole)."""
 
 
-class SignInNotAloneError(SandboxCompositionError):
-    """A plugin's program reads a sign-in, and here others could read it with it."""
-
-    def __init__(self, message: str, state: SandboxResult) -> None:
-        super().__init__(message)
-        self.state = state
-
-
 def _landlock_reads(
     spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
 ) -> tuple[landlock_exec.Reads, bool]:
@@ -849,49 +841,6 @@ def _compose_fence_prefix(
     raise SandboxCompositionError(f"unknown active mechanism for composition: {mechanism}")
 
 
-#: Why a plugin's program that needs a sign-in was not started.
-REASON_SIGN_IN_NEEDS_CONTAINER = "sign_in_needs_container"
-
-
-def _keep_sign_ins_apart(
-    state: SandboxResult,
-    command: str,
-    handed: Sequence[Path],
-    profile: read_rules.ReadProfile | None,
-) -> None:
-    """Refuse to start a plugin's program with a sign-in under Windows' sandbox accounts.
-
-    What is opened to one program there is open to every other of them, the agent's commands
-    among them. Only a container reads alone, and this program does not run in one.
-    """
-    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415 - cycle
-    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415 - import cycle
-
-    data = plugin_data_root().resolve()
-    given = [Path(path).resolve() for path in handed]
-    for root in profile.roots if profile else ():  # a worker is given its data as a root
-        if (path := Path(root).resolve()).is_relative_to(data):
-            given.append(path)
-    secrets = [Path(root).resolve() for root in read_rules.secret_roots()]
-    held = [
-        path
-        for path in given
-        if path.exists()
-        and (
-            sign_in_at(path) is not None
-            or any(path.is_relative_to(s) or s.is_relative_to(path) for s in secrets if s.exists())
-        )
-    ]
-    if held:
-        why = str(state.details.get("container_detail") or state.details.get("container") or "")
-        raise SignInNotAloneError(
-            f"{Path(command).name} was not started: it reads a sign-in, which on this computer "
-            "only a program in a Windows container of its own may, and it does not run in one "
-            f"({why}). reason={REASON_SIGN_IN_NEEDS_CONTAINER}",
-            state,
-        )
-
-
 def _contained(
     state: SandboxResult,
     profile: read_rules.ReadProfile,
@@ -963,6 +912,7 @@ def wrap_confined(
     runs_from: Sequence[Path] = (),
     github: bool = False,
     of_plugin: bool = False,
+    before_sharing: Callable[[], None] | None = None,
     container: read_rules.ReadProfile | None = None,
     ports: Sequence[int] = (),
 ) -> ConfinedSpawn:
@@ -1004,6 +954,8 @@ def wrap_confined(
     ``container`` is what such a child reads in a Windows container of its own, and writes beside
     ``handed`` (:mod:`.windows_containers`); ``ports`` are CLIO's it reaches there beside its
     proxy's. Where it does not run in one, and on every other system, they say nothing.
+    ``before_sharing`` is called where containers are used and this child gets none, before
+    anything is opened to it that others there can then read. It may raise, and nothing starts.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -1032,8 +984,8 @@ def wrap_confined(
                 cache or paths.workspace_cache_dir(roots[0]),
             )
         if contained is None:
-            if of_plugin or inside is not None:
-                _keep_sign_ins_apart(resolved_state, command, handed, inside)
+            if before_sharing is not None and windows_containers.usable(resolved_state.details):
+                before_sharing()
             reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
@@ -1172,6 +1124,11 @@ def wrap_confined(
             **(
                 {windows_read_access.REASON_READ_NOT_OPENED: list(opened.failed)}
                 if opened is not None and opened.failed
+                else {}
+            ),
+            **(
+                {windows_read_access.REASON_SIGN_IN_SHARED: list(opened.shared)}
+                if opened is not None and opened.shared
                 else {}
             ),
         },
@@ -1337,7 +1294,6 @@ __all__ = [
     "SandboxResult",
     "ConfinedSpawn",
     "SandboxCompositionError",
-    "SignInNotAloneError",
     "confinement_for_kind",
     "effective_write_roots",
     "wrap_confined",

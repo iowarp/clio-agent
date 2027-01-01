@@ -57,7 +57,8 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "confirm_delete",
@@ -82,13 +83,15 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     }
   ],
   "network": [
     "registry.example.org"
   ],
   "capabilities": [],
+  "accounts": [],
   "requirements": [
     "pymatgen>=2026.1"
   ],

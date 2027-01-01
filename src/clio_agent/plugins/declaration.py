@@ -247,6 +247,8 @@ class HookPart(Part):
     after: tuple[str, ...] = ()
     #: The program and its arguments, for one of ``hooks.json``.
     command: tuple[str, ...] = ()
+    #: The variables of CLIO's own environment that program is given, which may hold secrets.
+    env: tuple[str, ...] = ()
 
 
 class CommandPart(Part):
@@ -551,6 +553,8 @@ class PluginDeclaration(_Data):
     #: person's network included. Empty: none.
     network: tuple[str, ...] = ()
     capabilities: tuple[Capability, ...] = ()
+    #: The providers whose accounts of the person's its servers sign in with.
+    accounts: tuple[str, ...] = ()
     #: Python packages, as PEP 508 text.
     requirements: tuple[str, ...] = ()
     runtimes: tuple[RuntimeId, ...] = ()

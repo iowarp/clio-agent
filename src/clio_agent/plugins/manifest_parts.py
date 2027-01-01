@@ -84,6 +84,7 @@ class ManifestParts(BaseModel):
     capabilities: tuple[Capability, ...] = ()
     requirements: tuple[str, ...] = ()
     runtimes: tuple[RuntimeId, ...] = ()
+    accounts: tuple[str, ...] = ()
 
 
 def parse_parts(ext: Mapping[str, Any], where: str, navigation_id: str) -> ManifestParts:
@@ -124,6 +125,7 @@ def parse_parts(ext: Mapping[str, Any], where: str, navigation_id: str) -> Manif
             for index, text in enumerate(_unique(ext, "requirements", where))
         ),
         runtimes=_words(ext, "runtimes", where, RuntimeId),
+        accounts=tuple(str(row["provider"]) for row in ext.get("accounts") or []),
     )
 
 

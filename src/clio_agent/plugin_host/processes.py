@@ -40,7 +40,7 @@ class HostProcesses:
         running = await run_off_loop(self._started, check_argv(argv), cwd, env)
         running.feed(stdin)
         try:
-            return _explained(await running.wait(timeout))
+            return _explained(argv, await running.wait(timeout))
         except BaseException:
             await running.stop()
             raise
@@ -90,15 +90,16 @@ class HostProcesses:
         )
 
 
-def _explained(result: ProcessResult) -> ProcessResult:
-    """``result`` with CLIO's words where its program could not open Windows' null device."""
+def _explained(argv: Sequence[str], result: ProcessResult) -> ProcessResult:
+    """``result`` with CLIO's words where its program needs what no Windows container has. It
+    runs beside the agent's commands from then on."""
 
     from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415
 
     state = sandbox.current_state()
     if not result.exit_code or state is None or not windows_containers.usable(state.details):
         return result
-    note = windows_containers.null_device_note(result.stderr)
+    note = windows_containers.left(argv, result.stderr)
     return replace(result, stderr=f"{result.stderr.rstrip()}\n{note}\n") if note else result
 
 

@@ -155,6 +155,7 @@
   "capabilities": [
     "records"
   ],
+  "accounts": [],
   "requirements": [],
   "runtimes": [
     "tectonic"

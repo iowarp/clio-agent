@@ -57,7 +57,8 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "confirm_delete",
@@ -82,11 +83,13 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     }
   ],
   "network": [],
   "capabilities": [],
+  "accounts": [],
   "requirements": [],
   "runtimes": [],
   "findings": []

@@ -9,14 +9,14 @@ function shares(options) {
   return stdio !== undefined && each.every((one) => one === "inherit" || typeof one === "number");
 }
 
+// It ends the program: CLIO reads why, and runs it beside the agent's commands from then on.
 function refused(name) {
-  const error = new Error(
-    `CLIO: ${name} gives a child process pipes, which this version of Node cannot make in a ` +
-      "Windows container, where CLIO runs a plugin's programs. Use stdio: 'inherit', or a " +
-      "newer Node.",
+  require("node:fs").writeSync(
+    2,
+    `ERR_CLIO_CONTAINER_PIPES: ${name} gives a child process pipes, which this version of Node ` +
+      "cannot make in a Windows container. CLIO starts this program outside one from now on.\n",
   );
-  error.code = "ERR_CLIO_CONTAINER_PIPES";
-  return error;
+  process.exit(1);
 }
 
 for (const name of ["spawn", "spawnSync"]) {
@@ -25,7 +25,7 @@ for (const name of ["spawn", "spawnSync"]) {
     if (shares(Array.isArray(args) ? options : args)) {
       return made.apply(this, arguments);
     }
-    throw refused(name);
+    refused(name);
   };
 }
 for (const name of ["execSync", "execFileSync"]) {
@@ -34,12 +34,12 @@ for (const name of ["execSync", "execFileSync"]) {
     if (shares(arguments[arguments.length - 1])) {
       return made.apply(this, arguments);
     }
-    throw refused(name);
+    refused(name);
   };
 }
 for (const name of ["exec", "execFile", "fork"]) {
   children[name] = function () {
-    throw refused(name);
+    refused(name);
   };
 }
 require("node:module").syncBuiltinESMExports();

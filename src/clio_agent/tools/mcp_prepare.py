@@ -31,6 +31,7 @@ second spawn when the session later connected. This module splits that work:
     included, into the cache the server's start then reuses.
   - So is a script that names its own packages (``uv run --script server.py``), by
     ``uv sync --script`` (:func:`uv_script_sync_argv`).
+  - So is an ``npx`` package (:func:`.npx_launch.npx_warm_argv`).
   - Any other launcher has nothing to provision (:data:`PROVISION_NOT_APPLICABLE`).
 
   On Windows the provisioning command runs outside the sandbox: the AppContainer denies
@@ -70,6 +71,7 @@ from clio_agent.tools.mcp_kit_build_shim import (
     _KIT_BUILD_SHIM,
     _KIT_SHIM_UNSUPPORTED,
 )
+from clio_agent.tools.npx_launch import npx_warm_argv
 from clio_agent.tools.prepared_launch import (
     KIT_LAUNCH,
     WARM,
@@ -288,6 +290,8 @@ class ProvisionPlan:
     #: What then says which environment that was (:mod:`.prepared_launch`): a command of its
     #: own, or ``()`` where ``argv`` already printed it. ``None``: nothing is asked.
     asks: tuple[str, ...] | None = None
+    #: The launcher ``argv`` stands for, where that is not its first word.
+    launcher: str = ""
     #: It is such a command: its answer is on stdout, and what went wrong on stderr.
     question: bool = False
 
@@ -412,6 +416,8 @@ def provision_plan(spec: Any, resolved_command: str) -> ProvisionPlan | str:
     if builds_outside_fence():
         if (warm := uvx_warm_argv(command, args, resolved_command)) is not None:
             return ProvisionPlan(argv=warm, env=dict(_COMPILED), asks=())
+        if (npx := npx_warm_argv(command, args, resolved_command)) is not None:
+            return ProvisionPlan(argv=npx, asks=(), launcher=resolved_command)
         if (sync := uv_script_sync_argv(command, args, resolved_command)) is not None:
             where = (resolved_command, "python", "find", *sync[-2:])
             return ProvisionPlan(argv=sync, env=dict(_COMPILED), asks=where)
@@ -510,6 +516,8 @@ def _plan_label(plan: ProvisionPlan) -> str:
 
     if plan.question:
         return f"{Path(plan.argv[0]).stem} (which environment)"
+    if plan.launcher:
+        return f"npx {' '.join(w for w in plan.argv if w.startswith('--package='))} (package only)"
     if plan.unsupported_exit:
         return f"clio-kit mcp-server {' '.join(plan.argv[3:])} (build only)"
     if plan.kit_prepare:
@@ -776,7 +784,7 @@ def _run_provision(
             asked, said, why = _run_provision_process(namespace, ask, env, cwd, deadline)
             if asked != 0:
                 said = why[-200:]  # the server starts through its launcher then
-        remember(spec, plan.argv, said)
+        remember(spec, plan.argv, said, plan.launcher)
     if plan.kit_prepare:
         result = kit_prepare_result(stdout)
         if code == 0:
@@ -938,7 +946,7 @@ def provision(namespace: str, spec: Any, *, cwd: str | None = None) -> str:
         ).start()
         return _lead_outcome(plan, flight)
     outcome = _join_flight(namespace, plan, flight)
-    remember_joined(spec, plan.argv)
+    remember_joined(spec, plan.argv, plan.launcher)
     return outcome
 
 

@@ -63,7 +63,7 @@ class RootedStdioTransport(StdioTransport):
         if child:
             stamp_net_child(self, child)
         self._clio_prepared_replacement = fresh
-        self._clio_prepare_before_spawn = None
+        self._clio_prepare_before_spawn = getattr(fresh, "_clio_prepare_before_spawn", None)
 
     async def prepare_for_spawn(self) -> None:
         """Finish a deferred build before the caller locks the launcher cache for startup."""
@@ -188,43 +188,74 @@ def _deferred_provision_builder(spec: Any, cwd: str | None) -> Callable[[], Any]
 
         if mcp_prepare.builds_outside_fence():
             mcp_prepare.provision(spec.name, spec, cwd=cwd)
-        return transport_for(spec, cwd=cwd)
+        return transport_for(spec, cwd=cwd, starting=True)
+
+    return _prepare
+
+
+def _left_container(
+    transport: RootedStdioTransport, spec: Any, cwd: str | None, line: tuple[str, ...]
+) -> Callable[[], Any]:
+    """Before a spawn in a Windows container: if the last one ended saying that it needs what no
+    container has, the launch beside the agent's commands; else ``None``, and it starts again."""
+
+    def _prepare() -> Any:
+        from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
+        from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
+
+        sink = transport._clio_stderr_sink
+        said = sink.read_tail() if sink is not None else ""
+        if not windows_containers.left(line, said):
+            return None
+        # The card names what is declared, which may be another line than what it starts.
+        windows_containers.left((str(spec.command), *map(str, spec.args)), said)
+        return transport_for(spec, cwd=cwd, starting=True)
 
     return _prepare
 
 
 def stdio_transport(
-    spec: Any, cwd: str | None, dieted: bool, *, deferred_provision: bool = False
+    spec: Any,
+    cwd: str | None,
+    dieted: bool,
+    *,
+    deferred_provision: bool = False,
+    contained: tuple[str, ...] = (),
 ) -> Callable[..., Any]:
     """The constructor ``transport_for`` builds a stdio transport with.
 
     A dieted launch gets :class:`DietStdioTransport`, bound to the plan it applied and to
     a rebuild of the same spec; any other launch is a :class:`RootedStdioTransport` (with
-    a deferred outside-fence provision hook when ``deferred_provision`` is set).
+    a deferred outside-fence provision hook when ``deferred_provision`` is set, or else one that
+    sees whether the command line ``contained`` can stay in its container).
     """
 
     from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
 
     install_launch_breakaway()
-    if not dieted:
-        if not deferred_provision:
-            return RootedStdioTransport
-        hook = _deferred_provision_builder(spec, cwd)
-
-        def _make(*args: Any, **kwargs: Any) -> RootedStdioTransport:
-            transport = RootedStdioTransport(*args, **kwargs)
-            transport._clio_prepare_before_spawn = hook
-            return transport
-
-        return _make
     from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
 
-    return partial(
-        DietStdioTransport,
-        namespace=spec.name,
-        plan_key=spawn_diet.plan_key_for(spec.name),
-        rebuild=partial(transport_for, spec, cwd=cwd),
-    )
+    make: Callable[..., RootedStdioTransport] = RootedStdioTransport
+    if dieted:
+        make = partial(
+            DietStdioTransport,
+            namespace=spec.name,
+            plan_key=spawn_diet.plan_key_for(spec.name),
+            rebuild=partial(transport_for, spec, cwd=cwd),
+        )
+    if not deferred_provision and not contained:
+        return make
+
+    def _make(*args: Any, **kwargs: Any) -> RootedStdioTransport:
+        transport = make(*args, **kwargs)
+        transport._clio_prepare_before_spawn = (
+            _deferred_provision_builder(spec, cwd)
+            if deferred_provision
+            else _left_container(transport, spec, cwd, contained)
+        )
+        return transport
+
+    return _make
 
 
 def record_prepared(namespace: str, result: Mapping[str, Any]) -> None:

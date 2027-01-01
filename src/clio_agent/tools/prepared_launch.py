@@ -1,6 +1,6 @@
 """Start a server from the environment its launcher prepared, not through the launcher.
 
-``uvx``, ``uv run --script`` and ``clio-kit`` each look up a server's environment, build it where
+``uvx``, ``uv run --script``, ``npx`` and ``clio-kit`` each look up a server's environment, build it where
 it is missing and run a program in it. CLIO has them build it before the server starts
 (:mod:`clio_agent.tools.mcp_prepare`), and where builds run outside the fence it also asks them
 then which environment that is. The server's own program then starts from there: a launcher needs
@@ -27,6 +27,7 @@ __all__ = [
     "KIT_LAUNCH",
     "WARM",
     "is_prepared",
+    "packages_of",
     "prepared_launch",
     "remember",
     "remember_joined",
@@ -60,6 +61,8 @@ class _Launch:
     env: dict[str, str] = field(default_factory=dict)
     #: The script that names the packages, and when it was last changed: then they may be others.
     script: tuple[Path, int] | None = None
+    #: The folders a program of it finds commands in first; empty: a Python environment's own.
+    commands: tuple[Path, ...] = ()
 
     def holds(self) -> bool:
         """Whether its program is there, and its script is as it was."""
@@ -81,14 +84,18 @@ def _key(spec: Any) -> tuple[str, ...]:
     return (str(spec.command), *map(str, spec.args))
 
 
-def remember(spec: Any, prepared: tuple[str, ...], answer: str) -> None:
+def remember(spec: Any, prepared: tuple[str, ...], answer: str, resolved: str = "") -> None:
     """Keep what the launcher of ``spec`` answered (its last line) about the environment that
-    the command ``prepared`` built.
+    the command ``prepared`` built. ``resolved`` is that launcher's own path.
 
     Where that names no program, the trace has the answer, and the server starts through its
     launcher, as declared."""
     last = next((line.strip() for line in reversed(answer.splitlines()) if line.strip()), "")
-    found = _kit_launch(last) if last.startswith("{") else _uv_launch(spec, last)
+    found = (
+        _kit_launch(last)
+        if last.startswith("{")
+        else _npx_launch(spec, last, resolved) or _uv_launch(spec, last)
+    )
     trace.event(
         "TOOLS",
         "mcp_spawn_prepared_direct namespace=%s environment=%s",
@@ -101,12 +108,12 @@ def remember(spec: Any, prepared: tuple[str, ...], answer: str) -> None:
             _READY[_key(spec)] = found
 
 
-def remember_joined(spec: Any, prepared: tuple[str, ...]) -> None:
+def remember_joined(spec: Any, prepared: tuple[str, ...], resolved: str = "") -> None:
     """:func:`remember` for a server whose environment another one's start had just built."""
     with _LOCK:
         answer = _ANSWERS.get(prepared)
     if answer is not None:
-        remember(spec, prepared, answer)
+        remember(spec, prepared, answer, resolved)
 
 
 def _kit_launch(answer: str) -> _Launch | None:
@@ -117,6 +124,16 @@ def _kit_launch(answer: str) -> _Launch | None:
     if not said.get("argv"):  # a server that is not Python
         return None
     return _Launch(Path(said["environment"]), tuple(said["argv"]), dict(said["env"]))
+
+
+def _npx_launch(spec: Any, answer: str, resolved: str) -> _Launch | None:
+    from clio_agent.tools.npx_launch import npx_program  # noqa: PLC0415
+
+    found = npx_program(str(spec.command), spec.args, resolved, answer)
+    if found is None:
+        return None
+    modules, argv = found
+    return _Launch(modules, argv, commands=(modules / ".bin",))
 
 
 def _uv_launch(spec: Any, answer: str) -> _Launch | None:
@@ -139,12 +156,14 @@ def _uv_launch(spec: Any, answer: str) -> _Launch | None:
 def starts_from_environment(command: str, args: Sequence[str]) -> bool:
     """Whether CLIO prepares the environment of a server declared so and starts it from there."""
     from clio_agent.tools.launcher_cache_lock import _launcher_name  # noqa: PLC0415
+    from clio_agent.tools.npx_launch import _parts as _npx_parts  # noqa: PLC0415
     from clio_agent.tools.uv_launcher import parse_uv_run_launcher  # noqa: PLC0415
     from clio_agent.tools.uv_tool_launch import script_of, uvx_server  # noqa: PLC0415
 
     return (
         (_launcher_name(command) == "clio-kit" and [*args[:1]] == ["mcp-server"])
         or uvx_server(command, args) is not None
+        or _npx_parts(command, args) is not None
         or script_of(command, args) is not None
         or parse_uv_run_launcher(command, list(args)) is not None
     )
@@ -160,6 +179,16 @@ def is_prepared(spec: Any) -> bool:
     return found is not None
 
 
+def packages_of(command: str, args: Sequence[str]) -> Path | None:
+    """The folder of packages CLIO had ``npx`` prepare for a server that starts as ``command``
+    with ``args``; ``None`` for any other. The command line alone must not open such a folder:
+    those of other plugins are beside it."""
+    line = (command, *args)
+    with _LOCK:
+        found = (one for one in _READY.values() if one.commands and one.argv == line)
+        return next((one.environment for one in found), None)
+
+
 def prepared_launch(
     spec: Any, env: Mapping[str, str]
 ) -> tuple[str, list[str], dict[str, str]] | None:
@@ -168,6 +197,9 @@ def prepared_launch(
     if not is_prepared(spec):
         return None
     found = _READY[_key(spec)]
+    if found.commands:
+        first = (*map(str, found.commands), env.get("PATH", ""))
+        return found.argv[0], list(found.argv[1:]), {**env, "PATH": os.pathsep.join(first)}
     scripts = found.environment / ("Scripts" if os.name == "nt" else "bin")
     given = _with_environment({**env, **found.env}, found.environment, scripts)
     return found.argv[0], list(found.argv[1:]), given

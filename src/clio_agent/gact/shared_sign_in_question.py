@@ -1,0 +1,106 @@
+"""Asks once about a plugin accepted before its card said that a part shares its sign-in.
+
+:mod:`clio_agent.plugins.shared_sign_ins` says what that means and keeps the answer. The question
+comes in the conversation, before the agent of a message has its tools, since the part starts
+with them. A no leaves that part out, and the conversation does not ask again."""
+
+from __future__ import annotations
+
+import threading
+from typing import TYPE_CHECKING, Any
+
+from clio.settings import UnattendedTrust
+from clio_agent.gact import unattended_trust
+from clio_agent.plugins import shared_sign_ins
+from clio_agent.plugins.personal_state import holder_of
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.records import PluginRecord
+    from clio_agent.plugins.store import PluginStore
+
+__all__ = ["TOOL", "ask"]
+
+#: The permission row's tool name, and the scope of its consent.
+TOOL = "plugin_shared_sign_in"
+_LOCK = threading.Lock()
+
+
+def ask(app: Any, session_id: str, plugins: set[str]) -> None:
+    """Ask about each installed plugin of ``plugins`` that needs it, one after the other."""
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+
+    if app is None or not session_id or not _may_need():
+        return
+    store = plugin_service(app).store
+    for record in store.every_installed_record():
+        if record.id in plugins and store.trusted(record):
+            with _LOCK:  # two turns of one plugin: the second has the answer of the first
+                parts = shared_sign_ins.missing(store, record)
+                if parts and (session_id, record.id) not in _refused(app):
+                    _ask(app, session_id, store, record, parts)
+
+
+def _may_need() -> bool:
+    """Whether programs run in containers here; nowhere else does a part share a sandbox."""
+    from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415 - heavy
+
+    state = sandbox.current_state()
+    return state is not None and windows_containers.usable(state.details)
+
+
+def _refused(app: Any) -> set[tuple[str, str]]:
+    found = getattr(app.state, "shared_sign_ins_refused", None)
+    if found is None:
+        found = app.state.shared_sign_ins_refused = set()
+    return found  # type: ignore[no-any-return]
+
+
+def _ask(
+    app: Any, session_id: str, store: PluginStore, record: PluginRecord, parts: set[str]
+) -> None:
+    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
+    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+
+    title, named = declaration_of(record).title or record.id, ", ".join(sorted(parts))
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.own_access,
+        subject=record.id,
+        question=f"Let {title} share what {named} signs in with?",
+        plugin=record.id,
+    )
+    alone = unattended_trust.answer_alone(app, session_id, about)
+    if alone is UnattendedTrust.accept:
+        shared_sign_ins.allow_for_now(record, parts)
+        return
+    answer: Any = "deny"
+    if alone is not UnattendedTrust.refuse:
+        card = {
+            "kind": "native",
+            "permission_title": f"Let {title} share a sign-in with the agent's commands",
+            "summary": (
+                f"{named} does not run in a container of its own on this computer. What it signs "
+                "in with can be read by the agent's commands, and by other plugins' programs "
+                "that run there, while it runs."
+            ),
+            "answers": ["allow", "deny"],
+            "consent": {"scope": TOOL, "plugin": title, "part": named, "lasting": True},
+            "trust_question": True,
+        }
+        answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
+            app,
+            session_id,
+            TOOL,
+            {"plugin": record.id, "plugin_title": title, "part": named},
+            card,
+            record.id,
+            gate.script_grants.approval_mode(app.state.sessions.get(session_id)),
+            "ask",
+            threading.Event(),
+        )
+    if answer == "allow":
+        with store.changing() as state:
+            if (entry := holder_of(state, record.marketplace)) is not None:
+                kept = entry.setdefault(shared_sign_ins.KEY, {}).get(record.id, ())
+                entry[shared_sign_ins.KEY][record.id] = sorted({*kept, *parts})
+    elif getattr(answer, "outcome", "") != "cancelled":
+        _refused(app).add((session_id, record.id))

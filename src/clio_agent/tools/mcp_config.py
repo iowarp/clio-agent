@@ -637,12 +637,13 @@ def pdeathsig_wrapped_command(command: str, args: Sequence[str]) -> tuple[str, l
     return setpriv, ["--pdeathsig", "SIGKILL", "--", command, *arg_list]
 
 
-def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
+def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool = False) -> Any:
     """Turn a spec into the ``server`` arg FastMCP's ``Client`` accepts.
 
     For stdio servers, ``cwd`` (when given) is the working directory the
     subprocess is spawned in, so the tool writes into that directory by default.
-    For http servers the ``cwd`` is irrelevant and ignored.
+    For http servers the ``cwd`` is irrelevant and ignored. ``starting`` says that the server
+    starts now: a fleet builds the transports of servers nobody may ever call.
     """
     if spec.transport == "stdio":
         cwd = os.path.abspath(cwd) if cwd else cwd
@@ -750,10 +751,12 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
             final_command, final_args, env = direct
         else:
             final_command, final_args = resolved, resolved_args
+        from clio_agent.plugins.shared_sign_ins import NotAnsweredError  # noqa: PLC0415
         from clio_agent.runtime.sandbox import (  # noqa: PLC0415 - import cycle
             ConfinedSpawn,
-            SignInNotAloneError,
+            current_state,
         )
+        from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
         from clio_agent.tools.mcp_confine import confine_stdio_server  # noqa: PLC0415
 
         try:
@@ -768,16 +771,26 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
                 handed=spec.handed,
                 kit=Path(spec.command).stem == "clio-kit",
             )
-        except SignInNotAloneError as exc:
-            if not needs_deferred_provision:
+        except NotAnsweredError as exc:
+            state = current_state()
+            if starting or state is None:
                 raise
-            # It starts from its prepared environment, which is another launch than this one.
-            # Without one, this says why there is none.
+            # By its start the person may have answered, and what it starts from may be
+            # prepared. This stands in until then, and is never what starts.
             say = ["-c", "import sys; sys.exit(sys.argv[1])", str(exc)]
-            confined = ConfinedSpawn(sys.executable, say, {}, {}, exc.state)
+            confined, needs_deferred_provision = (
+                ConfinedSpawn(sys.executable, say, {}, {}, state),
+                True,
+            )
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
         transport = spawn_diet_transport.stdio_transport(
-            spec, cwd, diet is not None, deferred_provision=needs_deferred_provision
+            spec,
+            cwd,
+            diet is not None,
+            deferred_provision=needs_deferred_provision and not starting,
+            contained=(final_command, *final_args)
+            if confined.result.details.get("container") == Containers.usable
+            else (),
         )(
             command=confined.command,
             args=confined.args,

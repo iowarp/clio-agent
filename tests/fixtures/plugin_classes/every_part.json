@@ -112,7 +112,8 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "keep_units",
@@ -138,7 +139,8 @@
         "units"
       ],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "begin",
@@ -161,7 +163,8 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "weights",
@@ -351,6 +354,7 @@
     "models",
     "web"
   ],
+  "accounts": [],
   "requirements": [
     "pymatgen>=2026.1"
   ],

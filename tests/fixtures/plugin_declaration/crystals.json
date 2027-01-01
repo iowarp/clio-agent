@@ -186,7 +186,8 @@
       "after": [
         "lab-safety.hide_patient_ids"
       ],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "cite",
@@ -211,7 +212,8 @@
       "timeout_s": null,
       "before": [],
       "after": [],
-      "command": []
+      "command": [],
+      "env": []
     },
     {
       "name": "read-log",
@@ -423,6 +425,7 @@
   "capabilities": [
     "calls"
   ],
+  "accounts": [],
   "requirements": [
     "pymatgen>=2026.1"
   ],

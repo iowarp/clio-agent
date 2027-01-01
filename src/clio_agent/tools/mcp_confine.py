@@ -11,6 +11,7 @@ import logging
 import os
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,7 @@ def confine_stdio_server(
 
             unconfined = sandbox_outside.spawn(command, args, outside_sandbox.REASON_ALLOWED)
             return unconfined, dict(env)
+    from clio_agent.plugins import shared_sign_ins  # noqa: PLC0415 - import cycle
     from clio_agent.runtime import windows_containers  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
     from clio_agent.runtime.fence_loopback_agent import VARIABLE  # noqa: PLC0415
@@ -69,6 +71,7 @@ def confine_stdio_server(
 
     env = {**env, **fence_ssh_environment(env), **socket_safe_temp(env)}
     lineage, identity = _lineage(name, connector, cwd, source)
+    plugin = source.removeprefix("plugin:") if source.startswith("plugin:") else ""
     own = [Path(folder) for folder in handed]
     data = [folder for folder in own if folder.is_relative_to(plugin_data_root())]
     container = _container(command, args, env, cwd, source, data, kit)
@@ -96,6 +99,7 @@ def confine_stdio_server(
             handed=own,
             runs_from=[Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else (),
             of_plugin=source.startswith("plugin:"),
+            before_sharing=partial(shared_sign_ins.check, plugin, name) if plugin else None,
             container=inside,
             ports=_loopback_ports(env) if inside is not None else (),
             cache=data[0] / ".cache" if inside is not None and data else None,
@@ -135,10 +139,17 @@ def _container(
     if not windows_containers.usable(state.details):
         return None
     from clio_agent.runtime.read_profiles import plugin_server_profile  # noqa: PLC0415
+    from clio_agent.tools.prepared_launch import packages_of  # noqa: PLC0415 - import cycle
 
     root = Path(env["PLUGIN_ROOT"]) if env.get("PLUGIN_ROOT") else None
     return plugin_server_profile(
-        root, command, args, workspace=cwd or os.getcwd(), own=data, kit=kit
+        root,
+        command,
+        args,
+        workspace=cwd or os.getcwd(),
+        own=data,
+        kit=kit,
+        prepared=packages_of(command, args),
     )
 
 

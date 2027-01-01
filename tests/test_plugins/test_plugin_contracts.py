@@ -59,18 +59,22 @@ def test_a_declaration_and_its_card_round_trip(name: str) -> None:
 def test_the_card_names_what_does_not_run_in_a_container_of_its_own() -> None:
     """Windows without MXC: all in containers, one program beside the agent's commands, none."""
     parts = [
-        McpServerPart(name="runs", entry={"command": "npx", "args": ["-y", "runs"]}),
+        McpServerPart(
+            name="runs",
+            entry={"command": "runs.cmd", "env": {"RUNS_KEY": "${RUNS_KEY}"}},
+            secrets=("RUNS_KEY",),
+        ),
         McpServerPart(name="desk", entry={"command": "python", "args": ["desk.py"]}),
     ]
     declaration = PluginDeclaration(id="bench", title="Bench", parts=tuple(parts))
-    some = CardSetting(outside_containers=lambda argv: argv[0] == "npx")
+    some = CardSetting(outside_containers=lambda argv: argv[0] == "runs.cmd")
     made = card(declaration, some)
     golden = _golden("plugin_card", "one_part_outside_its_container")
     assert made.model_dump(mode="json") == golden and Card.model_validate(golden) == made
 
     assert card(declaration).confined and "shares_sandbox" not in str(card(declaration))
     none = card(declaration, some.model_copy(update={"can_confine": False}))
-    assert {line.kind for line in none.lines} == {"starts", "adds", "own_access"}
+    assert {line.kind for line in none.lines} == {"starts", "secret", "adds", "own_access"}
 
 
 def test_the_difference_of_two_versions_is_the_lines_that_changed() -> None:

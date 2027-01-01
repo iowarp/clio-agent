@@ -278,6 +278,7 @@ class Reader:
             "capabilities": parts.capabilities,
             "requirements": parts.requirements,
             "runtimes": parts.runtimes,
+            "accounts": parts.accounts,
         }
         return {name: value for name, value in facts.items() if value}
 
@@ -417,6 +418,7 @@ def hook_command(row: HookRecord, plugin: str, root: Path) -> HookPart:
         command=tuple(
             text.replace(str(root), "${PLUGIN_ROOT}") for text in (row.command, *row.args)
         ),
+        env=row.env,
         file="hooks/hooks.json",
     )
 

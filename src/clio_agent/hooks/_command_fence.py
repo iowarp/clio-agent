@@ -21,6 +21,7 @@ import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -168,6 +169,7 @@ def confine(
             The hook then does not run, as a shell command would not.
     """
 
+    from clio_agent.plugins import shared_sign_ins  # noqa: PLC0415
     from clio_agent.plugins.servers import plugin_data_dir  # noqa: PLC0415
     from clio_agent.runtime import egress_origin, sandbox  # noqa: PLC0415
     from clio_agent.runtime.fence_loopback_resolve import shell_identity  # noqa: PLC0415
@@ -191,6 +193,11 @@ def confine(
                 egress_root=root,
                 handed=own,  # of what plugins keep, only its own
                 of_plugin=bool(hook.plugin),
+                before_sharing=partial(
+                    shared_sign_ins.check, hook.plugin, hook.id.removeprefix(f"{hook.plugin}.")
+                )
+                if hook.plugin
+                else None,
                 container=_container(hook, argv, root, writes),
             )
     except (sandbox.SandboxCompositionError, OSError) as exc:
@@ -290,7 +297,7 @@ def explain_failure(spawn: HookSpawn, hook: Hook, stderr: str) -> tuple[str, str
         reason = HOOK_SANDBOX_DENIED
         said.append(blocked)
     if spawn.confined.result.details.get("container") == Containers.usable:
-        if note := windows_containers.needs_null_device(spawn.line, stderr):
+        if note := windows_containers.left(spawn.line, stderr):
             reason = reason or HOOK_SANDBOX_DENIED
             said.append(f"{note} From now on CLIO runs this hook in its other fence")
     text = " ".join([hook.run.command, *hook.run.args, stderr])
