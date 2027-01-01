@@ -50,11 +50,13 @@ from typing import Any, Callable, Optional, Sequence
 # The codex permission-profile concern (table synthesis, validation, TOML layer rendering, layer
 # naming) lives in the sibling :mod:`sandbox_codex_profile` (this file's size ratchet); its names
 # are re-exported below, so callers keep importing them from ``sandbox_codex``.
+from . import windows_entries
 from .read_rules import FenceReadSpec
 from .sandbox_codex_layers import composed_layer, release_codex_layer, write_codex_layer
 from .sandbox_codex_probe import (
     REASON_CODEX_WINDOWS_NET_UNPROVEN,
     EnforcementVerdict,
+    codex_firewalled,
     codex_home_dir,
 )
 from .sandbox_codex_profile import (
@@ -563,7 +565,13 @@ def compose_codex_spawn(
             raise CodexSpawnError("MXC qualification changed; run protected execution setup again")
         if windows_sandbox == "elevated":
             mxc = False
-    profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, read_spec=read_spec)
+    profile = synthesize_codex_profile(
+        roots,
+        platform=platform,
+        mxc=mxc,
+        read_spec=read_spec,
+        firewalled=platform.startswith("win") and not mxc and codex_firewalled(),
+    )
     if platform.startswith("win") and not mxc:
         # Only compact the final ACL requests. The caller's ordered roots still
         # select the cwd, cache owner and workspace for this spawn.
@@ -609,9 +617,6 @@ def compose_codex_spawn(
 #: (created by codex's one-time setup helper). ``codexsandboxoffline`` existing ⇔ provisioned.
 CODEX_WINDOWS_ACCOUNT_OFFLINE = "codexsandboxoffline"
 CODEX_WINDOWS_ACCOUNT_ONLINE = "codexsandboxonline"
-#: The clio-owned marker recording codex's Windows provisioning + enforcement verdict (under the
-#: existing config dir — a single small file, never a fifth store).
-CODEX_WINDOWS_MARKER_NAME = "codex-windows-provisioned.json"
 
 #: Typed Windows provisioning / enforcement verdicts (no silent fallback — every outcome names itself).
 REASON_NOT_WINDOWS = "not_windows"
@@ -742,7 +747,7 @@ def _run_codex_enforcement_probe(binary: str, write_root: str) -> tuple[bool, st
         outside_target = Path(outside) / "denied.txt"
         started_target = Path(allow) / "started.txt"
         relative_outside = f"..\\{Path(outside).name}\\denied.txt"
-        profile = synthesize_codex_profile([allow])
+        profile = synthesize_codex_profile([allow], firewalled=codex_firewalled())
         layer = write_codex_layer("clio-verify", profile, elevated=True)
         argv = [
             *codex_prefix(binary, "clio-verify", allow, layer_name=layer),
@@ -833,25 +838,8 @@ def codex_setup_refresh_required(version: str, *, marker_reader: Any = None) -> 
     return reason == REASON_CODEX_WINDOWS_SETUP_REQUIRED and recorded == version
 
 
-def _codex_marker_path() -> Path:
-    """The clio-owned codex provisioning marker path (under the existing config dir, no new store)."""
-    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
-
-    return paths.user_config_dir() / "sandbox" / CODEX_WINDOWS_MARKER_NAME
-
-
-def _read_codex_marker() -> Optional[dict[str, Any]]:
-    """Read the codex provisioning marker, or ``None`` when absent/unreadable (honest empty)."""
-    import json  # noqa: PLC0415 - only on this path
-
-    path = _codex_marker_path()
-    try:
-        if not path.is_file():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.info("codex windows marker unreadable reason=codex_marker_unreadable error=%r", exc)
-        return None
+def _read_codex_marker() -> dict[str, Any]:
+    return windows_entries.receipt()
 
 
 def write_codex_provision_marker(
@@ -867,12 +855,9 @@ def write_codex_provision_marker(
     ``True`` only when :func:`verify_codex_enforcement` observed a denied out-of-root write (#1026).
     ``net`` is what :func:`~.sandbox_codex_probe.probe_codex_windows_net` saw.
     """
-    import json  # noqa: PLC0415 - only on this path
     from datetime import datetime, timezone  # noqa: PLC0415
 
-    path = _codex_marker_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: dict[str, Any] = {
         "accounts": [CODEX_WINDOWS_ACCOUNT_OFFLINE, CODEX_WINDOWS_ACCOUNT_ONLINE],
         "codex_version": version,
         "provisioned_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -881,8 +866,7 @@ def write_codex_provision_marker(
     }
     if net is not None:
         payload["net_isolated"], payload["net_reason"] = net
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    return path
+    return windows_entries.write_receipt(payload)
 
 
 def codex_windows_gate(
@@ -920,13 +904,14 @@ def codex_windows_gate(
 
 
 def codex_windows_net() -> dict[str, Any]:
-    """What setup saw of the restricted accounts' network: ``{isolated, reason}``.
+    """What setup saw of the restricted accounts' network: ``{isolated, firewalled, reason}``.
 
     A receipt from before setup looked says nothing, so nothing is claimed.
     """
     marker = _read_codex_marker() or {}
     return {
         "isolated": marker.get("net_isolated") is True,
+        "firewalled": codex_firewalled(),
         "reason": str(marker.get("net_reason") or REASON_CODEX_WINDOWS_NET_UNPROVEN),
     }
 
@@ -959,7 +944,6 @@ __all__ = [
     "CODEX_SOURCE_PATH",
     "CODEX_WINDOWS_ACCOUNT_OFFLINE",
     "CODEX_WINDOWS_ACCOUNT_ONLINE",
-    "CODEX_WINDOWS_MARKER_NAME",
     "REASON_CODEX_DETECTED",
     "REASON_CODEX_ENFORCEMENT_ESCAPED",
     "REASON_CODEX_ENFORCEMENT_UNVERIFIED",

@@ -837,6 +837,12 @@ clio sandbox setup
 clio sandbox status
 ```
 
+On Windows without MXC setup says what it adds before Windows asks for approval: two local
+accounts for the agent's commands, firewall rules for one of them, and access for both to read
+CLIO's programs. An entry on a folder that is not CLIO's, made then or when a process starts, is
+written in the setup receipt (`entries` in `sandbox\codex-windows-provisioned.json`), and the
+uninstallers take it off. The accounts are Codex's and may serve Codex itself, so they stay.
+
 The service retains the current setup step, start time, elapsed time and outcome
 in `GET /v1/system/sandbox`'s `setup_progress`. The UI follows progress across route
 changes. A successful setup after MCP processes already connected reports that a
@@ -926,12 +932,15 @@ Child egress defaults to **ALLOW + RECORD**: every spawned child routes through 
 clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), which opens no TLS but that of
 the agent's Git to GitHub (see "GitHub" above), and each connection is
 recorded as a trace-only `net.egress` event and joined into provenance as a
-`used web:<domain>@<time>` ingest edge. On Windows without MXC a program that ignores the
-proxy variables connects directly: Codex runs it under an account no firewall rule holds.
-`clio sandbox setup` tries that with a fenced program, and only a refusal by the firewall
-gives the label `proxy-external`. Otherwise egress is labelled `env-cooperative`,
-`details["codex_net"]` has the reason, and a plugin with code asks the person before it
-starts. Native MXC records external proxy enforcement and
+`used web:<domain>@<time>` ingest edge. On Windows without MXC a command runs under the
+account whose firewall rules refuse every connection to another computer
+(`details["codex_net"]["firewalled"]`), so it connects only through the proxy. It can still
+look a name up: Windows' name service does that for every account, no rule of the account's
+holds it, and a name can carry data out. So egress is labelled `env-cooperative` with the
+reason `codex_windows_names_open`. `clio sandbox setup` tries both with a fenced program, and
+only where both are refused is the label `proxy-external`. Where the accounts were set up by an
+earlier CLIO, commands connect directly (`codex_windows_net_open`) until setup runs again. A
+plugin's process in a container has neither way. Native MXC records external proxy enforcement and
 direct host loopback separately, as the macOS fence and Linux's Landlock rung do; on the floor,
 and where a probe proved nothing, egress is proxy-ENV cooperation only
 (`env-cooperative`, raw sockets bypass) — the per-edge label never claims enforcement the
@@ -1312,7 +1321,8 @@ confined where a child has no way to another computer but CLIO's proxy:
 | Fence | `net_enforcement` | Where the guarantee comes from |
 | --- | --- | --- |
 | Linux, Codex | `proxy` | a network namespace of the child's own, seen by the startup probe |
-| Windows, restricted accounts | `env-cooperative`: not confined | none: Codex runs programs under an account without a firewall rule. `proxy-external` if `clio sandbox setup` saw a firewall refuse a direct connection |
+| Windows, restricted accounts | `env-cooperative`: not confined | the account's firewall rules refuse a direct connection, but names can still be looked up. `proxy-external` if `clio sandbox setup` saw both refused |
+| Windows, a plugin's container | `proxy` | a container without network access, whose one way out is a pipe to its channel |
 | Windows, MXC | `proxy-external` | the container; its qualification saw a direct connection refused |
 | macOS, Seatbelt | `proxy-external` | the profile; the startup probe saw a direct connection refused |
 | Linux, Landlock | `proxy-external` | the seccomp filter and its helper; the startup probe saw a direct connection refused |

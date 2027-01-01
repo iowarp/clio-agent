@@ -27,6 +27,7 @@ def confine_stdio_server(
     connector: str = "",
     source: str = "",
     handed: Sequence[str] = (),
+    kit: bool = False,
 ) -> tuple[Any, dict[str, str]]:
     """``(confined, env)``: the fenced spawn of ``command`` and the environment it runs with.
 
@@ -38,6 +39,7 @@ def confine_stdio_server(
     the same server for its loopback listeners (``fence_ownership.server_identity``).
     ``handed`` are the closed folders only this server reads
     (:mod:`clio_agent.runtime.clear_secrets`); the data folder of its plugin it also writes.
+    ``kit`` says that it is declared as a server of ``clio-kit``'s.
 
     A ``connector`` whose person allowed its server outside the sandbox
     (:mod:`clio_agent.connectors.outside_sandbox`) spawns unconfined instead.
@@ -68,7 +70,7 @@ def confine_stdio_server(
     lineage, identity = _lineage(name, connector, cwd, source)
     own = [Path(folder) for folder in handed]
     data = [folder for folder in own if folder.is_relative_to(plugin_data_root())]
-    container = _container(command, args, env, cwd, source, data)
+    container = _container(command, args, env, cwd, source, data, kit)
 
     def fenced(inside: Any) -> tuple[Any, str]:
         """Its spawn, in a container where ``inside`` says what it has there."""
@@ -118,6 +120,7 @@ def _container(
     cwd: str | None,
     source: str,
     data: Sequence[Path],
+    kit: bool,
 ) -> Any:
     """What a plugin's server has in a Windows container of its own; None where there are none."""
     from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415 - import cycle
@@ -130,7 +133,9 @@ def _container(
     from clio_agent.runtime.read_profiles import plugin_server_profile  # noqa: PLC0415
 
     root = Path(env["PLUGIN_ROOT"]) if env.get("PLUGIN_ROOT") else None
-    return plugin_server_profile(root, command, args, workspace=cwd or os.getcwd(), own=data)
+    return plugin_server_profile(
+        root, command, args, workspace=cwd or os.getcwd(), own=data, kit=kit
+    )
 
 
 def _loopback_ports(env: dict[str, str]) -> tuple[int, ...]:

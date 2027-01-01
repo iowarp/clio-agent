@@ -43,6 +43,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from clio_agent.runtime import windows_entries
 from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS, allows_read_execute
 from clio_agent.runtime.fleet_runtime_paths import CODEX_SANDBOX_USERS, FleetGrant
 from clio_agent.runtime.read_rules import FenceReadSpec, secret_roots
@@ -413,7 +414,9 @@ def _open(path: Path, run: Run | None, *, whole: bool = True) -> bool:
         runner=run, plan=[grant], platform="win32", combine_users=True
     )
     opened = bool(made) and all(row["status"] == "granted" for row in made)
-    if not opened:
+    if opened:
+        windows_entries.keep(path, CODEX_SANDBOX_USERS)
+    else:
         logger.warning("sandbox read not opened reason=%s path=%s", REASON_READ_NOT_OPENED, path)
     return opened
 

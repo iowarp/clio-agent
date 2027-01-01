@@ -2,8 +2,9 @@
 
 Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
 files, memory, the network and the time to start. Built so far: CLIO's own processes are closed to
-its commands, and a plugin's worker, its MCP servers and its hook commands run in containers. The
-agent's commands still run in Codex's fence.
+its commands, a plugin's worker, its MCP servers and its hook commands run in containers, and the
+agent's commands run in Codex's fence under the account that has the firewall rules. That last
+part is not measured with CLIO's own setup yet.
 
 ## What has to hold
 
@@ -48,7 +49,7 @@ gives it a write-restricted token
   [filters](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/windows-sandbox-rs/src/wfp/filter_specs.rs)),
   and picks that account when the profile's network is off or its own proxy is enforced
   (`SandboxNetworkIdentity::from_permissions`). `codex sandbox` enforces no proxy, and CLIO's
-  profile has the network on, so CLIO's children run as `CodexSandboxOnline`, which has no rule.
+  profile had the network on, so CLIO's children ran as `CodexSandboxOnline`, which has no rule.
   Codex itself says its filters leave out the name cache of Windows.
 
 Earlier runs reported error 87 for every token without the logon session. They reported it for an
@@ -164,14 +165,18 @@ pipes or loopback, those of one plugin included.
 - **A program that does not work in a container** stays in Codex's fence. Its launch's record has
   the reason (`container`, `container_detail`).
 - **Removal.** The entries on CLIO's folders go with the folders. Entries on a person's folders
-  name SIDs nothing else uses; the uninstaller removes them from a list in the setup receipt.
+  name SIDs nothing else uses, or the sandbox's accounts. Each is written in the setup receipt when
+  it is made (`runtime/windows_entries.py`), and both uninstallers take them off from that list.
   Profiles, if they are needed at all, are deleted when the launch ends.
 
 **The agent's commands stay in Codex's fence**, because they read what the person reads, and a
-container would need an entry on all of it. They change in two ways, each only if it is measured:
+container would need an entry on all of it. They change in two ways:
 they run under the account that has the firewall rules, with loopback left open for CLIO's proxy,
-and CLIO's own processes take the logon session off their access lists. The second is built. The
-first works: connections are refused, loopback is open, and a second start needs no new setup.
+and CLIO's own processes take the logon session off their access lists. `clio sandbox setup` has
+Codex make the rules with loopback open, and asks for approval once more where an earlier CLIO set
+the accounts up. Until then the commands run under the other account, as before. Codex tells
+programs under this account that there is no network (`PIP_NO_INDEX`, stand-ins for `ssh`); the
+shim inside the fence takes that back, since CLIO's proxy is there.
 
 ## What is lost, and how CLIO says it
 
@@ -181,7 +186,14 @@ first works: connections are refused, loopback is open, and a second start needs
   agent's commands can read it while it runs. The sandbox's status says so for that time.
 - The agent's commands can still look up names, under either account: Windows' name service asks
   for them, and no rule of the account's holds that. What a name carries can leave that way, so
-  the network of the commands is not reported as held.
+  setup tries it and the network is reported as not held, by the name `codex_windows_names_open`.
+  Windows has filters for calls to a service, but
+  ["RPC filters only apply to remote clients"](https://www.akamai.com/blog/security/guide-rpc-filter),
+  and the access list of the name service's own port is made anew at each start of Windows. Closing
+  it would take a service of CLIO's.
+- The documents helper, and a plugin's program that does not work in a container, still run under
+  the accounts. What is opened to one of them is opened to all, so what one child has closed stays
+  closed for the others while it runs (`windows_read_access.same_for_all`).
 - Two of the agent's commands still run as one account and can open each other's memory. So can a
   command and an ordinary program of the person's that did not close itself. CLIO reports this
   under a name of its own, from a measurement in setup, and the conformance sweep disproves a

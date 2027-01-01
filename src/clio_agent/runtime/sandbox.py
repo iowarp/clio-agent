@@ -402,9 +402,8 @@ def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
 
     On macOS Seatbelt refuses every connection that leaves the computer, and the child shares
     its loopback, so that tier is ``proxy-external`` too once the probe saw the refusal. So
-    are Windows' restricted accounts where setup saw a firewall refuse a program of theirs
-    (:func:`~.sandbox_codex_probe.probe_codex_windows_net`); Codex makes no such rule for the
-    account it runs them under. Linux claims ``proxy`` only when the probe proved the child's
+    are Windows' restricted accounts where setup saw a program of theirs refused both a
+    connection and a name (:func:`~.sandbox_codex_probe.probe_codex_windows_net`). Linux claims ``proxy`` only when the probe proved the child's
     network namespace has no route but the managed proxy. Without that proof each is
     ``env-cooperative``.
     """
@@ -1049,7 +1048,8 @@ def wrap_confined(
         )
         if _is_mxc(resolved_state):
             container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
-        if container_env:
+        firewalled = resolved_state.details.get("codex_net", {}).get("firewalled") is True
+        if container_env or (firewalled and contained is None):
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
         if resolved_state.mechanism == MECHANISM_CODEX and sys.platform == "darwin":
             cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env)

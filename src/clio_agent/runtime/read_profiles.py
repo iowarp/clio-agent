@@ -106,19 +106,19 @@ def plugin_server_profile(
     *,
     workspace: str,
     own: Sequence[Path],
+    kit: bool = False,
 ) -> ReadProfile:
     """What a plugin's MCP server has in a Windows container: :func:`plugin_program_profile`.
 
-    It writes its workspace with the folders granted there, and ``own``: its data. A server of ``clio-kit``'s runs from
-    that package's folders, which hold what its servers keep, so it writes those too. The shared
-    caches, other plugins and the temporary folders of the computer are not among them.
+    It writes its workspace with the folders granted there, and ``own``: its data. ``kit`` is a
+    server of ``clio-kit``'s, whose package keeps what its servers write in folders of its own,
+    and which writes those too. The shared caches, other plugins and the temporary folders of the
+    computer are not among them.
     """
     from clio_agent.runtime.windows_containers import kit_folders  # noqa: PLC0415
     from clio_agent.tools.file_policy import workspace_allowed_roots  # noqa: PLC0415
 
-    programs = read_rules.command_read_roots(command, args, path_folders=False)
-    kit = [path for path in kit_folders() if any(p.is_relative_to(path) for p in programs)]
-    writes = (*workspace_allowed_roots(workspace), *own, *kit)
+    writes = (*workspace_allowed_roots(workspace), *own, *(kit_folders() if kit else ()))
     return plugin_program_profile(plugin_root, command, args, writes)
 
 

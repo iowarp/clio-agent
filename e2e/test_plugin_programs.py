@@ -169,7 +169,9 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
     path = {"file_path": str(readings)}
     pressed = asked("compress the readings", "press_compress_file_tool", path)
     assert (clio.workspace / "readings.txt.gz").is_file(), pressed + clio.explain()
-    assert _in_a_container(clio, "compression") is windows, clio.explain()
+    said = clio.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
+    why = [line for line in said if "not in a container" in line]
+    assert _in_a_container(clio, "compression") is windows, (why, clio.explain())
 
     said = notes.read_text(encoding="utf-8").splitlines()
     assert said and all(line.startswith("PreToolUse") for line in said), said

@@ -620,6 +620,9 @@ def own():
         threading.Thread(target=server.accept, daemon=True).start()
         direct("localhost", server.getsockname()[1])
 
+def name():
+    socket.getaddrinfo("example.com", 443)
+
 def through(proxy):
     spec = importlib.util.spec_from_file_location("net_connect", helper)
     net = importlib.util.module_from_spec(spec)
@@ -635,6 +638,7 @@ def through(proxy):
         raise ValueError("no answer")
 
 attempt("outside", lambda: direct("192.0.2.1", 9))
+attempt("a_name", name)
 attempt("this_computer", lambda: direct(address, port))
 attempt("own_port", own)
 attempt("proxy", lambda: through(""))
@@ -806,6 +810,8 @@ def prove_network(state: "SandboxResult", child: str = CHILD_COMMAND) -> Network
         and not outcomes[place].startswith(_REFUSED)
         and not (place.startswith("this_computer") and outcomes[place].startswith(dropped))
     ]
+    # Looking a name up sends it to another computer.
+    past += [p for p in ("a_name", "a_name_no_hosts") if outcomes.get(p) == _CONNECTED]
     claimed = sb.no_way_around_proxy(its)
     # What CLIO's own proxy has to refuse on every fence.
     at_proxy = [

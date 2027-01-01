@@ -750,6 +750,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
             connector=spec.connector or "",
             source=spec.source or "",
             handed=spec.handed,
+            kit=Path(spec.command).stem == "clio-kit",
         )
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
         transport = spawn_diet_transport.stdio_transport(
