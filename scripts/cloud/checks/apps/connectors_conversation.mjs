@@ -8,6 +8,7 @@
 //   CHECK_ACTION=none     no card is expected: wait for the turn (AQ8, the agent sets a value)
 // CHECK_PROMPT is the message (required). CHECK_SETTLE is the wait for the turn, in ms.
 // It prints one JSON line: the session id, the card's title and rows, the outcome line.
+import "../../access_key.mjs";
 const settle = (page, ms = 1500) => page.waitForTimeout(ms);
 
 async function turnIdle(page, sid, ms) {

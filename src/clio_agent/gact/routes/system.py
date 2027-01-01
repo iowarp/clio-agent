@@ -630,7 +630,7 @@ def register_system_routes(app: FastAPI, deps: "GactDeps") -> None:
             ),
             transports=TransportFlags(events_sse=True, events_websocket=False),
             auth=AuthInfo(
-                schemes=["trust_socket", "bearer"] if bearer_enabled else ["trust_socket"],
+                schemes=["bearer"] if bearer_enabled else ["trust_socket"],
                 current="bearer" if bearer_enabled else "trust_socket",
             ),
         )

@@ -56,6 +56,8 @@ def github(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Git
     (person_folder / ".gitconfig").write_text("[user]\nname=Ada\nemail=ada@example.org\n")
     with github_standin(person_folder / "github", TOKEN) as standin:
         monkeypatch.setenv("HTTPS_PROXY", standin.proxy)
+        # The stand-in listens in this process, where only CLIO's own servers do otherwise.
+        monkeypatch.setattr(net_chokepoint, "_reaches_clio_listener", lambda _upstream: False)
         monkeypatch.setenv("SSL_CERT_FILE", str(standin.certificates))
         for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
             monkeypatch.delenv(name, raising=False)

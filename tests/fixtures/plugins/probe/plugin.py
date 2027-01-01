@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import http.client
 import os
 import signal
@@ -79,7 +80,8 @@ def tunnel(host: str, port: int) -> str:
 
     proxy = urlsplit(os.environ["HTTPS_PROXY"])
     client = http.client.HTTPConnection(str(proxy.hostname), proxy.port or 80, timeout=60)
-    client.set_tunnel(host, port)
+    signed = base64.b64encode(f"{proxy.username}:{proxy.password}".encode()).decode()
+    client.set_tunnel(host, port, {"Proxy-Authorization": f"Basic {signed}"})
     try:
         client.request("GET", "/")
         return client.getresponse().read().decode()

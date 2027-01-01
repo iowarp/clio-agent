@@ -9,6 +9,7 @@
 // back, so every chart is seen.
 // The left navigation is closed and the canvas opened to DEMO_CANVAS of the width (0.5),
 // so a stream or dashboard the agent opens fills the right half. It prints the session id.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

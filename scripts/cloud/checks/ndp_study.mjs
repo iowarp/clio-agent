@@ -18,6 +18,7 @@
 // STUDY_WORKSPACE and STUDY_SESSION continue an existing conversation instead of
 // starting one (STUDY_TEXT may then be empty). STUDY_MINUTES bounds each turn's wait
 // (default 60).
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

@@ -56,8 +56,8 @@ class EnforcementVerdict(tuple[bool, str]):
     """``(enforced, reason)`` that also carries the probe's ``detail`` for the message.
 
     It unpacks like the plain pair, so injected verifiers returning a tuple still fit.
-    ``net_isolated`` is set only by the Linux probe once it has proven the child's network
-    is isolated behind Codex's managed proxy.
+    ``net_isolated`` is set only by the Linux and macOS probes, once a child has no way out
+    of the computer but the proxy.
     """
 
     detail: str
@@ -148,7 +148,7 @@ REASON_CODEX_LINUX_FENCE_UNAVAILABLE = "codex_linux_fence_unavailable"
 #: host loopback listener directly, or Codex's managed proxy was not active. Egress through
 #: CLIO's proxy is then only cooperative and is recorded as such.
 REASON_CODEX_LINUX_NET_UNISOLATED = "codex_linux_net_unisolated"
-_LINUX_FENCE_PROBE_TIMEOUT_S = 20
+_FENCE_PROBE_TIMEOUT_S = 20
 #: Run inside the fence: mark the start, then try the host listener directly. Only a refused
 #: connect inside Codex's managed proxy proves the child has no route but the proxy.
 _LINUX_NET_WITNESS = (
@@ -163,6 +163,23 @@ _LINUX_NET_WITNESS = (
 )
 
 
+def _run_witness(binary: str, allow: str, code: Sequence[str], *, platform: str) -> ProbeRun:
+    """Run CLIO's Python on ``code`` inside the fence real spawns get, writing in ``allow``."""
+    from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
+        compose_codex_spawn,
+        composed_layer,
+        release_codex_layer,
+    )
+
+    command, args = compose_codex_spawn(
+        [allow], sys.executable, ["-I", "-c", *code], binary=binary, platform=platform
+    )
+    try:
+        return run_probe([command, *args], timeout=_FENCE_PROBE_TIMEOUT_S)
+    finally:
+        release_codex_layer(composed_layer(args))
+
+
 def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
     """Prove Codex can launch a confined child on this Linux host (never raises).
 
@@ -175,12 +192,6 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
     ``net_isolated`` is true only when that fails inside Codex's managed proxy, so CLIO claims
     proxy-enforced egress only where the child has no other route out.
     """
-    from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
-        compose_codex_spawn,
-        composed_layer,
-        release_codex_layer,
-    )
-
     try:
         with (
             tempfile.TemporaryDirectory(
@@ -191,15 +202,7 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
             listener.bind(("127.0.0.1", 0))
             listener.listen(1)
             port = str(listener.getsockname()[1])
-            command, args = compose_codex_spawn(
-                [allow],
-                sys.executable,
-                ["-I", "-c", _LINUX_NET_WITNESS, port],
-                binary=binary,
-                platform="linux",
-            )
-            run = run_probe([command, *args], timeout=_LINUX_FENCE_PROBE_TIMEOUT_S)
-            release_codex_layer(composed_layer(args))
+            run = _run_witness(binary, allow, [_LINUX_NET_WITNESS, port], platform="linux")
             if run.returncode == 0 and (Path(allow) / "started").is_file():
                 if (Path(allow) / "net-isolated").is_file():
                     return EnforcementVerdict(True, "codex_linux_fence_verified", net_isolated=True)
@@ -222,6 +225,46 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
         )
 
 
+#: Codex's fence did not show on this Mac that a child cannot leave the computer directly, so
+#: its egress through CLIO's proxy is recorded as cooperative only.
+REASON_CODEX_MACOS_NET_UNPROVEN = "codex_macos_net_unproven"
+#: Seatbelt refuses with EPERM before a packet leaves. Any other end, a timeout or no route,
+#: says nothing about the fence. The address is reserved for documentation: nobody answers.
+_MACOS_NET_WITNESS = (
+    "import os, socket\n"
+    "try:\n"
+    "    socket.create_connection(('192.0.2.1', 9), 3).close()\n"
+    "except PermissionError:\n"
+    "    if os.environ.get('CODEX_NETWORK_PROXY_ACTIVE') == '1':\n"
+    "        open('net-isolated', 'w').close()\n"
+    "except OSError:\n"
+    "    pass\n"
+)
+
+
+def probe_codex_macos_net(binary: str) -> EnforcementVerdict:
+    """Whether Seatbelt keeps a child on this Mac from leaving it past the proxy (never raises).
+
+    The fence is used either way, since its write rules do not depend on this. What the probe
+    decides is whether CLIO says that the network is enforced.
+    """
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="clio-agent-codex-probe-", ignore_cleanup_errors=True
+        ) as allow:
+            allow = str(Path(allow).resolve())
+            run = _run_witness(binary, allow, [_MACOS_NET_WITNESS], platform="darwin")
+            if (Path(allow) / "net-isolated").is_file():
+                return EnforcementVerdict(True, "codex_macos_net_verified", net_isolated=True)
+            detail = f"a direct connection was not refused by the fence ({run.describe()})"
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        detail = f"the check could not run: {exc!r}"
+    logger.warning(
+        "codex fence network unproven reason=%s detail=%s", REASON_CODEX_MACOS_NET_UNPROVEN, detail
+    )
+    return EnforcementVerdict(True, REASON_CODEX_MACOS_NET_UNPROVEN, detail)
+
+
 def mxc_summary(mxc: dict[str, Any]) -> str:
     """The native MXC outcome as a sentence for a failure message ('' when not tried)."""
     if not mxc.get("reason"):
@@ -238,6 +281,7 @@ def _tail(raw: bytes) -> str:
 __all__ = [
     "REASON_CODEX_LINUX_FENCE_UNAVAILABLE",
     "REASON_CODEX_LINUX_NET_UNISOLATED",
+    "REASON_CODEX_MACOS_NET_UNPROVEN",
     "RETRY_SETUP_ACTION",
     "STDERR_TAIL_CHARS",
     "EnforcementVerdict",
@@ -246,5 +290,6 @@ __all__ = [
     "kill_tree",
     "mxc_summary",
     "probe_codex_linux_fence",
+    "probe_codex_macos_net",
     "run_probe",
 ]

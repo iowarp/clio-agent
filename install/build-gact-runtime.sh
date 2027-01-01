@@ -431,13 +431,13 @@ PORT=$((RANDOM % 20000 + 24000))
 echo "[build-gact-runtime] sanity (relocated boot): /v1/capabilities on :$PORT"
 # It prepares nothing in the background: the process that does goes on after the server stops
 # and unpacks its bundles into this copy, while it is being removed.
-CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1 CLIO_BROWSER_PREPARE_AT_START=0 \
+CLIO_SKIP_BACKGROUND_PACKAGE_PREP=1 CLIO_BROWSER_PREPARE_AT_START=0 CLIO_AUTH_TOKEN=relocated-boot \
   "$RELOC/$PYBIN_REL" -I -B -m clio_agent.gact --no-agent --host 127.0.0.1 --port "$PORT" >/dev/null 2>&1 &
 SRV=$!
 BOOT_STARTED="$(date +%s)"
 BOOT_OK=""
 for _ in $(seq 1 30); do
-  if curl -fsS --max-time 2 "http://127.0.0.1:$PORT/v1/capabilities" >/dev/null 2>&1; then
+  if curl -fsS --max-time 2 -H "Authorization: Bearer relocated-boot" "http://127.0.0.1:$PORT/v1/capabilities" >/dev/null 2>&1; then
     BOOT_OK=1
     break
   fi

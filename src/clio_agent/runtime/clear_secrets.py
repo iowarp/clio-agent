@@ -190,7 +190,7 @@ def service_password_folders() -> tuple[Path, ...]:
     )
 
 
-def _server_records() -> Iterator[Path]:
+def server_records() -> Iterator[Path]:
     """Where CLIO's servers on this computer publish their access token for the desktop app."""
 
     from clio_agent.arc.home_runtime import host_runtime_dir, pinned_state_dir  # noqa: PLC0415
@@ -217,7 +217,7 @@ def outside_the_store() -> tuple[Path, ...]:
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     found: list[Path] = []
-    for look in (plugin_sign_in_folders, service_password_folders, _server_records):
+    for look in (plugin_sign_in_folders, service_password_folders, server_records):
         try:
             found += look()
         except (paths.HomeDirectoryUnavailable, ValueError):
@@ -263,6 +263,7 @@ __all__ = [
     "program_folders",
     "recorded_service_folders",
     "retire_old_places",
+    "server_records",
     "service_password_folders",
     "service_roots",
 ]

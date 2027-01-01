@@ -21,6 +21,7 @@
 set -u
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 A="http://127.0.0.1:${AGENT_PORT:?}"
+. "$ROOT/scripts/cloud/access_key.sh"
 STATE="$ROOT/.cloud-run/apps-work/hang"; mkdir -p "$STATE"
 LOG="$ROOT/.cloud-run/channel_app.log"; touch "$LOG"
 py() { python3 -c "$@"; }

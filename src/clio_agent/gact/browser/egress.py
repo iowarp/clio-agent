@@ -66,7 +66,9 @@ def proxy_for(app: Any, session_id: str) -> tuple[dict[str, str] | None, str]:
     caller = active_caller()
     drives(app, channel, session_id, caller if caller[0] == session_id else ("", ""))
     # Chromium bypasses the proxy for loopback unless told not to.
-    return {"server": f"http://127.0.0.1:{port}", "bypass": "<-loopback>"}, channel
+    user, secret = net_chokepoint.channel_credentials(channel)
+    proxy = {"server": f"http://127.0.0.1:{port}", "bypass": "<-loopback>"}
+    return {**proxy, "username": user, "password": secret}, channel
 
 
 def drives(app: Any, channel: str, session_id: str, caller: tuple[str, str] = ("", "")) -> None:

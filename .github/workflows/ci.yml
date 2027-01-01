@@ -203,12 +203,13 @@ jobs:
         env:
           CLIO_AGENT_HOME: ${{ runner.temp }}/clio-home
           CLIO_RUNTIME_STATE_DIR: ${{ runner.temp }}/clio-state
+          CLIO_AUTH_TOKEN: boot-check
         run: |
           set -u
           uv run --no-sync clio-agent serve --port 18101 > "$RUNNER_TEMP/serve.log" 2>&1 &
           pid=$!
           for _ in $(seq 1 120); do
-            if curl -fsS http://127.0.0.1:18101/v1/health > "$RUNNER_TEMP/health.json"; then
+            if curl -fsS -H "Authorization: Bearer $CLIO_AUTH_TOKEN" http://127.0.0.1:18101/v1/health > "$RUNNER_TEMP/health.json"; then
               cat "$RUNNER_TEMP/health.json"; kill "$pid"; wait "$pid" || true; exit 0
             fi
             if ! kill -0 "$pid" 2>/dev/null; then break; fi
@@ -311,6 +312,8 @@ jobs:
           # Keep the journeys' separate stores on the work drive. The system drive
           # can run out of space before the older release checks its file tier.
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Prove what every fence here keeps a program from
+        run: uv run --no-sync python -m clio_agent.runtime.sandbox_conformance --confined
       - uses: pnpm/action-setup@v4
         if: runner.os == 'Linux'
         with:

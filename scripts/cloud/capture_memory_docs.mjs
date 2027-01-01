@@ -6,6 +6,7 @@
 //
 // Every capture is the real product on real sessions of the live verification run
 // (docs/design/sdk/memory-ledger.md); nothing is painted or composited.
+import { signInPages } from "./access_key.mjs";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -38,6 +39,7 @@ const context = await browser.newContext({
 });
 // The product defaults to dark (next-themes, storage key "theme"); the docs use light.
 await context.addInitScript(() => window.localStorage.setItem("theme", "light"));
+for (const address of ["http://127.0.0.1:8787", ui]) await signInPages(context, address);
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));

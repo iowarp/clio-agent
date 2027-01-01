@@ -1,16 +1,13 @@
 # GACT Browser-Origin Security
 
-CLIO's GACT backend uses `trust_socket` for local clients: a request from a
-loopback peer needs no bearer token, and a server with no token configured
-needs none from anyone. On Linux, "local" means the server's own account: the
-server looks up the peer's socket owner in `/proc/net/tcp`, and another
-account's loopback connection needs the token like a remote one
-(`src/clio_agent/gact/peer_user.py`). macOS and Windows have no such table, so
-there every loopback peer is still trusted. That is appropriate for native
-local clients, but browsers are different: a page loaded from an unrelated
-site can make the user's browser send requests to `http://127.0.0.1:<port>`.
+CLIO's GACT backend answers every caller only with its access key, one on this
+computer too ([Permissions](PERMISSIONS.md), "A fenced child cannot use CLIO
+itself"). A web page from another site has no key, so its requests are refused
+before they reach a route. The layers below cover what answers without the key
+(the web app's files, the sign-in exchange, addresses that carry a secret of
+their own) and an app that serves no port.
 
-CLIO applies three layers to requests that carry no valid bearer token
+They apply to requests that carry no valid bearer token
 (`src/clio_agent/gact/origin_guard.py`). A request with a valid token is not
 inspected.
 
@@ -24,8 +21,7 @@ export CLIO_GACT_CORS_ORIGINS=http://localhost:4173,tauri://localhost
 ```
 
 `CLIO_GACT_CORS_ORIGINS=*` remains available for controlled development
-environments, but it should not be used with an untrusted browser and a
-localhost agent that accepts `trust_socket`.
+environments.
 
 ## 2. Origin: which pages may change state
 

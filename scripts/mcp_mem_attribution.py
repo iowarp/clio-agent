@@ -68,6 +68,9 @@ from pathlib import Path
 import psutil
 import requests
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 REPO = Path(__file__).resolve().parents[1]
 BUDGET_PATH = Path(__file__).resolve().parent / "mcp_mem_budget.json"
 # Tolerance for machine noise on a live box; the recorded budget itself only

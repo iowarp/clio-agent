@@ -13,6 +13,7 @@
 //
 // Every replay goes through the session's permission rules: the step answers each ask with
 // "Allow once". REOPEN_CALL_LOG is the fixture's call log, printed after each step.
+import "../../access_key.mjs";
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { agentUrl, check, expectText, log, sessionIdFrom } from "./_app_view.mjs";

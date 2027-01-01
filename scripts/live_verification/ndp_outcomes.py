@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,9 @@ from typing import Any
 from urllib.request import Request, urlopen
 
 from clio_agent.gact.a2ui_catalogs.builtin import workspace_catalog_id
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 MISSIONS = {
     "catalog": (

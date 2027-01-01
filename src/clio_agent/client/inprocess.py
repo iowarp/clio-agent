@@ -190,8 +190,7 @@ class StreamingASGITransport(httpx.BaseTransport):
             "raw_path": request.url.raw_path.split(b"?", 1)[0],
             "query_string": request.url.query,
             "headers": self._request_headers(request),
-            # This machine, with no socket behind it whose owner could be looked up
-            # (``gact/peer_user.py`` admits an in-process client by that).
+            # This machine: what only a caller here may do works in a script too.
             "server": ("in-process", None),
             "client": ("127.0.0.1", 0),
             "root_path": "",

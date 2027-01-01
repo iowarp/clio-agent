@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 import requests
 from conversation_controls import Acceptance
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 
 class LongHorizonAcceptance(Acceptance):

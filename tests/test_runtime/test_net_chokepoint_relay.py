@@ -32,7 +32,8 @@ def _echo_server() -> int:
 def proxy() -> Iterator[nc.Chokepoint]:
     nc.set_egress_gate(None)
     nc.set_egress_recorder(None)
-    chokepoint = nc.Chokepoint().start()
+    chokepoint = nc.Chokepoint()
+    chokepoint.open_child_channel("child")
     yield chokepoint
     chokepoint.stop()
     nc.set_egress_gate(None)
@@ -40,9 +41,12 @@ def proxy() -> Iterator[nc.Chokepoint]:
 
 
 def _relay(proxy: nc.Chokepoint, host: str, port: int) -> tuple[socket.socket, bytes]:
-    return net_connect.open_tunnel(
-        host, port, f"http://127.0.0.1:{proxy.port}", net_connect.RELAY_AUTHORITY
-    )
+    return net_connect.open_tunnel(host, port, _url(proxy, "child"), net_connect.RELAY_AUTHORITY)
+
+
+def _url(proxy: nc.Chokepoint, child: str, *, secret_of: str = "") -> str:
+    secret = proxy.channel_secret(secret_of or child)
+    return f"http://clio:{secret}@127.0.0.1:{proxy.open_child_channel(child)}"
 
 
 @pytest.mark.parametrize(
@@ -128,7 +132,7 @@ def test_clio_own_listeners_are_never_reached(proxy: nc.Chokepoint) -> None:
     nc.set_egress_gate(lambda _rec: "allow")
     nc.set_egress_recorder(recorded.append)
     with pytest.raises(net_connect.ProxyRefused) as caught:
-        _relay(proxy, "127.0.0.1", proxy.port)
+        _relay(proxy, "127.0.0.1", proxy.open_child_channel("child"))
     assert caught.value.status == 403
     assert recorded == []
 
@@ -149,3 +153,20 @@ def test_a_public_relayed_host_carries_no_network_kind(
     with pytest.raises(net_connect.ProxyRefused):
         _relay(proxy, "public.example", 22)
     assert [(rec.host, rec.network) for rec in asked] == [("public.example", "")]
+
+
+def test_a_child_cannot_use_another_childs_proxy(
+    proxy: nc.Chokepoint, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fenced children share loopback on some systems: the port alone opens nothing."""
+    monkeypatch.setattr(nc, "_reaches_clio_listener", lambda _upstream: False)
+    proxy.open_child_channel("other")
+    port = _echo_server()
+    for url in (
+        _url(proxy, "other", secret_of="child"),
+        f"http://127.0.0.1:{proxy.open_child_channel('other')}",
+    ):
+        with pytest.raises(net_connect.ProxyRefused) as caught:
+            net_connect.open_tunnel("127.0.0.1", port, url)
+        assert caught.value.status == 407
+    net_connect.open_tunnel("127.0.0.1", port, _url(proxy, "other"))[0].close()

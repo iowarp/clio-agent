@@ -15,7 +15,8 @@ The install script adds a `clio` command. It starts the CLIO backend when needed
 | Command | What it does |
 |---|---|
 | `clio` | Starts the backend if needed and opens Web in your browser. |
-| `clio --web` (or `clio web`) | Starts the backend and opens http://127.0.0.1:17800/ in your browser. |
+| `clio --web` (or `clio web`) | Starts the backend and opens it in your browser. It also prints a link for another browser. |
+| `clio-agent web-link` | Prints a link that opens the running backend in a browser. It works once, for five minutes. |
 | `clio desktop` (or `clio --desktop`) | Launches the desktop app. Linux and macOS only, and it needs `CLIO_DESKTOP_BIN` set to the app's binary. |
 | `clio start` | Starts the backend in the background, then waits up to about 90 seconds for it to become healthy. |
 | `clio stop` | Stops the backend and the tool processes it started. |

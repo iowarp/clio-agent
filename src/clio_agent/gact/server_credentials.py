@@ -42,10 +42,11 @@ RECORD_SCHEMA = 1
 
 
 def _records_root() -> Path:
-    # Desktop finds servers in the machine's host dir, whichever daemon a home uses.
+    # Desktop finds servers in the machine's host dir, whichever daemon a home uses. Looking
+    # makes no folder; publishing does.
     if pinned_state_dir() is not None:
-        return runtime_state_dir()
-    return host_runtime_dir()
+        return runtime_state_dir(create=False)
+    return host_runtime_dir(create=False)
 
 
 def credential_record_path(port: int, *, state_dir: Path | None = None) -> Path:

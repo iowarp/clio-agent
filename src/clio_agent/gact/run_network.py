@@ -46,11 +46,6 @@ NETWORK_KEY = "sandbox.network"
 #: The typed reason of every refusal made here.
 EGRESS_NOT_ALLOWED = "egress_not_allowed"
 
-#: How the machine's fence holds a program to the rule: its connections have no other way
-#: out (``proxy``, ``proxy-external``: except to this machine's own ports), only a program
-#: that honours the proxy variables obeys (``env-cooperative``), or nothing does (``none``).
-ENFORCED = frozenset({"proxy", "proxy-external"})
-
 #: CLIO's own tools that connect from the server without naming their host first, and the
 #: hosts where they are known: with none, a run with a list does not get the tool.
 _PYPI = ("pypi.org", "files.pythonhosted.org")
@@ -397,7 +392,9 @@ def enforcement() -> dict[str, Any]:
 
     Returns:
         ``{"enforced": bool, "mechanism": "proxy" | "proxy-external" | "env-cooperative" |
-        "none"}``. CLIO's own tools obey the rules whatever it says.
+        "none"}``: its connections have no other way out (with ``proxy-external``, except to
+        this machine's own ports), only a program that honours the proxy variables obeys, or
+        nothing does. CLIO's own tools obey the rules whatever it says.
     """
 
     from clio_agent.runtime import sandbox  # noqa: PLC0415
@@ -405,7 +402,7 @@ def enforcement() -> dict[str, Any]:
     state = sandbox.current_state()
     active = state is not None and state.active
     mechanism = str(state.details.get("net_enforcement") or "none") if state and active else "none"
-    return {"enforced": mechanism in ENFORCED, "mechanism": mechanism}
+    return {"enforced": sandbox.no_way_around_proxy(state), "mechanism": mechanism}
 
 
 __all__ = [

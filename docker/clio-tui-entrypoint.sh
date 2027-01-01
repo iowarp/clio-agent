@@ -26,7 +26,7 @@ clio_pid=$!
 
 i=0
 while [ "$i" -lt 60 ]; do
-  if curl -fsS "http://${CLIO_HOST}:${CLIO_PORT}/v1/capabilities" >/dev/null 2>&1; then
+  if curl -fsS "http://${CLIO_HOST}:${CLIO_PORT}/v1/health" >/dev/null 2>&1; then
     break
   fi
   i=$((i + 1))

@@ -347,73 +347,78 @@ def test_landlock_shared_memory_semaphore_succeeds(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# A fenced child cannot reach CLIO's own server port (Landlock ABI >= 4)         #
+# A fenced child reaches no other computer past its proxy (seccomp beside Landlock) #
 # --------------------------------------------------------------------------- #
 
 _CONNECT_PROBE = """
-import errno, socket, sys
-for port in map(int, sys.argv[1:]):
-    s = socket.socket()
-    s.settimeout(5)
+import errno, os, socket, sys
+def attempt(open_one):
     try:
-        s.connect(("127.0.0.1", port))
+        open_one()
         print("connected")
     except OSError as exc:
         print(errno.errorcode.get(exc.errno, str(exc.errno)))
-    finally:
-        s.close()
+def to(address, family=socket.AF_INET):
+    with socket.socket(family) as s:
+        s.settimeout(5)
+        s.connect(address)
+attempt(lambda: to(("192.0.2.1", 9)))
+attempt(lambda: to(("127.0.0.53", 53)))
+attempt(lambda: to(("127.0.0.1", int(sys.argv[1]))))
+attempt(lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+attempt(lambda: to(sys.argv[2], socket.AF_UNIX))
+attempt(lambda: to(sys.argv[3], socket.AF_UNIX))
+attempt(lambda: to("\\0" + sys.argv[4], socket.AF_UNIX))
+own = socket.socket(socket.AF_UNIX)
+own.bind("\\0own" + sys.argv[4])
+own.listen()
+attempt(lambda: to("\\0own" + sys.argv[4], socket.AF_UNIX))
+sys.exit(7)
 """
 
 
 @_LANDLOCK
-def test_a_landlock_fenced_child_cannot_connect_to_clio_ports(
+def test_a_landlock_fenced_child_leaves_this_computer_only_through_its_proxy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The kernel refuses CLIO's listening ports, keeps the proxy's, and leaves the rest alone.
-
-    The listeners live in this test process, which stands in for the CLIO server, so the
-    port set is read the way the server reads it. A closed port answers ``ECONNREFUSED``,
-    not ``EACCES``: only the listed ports are refused.
-    """
+    """Loopback and its own sockets work; another computer, the name service, UDP and the
+    sockets that control something outside the fence do not. The exit code is the child's."""
     import socket
 
-    from clio_agent.runtime import landlock_exec, net_chokepoint
+    from clio_agent.runtime import sandbox_codex_profile
 
-    abi = sandbox_landlock.probe_landlock().abi
-    if abi < landlock_exec.ABI_NET:
-        pytest.skip(f"Landlock ABI {abi} has no network rules (needs {landlock_exec.ABI_NET})")
-    server, proxy = socket.socket(), socket.socket()
-    probe_closed = socket.socket()
+    state = sandbox.landlock_state(sandbox_landlock.probe_landlock(), {"platform": sys.platform})
+    if not sandbox.no_way_around_proxy(state):
+        pytest.skip(str(state.details["landlock_net"]))
+    control, free = tmp_path / "control" / "s", tmp_path / "s"
+    control.parent.mkdir()
+    monkeypatch.setattr(
+        sandbox_codex_profile, "linux_control_socket_masks", lambda _roots: [str(control.parent)]
+    )
+    outside = f"outside-{tmp_path.name}"
+    listeners = [socket.create_server(("127.0.0.1", 0))]
+    monkeypatch.chdir(tmp_path)  # a Unix socket's own path may be too long
+    for name in ("control/s", "s", f"\0{outside}"):
+        listeners.append(socket.socket(socket.AF_UNIX))
+        listeners[-1].bind(name)
+        listeners[-1].listen()
+    port = str(listeners[0].getsockname()[1])
     try:
-        for listener in (server, proxy):
-            listener.bind(("127.0.0.1", 0))
-            listener.listen()
-        probe_closed.bind(("127.0.0.1", 0))
-        closed_port = probe_closed.getsockname()[1]
-        probe_closed.close()
-        server_port, proxy_port = server.getsockname()[1], proxy.getsockname()[1]
-        monkeypatch.setattr(net_chokepoint, "chokepoint_listener_ports", lambda: {proxy_port})
-        state = sandbox.SandboxResult(
-            mechanism=sandbox.MECHANISM_LANDLOCK,
-            active=True,
-            reason=sandbox.REASON_FENCE_ACTIVE,
-            details={
-                "net_enforcement": sandbox.NET_ENFORCEMENT_ENV_COOPERATIVE,
-                "landlock_abi": abi,
-            },
-        )
-        roots = sandbox.effective_write_roots(sandbox.PROFILE_SHELL, workspace_root=str(tmp_path))
         confined = sandbox.wrap_confined(
             sys.executable,
-            ["-c", _CONNECT_PROBE, str(server_port), str(proxy_port), str(closed_port)],
-            write_roots=roots,
+            ["-c", _CONNECT_PROBE, port, "control/s", "s", outside],
+            write_roots=[tmp_path],
             profile=sandbox.PROFILE_SHELL,
             state=state,
         )
         result = _run(confined, cwd=tmp_path)
     finally:
-        server.close()
-        proxy.close()
+        for listener in listeners:
+            listener.close()
     _require_fence_enforced(result)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["EACCES", "connected", "ECONNREFUSED"]
+    assert free.exists()
+    assert result.returncode == 7, result.stderr
+    assert result.stdout.split() == [
+        *("EACCES", "EACCES", "connected", "EACCES"),
+        *("EACCES", "connected", "EACCES", "connected"),
+    ]

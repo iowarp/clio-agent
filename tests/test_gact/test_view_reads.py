@@ -37,7 +37,6 @@ class _Lab:
     def __init__(self, tmp_path: Path, market: str = "") -> None:
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-        self.app.state.peer_user_check = lambda _scope: True
         store = plugin_service(self.app).store
         self.market = store.install(str(FIELD_LAB), name=market)["marketplace"]
         store.trust(self.market)

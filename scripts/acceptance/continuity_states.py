@@ -17,11 +17,16 @@ from __future__ import annotations
 
 import json
 import secrets
+import sys
 import time
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 BUSY = {"running", "stopping"}
 #: How long one turn may take before the check calls it stalled.

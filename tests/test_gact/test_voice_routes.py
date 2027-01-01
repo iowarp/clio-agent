@@ -42,7 +42,6 @@ def _build_voice_app(
     install_typed_error_handlers(app)
     configure_bearer_auth(app)
     app.state.peer_address_getter = lambda _scope: peer_address
-    app.state.peer_user_check = lambda _scope: True
     transport = httpx.MockTransport(handler)
     register_voice_routes(
         app,
@@ -269,11 +268,14 @@ def test_voice_caller_admission_enforces_machine_only_on_key_routes(
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"token": "tok_ok"})
 
-    # Local same-user loopback can manage keys and mint tokens.
+    # A caller with the access key on this computer can manage keys and mint tokens.
+    auth_headers = {"Authorization": "Bearer gact-secret-bearer"}
     local_app = _build_voice_app(
         monkeypatch=monkeypatch, handler=handler, bearer_token="gact-secret-bearer"
     )
     with _client(local_app) as client:
+        assert client.get("/v1/voice").status_code == 401
+        client.headers.update(auth_headers)
         assert client.get("/v1/voice").status_code == 200
         assert client.put("/v1/voice/key", json={"key": "sk_local_key"}).status_code == 200
         assert client.post("/v1/voice/token").status_code == 200
@@ -301,7 +303,6 @@ def test_voice_caller_admission_enforces_machine_only_on_key_routes(
         assert client.delete("/v1/voice/key").status_code == 401
         assert client.post("/v1/voice/token").status_code == 401
 
-        auth_headers = {"Authorization": "Bearer gact-secret-bearer"}
         assert client.get("/v1/voice", headers=auth_headers).status_code == 200
         assert client.post("/v1/voice/token", headers=auth_headers).status_code == 200
         put_remote = client.put("/v1/voice/key", json={"key": "sk_remote"}, headers=auth_headers)

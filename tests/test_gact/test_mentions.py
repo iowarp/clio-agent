@@ -70,7 +70,6 @@ def test_what_a_plugin_adds_to_at(tmp_path: Path) -> None:
     (project / "a.words").write_text("entry end")
     app = build_app(sessions_path=tmp_path / "sessions.json")
     app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-    app.state.peer_user_check = lambda _scope: True
     store = plugin_service(app).store
     market = store.install(str(folder), name="bench")["marketplace"]
     client = TestClient(app, base_url="http://127.0.0.1:17800")

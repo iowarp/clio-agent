@@ -1,4 +1,5 @@
 /** Capture production UI over retained real-model acceptance, without route fixtures. */
+import { signInPages } from "../cloud/access_key.mjs";
 import { createRequire } from 'node:module';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,6 +18,7 @@ const browser = await chromium.launch({ headless: true });
 let ownedSession;
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: mode === 'question' ? 1000 : 760 }, deviceScaleFactor: 1 });
+  await signInPages(context, endpoint);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

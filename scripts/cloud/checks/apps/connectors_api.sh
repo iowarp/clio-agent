@@ -11,6 +11,7 @@
 # are plain: they name no tool. Sessions run in bypass approval in a disposable
 # workspace under .cloud-run/apps-work/connectors. Enabling a connector adds it to no
 # conversation (CS-D1): when the agent offers one, the script answers Add as the person.
+. "$(dirname "${BASH_SOURCE[0]}")/../../access_key.sh"
 set -u
 A="${1:?agent url}"; UI="${2:?ui url}"
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"

@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 #: with a mount the sandbox cannot open, such as a mapped network share. Codex 0.166.0
 #: dropped that preflight and leaves unrelated network shares out of the default reads.
 MXC_MIN_VERSION = (0, 166, 0)
-_RECEIPT_VERSION = 2
+#: Raised when CLIO's policy for MXC changes, so that a computer checks the new one once.
+_RECEIPT_VERSION = 3
 REASON_MXC_VERIFIED = "codex_mxc_verified"
 #: Codex ran the probe, but a filesystem or network witness did not hold.
 REASON_MXC_UNVERIFIED = "codex_mxc_unverified"

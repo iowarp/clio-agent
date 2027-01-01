@@ -104,7 +104,7 @@ _AVAILABLE_WHILE_STARTING = frozenset(
 
 
 def _available_while_starting(app: object, method: str, path: str) -> bool:
-    if path in _AVAILABLE_WHILE_STARTING:
+    if path in _AVAILABLE_WHILE_STARTING or path.startswith("/v1/sign-in"):
         return True
     if method == "GET" and (
         path == "/v1/plugin-pages"

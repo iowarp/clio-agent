@@ -7,6 +7,7 @@
 // actions menu (Export session › Download HTML), opens the file offline, captures the
 // conversation and the Saved results tab, and prints what the offline page says about the
 // stream (Closed / Captured) and how many dashboards it shows.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";
