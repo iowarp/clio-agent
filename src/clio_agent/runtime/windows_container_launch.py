@@ -87,6 +87,12 @@ class _JobLimits(ct.Structure):
     ]
 
 
+def own_python() -> str:
+    """The Python that runs this file inside a container: the one an environment was made from,
+    since the environment's own starter looks its path up in full, which is refused there."""
+    return getattr(sys, "_base_executable", None) or sys.executable
+
+
 def package_sid(name: str) -> str:
     """The SID Windows derives from a container's name."""
     return "S-1-15-2-" + _parts(name.lower(), 7)
@@ -351,7 +357,7 @@ def outside(config: Mapping[str, Any], argv: Sequence[str]) -> int:
             setting["ports"][port] = pipe
         line = list(argv)
         if not config.get("bare"):
-            me = [sys.executable, "-I", "-S", "-B", os.path.abspath(__file__)]
+            me = [own_python(), "-I", "-S", "-B", os.path.abspath(__file__)]
             line = [*me, "inside", json.dumps(setting), "--", *argv]
         job = _check(windows.kernel.CreateJobObjectW(None, None), "the job")
         limits = _JobLimits(flags=0x2000)  # all in it end when this process does

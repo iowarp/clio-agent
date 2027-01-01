@@ -366,15 +366,15 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
     if known_outside(argv):
         raise NotExpressible(Containers.program_fails, f"{argv[0]} needs what no container has")
     found = _settings(argv[0], capabilities)
-    if _may_lack_pipes(argv):
-        raise NotExpressible(
-            Containers.program_fails,
-            f"{argv[0]} runs code that starts programs, which it cannot give pipes in a container",
-        )
     if Path(argv[0]).stem.lower() in _SHELLS:
         for word in _WORDS.findall(" ".join(argv[1:])):
             if shutil.which(word) or (Path(word).suffix and Path(word).is_file()):
                 found = found | _settings(word, capabilities)
+    if _lacks_pipes(found) and _may_start_others(argv):
+        raise NotExpressible(
+            Containers.program_fails,
+            f"{argv[0]} runs code that starts programs, which it cannot give pipes in a container",
+        )
     return found
 
 
@@ -386,19 +386,30 @@ def fits(argv: Sequence[str]) -> bool:
     programs = [argv[0]]
     if Path(argv[0]).stem.lower() in _SHELLS:
         programs += [word for word in _WORDS.findall(" ".join(argv[1:])) if shutil.which(word)]
-    return all(map(_may_work, programs)) and not _may_lack_pipes(argv)
-
-
-def _may_lack_pipes(argv: Sequence[str]) -> bool:
-    """Whether ``argv`` runs a script on a Node that was found to have no pipes for a child, and
-    its code may start one. Such a call would fail, so it does not wait for one to."""
-    found = [said for said in _TRIED.values() if isinstance(said, dict)]
-    if not any(NODE_NO_CHILDREN in said.get("NODE_OPTIONS", "") for said in found):
+    if not all(map(_may_work, programs)):
         return False
+    return not any(map(_lacks_pipes, map(_found, programs))) or not _may_start_others(argv)
+
+
+def _lacks_pipes(settings: Mapping[str, str]) -> bool:
+    """Whether these are of a Node whose trial found that it cannot give a child pipes."""
+    return NODE_NO_CHILDREN in settings.get("NODE_OPTIONS", "")
+
+
+def _may_start_others(argv: Sequence[str]) -> bool:
+    """Whether the script that ``argv`` runs may start a program, as far as its code tells. It is
+    asked of a Node without pipes alone: there the call would fail, so it does not wait for one."""
     return any(
         file.suffix.lower() in _NODE_SCRIPTS and findings.mentions(file, b"child_process")
         for file in _known_as(argv)[1][1:]  # not Node itself
     )
+
+
+def _found(program: str) -> Mapping[str, str]:
+    """What the trial of ``program`` found that it needs, if it was tried and works."""
+    found = os.path.normcase(_base_of(_python_of(Path(shutil.which(program) or program))))
+    known = (said for (path, *_), said in _TRIED.items() if path == found)
+    return next((said for said in known if isinstance(said, dict)), {})
 
 
 def _may_work(program: str) -> bool:
@@ -531,19 +542,28 @@ def _try(
     if said and (said := _fails(argv, capabilities, {"NODE_OPTIONS": options})):
         return said
     child = [str(program), str(_SITE / "try_child.cjs")]
-    if _fails(child, capabilities, {"NODE_OPTIONS": options}, timeout=8):
+    if _fails_with_scratch(child, capabilities, {"NODE_OPTIONS": options}, timeout=8):
         piped = f"{options} {NODE_CHILD_PIPES}".strip()
         if said := _fails_with_scratch(child, capabilities, {"NODE_OPTIONS": piped}):
-            logger.warning("sandbox container node without children's pipes: %s", said)
+            # A child without pipes starts first: where that fails, nothing was learned of pipes.
+            of_pipes = '"starts":"ok"' in said
+            found = "without children's pipes" if of_pipes else "not tried for children's pipes"
+            logger.warning("sandbox container node %s: %s", found, said)
             piped = f"{options} {NODE_NO_CHILDREN}".strip()
         options = piped
     return {"NODE_OPTIONS": options} if options else {}
 
 
 def _fails_with_scratch(
-    argv: Sequence[str], capabilities: Sequence[str], more: Mapping[str, str]
+    argv: Sequence[str],
+    capabilities: Sequence[str],
+    more: Mapping[str, str],
+    *,
+    timeout: float = _CHECK_S,
 ) -> str:
-    """:func:`_fails` with a temporary folder that the container writes, as each program has."""
+    """:func:`_fails` with what each program has: a temporary folder that the container writes, and
+    a working folder that it reads. Node names that one when it starts a child, and Windows refuses
+    the start (``ERROR_DIRECTORY``, which Node calls ``ENOENT``) where it cannot be opened."""
     from clio_agent import paths  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
 
@@ -554,7 +574,8 @@ def _fails_with_scratch(
     ) as name:
         sid = capability(Path(name), write=True)
         _entry(Path(name), sid, True, _run_icacls)
-        return _fails(argv, (*capabilities, sid), {**more, "TEMP": name, "TMP": name})
+        temporary = {"TEMP": name, "TMP": name}
+        return _fails(argv, (*capabilities, sid), {**more, **temporary}, timeout=timeout, cwd=name)
 
 
 def works(program: str) -> str:
@@ -579,6 +600,7 @@ def _fails(
     more: Mapping[str, str],
     *,
     timeout: float = _CHECK_S,
+    cwd: str | None = None,
 ) -> str:
     """Why ``argv`` does not work in a container; ``""`` when it does. The program may be a
     plugin's own, so it sees what a command of the agent does of CLIO's variables."""
@@ -595,6 +617,7 @@ def _fails(
             timeout=timeout,
             check=False,
             env={**command_environ(()), **more},
+            cwd=cwd,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { PassThrough } = require("node:stream");
+const { Duplex, PassThrough } = require("node:stream");
 const refused = require("./refused.cjs");
 
 const { ChildProcess, spawnSync } = children;
@@ -46,13 +46,21 @@ function discard(files) {
 }
 
 // The child's end of a new pipe, and a stream for the parent that is there at once.
-function pipe(forInput) {
+function pipe(at) {
   const name = `\\\\.\\pipe\\LOCAL\\${unique()}`;
-  const stream = new PassThrough();
-  const server = net.createServer((socket) => {
+  const extra = at > 2 && { writable: new PassThrough(), readable: new PassThrough() };
+  const stream = extra ? Duplex.from(extra) : new PassThrough();
+  const server = net.createServer({ allowHalfOpen: Boolean(extra) }, (socket) => {
     server.close();
     socket.on("error", (error) => (error.code === "EPIPE" ? stream.destroy() : stream.destroy(error)));
-    if (forInput) {
+    if (extra) {
+      // Both ways: the child's end is over when the child closes it.
+      socket.on("end", () => socket.end());
+      socket.on("close", () => stream.end());
+      stream.on("close", () => socket.destroy());
+      extra.writable.pipe(socket);
+      socket.pipe(extra.readable);
+    } else if (at === 0) {
       // The child reads to the end only when this end is closed.
       socket.on("finish", () => socket.destroy());
       socket.on("close", () => stream.destroy());
@@ -72,11 +80,11 @@ function pipe(forInput) {
 // Every way to start a child that does not wait for it comes here, `exec` and `execFile` too.
 ChildProcess.prototype.spawn = function (options) {
   const each = streams(options.stdio);
-  if (each.includes("ipc") || each.some((one, at) => at > 2 && isPipe(one, at))) refused("fork");
+  if (each.includes("ipc")) refused("fork");
   const pipes = [];
   const files = [];
   const given = each.map((one, at) => {
-    if (isPipe(one, at)) return (pipes[at] = pipe(at === 0)).fd;
+    if (isPipe(one, at)) return (pipes[at] = pipe(at)).fd;
     if (one !== "ignore") return one;
     files.push(scratch());
     return files.at(-1).fd;
