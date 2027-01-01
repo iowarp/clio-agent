@@ -150,6 +150,14 @@ TUI/HTTP surface aren't tracked here.
 
 ### Fixed
 
+- `POST /v1/artifacts/{id}/table-query`: the rows of files with the same content are kept once, but
+  the answer names the artifact that was asked for, so a chart, a map or a table opens when another
+  workspace holds the same file.
+- A selection or a comment sent with a message reads as the person made it: the `routing` block of a
+  `comment_session` part has a `detail` with a line for each mark ("11 selected points of 30"), and
+  the text that repeated the marks is no longer a block of its own. The agent reads what it did.
+- When what a compaction must keep counts more than the model's window, CLIO no longer compacts again
+  at every step of the turn.
 - `PreToolUse` hooks run before every check on a call, and the network, sandbox,
   read-only, Spotter, folder and approval checks judge the arguments a hook left. They
   now also see CLIO's built-in and plugins' Python tools, and read-only calls when their

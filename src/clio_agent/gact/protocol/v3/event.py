@@ -9,11 +9,11 @@ from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
 from clio_agent.gact.protocol.v3 import CONNECTION_ID, GACT_V3, Projection
 from clio_agent.gact.protocol.v3.composer import COMPOSER_PROJECTORS
 from clio_agent.gact.protocol.v3.message import (
-    UNPROJECTED_PART_TYPES,
     _message_presentation_metadata,
     message_to_v3,
     part_to_v3_block,
     subagent_from_part,
+    unprojected,
 )
 from clio_agent.gact.protocol.v3.session import session_to_v3
 from clio_agent.gact.protocol.v3.variant import project_variant_event
@@ -133,9 +133,9 @@ def _message_block_upsert(
     part = _mapping(payload.get("part"))
     if not part.get("id"):
         return None  # a patch-only update: there is no block to project
-    if part.get("type") in UNPROJECTED_PART_TYPES:
+    if unprojected(part):
         # No 0.3 block exists for it; the frame passes through untranslated and a
-        # 0.3 client ignores the 0.2 event type (see message.UNPROJECTED_PART_TYPES).
+        # 0.3 client ignores the 0.2 event type (see message.unprojected).
         return None
     block = part_to_v3_block(part)
     projected = {"message_id": str(payload.get("message_id") or ""), "block": block}
