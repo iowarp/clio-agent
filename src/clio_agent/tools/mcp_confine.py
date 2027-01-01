@@ -168,6 +168,7 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
     like :func:`confine_stdio_server`'s; ``env`` gains the variables its launch needs.
     """
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     cwd = os.getcwd()
     lineage, identity = _lineage(name, "", cwd, "")
@@ -180,6 +181,7 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
         profile=sandbox.PROFILE_FLEET,
         pdeathsig=True,
         cwd=cwd,
+        belongs_to=get_active_tool_workspace_root() or cwd,
     )
     confined, loopback_token = _publishing_outside(
         lineage, identity, confined, env, loopback_token, pdeathsig=True

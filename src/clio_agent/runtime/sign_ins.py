@@ -207,10 +207,22 @@ MOVED_BY = {
     "RCLONE_CONFIG": "rclone",
 }
 #: The variable that says where the person's Kerberos tickets are: ``FILE:`` or ``DIR:`` and a
-#: path, or a path alone. Any other kind (``KEYRING:``, ``KCM:``, ``API:``) is in no file.
+#: path, or a path alone. ``KCM:`` is a service's, reached by its socket, and ``KEYRING:`` the
+#: kernel's (:data:`KERNEL_KEYS`). Any other kind (``API:``, ``MEMORY:``) is in no place of these.
 KERBEROS_VARIABLE = "KRB5CCNAME"
 _TICKET_PLACE = re.compile(r"(?:(?:FILE|DIR|WRFILE):{1,2})?((?:[A-Za-z]:)?[^:]+)", re.IGNORECASE)
 _TICKET = "Kerberos ticket"
+#: The kernel's keyring, by the file that lists it. What reads a key is a system call, which a
+#: fence on Linux refuses where this place is closed (:data:`.landlock_exec.Reads.no_keys`).
+KERNEL_KEYS = Path("/proc/keys")
+_TICKET_SERVICE = "/run/.heim_org.h5l.kcm-socket"
+_SERVICE_SETTING = re.compile(r"^\s*kcm_socket\s*=\s*(\S+)", re.MULTILINE)
+#: The variables beside :data:`clio_tls.SETTINGS` in which a program is told its certificates.
+_CERTIFICATE_VARIABLES = (
+    *("GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "NODE_EXTRA_CA_CERTS", "PIP_CERT", "AWS_CA_BUNDLE"),
+    *("CARGO_HTTP_CAINFO", "NIX_SSL_CERT_FILE", "DENO_CERT", "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"),
+    *("HTTPLIB2_CA_CERTS", "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE", "X509_CERT_DIR"),
+)
 #: Where Kerberos' own settings say the same for the computer, and the setting.
 _KERBEROS_SETTINGS = ("/etc/krb5.conf", "/Library/Preferences/edu.mit.Kerberos")
 _DEFAULT_TICKET = re.compile(r"^\s*default_ccache_name\s*=\s*(\S+)", re.MULTILINE)
@@ -326,10 +338,14 @@ def _ticket_places() -> Iterator[Path]:
     if sys.platform != "win32":
         uid = str(os.getuid())
         named += [f"/tmp/krb5cc_{uid}", f"/run/user/{uid}/krb5cc"]  # noqa: S108 - Kerberos' own
-        for settings in _KERBEROS_SETTINGS:
-            for place in _DEFAULT_TICKET.findall(_text(Path(settings))):
+        for settings in map(_text, map(Path, _KERBEROS_SETTINGS)):
+            for place in _DEFAULT_TICKET.findall(settings):
                 named.append(re.sub(r"%\{(?:uid|euid|USERID)\}", uid, place))
+            named += _SERVICE_SETTING.findall(settings)
+        named.append(_TICKET_SERVICE)
     named.append(os.environ.get(KERBEROS_VARIABLE, "").strip())
+    if sys.platform.startswith("linux") and any(n.upper().startswith("KEYRING:") for n in named):
+        yield KERNEL_KEYS
     for place in named:
         found = _TICKET_PLACE.fullmatch(place)
         path = Path(found.group(1)) if found and "%{" not in place else None
@@ -383,8 +399,10 @@ def _opened(listed: Iterable[SignIn]) -> tuple[Path, ...]:
     for variable, name in MOVED_BY.items():
         if name in _OPEN and (moved := os.environ.get(variable, "").strip()):
             names[_real(moved)] = _OPEN[name]
+    trusted = [_real(path) for path in certificate_places()]
     found: list[Path] = []
     for sign_in in listed:
+        found += [path for path in trusted if _within(path, sign_in.path)]
         for pattern in names.get(sign_in.path, ()):
             if "*" in pattern:
                 found += sorted(sign_in.path.glob(pattern))
@@ -393,13 +411,30 @@ def _opened(listed: Iterable[SignIn]) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(_real(path) for path in found))
 
 
+def certificate_places() -> tuple[Path, ...]:
+    """The files and folders of certificate authorities programs here are told to trust: the
+    ones a variable names, then the system's. They are no secret, and a network that inspects
+    HTTPS works for no program without them, so every fence keeps them open, in a folder of
+    sign-ins too."""
+    from clio_tls import LINUX_CA_BUNDLES, SETTINGS  # noqa: PLC0415
+
+    named = (
+        part.strip()
+        for variable in (*SETTINGS, *_CERTIFICATE_VARIABLES)
+        for part in os.environ.get(variable, "").split(os.pathsep)
+    )
+    return tuple(dict.fromkeys(map(Path, (*filter(None, named), *LINUX_CA_BUNDLES))))
+
+
 def _worked_out() -> tuple[tuple[SignIn, ...], tuple[Path, ...]]:
     """The list and what is open in it, kept while nothing it is made from changed: a search
     asks about every file it opens."""
+    from clio_tls import SETTINGS  # noqa: PLC0415
+
     global _KEPT  # noqa: PLW0603 - one for the process
     variables = (
         *("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"),
-        *(*MOVED_BY, KERBEROS_VARIABLE),
+        *(*MOVED_BY, KERBEROS_VARIABLE, *SETTINGS, *_CERTIFICATE_VARIABLES),
     )
     seen = [
         os.stat(path).st_mtime_ns if os.path.exists(path) else 0
@@ -479,9 +514,16 @@ def git_sign_ins() -> Path:
 
 
 def kerberos_tickets() -> tuple[Path, ...]:
-    """The file or folder ``KRB5CCNAME`` names: what a server that signs in with the person's
-    ticket reads, and what it is told of. Empty where the variable names neither."""
+    """Where the ticket is that ``KRB5CCNAME`` names: what a server that signs in with it is
+    given. A file, a folder, the service's socket or the kernel's keyring; empty without one."""
     named = os.environ.get(KERBEROS_VARIABLE, "").strip()
+    if not named:
+        return ()
+    if named.upper().startswith("KEYRING:"):
+        return (KERNEL_KEYS,)
+    if named.upper().startswith("KCM:"):
+        listed = (one.path for one in sign_ins() if one.group == "kerberos")
+        return tuple(path for path in listed if path.is_socket())
     found = _TICKET_PLACE.fullmatch(named)
     path = _real(found.group(1)) if found else None
     return (path,) if path is not None and sign_in_at(path) is not None else ()
@@ -579,8 +621,9 @@ _SAID: tuple[tuple[re.Pattern[str], tuple[str, ...], tuple[str, ...]], ...] = (
             r"[Nn]o (?:Kerberos )?credentials cache found|[Cc]redentials cache [^\n]*not found"
             r"|Credentials cache [^\n]*[Pp]ermission|No Kerberos credentials available"
             r"|Failed to find any Kerberos tgt"
+            r"|while (?:resolving|getting default|opening|retrieving) (?:the )?(?:ccache|cache)"
         ),
-        ("klist", "kvno", "ssh", "curl", "git", "hdfs", "hadoop", "psql", "smbclient"),
+        ("klist", "kinit", "kvno", "ssh", "curl", "git", "hdfs", "hadoop", "psql", "smbclient"),
         ("kerberos",),
     ),
 )
@@ -643,9 +686,11 @@ def _there(sign_in: SignIn) -> bool:
 
 __all__ = [
     "KERBEROS_VARIABLE",
+    "KERNEL_KEYS",
     "MOVED_BY",
     "OWN_GIT_ASKS",
     "SignIn",
+    "certificate_places",
     "coding_agents",
     "git_sign_ins",
     "homes",

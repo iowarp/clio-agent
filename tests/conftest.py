@@ -689,6 +689,11 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
 
     xdg_root = tmp_path / "xdg"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_root))
+    # That home is in the temporary folder, which every program may write, so the person would be
+    # asked before one runs there: here they said yes. The journeys ask (e2e/test_own_sign_ins.py).
+    from clio_agent.runtime import workspace_limits  # noqa: PLC0415
+
+    monkeypatch.setattr(workspace_limits, "check", lambda _workspace: None)
     # CLIO_USER_DIR is the only override platformdirs honors on EVERY OS —
     # XDG alone is a no-op on Windows, which let route-level writes (the
     # plugin store) land in the real %LOCALAPPDATA% (~100 dead pytest fixture

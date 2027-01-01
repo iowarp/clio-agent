@@ -47,8 +47,13 @@ def _allow_list(
     spec: FenceReadSpec, closed: Iterable[Path], writes: Sequence[Path], *, own: bool
 ) -> landlock_exec.Reads:
     """What the Landlock shim is told to let a child read: everything but ``closed``, or of a
-    strict ``spec`` its roots but those."""
+    strict ``spec`` its roots but those. The kernel's keyring is among them by the file that
+    lists it, and no folder is allowed entry by entry for that."""
+    from clio_agent.runtime.sign_ins import KERNEL_KEYS  # noqa: PLC0415 - import cycle
+
     shut = list(closed)
+    no_keys = KERNEL_KEYS in shut and str(KERNEL_KEYS) not in spec.reopened
+    shut = [path for path in shut if path != KERNEL_KEYS]
     roots = [
         root
         for root in (*spec.roots, *map(str, writes))
@@ -60,6 +65,7 @@ def _allow_list(
         roots=tuple(dict.fromkeys((*roots, *spec.reopened))),
         strict=not spec.anywhere,
         names=not own and spec.anywhere,
+        no_keys=no_keys,
     )
 
 
@@ -72,7 +78,7 @@ def landlock_reads(
     A write territory that holds a closed folder would have to be allowed entry by entry, and
     what the child then creates at its top is not readable. A child with a profile of its own
     (``own``) takes that. An ordinary one keeps reading what it may write: those places stay
-    open, and the person is asked (:func:`open_to_commands`). A socket is not read but
+    open, and the person is asked first (:mod:`.workspace_limits`). A socket is not read but
     connected to, which the network's side closes.
     """
     from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
@@ -105,23 +111,6 @@ def _not_split(paths: Iterable[Path], writes: Sequence[Path], *, own: bool) -> t
 
     shared = [root.resolve() for root in system_temp_roots()]
     return tuple(p for p in paths if _inside(p, writes) and (not own or p.parent in shared))
-
-
-def open_to_commands(workspace_root: str) -> tuple[Path, ...]:
-    """What the person is asked about and the fence of this computer cannot keep from a command
-    in this workspace, less what they allowed. Only Landlock alone leaves any: what lies in the
-    folders the command writes, as where the workspace holds the home folder."""
-    from clio_agent.runtime import sandbox  # noqa: PLC0415 - import cycle
-
-    state = sandbox.current_state()
-    if state is None or not state.active or state.mechanism != sandbox.MECHANISM_LANDLOCK:
-        return ()
-    write_roots = sandbox.effective_write_roots(
-        sandbox.PROFILE_SHELL, workspace_root=workspace_root
-    )
-    spec = read_rules.fence_read_spec(sandbox.PROFILE_SHELL, write_roots)
-    left = landlock_reads(spec, write_roots, own=False)[1]
-    return tuple(path for path in left if read_rules.read_decision(path).asked_for)
 
 
 def _entry_by_entry(spec: FenceReadSpec, within: Sequence[Path] | None) -> FenceReadSpec:
@@ -170,20 +159,18 @@ def codex_reads(
     not by the names of its secrets: Codex replaces ``auth.json`` and adds files.
     """
     from clio_agent.runtime.sandbox_codex_probe import codex_helper_folders  # noqa: PLC0415
+    from clio_agent.runtime.sign_ins import KERNEL_KEYS  # noqa: PLC0415 - import cycle
 
     writes = _real(write_roots)
-    # A program renews its sign-in by putting a new file in its place (a Kerberos ticket,
-    # ``~/.claude.json``), which a child that was given it has to read: the folder it is in is
-    # not allowed entry by entry for that child.
-    whole = [*writes, *(path.parent for path in spec.handed if path.is_file() and _sign_in(path))]
     probe = sandbox_landlock.probe_landlock()
     behind = probe.available and (probe.refer_supported or own)
     helper = [str(folder) for folder in codex_helper_folders() if _inside(folder, spec.denied)]
     if not own:
-        spec = _entry_by_entry(spec, whole if behind else None)
+        spec = _entry_by_entry(spec, writes if behind else None)
     spec = replace(spec, reopened=(*spec.reopened, *helper))
     if behind:
-        return _behind_landlock(spec, writes, whole, own=own)
+        return _behind_landlock(spec, writes, own=own)
+    spec = replace(spec, denied=tuple(d for d in spec.denied if d != KERNEL_KEYS))
     if not spec.reopened:
         return spec, [], True
     opened = [Path(path) for path in spec.reopened]
@@ -202,23 +189,24 @@ def codex_reads(
 
 
 def _behind_landlock(
-    spec: FenceReadSpec, writes: Sequence[Path], whole: Sequence[Path], *, own: bool
+    spec: FenceReadSpec, writes: Sequence[Path], *, own: bool
 ) -> tuple[FenceReadSpec, list[str], bool]:
-    """:func:`codex_reads` with Landlock inside. The folders ``whole`` are read as they are,
-    whatever appears at their top."""
+    """:func:`codex_reads` with Landlock inside."""
+    from clio_agent.runtime.sign_ins import KERNEL_KEYS  # noqa: PLC0415 - import cycle
+
     opened = [Path(path) for path in spec.reopened]
     files = [path for path in opened if not path.is_dir()]
     holding = [d for d in spec.denied if any(file.is_relative_to(d) for file in files)]
     wanted = [d for d in spec.denied if (own or d in holding or _sign_in(d)) and not d.is_socket()]
     # What Landlock leaves to Codex, and of that what a new file opens: a place where nothing
     # is, and a file, which its program saves by putting a new one there.
-    left = _not_split(wanted, whole, own=own)
-    missed = _not_split(spec.later, whole, own=own)
+    left = _not_split(wanted, writes, own=own)
+    missed = _not_split(spec.later, writes, own=own)
     shut = [path for path in (*wanted, *spec.later) if path not in left and path not in missed]
     replaced = [path for path in left if _sign_in(path) and not path.is_dir()]
     reads = _allow_list(spec, shut, writes, own=own)
     prefix = sandbox_landlock.landlock_shim_prefix(writes, reads=reads)
-    others = [d for d in spec.denied if d not in holding]
+    others = [d for d in spec.denied if d not in holding and d != KERNEL_KEYS]
     stuck = [d for d in holding if d in left]
     spec = replace(spec, denied=tuple(others), later=tuple(dict.fromkeys((*missed, *replaced))))
     if not stuck:
@@ -236,4 +224,4 @@ def _behind_landlock(
     )
 
 
-__all__ = ["codex_reads", "landlock_reads", "open_to_commands"]
+__all__ = ["codex_reads", "landlock_reads"]

@@ -226,6 +226,7 @@ class Kernel:
             pdeathsig=True,
             cwd=self.workspace,
             egress_root=None if self.read_only else self.workspace,
+            belongs_to=self.workspace,
             container_env=container_env,
             github=True,
         )

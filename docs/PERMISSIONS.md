@@ -163,6 +163,7 @@ The gate decides in this order:
    | What | Where | Who reads it |
    | --- | --- | --- |
    | An account a plugin declares (`accounts`): the access token, renewed while the server runs | `storage-auth/plugins/<plugin>/<provider>.json` | That plugin's own MCP servers |
+   | A copy of the person's Kerberos ticket, for a plugin that says it signs in with it | `storage-auth/plugins/<plugin>/kerberos/` | That plugin's own MCP servers that name it |
    | The credentials relay takes to a site, deleted on delivery | `storage-auth/plugins/clio-relay/` | Relay's server |
    | The key of the certificate CLIO shows the agent's Git for GitHub (below) | `storage-auth/github-tls` | CLIO alone |
    | The person's own `gh` sign-in | The `gh` configuration folder | CLIO, and the person's `gh` outside it |
@@ -329,7 +330,7 @@ The gate decides in this order:
    | Saved sign-ins for other hosts | `~/.netrc`, `_netrc`, `~/.authinfo`, `NETRC` | |
    | GitHub | `gh`, `hub` and `glab` in `~/.config` (the person's `gh` is never open) | |
    | Cloud | `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.boto`, `~/.oci`, `doctl`, OpenStack | |
-   | Kerberos tickets kept in files | `/tmp/krb5cc_<uid>` and those other logins have beside it, `/run/user/<uid>/krb5cc`, `default_ccache_name` of `krb5.conf`, `KRB5CCNAME` | |
+   | Kerberos tickets | `/tmp/krb5cc_<uid>` and those other logins have beside it, `/run/user/<uid>/krb5cc`, `default_ccache_name` of `krb5.conf`, `KRB5CCNAME`; the KCM service's socket, and the kernel's keyring (`/proc/keys`) where they name it | |
    | Clusters and registries | `~/.kube`, `~/.docker`, `containers/auth.json`, Terraform, Vault | Docker's `cli-plugins` and `contexts/meta`, Terraform's plugins |
    | Packages and models | `~/.pypirc`, `~/.npmrc`, Cargo's `credentials`, Hugging Face, Kaggle | |
    | Data | Globus, rclone, `s3cmd`, `~/.pgpass`, Databricks, Snowflake | |
@@ -363,19 +364,45 @@ The gate decides in this order:
    for one, is not on it: a running kernel or server cannot read it, the next one
    can, and a script's result says so.
 
-   **Inside a folder a command writes** Landlock cannot do that, as where the
-   workspace is the home folder. With Landlock as the only fence CLIO then asks
-   before the first command or script runs: the question names the places and says
-   that the sandbox cannot close them. A no keeps commands from running there, a
-   yes is the same rule as for any of them. The servers of such a workspace read
-   them, with `read_rule_unenforced` on their record. Codex closes what is there
-   when the program starts. What is made or replaced after that it does not:
-   `read_rule_at_start` on the record names those places. A Kerberos ticket in
-   `/tmp` is one wherever commands may write there (`paths.allow_system_temp`):
-   renewing it makes a new file. So are all of them for a program that was given
-   a sign-in kept in a single file, which has to read that file when it is
-   renewed, and on a kernel whose Landlock is older than ABI 2. Where no fence is
-   active only the file tools ask.
+   Certificates are no secret: what `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+   `GIT_SSL_CAINFO` and the like name, and the system's bundles, stay open in a
+   closed folder too, and under strict reads.
+
+   **Where the sandbox cannot close them, the person is asked first**
+   (`runtime/workspace_limits.py`). Once for the workspace, before the first
+   command, script, server, hook, plugin or external agent there starts
+   (`workspace_beside_sign_ins`). The card has each case that applies, with what
+   to do instead:
+
+   | Case | What a program could read |
+   | --- | --- |
+   | Landlock is the only sandbox, and the workspace holds the home folder | Their keys and sign-ins, and CLIO's settings and records |
+   | The workspace holds the home folder, under Codex | A key made or saved again while it runs |
+   | A Kerberos ticket is a file in `/tmp` | The one a renewal puts there while it runs; with Landlock alone, each |
+   | A Linux kernel older than 5.19 | A key made or saved again while it runs |
+
+   A yes is a row among the permission rules (`:beside_sign_ins`), which the
+   person can remove, and covers what the card named: another sign-in there asks
+   again. After a no nothing of the kind runs there, each says so with
+   `workspace_not_answered`, and that conversation is not asked again. In a
+   script's run `trust.unattended` answers. The spawn's record has
+   `read_rule_unenforced` or the places in `read_rule_at_start`. Where no fence
+   is active only the file tools ask.
+
+   **No yes opens what CLIO keeps.** With Landlock alone and a workspace that
+   holds CLIO's folders, no program starts there while one could read a stored
+   secret: a vault kept in plain files, a sign-in kept for a plugin or a service,
+   or the access token of this server. The reason is
+   `stored_secrets_unprotected`, and the message says what helps: a folder inside
+   the home folder as the workspace, the stronger sandbox, or for the vault alone
+   a passphrase or a system keyring.
+
+   **Kerberos.** A ticket in the kernel's keyring is closed by refusing the
+   keyring's system calls, where Kerberos is set to keep it there, and the KCM
+   service by its socket. A plugin's server that names `${CLIO_KERBEROS_TICKET}`
+   reads a copy of a ticket kept in a file, which CLIO writes again within a
+   second of each renewal and removes with the ticket
+   (`plugins/ticket_copies.py`).
 
    Releases up to 0.9.7.9 kept the first two in `plugins/grants` and
    `plugins/handoff`, and the GitHub link in the cache or in `storage-auth/gh`.

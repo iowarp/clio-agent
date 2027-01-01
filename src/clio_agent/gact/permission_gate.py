@@ -70,6 +70,7 @@ from clio_agent.gact import (
     permission_timeout,
     plugin_place_question,
     unattended,
+    workspace_limits_question,
 )
 from clio_agent.gact.call_ledger import answer_of
 from clio_agent.gact.cancellation_check import (
@@ -757,6 +758,10 @@ def _judge(
         if decided == "allow" and name in _SCRIPT_TOOLS:
             script_grants.answered(by_person, name, args)
         return decided
+    runs_code = name == "shell_bash" or name in _SCRIPT_TOOLS
+    if runs_code and not hooked.answered and not workspace_limits_question.ask(app, sid, cancelled):
+        root = str(getattr(current, "workspace_root", "") or "")
+        return GateDecision.deny(workspace_limits_question.refused_reason(root))
     folders = [] if hooked.answered else requested_folders(name, args)
     approval_mode = script_grants.approval_mode(current)  # a script keeps its accepted mode
     judged = _judged(app, sid, current, name, args, context)

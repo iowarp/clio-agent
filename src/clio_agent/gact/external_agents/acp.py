@@ -228,6 +228,7 @@ class AcpExternalAgent(ExternalAgent):
                     p for p in (plan.cwd or cwd, instance_home, *plan.extra_write_roots) if p
                 ],
                 egress_root=metadata.get("egress_root") if direct and metadata else None,
+                belongs_to=metadata.get("belongs_to") if metadata else None,
                 confine=not plan.confined_by_launcher,
                 confinement_mechanism=plan.confinement_mechanism,
                 label=f"acp:{self.declaration.id}:{session_id[:8]}",

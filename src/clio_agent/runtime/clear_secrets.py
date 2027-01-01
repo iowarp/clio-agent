@@ -63,6 +63,13 @@ def plugin_folder(plugin: str) -> Path:
     return plugin_folders_root() / plugin
 
 
+def ticket_folder(plugin: str) -> Path:
+    """Where the copy of the person's Kerberos ticket is that the servers of ``plugin`` read
+    (:mod:`clio_agent.plugins.ticket_copies`; it may not exist)."""
+
+    return plugin_folder(plugin) / "kerberos"
+
+
 def github_authority_folder() -> Path:
     """Where the key is with which CLIO answers the agent's Git for GitHub (it may not exist)."""
 
@@ -239,6 +246,8 @@ def retire_old_places() -> None:
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415 - import cycle
 
+    for ticket in plugin_folders_root().glob("*/kerberos"):
+        shutil.rmtree(ticket, ignore_errors=True)  # of a CLIO that ended; made again when needed
     store = plugin_store_root(provision=False)
     gh = paths.user_cache_dir() / "github-cli"
     kept = (store / "grants", store / "handoff", gh / "account", gh / "site-account")
@@ -270,4 +279,5 @@ __all__ = [
     "server_records",
     "service_password_folders",
     "service_roots",
+    "ticket_folder",
 ]

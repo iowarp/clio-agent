@@ -47,6 +47,8 @@ import ctypes
 import importlib.util
 import json
 import os
+import platform
+import struct
 import sys
 from collections.abc import Sequence
 from types import ModuleType
@@ -154,12 +156,15 @@ class Reads(NamedTuple):
 
     A root under a denied folder stays readable; of two that cover a path the longer one
     decides. ``names`` lets the child list every folder, so only contents are withheld.
+    ``no_keys`` withholds the kernel's keyring, where Kerberos may keep tickets: no folder, and
+    the same for every program of the person, so its system calls are refused.
     """
 
     denied: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
     strict: bool = False
     names: bool = False
+    no_keys: bool = False
 
     def option(self) -> str:
         """This as the shim's ``--reads=`` argument."""
@@ -315,6 +320,45 @@ def _add_path_rule(libc: ctypes.CDLL, ruleset_fd: int, path: str, access: int) -
         os.close(fd)
 
 
+#: ``add_key``, ``request_key`` and ``keyctl`` by machine and, for a 32-bit program on it, by the
+#: numbers of that: what seccomp calls the machine, then the calls.
+_KEY_CALLS: dict[str, dict[int, tuple[int, ...]]] = {
+    "x86_64": {
+        0xC000003E: (248, 249, 250, 0x40000000 + 248, 0x40000000 + 249, 0x40000000 + 250),
+        0x40000003: (286, 287, 288),
+    },
+    "aarch64": {0xC00000B7: (217, 218, 219), 0x40000028: (309, 310, 311)},
+    "ppc64le": {0xC0000015: (269, 270, 271)},
+}
+_PR_SET_SECCOMP = 22
+_SECCOMP_MODE_FILTER = 2
+
+
+def _close_keys(libc: ctypes.CDLL) -> None:
+    """Refuse this process and its children the kernel's keyring, as permission denied.
+
+    Raises:
+        OSError: The filter could not be set, or this machine's calls are not known.
+    """
+    machines = _KEY_CALLS.get(platform.machine())
+    if machines is None:
+        raise OSError(38, f"no key filter for {platform.machine()}")
+    code: list[tuple[int, int, int, int]] = []
+    for audit, calls in machines.items():
+        block = [(0x20, 0, 0, 0)]  # the call's number
+        block += [(0x15, len(calls) - at, 0, call) for at, call in enumerate(calls)]
+        block += [(0x06, 0, 0, 0x7FFF0000), (0x06, 0, 0, 0x00050000 | 13)]  # allow, EACCES
+        code += [(0x20, 0, 0, 4), (0x15, 0, len(block), audit), *block]
+    code.append((0x06, 0, 0, 0x7FFF0000))
+    program = b"".join(struct.pack("=HBBI", *instruction) for instruction in code)
+    held = ctypes.create_string_buffer(program, len(program))
+    filter_ = ctypes.create_string_buffer(
+        struct.pack("@HP", len(code), ctypes.addressof(held))  # struct sock_fprog
+    )
+    if libc.prctl(_PR_SET_SECCOMP, _SECCOMP_MODE_FILTER, filter_, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_SECCOMP) for the keyring failed")
+
+
 def _readable(reads: Reads) -> list[str]:
     """Every path to allow reading under, for ``reads``."""
     # The roots by name too: another fence may have closed the folder they are found through.
@@ -375,6 +419,8 @@ def apply_fence(roots: list[str], reads: Reads | None = None) -> None:
                 _add_path_rule(libc, ruleset_fd, "/", _FS_READ_DIR)
         if _syscall(libc, _NR_RESTRICT_SELF, ctypes.c_int(ruleset_fd), ctypes.c_uint(0)) != 0:
             raise OSError(ctypes.get_errno(), "landlock_restrict_self failed")
+        if reads is not None and reads.no_keys:
+            _close_keys(libc)
     finally:
         os.close(ruleset_fd)
 

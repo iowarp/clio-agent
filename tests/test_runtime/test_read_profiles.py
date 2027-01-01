@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import platform
 import shutil
 import socket
 import subprocess
@@ -25,10 +26,12 @@ import pytest
 
 from clio_agent import paths
 from clio_agent.gact.server_credentials import credential_record_path, publish_server_credentials
+from clio_agent.plugins import ticket_copies
 from clio_agent.plugins.account_grants import write_grant
 from clio_agent.plugins.service import plugin_store_root
 from clio_agent.runtime import (
     github_cli_account,
+    landlock_exec,
     read_rules,
     sandbox,
     sandbox_conformance,
@@ -42,6 +45,7 @@ from clio_agent.runtime.sign_ins import (
     KERBEROS_VARIABLE,
     MOVED_BY,
     coding_agents,
+    kerberos_tickets,
     sign_ins_here,
 )
 
@@ -286,7 +290,7 @@ def test_a_yes_to_a_sign_in_is_the_agents_and_no_plugins(
 def test_the_ssh_agent_opens_with_the_keys_it_signs_in_with(
     fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    door = Path(tempfile.mkdtemp(prefix="ssh-")) / "agent"  # a socket's path is short
+    door = Path(tempfile.mkdtemp(prefix="ssh-", dir="/tmp")) / "agent"  # a socket's path is short
     saved = home.root / "policies.json"
     monkeypatch.setenv(read_rules.POLICIES_ENV, str(saved))
     monkeypatch.setenv("SSH_AUTH_SOCK", str(door))
@@ -339,7 +343,7 @@ def test_a_yes_opens_what_it_was_given_for_and_no_more(
 
 
 def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
-    fence: sandbox.SandboxResult, home: Home
+    fence: sandbox.SandboxResult, home: Home, request: pytest.FixtureRequest
 ) -> None:
     """A plugin's server and a database read theirs from a plain file, which no tool of the
     agent's and no other child does. Nobody is given the person's ``gh`` sign-in, nor the key
@@ -358,6 +362,7 @@ def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
         file.parent.mkdir(parents=True)
         file.write_text("a password")
     publish_server_credentials(4321, "a-token")
+    request.addfinalizer(server.unlink)  # no program runs where a running server's is open
     files = [grant, others, kept, another, service, server, account, authority]
     assert {read_rules.read_decision(file).action for file in files} == {"block"}
     if os.name != "nt":
@@ -422,6 +427,8 @@ def test_a_file_written_while_a_child_runs_stays_closed(
         *(home.root / ".aws" / "credentials", home.root / "tickets" / "krb5cc"),
     ]
     own = data / "credentials.json"
+    ticket = ticket_copies.copy_for("mine")  # of the person's, which is not there yet
+    assert ticket is not None
     started = home.data.parent / "started"
     go = home.data.parent / "go"
     code = textwrap.dedent(f"""
@@ -429,7 +436,7 @@ def test_a_file_written_while_a_child_runs_stays_closed(
         pathlib.Path({str(started)!r}).write_text("")
         while not pathlib.Path({str(go)!r}).exists():
             time.sleep(0.05)
-        for path in {[str(path) for path in (home.settings, *fresh, hosts, own)]!r}:
+        for path in {[str(path) for path in (home.settings, *fresh, hosts, own, ticket)]!r}:
             try:
                 print(pathlib.Path(path).read_text())
             except OSError:
@@ -439,7 +446,7 @@ def test_a_file_written_while_a_child_runs_stays_closed(
     if child == "worker":
         spawn = _confine(fence, argv, _writes(home), _worker(home))
     else:
-        spawn = _confine(fence, argv, _writes(home), None, [data])
+        spawn = _confine(fence, argv, _writes(home), None, [data, ticket.parent])
     process = subprocess.Popen(
         [spawn.command, *spawn.args],
         cwd=home.workspace.parent,
@@ -462,10 +469,12 @@ def test_a_file_written_while_a_child_runs_stays_closed(
             new = file.with_name("new")
             new.write_text("written")
             os.replace(new, file)
+        ticket_copies.refresh()
         go.write_text("")
         said = process.communicate(timeout=30)[0].splitlines()
         known = "closed" if child == "worker" else "from before"
-        assert said == ["closed"] * (1 + len(fresh)) + [known, "written"]
+        renewed = "closed" if child == "worker" else "written"
+        assert said == ["closed"] * (1 + len(fresh)) + [known, "written", renewed]
     finally:
         process.kill()
         process.wait()
@@ -549,6 +558,54 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
     assert not {str(grant), str(grant.parent)} & set(listed)
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux alone has this fence")
+def test_no_yes_opens_clios_vault_to_a_program(home: Home, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Landlock alone cannot close it in a workspace that holds the home folder. A vault whose
+    secrets are in a keyring or encrypted has nothing to read there."""
+    landlock = _fences().get(sandbox.MECHANISM_LANDLOCK)
+    if landlock is None:
+        pytest.skip("this host has no landlock fence")
+    monkeypatch.setattr(sandbox, "_STATE", landlock)
+    home.vault.unlink()
+    kept = paths.secret_store_path() / "vault.json"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+
+    def start(store: str, workspace: Path) -> None:
+        kept.write_text(json.dumps({"store": store}))
+        sandbox.wrap_confined(
+            sys.executable,
+            ["-V"],
+            write_roots=[workspace],
+            profile=sandbox.PROFILE_SHELL,
+            state=landlock,
+        ).release()
+
+    for store in ("os_keyring", "encrypted_file"):
+        start(store, home.root)
+    with pytest.raises(sandbox.SandboxCompositionError, match="stored_secrets_unprotected"):
+        start("owner_file", home.root)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the kernel keyring is Linux'")
+def test_a_ticket_in_the_kernels_keyring_is_the_persons(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code = (
+        "import ctypes; c = ctypes.CDLL(None, use_errno=True); "
+        "print(c.syscall(int(__import__('sys').argv[1]), 0, -3, 1), ctypes.get_errno())"
+    )
+    keyctl = landlock_exec._KEY_CALLS[platform.machine()]
+    number = next(iter(keyctl.values()))[2]
+    argv = [sys.executable, "-I", "-S", "-c", code, str(number)]
+
+    def refused(*handed: Path) -> bool:
+        spawn = _confine(fence, argv, [home.workspace.parent], None, handed, of_plugin=True)
+        return _run(spawn, home.workspace.parent).stdout.split() == ["-1", "13"]
+
+    monkeypatch.setenv(KERBEROS_VARIABLE, "KEYRING:persistent:0")
+    assert refused() and not refused(*kerberos_tickets())
+
+
 def test_without_a_fence_the_caller_is_told(home: Home) -> None:
     floor = sandbox.SandboxResult(sandbox.MECHANISM_NONE, False, "codex_not_installed")
     spawn = _confine(floor, [sys.executable, "-V"], _writes(home), _worker(home))
@@ -595,7 +652,13 @@ def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) ->
     assert not list(home.root.rglob(".read-proof-*")), "the sweep left its files behind"
 
 
-def test_the_sweep_proves_that_no_child_writes_where_plugins_live(home: Home) -> None:
+def test_the_sweep_proves_that_no_child_writes_where_plugins_live(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Not the test run's own folders, where a server's access key is.
+    monkeypatch.setattr(
+        "clio_agent.tools.file_policy.workspace_allowed_roots", lambda root: (Path(root),)
+    )
     children = (sandbox_conformance.CHILD_COMMAND, sandbox_conformance.CHILD_SERVER)
     proofs = [
         sandbox_conformance.prove_writes(state, child)
