@@ -175,8 +175,10 @@ time ends it and everything it started.
 **Fonts** (`document_fonts.py`). The installed fonts a document names come first, then the
 pack (Carlito, Caladea, Gelasio and Liberation, which have the widths of Calibri, Cambria,
 Georgia, Arial, Times New Roman and Courier New), then an installed font for each script the
-document uses. A character none of them has is drawn as a question mark and named in
-`missing_characters`.
+document uses, whatever that font is. A character none of them has is drawn as a question mark
+and named in `missing_characters`; `missing_scripts` has each script they are of, how many
+characters, and a free font that has it, and a render's `notes` say so first. The pack has no
+Asian or Indic font: one weight of Noto Sans SC is about 11 MB, and the whole pack is 8.
 
 **What a PDF lacks.** `omitted` lists what is in the document and not on its pages: `kind`,
 `reason`, and the `places` it is on, counted in `unit`. It is in the answer of a preview, in

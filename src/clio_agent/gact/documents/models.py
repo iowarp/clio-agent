@@ -278,6 +278,8 @@ class DocumentManifest(BaseModel):
     pdf_rendition_artifact_id: str = ""
     #: For a PDF CLIO made: the characters no font has, a question mark each on its pages.
     missing_characters: list[str] = Field(default_factory=list)
+    #: The scripts they are of: ``script``, how many ``characters``, and a free ``font`` that has it.
+    missing_scripts: list[dict[str, Any]] = Field(default_factory=list)
     #: What else of the document its PDF does not show: ``kind``, ``reason``, and the ``places``
     #: it is on, counted in ``unit`` (``page``, ``sheet`` or ``slide``).
     omitted: list[dict[str, Any]] = Field(default_factory=list)

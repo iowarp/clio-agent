@@ -35,8 +35,11 @@ uv run --frozen --no-sync python -B scripts/run_tests.py -q -rs \
 
 Each file is one test, and each run ends with one table. Without the built helper everything is
 skipped, and the skip says so. The fonts are chosen as CLIO chooses them (`document_fonts.py`): the
-pack beside the helper, and the fonts of the computer for every other script. The table names the
-fonts that were replaced.
+pack beside the helper, and the fonts of the computer for every other script. So what is checked
+depends on the computer, and the table begins with the fonts it found for the Asian and Indic scripts.
+Where there is none, CLIO promises a question mark for each such character and its name in the answer:
+the test puts a question mark for the named ones in Office's text too, and fails when one is not named
+or when a font of the computer has it. The table names the fonts that were replaced.
 
 ## How a PDF is judged
 

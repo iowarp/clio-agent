@@ -21,6 +21,10 @@ from clio_agent.runtime.document_helper_contract import read_answer
 from tests.test_gact._document_app import document_app
 
 MISSING = ["\u1200", "\U0001f9ea"]
+SCRIPTS = [
+    {"script": "Ethiopic", "characters": 1, "font": "Noto Sans Ethiopic"},
+    {"script": "symbol", "characters": 1, "font": "Noto Sans Symbols 2"},
+]
 
 
 def helper_answer(output: Path) -> str:
@@ -100,6 +104,7 @@ def test_a_rendition_names_the_characters_no_font_has(client: TestClient) -> Non
     assert document["missing_characters"] == []
     pdf = body(client.get(f"/v1/artifacts/{document['pdf_rendition_artifact_id']}/document"))
     assert pdf["missing_characters"] == MISSING
+    assert pdf["missing_scripts"] == SCRIPTS
 
 
 def test_a_file_preview_names_the_characters_no_font_has(client: TestClient) -> None:
@@ -111,3 +116,4 @@ def test_a_file_preview_names_the_characters_no_font_has(client: TestClient) -> 
             client.post("/v1/workspaces/ws1/file-previews", json={"path": "letter.docx"})
         )
         assert (preview["reused"], preview["missing_characters"]) == (reused, MISSING)
+        assert preview["missing_scripts"] == SCRIPTS
