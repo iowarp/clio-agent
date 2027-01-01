@@ -187,25 +187,21 @@ The gate decides in this order:
    active nothing can keep a command from these files; the file tools still
    refuse them.
 
-   **Limit on Windows without MXC: the agent's commands can read a plugin
-   server's sign-in.** There every fenced process runs under the same two
-   Windows accounts, so a file cannot be opened to one process alone. A plugin's
-   server still gets the sign-in it declares, and from its start until CLIO
-   stops any command of the agent, and any other plugin's process, can read that
-   file too. The file has the access token, never the refresh token. The spawn records
-   `sign_in_readable_by_commands` with the folder, and
-   `clio-agent doctor`, `clio sandbox status` and `GET /v1/system/sandbox` say
-   it on such a computer. The file tools still refuse the file. With MXC, and on
-   Linux and macOS, only the server reads it.
+   **Limit on Windows without MXC: a server whose program does not run in a
+   container.** There a plugin's MCP server runs in a container of its own (see
+   below), and only it reads the sign-in it declares. A program that does not
+   work in one, such as `uv` or a program CLIO cannot try, runs under the same
+   Windows accounts as the agent's commands, where a file cannot be opened to one
+   process alone. Until CLIO stops it they can read that file too, and a sign-in
+   the plugin keeps in its own data folder. The file has the access token, never
+   the refresh token. The spawn records `sign_in_readable_by_commands`, and
+   `clio-agent doctor`, `clio sandbox status` and `GET /v1/system/sandbox` say it
+   while it is so. The file tools still refuse the file.
 
-   For the same reason nothing can be closed to one process alone there. What
-   CLIO closes is closed to all: its settings and records, stored sign-ins and
-   what services keep. A plugin's worker can read CLIO's caches and the
-   code of other plugins, as a command can, and a sign-in a plugin keeps in its
-   own data folder is readable to commands. A plugin's worker is also denied the
-   person's keys and sign-ins, as every fenced process is until the person says
-   yes. What they allowed, and what one server or external agent is given, is
-   open to all of them while the process it is for runs.
+   Under those accounts nothing can be closed to one process alone. What CLIO
+   closes is closed to all: its settings and records, stored sign-ins and what
+   services keep. What the person allowed, and what one external agent is given,
+   is open to all of them while the process it is for runs.
 
    Nor is the memory of one fenced process closed to another there. Windows puts
    the person's logon session in the token of each, and their processes are open
@@ -218,17 +214,19 @@ The gate decides in this order:
    reads the result back and records it: `details["own_memory"]` of the sandbox
    row says `own_memory_closed`, or `own_memory_open` with the reason. Where it is
    open, the row says so and a plugin asks before it starts. The conformance
-   sweep has a command try it (`memory`). Programs the person starts themselves,
+   sweep has a command try it (`memory`). Programs the person starts themselves
    are not CLIO's to close; CLIO Desktop closes itself the same way.
 
-   A plugin's worker, and a program it starts with `host.processes`, get a
-   Windows container of their own (`runtime/windows_containers.py`). There it reads the folders it is given and nothing else, no other process
-   opens its memory, and its one way out is its channel of CLIO's proxy. A
-   program there cannot open `NUL`, so Git does not run; CLIO adds to its
-   message what it means. CLIO tries a container at each start:
-   `details["containers"]` has the answer, and a spawn's `container` says why
-   one was not used, for example for a worker that may write a project with
-   plugins of its own.
+   **A plugin's worker, its MCP servers and the programs it starts with
+   `host.processes` run in Windows containers**, one for each
+   (`runtime/windows_containers.py`). Such a process reads the folders it is
+   given: its plugin, its packages, its program, its data, its sign-in and its
+   workspace. No other fenced process opens its memory, and its one way out is
+   its channel of CLIO's proxy. CLIO tries a container at each start
+   (`details["containers"]`) and each program before its first use: Python and
+   Node work there, while Git and `uv` open `NUL`, which Windows does not let a
+   container do. A program that does not work, or that CLIO has no way to try,
+   stays under the accounts, and its spawn's `container` says why.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a

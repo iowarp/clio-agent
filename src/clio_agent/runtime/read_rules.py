@@ -141,6 +141,10 @@ class ReadProfile:
     roots: tuple[Path, ...] = ()
     strict: bool = False
     contained: bool = False
+    #: In a container: what it writes instead of the territory it has in a fence without one.
+    writes: tuple[Path, ...] | None = None
+    #: In a container: the program to try there, where CLIO starts its own helper around it.
+    program: str = ""
 
 
 @dataclass(frozen=True)

@@ -53,10 +53,11 @@ logger = logging.getLogger(__name__)
 REASON_READ_NOT_OPENED = "read_not_opened"
 #: A stored sign-in was given to one child, and the agent's commands can read it as well.
 REASON_READ_SHARED = "sign_in_readable_by_commands"
-#: What the sandbox's status row says of that.
+#: What the sandbox's status row says while that is so.
 SHARED_NOTE = (
-    "On this computer a sign-in file CLIO gives to a plugin's server can be read by the agent's "
-    "commands too: Windows runs them all under the same accounts."
+    "A sign-in file CLIO gave to a plugin's server can now be read by the agent's commands too: "
+    "the server's program does not run in a container of its own, and Windows runs it under the "
+    "same accounts as they."
 )
 
 #: Runs one ``icacls`` command: its exit code and what it printed.
@@ -447,6 +448,14 @@ def _close_all() -> None:
             _close(path, _run_icacls)
 
 
+def shared_now() -> bool:
+    """Whether a program under the sandbox's accounts holds a stored sign-in."""
+
+    with _LOCK:
+        secrets = secret_roots()
+        return any(held.is_relative_to(secret) for held in _HELD for secret in secrets)
+
+
 def used_by(details: Mapping[str, Any]) -> bool:
     """Whether a fence with these ``details`` runs its children under the sandbox accounts."""
 
@@ -468,5 +477,6 @@ __all__ = [
     "paths_to_open",
     "restored",
     "same_for_all",
+    "shared_now",
     "used_by",
 ]

@@ -235,7 +235,7 @@ class ReadProof:
     """What one kind of child could open under one backend."""
 
     mechanism: str
-    child: str  # CHILD_WORKER, CHILD_SERVER or CHILD_COMMAND
+    child: str  # CHILD_WORKER, CHILD_SERVER, CHILD_PLUGIN_SERVER or CHILD_COMMAND
     read_rule: str  # "enforced", or read_rule_unenforced: the backend says it cannot
     leaked: tuple[str, ...]  # protected places the child opened
     lost: tuple[str, ...]  # places of its own it could not open
@@ -278,6 +278,8 @@ _WRITE_WITNESS = _READ_WITNESS.replace(
 )
 #: A connector's server, with the workspace's own territory.
 CHILD_SERVER = "server"
+#: The server a plugin brings, in a container of its own (Windows without MXC).
+CHILD_PLUGIN_SERVER = "plugin_server"
 
 
 def available_states() -> tuple["SandboxResult", ...]:
@@ -317,6 +319,8 @@ def _read_places(
         "clio_state": paths.server_state_dir() / name,
         "other_plugin_data": store / "data" / f"{name}-other",
         "service_files": service_roots()[0] / name,
+        "other_plugin_code": store / "snapshots" / f"{name}-other",
+        "clio_cache": paths.user_cache_dir() / f"{name}-other",
         "own_plugin": store / "snapshots" / name,
         "own_environment": paths.user_cache_dir() / name,
         "own_data": store / "data" / name,
@@ -422,7 +426,12 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             ),
             strict=False,
         )
-        if child != CHILD_WORKER:
+        contained = child in (CHILD_WORKER, CHILD_PLUGIN_SERVER) and windows_containers.usable(
+            state.details
+        )
+        if not contained:  # a program in an ordinary fence starts from these
+            del protected["other_plugin_code"], protected["clio_cache"]
+        if child not in (CHILD_WORKER, CHILD_PLUGIN_SERVER):
             rules = {
                 place: read_rules.read_decision(path).action for place, path in protected.items()
             }
@@ -439,11 +448,17 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             sys.executable,
             ["-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)],
             write_roots=[data_root],
-            profile=sb.PROFILE_FLEET if child == CHILD_SERVER else sb.PROFILE_SHELL,
+            profile=sb.PROFILE_SHELL
+            if child in (CHILD_WORKER, CHILD_COMMAND)
+            else sb.PROFILE_FLEET,
             state=state,
             cwd=data_root,
             read_profile=profile if child == CHILD_WORKER else None,
             handed=[data_root],
+            of_plugin=child == CHILD_PLUGIN_SERVER,
+            container=replace(profile, writes=(data_root,), program=sys.executable)
+            if child == CHILD_PLUGIN_SERVER
+            else None,
         )
         outcomes, failure = _reported(spawn, data_root, report)
     return ReadProof(
@@ -808,9 +823,12 @@ def main() -> int:
     proofs = [prove_reads(state, c) for state in states for c in children]
     writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
     network = [prove_network(state) for state in states]
-    # A plugin's process has a way out of its own only in a container.
+    # A plugin's process has a way out of its own only in a container, and its server one at all.
     contained = [state for state in states if windows_containers.usable(state.details)]
+    proofs += [prove_reads(state, CHILD_PLUGIN_SERVER) for state in contained]
     network += [prove_network(state, CHILD_WORKER) for state in contained]
+    # What a plugin's server may run in a container. CLIO's own Python has to; Node may be absent.
+    programs = {p: windows_containers.works(p) for p in (sys.executable, "node") if contained}
     memory = [proof for proof in map(prove_memory, states) if proof is not None]
     confines = any(map(sb.no_way_around_proxy, states))
     summary: dict[str, Any] = {
@@ -820,12 +838,14 @@ def main() -> int:
         and all(p.ok for p in proofs)
         and all(w.ok for w in writes)
         and all(n.ok for n in network)
-        and all(m.ok for m in memory),
+        and all(m.ok for m in memory)
+        and all(programs[p].startswith("works") for p in programs if p == sys.executable),
         "fences": [proof.to_dict() for proof in proofs],
         "writes": [proof.to_dict() for proof in writes],
         "network": [proof.to_dict() for proof in network],
         "memory": [proof.to_dict() for proof in memory],
         "containers": [s.details.get(windows_containers.KEY) for s in states],
+        "programs": programs,
         "no_way_around_proxy": confines,
         "net_probes": [s.details.get("codex_net", s.details.get("landlock_net")) for s in states],
     }

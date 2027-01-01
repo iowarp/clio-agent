@@ -2,8 +2,8 @@
 
 Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
 files, memory, the network and the time to start. Built so far: CLIO's own processes are closed to
-its commands, and a plugin's worker runs in a container. Servers, hook commands and the agent's
-commands still run in Codex's fence.
+its commands, and a plugin's worker and its MCP servers run in containers. Hook commands and the
+agent's commands still run in Codex's fence.
 
 ## What has to hold
 
@@ -82,8 +82,7 @@ An undocumented capability SID lifts the limit too; CLIO does not use it.
 **Named pipes.** A container may open a pipe outside it whose access list names it. It makes pipes
 only as [`\\.\pipe\LOCAL\`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew).
 Python's `asyncio` and `multiprocessing` use other names; libuv's current source uses `LOCAL` in a
-container, and a Node built on an older one would not start children. **To measure.** Measured for
-CLIO's own pipe: it opens in 0.2 ms, turns in 63 us and echoes 709 MB/s; another container's is
+container, and Node 22 waits for ever for a child it gave pipes. Measured for CLIO's own pipe: it opens in 0.2 ms, turns in 63 us and echoes 709 MB/s; another container's is
 refused.
 
 **The null device.** Its access list, `(A;;0x1201bf;;;WD)(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;RC)`,
@@ -100,12 +99,16 @@ handle opens it, but Windows forgets that when it restarts, and `icacls` cannot 
 - Any other program that opens it fails, Git first among them. Where CLIO hands its output on, it
   says what the message means (`windows_containers.null_device_note`).
 
-**To measure:** which programs run this way. If a plugin's Python or Node does not, a start-up task
-that opens the device to a capability of CLIO's containers is the remedy.
+Measured with pipes alone: Python with its packages, its children, its pools and its temporary
+folders, cmd, PowerShell 7, and Node. Not Git and `uv`, which open the device, Git's `bash`, which
+makes objects outside the container, and Windows PowerShell, which does not find its own commands.
+So no start-up task is needed for what plugins bring, and CLIO tries a program before it uses it in
+a container (`windows_containers.settings_for`).
 
 **Folders on the way.** A program that looks at each folder above its own is refused there. An entry
 on the folder alone opens it, for its attributes only. `icacls` walks through all that is below to
-add one, 246 s for a system drive, so it is set by the folder's handle instead.
+add one, 246 s for a system drive. CLIO makes none: Python does without, and Node takes a script's
+path as it is given (`--preserve-symlinks-main`), which its try shows to work or not.
 
 **Less privileged AppContainer.** It also loses what is open to all containers: the registry needs
 `registryRead`, COM needs `lpacCom`. What it adds here is little, because `Program Files` and
@@ -131,7 +134,7 @@ take an administrator, and do not see what a system service sends for a program.
 | More accounts, Codex's runner | separated | **open**: one logon session | firewall per account | the same | accounts at setup |
 | More accounts, a runner of CLIO's | separated | the runner is open until it closes itself | firewall per account; the name service is not held | the same | a fixed number of accounts and stored passwords |
 | A restricted token of the person's | separated by lists | separated | **open** | most do not start | nothing |
-| **AppContainer for each plugin process** | separated | separated from the start | refused by Windows | Python and its packages; to measure for others; not Git | nothing |
+| **AppContainer for each plugin process** | separated | separated from the start | refused by Windows | Python, Node, PowerShell 7, cmd; not Git, `uv` or `bash` | nothing |
 | Less privileged AppContainer | the same, and fewer system files | the same | the same | neither PowerShell nor Git | the same |
 
 ## The choice
@@ -153,10 +156,12 @@ pipes or loopback, those of one plugin included.
 - **The launcher** (`runtime/windows_container_launch.py`) is standard library only and takes the
   place of `codex sandbox` in the argument list. `runtime/windows_containers.py` says what a launch
   is given; `wrap_confined` and its callers stay as they are.
-- **A closed folder inside an open one** cannot be expressed: an entry passes on to all below. Such
-  a launch stays in Codex's fence and says so (`container_folder_closed_inside`), for example a
-  worker that may write a project with plugins of its own. **To measure:** whether a denial holds
-  for a capability.
+- **A closed folder inside an open one** stops taking entries from above (`icacls /inheritance:d`)
+  and loses those of CLIO's that came from there. An entry passes on to all below, and a denial
+  does not hold for a capability (measured). One that may be read but not written, such as the
+  plugins of a project, gets an entry of its own for reading.
+- **A program that does not work in a container** stays in Codex's fence. Its launch's record has
+  the reason (`container`, `container_detail`).
 - **Removal.** The entries on CLIO's folders go with the folders. Entries on a person's folders
   name SIDs nothing else uses; the uninstaller removes them from a list in the setup receipt.
   Profiles, if they are needed at all, are deleted when the launch ends.
@@ -170,8 +175,9 @@ first works: connections are refused, loopback is open, and a second start needs
 ## What is lost, and how CLIO says it
 
 - A plugin's process reads the folders it was given, no longer everything that is not closed. A
-  file elsewhere is refused. That is the existing read denial, which asks the person; the answer
-  adds the folder's entry.
+  file elsewhere is refused.
+- A server whose program does not work in a container has its sign-in in Codex's fence, where the
+  agent's commands can read it while it runs. The sandbox's status says so for that time.
 - The agent's commands can still look up names, under either account: Windows' name service asks
   for them, and no rule of the account's holds that. What a name carries can leave that way, so
   the network of the commands is not reported as held.
@@ -179,8 +185,6 @@ first works: connections are refused, loopback is open, and a second start needs
   command and an ordinary program of the person's that did not close itself. CLIO reports this
   under a name of its own, from a measurement in setup, and the conformance sweep disproves a
   false claim.
-- Git's `bash` and other MSYS programs do not start in a container (known from MXC). A hook written
-  for them fails with that reason.
 - If the measurement shows a property does not hold, `no_way_around_proxy()` and its siblings stay
   false for it, and plugins keep asking before they run.
 
@@ -195,7 +199,7 @@ commands beside them, and had each try the others.
 | 3: the agent's commands keep what they have | held: they are not changed |
 | 4: the network | held for containers: the sweep's worker reaches the proxy and nothing else, and not another child's. For commands, connections are refused under the other account; names are not |
 | 5: memory | held for containers, also while they started: of twelve, none opened in 289 rounds over every process id from a command and 284 from the other container. Not for two commands |
-| 6: programs | held for a worker's Python; open for the rest |
+| 6: programs | held for Python, Node, PowerShell 7 and cmd; not for Git, `uv`, `bash` and Windows PowerShell, which stay in Codex's fence |
 | 7: start | held: cmd in 0.02 s, Python in 0.04 s |
 | 8: no service, no more than setup | held: a container needs neither |
 
@@ -204,5 +208,5 @@ gives, `(A;;0x121411;;;<logon session>)` beside the person and the system, opene
 memory and its token and for ending it. The one that closed itself as CLIO does, without that
 entry, refused everything.
 
-The next run of the temporary journey `e2e/test_windows_process_separation.py` runs the programs in
-CLIO's own container with pipes, with and without the entries on the way.
+`python -m clio_agent.runtime.sandbox_conformance` repeats this on each Windows run: `fences` with a
+plugin's worker and server, `network`, `memory` and `programs`.

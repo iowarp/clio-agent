@@ -88,17 +88,21 @@ AGENT_OUTSIDE = _LINUX
 def publishing_applies(state: Any) -> bool:
     """Whether ``state`` is a fence whose loopback listeners the host cannot reach.
 
-    That is Windows' native MXC fence, and the Linux fence that proved each launch has a
+    That is Windows' native MXC fence and a container of CLIO's there, and the Linux fence that proved each launch has a
     network namespace of its own (``net_enforcement`` ``proxy``). macOS shares the host's.
     """
 
     from clio_agent.runtime.sandbox import MECHANISM_CODEX, NET_ENFORCEMENT_PROXY  # noqa: PLC0415
+    from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415 - import cycle
 
     details = getattr(state, "details", {}) or {}
     if not (getattr(state, "active", False) and getattr(state, "mechanism", "") == MECHANISM_CODEX):
         return False
     if sys.platform == "win32":
-        return details.get("codex", {}).get("implementation") == "mxc"
+        return (
+            details.get("codex", {}).get("implementation") == "mxc"
+            or details.get("container") == Containers.usable
+        )
     return _LINUX and details.get("net_enforcement") == NET_ENFORCEMENT_PROXY
 
 

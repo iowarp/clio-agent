@@ -95,9 +95,13 @@ def _given_again(path: Path) -> None:
     """On Windows, let the child that was handed ``path``'s folder read what is new there."""
 
     if os.name == "nt":
-        from clio_agent.runtime import windows_read_access  # noqa: PLC0415 - import cycle
+        from clio_agent.runtime import (  # noqa: PLC0415 - import cycle
+            windows_containers,
+            windows_read_access,
+        )
 
         windows_read_access.restored(path)
+        windows_containers.restored(path)
 
 
 def plugin_data_root() -> Path:

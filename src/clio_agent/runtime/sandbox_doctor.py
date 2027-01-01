@@ -112,7 +112,7 @@ def probe_sandbox(
             if isinstance(resolved.details, dict)
             else ""
         )
-        shared = windows_read_access.used_by(resolved.details)
+        shared = windows_read_access.shared_now()
         if shared:
             details[windows_read_access.REASON_READ_SHARED] = windows_read_access.SHARED_NOTE
         exposed = windows_own_memory.is_open(resolved.details)

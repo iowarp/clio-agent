@@ -144,8 +144,9 @@ stay under `$W\home`.
 **Look also:** run `icacls` on `$W\tmp\<a project>\.clio-agent\shared\plugins` before and after a command
 of the agent ran there. You must still be able to change that folder yourself.
 
-**With `elevated`, look at one more thing.** Every fenced process runs under the same two accounts, so what is
-opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
+**With `elevated`, look at one more thing.** A plugin's worker and its Python and Node servers run in containers of
+their own: `containers`, `programs` and the rows `plugin_worker` and `plugin_server` of the sweep say so. Everything
+else runs under two accounts, where what is opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
 of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then look at `icacls` of the person's
 `.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped. It is for the sandbox's accounts alone; your own
 `ssh` must work as before.
@@ -156,10 +157,9 @@ of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then lo
 & $PY -m pytest e2e/test_plugin_sign_ins.py -p no:cacheprovider -q -rs
 ```
 
-**Pass:** all pass. With `elevated` all fenced processes have the same accounts, so there a command of the agent
-can read the sign-in file that a plugin's server was given; the test allows that there and nowhere else.
-`clio-agent sandbox status --json` must then have `sign_in_readable_by_commands` in `details`, and with `mxc` it must
-not. Say which it was. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
+**Pass:** all pass. The plugin's server is Python, so with `elevated` it runs in a container and no command of the
+agent reads its sign-in. `clio-agent sandbox status --json` has `sign_in_readable_by_commands` in `details` only while
+a server runs whose program does not work in one (`uv`, for example), and never with `mxc`. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
 its rows and this test agree on three things: a plugin's server reads and writes its own folder in
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
 process started is closed to that process; and no command of the agent can read the GitHub token, while `gh` works.
