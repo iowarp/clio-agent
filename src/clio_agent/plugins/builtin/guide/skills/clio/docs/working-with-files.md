@@ -24,7 +24,7 @@ Every CLIO conversation runs inside a **workspace** — a folder on disk where y
 
 Every imported or downloaded file is recorded in **Files → Sources** with its origin URL or path and content hash so you can always trace which version of a dataset produced a result.
 
-Connected accounts such as Google Drive, GitHub, Globus and NDP are stored in CLIO's credential vault and reused across workspaces. When the work runs on another machine, open **Settings ? Data sources** and choose **Share with a machine?** to send a time-limited copy; see [Sign-ins and other machines](docs/credentials.md).
+Connected accounts such as Google Drive, GitHub, Globus and NDP are stored in CLIO's credential vault and reused across workspaces. When the work runs on another machine, open **Settings → Data sources** and choose **Share with a machine…** to send a time-limited copy; see [Sign-ins and other machines](docs/credentials.md).
 
 ## Supported scientific and office formats
 

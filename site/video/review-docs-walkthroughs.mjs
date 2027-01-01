@@ -15,8 +15,7 @@ const playback = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
   const recordings = [
-    ['best-of-n', 'docs-best-of-n'], ['best-of-n', 'docs-refinement'],
-    ['dashboards', 'docs-dashboard-html'], ['exports', 'docs-session-export'],
+    ['dashboards', 'docs-dashboard-html'],
   ];
   for (const [slug, name] of recordings) {
     if (process.env.CLIO_DOCS_REVIEW_ONLY && !name.includes(process.env.CLIO_DOCS_REVIEW_ONLY)) continue;

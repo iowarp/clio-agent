@@ -1,0 +1,14 @@
+{
+  "source": "../../public/media/plugins-scan-viewer.mp4",
+  "width": 1440,
+  "height": 900,
+  "shots": [
+    { "from": 0.5, "to": 12, "speed": 5, "crop": { "x": 240, "y": 200, "width": 960, "height": 600 } },
+    { "from": 20.6, "to": 22.8 },
+    { "from": 32, "to": 42, "speed": 5 },
+    { "from": 50.6, "to": 53.8, "crop": { "x": 40, "y": 262, "width": 960, "height": 600 } },
+    { "from": 84, "to": 87 },
+    { "from": 98.6, "to": 102.6 },
+    { "from": 167.4, "to": 170.4 }
+  ]
+}

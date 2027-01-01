@@ -37,7 +37,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		icon: ScrollText,
 		title: 'Show me where that came from',
 		body: 'Follow a number back through the calculation that produced it to the dataset it started from, then return to the result without losing your place.',
-		link: { href: '/docs/evidence/', text: 'Evidence and sources' },
+		link: { href: '/docs/memory/#checking-where-a-number-came-from', text: 'Check where a number came from' },
 		height: 554,
 	},
 	{
@@ -54,8 +54,8 @@ export const CAPABILITIES: readonly Capability[] = [
 		tab: 'Your method',
 		icon: Atom,
 		title: 'Bring your method',
-		body: 'Write the procedure the way your lab already does. CLIO turns it into steps it can run, has the result reviewed and goes back to the step that needs fixing.',
-		link: { href: '/docs/flows/', text: 'Flows' },
+		body: 'Write the procedure the way your lab already does. As a flow it runs the same steps every time, has the result reviewed and sends the work back to the step that needs fixing.',
+		link: { href: '/docs/sdk/flows/', text: 'Write a flow' },
 		height: 528,
 	},
 	{
@@ -64,7 +64,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		icon: GitBranch,
 		title: 'Workflows as complex as your science',
 		body: 'Several specialist agents work at once, and a follow-up starts only when the evidence calls for it. The whole run stays in one graph you can open and inspect.',
-		link: { href: '/docs/subagents/', text: 'Subagents' },
+		link: { href: '/docs/flows/#workflows', text: 'Workflows' },
 		height: 528,
 	},
 	{
@@ -72,8 +72,8 @@ export const CAPABILITIES: readonly Capability[] = [
 		tab: 'Your tools',
 		icon: Boxes,
 		title: 'Your tools, your sources, your science',
-		body: 'Connect the programs and data sources you already use. CLIO can read them together in one step and return a summary that links back to each source.',
-		link: { href: '/docs/mcp-servers/', text: 'Connect tools' },
+		body: 'Connect the programs and data sources you already use. CLIO can read several of them in one step and bring back a summary.',
+		link: { href: '/docs/plugins-and-connectors/#connect-an-mcp-tool-server', text: 'Connect tools' },
 		height: 476,
 	},
 	{
@@ -82,7 +82,7 @@ export const CAPABILITIES: readonly Capability[] = [
 		icon: Radio,
 		title: 'Tap into your experiment',
 		body: 'Follow an instrument, a log or a running simulation. Ask about the latest observations while the data keeps arriving and its dashboard keeps updating.',
-		link: { href: '/docs/live-sources/', text: 'Live data' },
+		link: { href: '/docs/dashboards/#live-sources', text: 'Live data' },
 		height: 570,
 	},
 ];
@@ -132,7 +132,7 @@ export default function CapabilityTabs() {
 								poster={`/media/home/cap-${capability.id}.webp`}
 								width={1280}
 								height={capability.height}
-								label={`${capability.title}: a short clip of CLIO`}
+								label={`${capability.title}: an animated sketch`}
 								className="ct-video"
 								active={index === active}
 								warm={distance === 1 || distance === CAPABILITIES.length - 1}
