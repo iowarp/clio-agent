@@ -613,7 +613,7 @@ powershell.exe -NoProfile -Command "foreach (`$f in 'install','uninstall','prepa
 git diff --stat src/clio_agent/runtime/server_imports.txt
 ```
 
-It starts a server by itself and prints `<n> entries`. The list had about 4,700. Some must go, since two plugins left the server; a third fewer would be wrong.
+It starts a server by itself and prints `<n> entries`. The list has 5,311: CLIO's own modules in it were recorded on Linux on 1 January, and the libraries (`.pyd`, `.dll`, every package that is not CLIO's) are older. Some must go, since two plugins left the server; a third fewer would be wrong. Nothing in CI checks this file.
 Commit that one file on `verify-windows` and push that branch. **Bring back:** the number and the commit.
 
 ## Bring back

@@ -1016,12 +1016,14 @@ class SessionStore:
         model: Optional[dict[str, str]] = None,
         agent: Optional[dict[str, str]] = None,
         metadata_patch: Optional[dict[str, Any]] = None,
+        expected_metadata: Optional[Mapping[str, Any]] = None,
         archived: Optional[bool] = None,
         workspace_id: Optional[str] = None,
     ) -> Optional[Session]:
         """Mutate a session in place.
 
-        Any field left ``None`` is untouched. ``workspace_id`` re-homes the
+        Any field left ``None`` is untouched. With ``expected_metadata``, nothing is changed
+        and ``None`` is returned unless the metadata still has those values. ``workspace_id`` re-homes the
         session (``POST /v1/sessions/{sid}/move`` owns the guards and the
         session-owned state that follows it); an empty value is refused. ``metadata_patch``
         merges into existing metadata; message marks merge per ID,
@@ -1043,6 +1045,10 @@ class SessionStore:
         with guard, ExitStack() as after_unlock, self._lock:
             sess = self._row(sid)
             if sess is None:
+                return None
+            if expected_metadata is not None and any(
+                (sess.metadata or {}).get(key) != value for key, value in expected_metadata.items()
+            ):
                 return None
             if approval_profile is not None:
                 if approval_profile and approval_profile not in _SERVER_PROFILES:

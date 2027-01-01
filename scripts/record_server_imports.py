@@ -8,7 +8,9 @@ It starts ``clio-agent serve`` in that home, waits until ``/v1/health`` reports 
 then has the server list every imported module's file and every native library it has
 mapped. The paths are written relative to the import-path folder holding them to
 ``src/clio_agent/runtime/server_imports.txt``, which ``runtime.prewarm`` uses during
-install or on first Windows start to prime the on-access scanner. The
+install or on first Windows start to prime the on-access scanner. The list is Windows':
+run elsewhere, this brings only CLIO's own modules in it up to date and leaves the rest,
+which Windows names by its own libraries, for the next run there. The
 server and the processes it started are stopped afterwards.
 """
 
@@ -28,7 +30,8 @@ import psutil
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
 import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
-OUT = Path(__file__).resolve().parents[1] / "src" / "clio_agent" / "runtime" / "server_imports.txt"
+SRC = Path(__file__).resolve().parents[1] / "src"
+OUT = SRC / "clio_agent" / "runtime" / "server_imports.txt"
 
 _BOOT = r"""
 import json, os, sys, threading, time
@@ -78,6 +81,21 @@ def _relative(files: list[str], import_path: list[str]) -> list[str]:
                     entries.add(rel)
                 break
     return sorted(entries)
+
+
+def _own_modules_only(recorded: Path, entries: list[str]) -> list[str]:
+    """The list ``recorded`` on Windows, with CLIO's own modules as ``entries`` has them too."""
+
+    def own(entry: str) -> bool:
+        return (SRC / entry.partition("/")[0]).is_dir()
+
+    lines = recorded.read_text(encoding="utf-8").splitlines()
+    kept = {
+        line
+        for line in lines
+        if line and not line.startswith("#") and (not own(line) or (SRC / line).is_file())
+    }
+    return sorted(kept | {entry for entry in entries if own(entry)})
 
 
 def main() -> int:
@@ -140,6 +158,8 @@ def main() -> int:
             capture_output=True,
         )
     entries = _relative(dump["files"], dump["path"])
+    if sys.platform != "win32":
+        entries = _own_modules_only(OUT, entries)
     header = (
         "# Files a CLIO server start opens, relative to their import-path folder.\n"
         "# Written by scripts/record_server_imports.py; read by runtime/prewarm.\n"

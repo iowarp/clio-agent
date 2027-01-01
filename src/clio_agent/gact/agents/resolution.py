@@ -230,6 +230,10 @@ def prepare_session_agent(
     return resolution
 
 
+class PinReplaced(RuntimeError):
+    """Someone else pinned the conversation between reading its pin and replacing it."""
+
+
 def pin_session_agent(
     app: Any,
     session_id: str,
@@ -238,11 +242,16 @@ def pin_session_agent(
     delta: Delta | None = None,
     conversation_mode: str | None = None,
     basis: Callable[[Resolution], dict[str, Any]] | None = None,
+    replaces: str | None = None,
 ) -> Resolution:
     """Rerun stage 2 for a session and pin the result to it.
 
     ``basis`` gives, for the new resolution, what becomes of the prompt basis
     (:mod:`~clio_agent.gact.agents.prompt_basis`), written together with the pin.
+    With ``replaces``, the digest of the pin that was read, a pin made meanwhile stays.
+
+    Raises:
+        PinReplaced: The conversation is no longer pinned to ``replaces``.
     """
 
     metadata = _session_metadata(app, session_id)
@@ -276,12 +285,15 @@ def pin_session_agent(
     patch = resolution_metadata(resolution, ref=chosen, delta=applied)
     if basis is not None:
         patch |= basis(resolution)
-    app.state.sessions.update(
+    written = app.state.sessions.update(
         session_id,
         metadata_patch=patch,
+        expected_metadata=None if replaces is None else {AGENT_RESOLUTION_KEY: replaces},
         agent={"id": resolution.agent["id"]},
         conversation_mode=chosen_mode,
     )
+    if replaces is not None and written is None:
+        raise PinReplaced(session_id)
     # A new or switched agent whose plugins need what is not ready asks once (LZ-D2).
     from clio_agent.gact.agent_needs import ensure_card_safely  # noqa: PLC0415
 
