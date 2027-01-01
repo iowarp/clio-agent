@@ -59,7 +59,6 @@ from .sandbox_codex_probe import (
 )
 from .sandbox_codex_profile import (
     CODEX_LAYER_GLOB,
-    CODEX_LAYER_KEEP,
     CODEX_LAYER_PREFIX,
     REASON_CODEX_PROFILE_REJECTED,
     CodexProfileError,
@@ -954,7 +953,6 @@ def _packaged_or(reason: str, platform: str, version: str) -> str:
 __all__ = [
     "CODEX_BINARY_NAME",
     "CODEX_LAYER_GLOB",
-    "CODEX_LAYER_KEEP",
     "CODEX_LAYER_PREFIX",
     "CODEX_MIN_SUPPORTED_VERSION",
     "CODEX_SOURCE_BUNDLED",
