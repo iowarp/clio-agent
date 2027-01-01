@@ -196,7 +196,11 @@ def table_query_cache_entries() -> int:
 
 
 class TableQueryCache:
-    """A small thread-safe LRU of query results keyed on content hash + query."""
+    """A small thread-safe LRU of query results keyed on content hash + query.
+
+    Files with the same content share an entry, so a value holds only the rows: whose
+    they are is the answer's own (:func:`_table_query`).
+    """
 
     def __init__(self) -> None:
         self._entries: OrderedDict[tuple[str, str, str], dict[str, Any]] = OrderedDict()
@@ -346,12 +350,15 @@ def _table_query(
             max_bytes=max_source_bytes,
         )
 
+    # Equal files in any workspace share the cached rows. Whether this artifact may be read
+    # was decided above, on its own bytes, and the answer names this artifact.
+    asked = {"artifact_id": version.artifact_id, "name": record.name}
     cache = _cache_for(app)
     key = (version.sha256, fmt, request.canonical_json(limit)) if version.sha256 else None
     if key is not None:
         cached = cache.get(key)
         if cached is not None:
-            return {**cached, "cached": True}
+            return {**asked, **cached, "cached": True}
 
     # numpy/pyarrow load only when a query runs, not when the app registers routes.
     from clio_agent.gact.artifacts.table_query import (  # noqa: PLC0415
@@ -382,10 +389,9 @@ def _table_query(
             exc.status_code, exc.code, exc.message, artifact_id=version.artifact_id, **exc.details
         ) from exc
 
-    body = {"artifact_id": version.artifact_id, "name": record.name, **result}
     if key is not None:
-        cache.put(key, body, table_query_cache_entries())
-    return {**body, "cached": False}
+        cache.put(key, result, table_query_cache_entries())
+    return {**asked, **result, "cached": False}
 
 
 def register_artifact_table_query_routes(app: FastAPI) -> None:
