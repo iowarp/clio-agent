@@ -560,7 +560,7 @@
 }
 .h-wide-clip {
 	justify-self: center;
-	width: min(100%, calc((100svh - 140px) * 1680 / 880));
+	width: min(100%, calc((100svh - 140px) * 1440 / 900));
 	border: 1px solid var(--line);
 	border-radius: 22px;
 	overflow: hidden;
