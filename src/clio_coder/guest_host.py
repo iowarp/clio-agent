@@ -76,7 +76,7 @@ def provision_peer(distro: str, directory: Path) -> None:
     command = _command(distro)
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w:gz", compresslevel=1) as tar:
-        for package in ("clio_agent", "clio_coder", "clio_schemas"):
+        for package in ("clio_agent", "clio_coder", "clio_schemas", "clio_tls"):
             spec = util.find_spec(package)
             if not spec or not spec.origin:
                 raise CoderError(f"Missing {package}", reason="wsl_runtime_missing")

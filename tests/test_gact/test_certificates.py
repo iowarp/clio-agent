@@ -21,10 +21,10 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
+import clio_tls
 from clio.host import HostError, HostReason
 from clio_agent.gact.app import build_app
 from clio_agent.gact.storage import ndp_streaming_worker
-from clio_agent.runtime import certificates
 from clio_agent.runtime.certificates import SETTINGS, CertificateReason
 from clio_agent.search import http, web_sources
 from clio_agent.search.fetch import web_fetch
@@ -135,7 +135,7 @@ async def _everywhere(world: ServerWorld, url: str) -> list[str]:
         said.append(str(exc))
     with requests.Session() as session:
         session.trust_env = False
-        ndp_streaming_worker.trust_this_machine(session, Path(certificates.__file__).read_text())
+        ndp_streaming_worker.trust_this_machine(session, Path(clio_tls.__file__).read_text())
         try:
             said.append(session.get(f"{url}/tides").text)
         except requests.exceptions.ConnectionError as exc:

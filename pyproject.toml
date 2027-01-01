@@ -325,8 +325,15 @@ artifacts = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/clio_agent", "src/clio", "src/clio_dashboard", "src/clio_coder"]
+packages = [
+    "src/clio_agent",
+    "src/clio",
+    "src/clio_dashboard",
+    "src/clio_coder",
+    "src/clio_tls",  # The clio-coder wheel carries it too.
+]
 exclude = [
+    "src/clio_coder/packaging",
     "src/clio_dashboard/web",
 ]
 
@@ -345,6 +352,7 @@ exclude = [
 include = [
     "src/clio_agent",
     "src/clio_coder",
+    "src/clio_tls",
     "src/clio",
     "src/clio_dashboard",
     "catalogs/connectors",

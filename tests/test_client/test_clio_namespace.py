@@ -5,7 +5,8 @@ same object as in ``clio``, so an older marketplace's agent subclasses the class
 runtime checks against.
 
 A plugin's file imports ``clio`` in a process that has nothing but pydantic, so the modules it
-is written with are imported here in exactly such an environment.
+is written with are imported here in exactly such an environment. So are the modules of the
+``clio-coder`` wheel, which is installed without CLIO too: with what it declares, and no more.
 """
 
 from __future__ import annotations
@@ -15,18 +16,21 @@ import importlib
 import importlib.metadata
 import json
 import pkgutil
-import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 import clio
 import clio.agent
 import clio_agent.client as client
 import clio_agent.sdk as old_sdk
+import clio_coder
+import clio_tls
 
 SUBMODULES = [
     "agent",
@@ -132,26 +136,30 @@ RUN_LAYER = {
 }
 
 
-@pytest.fixture(scope="module")
-def bare(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A folder with ``clio``, pydantic and what pydantic needs, and nothing of ``clio_agent``."""
+def _install(folder: Path, *requirements: str) -> None:
+    """Put the packages ``requirements`` name, and what those need here, into ``folder``."""
 
-    folder = tmp_path_factory.mktemp("bare")
-    wanted, copied = ["pydantic"], set()
+    wanted, copied = [Requirement(text) for text in requirements], set()
     while wanted:
-        name = wanted.pop()
-        if name in copied:
+        need = wanted.pop()
+        if need.name in copied or (need.marker and not need.marker.evaluate({"extra": ""})):
             continue
-        copied.add(name)
-        package = importlib.metadata.distribution(name)
+        copied.add(need.name)
+        package = importlib.metadata.distribution(need.name)
         for file in package.files or []:
             if ".." not in file.parts and file.suffix != ".pyc":
                 target = folder / file
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(str(file.locate()), target)
-        for need in package.requires or []:
-            if "extra ==" not in need:
-                wanted.append(re.split(r"[^\w.-]", need, maxsplit=1)[0])
+        wanted += [Requirement(text) for text in package.requires or []]
+
+
+@pytest.fixture(scope="module")
+def bare(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A folder with ``clio``, pydantic and what pydantic needs, and nothing of ``clio_agent``."""
+
+    folder = tmp_path_factory.mktemp("bare")
+    _install(folder, "pydantic")
     shutil.copytree(clio.__path__[0], folder / "clio", ignore=shutil.ignore_patterns("*.pyc"))
     return folder
 
@@ -204,3 +212,26 @@ def test_every_module_a_plugin_is_written_with_imports_alone(bare: Path) -> None
 def test_a_name_that_runs_an_agent_is_refused_there(bare: Path) -> None:
     ran = _in_bare(bare, "from clio import ClioClient")
     assert "No module named 'clio_agent'" in ran.stderr
+
+
+# --------------------------------------------------------------------------- #
+# what the coder's own wheel needs
+# --------------------------------------------------------------------------- #
+
+
+def test_every_module_of_the_coders_wheel_imports_without_clio(tmp_path: Path) -> None:
+    source = Path(clio_coder.__path__[0])
+    project = tomllib.loads((source / "pyproject.toml").read_text(encoding="utf-8"))
+    _install(tmp_path, *project["project"]["dependencies"])
+    # What the project's build hook puts into the wheel.
+    for package in (clio_coder, clio_tls):
+        for file in Path(package.__path__[0]).glob("*.py"):
+            target = tmp_path / package.__name__ / file.name
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(file, target)
+    modules = sorted(path.stem for path in source.glob("*.py"))
+    assert len(modules) > 20
+    # A process of its own for each, so the failure names the module.
+    for module in modules:
+        ran = _in_bare(tmp_path, f"import clio_coder.{module}")
+        assert ran.returncode == 0, f"clio_coder.{module}: {ran.stderr}"

@@ -32,7 +32,6 @@ from functools import cache
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from clio_agent.runtime.certificates import tls_context
 from clio_coder import git_ops
 from clio_coder.fx_packaging import (
     FX_RELEASE_MANIFEST,
@@ -42,6 +41,7 @@ from clio_coder.fx_packaging import (
     verify_file_sha256,
 )
 from clio_coder.types import CoderError
+from clio_tls import tls_context
 
 logger = logging.getLogger(__name__)
 
