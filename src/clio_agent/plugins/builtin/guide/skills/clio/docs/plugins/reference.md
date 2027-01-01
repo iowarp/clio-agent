@@ -901,6 +901,7 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `names` | Adds | `mentions` | Adds to what @ can name in the message box. |
 | `adds` | Adds | Every part no other line names, such as a skill, a command or a setting | Adds any other part. |
 | `own_access` | Your own access | A flow, a peer's launcher or a `host_call` function; every part where this computer has no sandbox that can confine a plugin | Runs with the person's own access to this computer. |
+| `shares_sandbox` | Your own access | On Windows without its newer sandbox, a server or hook command whose program runs in no container of its own, such as `npx` or Git | Runs in the sandbox of the agent's commands, not in one of its own. |
 | `project` | Comes with | The place of the file: `.clio-agent/shared/plugins/` of a workspace | Arrived with the files of a project. |
 
 ## Findings

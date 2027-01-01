@@ -40,6 +40,7 @@ How well this works depends on your computer, and the card says it where it matt
 | Nothing about it | The sandbox holds the plugin to its card |
 | **Your own access**, for the whole plugin | This computer has no sandbox that can hold it. With a yes, its code can read, change and send anything you can. Each use of its tools asks you |
 | **Your own access**, for one part | That part, a flow for example, runs in CLIO's own process. The other parts are held to the card |
+| **Your own access**, for a program on Windows | Where Windows lacks its newer sandbox, each program of a plugin runs in a container of its own. A server that starts with `npx` or Git does not work in one. It runs beside the agent's commands and can read what they can. It gets no sign-in there |
 | A sentence under **Its page** | How closely your browser holds a page. In some, a page could still open bare connections to other hosts, and send small amounts of data out slowly |
 
 `clio-agent doctor` says which sandbox your computer has. [Security and the sandbox](docs/security-and-sandbox.md) explains it.
