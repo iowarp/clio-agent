@@ -14,6 +14,7 @@ All stored credentials and external env fallbacks are resolved through CLIO's
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import timedelta
@@ -30,6 +31,8 @@ from clio_schemas.vault import (
 
 from clio_agent.providers.catalog import as_cloud_api_key_env
 from clio_agent.vault import get_vault
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from clio_agent.providers.lm_spec import LMSpec
@@ -182,6 +185,22 @@ def resolve(provider: str, credential_ref: str = "") -> str:
     if env_var:
         return os.environ.get(env_var, "").strip()
     return ""
+
+
+def key_when_open(provider: str) -> str:
+    """The key of ``provider`` for a configuration, or ``""`` while no secret can be read.
+
+    A server starts before the person unlocks an encrypted vault, and on a computer whose rules
+    leave it no store for secrets. The turn that needs the key resolves it again, and says then
+    that the vault is locked or blocked.
+    """
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError  # noqa: PLC0415
+
+    try:
+        return resolve(provider, "")
+    except (SecretStoreBlockedError, SecretVaultLockedError) as exc:
+        logger.info("provider_key_unread provider=%s reason=%s", provider, type(exc).__name__)
+        return ""
 
 
 def boot_credential_stays_current(spec: LMSpec) -> bool:

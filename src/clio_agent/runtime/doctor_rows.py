@@ -117,6 +117,15 @@ def managed_policy_rows() -> list[Any]:
     remedies = {
         PolicyNoticeReason.policy_not_loaded: policy_remedy(),
         PolicyNoticeReason.variable_ignored: f"Start CLIO without {VARIABLE}.",
+        PolicyNoticeReason.earlier_sign_ins_need_store: (
+            "Ask whoever manages this computer for a system credential store."
+        ),
+        PolicyNoticeReason.earlier_sign_ins_need_unlock: (
+            "Unlock the encrypted vault with `clio-agent auth unlock` or in Settings, Security."
+        ),
+        PolicyNoticeReason.earlier_sign_ins_not_moved: (
+            "Sign in again, then delete the folders entries and named of the vault."
+        ),
         PolicyNoticeReason.policy_changeable: (
             "Let only an administrator write the policy file and its folder."
         ),
@@ -130,6 +139,8 @@ def managed_policy_rows() -> list[Any]:
         f"A managed policy applies: {envelope.profile.name}."
         if envelope is not None
         else POLICY_REFUSED
+        if PolicyNoticeReason.policy_not_loaded in reasons
+        else "No managed policy applies."
     )
     unread = PolicyNoticeReason.policy_not_loaded in reasons
     state = IntegrationState.DEGRADED if notices else IntegrationState.READY

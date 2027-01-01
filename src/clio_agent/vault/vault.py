@@ -76,6 +76,7 @@ from .paths_internal import (
     default_home_vault_dir,
     default_site_vault_dir,
 )
+from .plain_file import bring_in, left_behind
 from .probe import probe_credential
 from .renew import get_renewer
 from .revoke import revoke_credential
@@ -528,6 +529,7 @@ class Vault:
         payload = self.posture().model_dump(mode="json")
         payload["can_set_up_encrypted_vault"] = self.can_set_up_encrypted_vault()
         payload["can_turn_off_encrypted_vault"] = self.can_turn_off_encrypted_vault()
+        payload["earlier_sign_ins"] = left_behind(self) or ""
         payload["host_platform"] = sys.platform
         return payload
 
@@ -540,6 +542,7 @@ class Vault:
         if not isinstance(self.store, EncryptedFileStore):
             return
         self.store.unlock(passphrase)
+        bring_in(self)
         self._invalidate_secret_cache()
 
     def lock(self) -> None:
@@ -1312,7 +1315,9 @@ class Vault:
         now = datetime.now(UTC)
 
         matches: builtins.list[Credential] = []
-        for cred in self._load_all_credentials():
+        # A locked vault still knows whom it has sign-ins for: only those need it unlocked.
+        locked_out = self.store.is_locked and not self.list(provider=canonical)
+        for cred in () if locked_out else self._load_all_credentials():
             if self.catalog.canonical_id(cred.provider) != canonical:
                 continue
             if account is not None and cred.account != account:
@@ -2363,6 +2368,7 @@ def get_vault(
                 migrate_to_vault(vault)
             except Exception:
                 logger.debug("Automatic one-time vault migration deferred", exc_info=True)
+        bring_in(vault)
         _SINGLETON_VAULT = vault
         return vault
 

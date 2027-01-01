@@ -245,6 +245,10 @@ def test_voice_surfaces_vault_errors_distinctly(
     monkeypatch.delenv("CLIO_VAULT_PASSPHRASE", raising=False)
     monkeypatch.delenv("CLIO_VAULT_DIR", raising=False)
     reset_vault()
+    vault = get_vault()
+    vault.unlock("correct horse")
+    vault.set_secret(VOICE_SECRET_KEY, "sk_saved")
+    vault.lock()
     try:
         app = _build_voice_app(
             monkeypatch=monkeypatch,
