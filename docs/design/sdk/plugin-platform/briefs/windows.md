@@ -560,8 +560,9 @@ Set-Location $AGENT                       # the settings of 0.4, the scripted mo
 git diff --stat src/clio_agent/runtime/server_imports.txt
 ```
 
-It prints `<n> entries`. The old list has 4,704. Science log and HDF5 left the server, so some must go; a
-list that lost a third would be wrong. Commit the file on `verify-windows`: this one change is asked for.
+It prints `<n> entries`. The old list has 5,311: CLIO's own modules in it are of 1 January, recorded on Linux,
+and the libraries (`.pyd`, `.dll`, every package that is not CLIO's) are older. Science log and HDF5 left the
+server, so some must go; a list that lost a third would be wrong. Nothing in CI checks this file. Commit the file on `verify-windows`: this one change is asked for.
 
 ## Hand back
 
