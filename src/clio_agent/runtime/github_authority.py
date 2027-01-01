@@ -5,9 +5,8 @@ where it ends that connection itself (:mod:`.github_forward`). It does so with a
 of an authority of its own. Nothing trusts that authority but the Git of a child CLIO starts,
 and that Git for GitHub's addresses alone (``http.https://github.com/.sslCAInfo``).
 
-The authority is made on this computer when it is first needed, and is in no release. Its key
-is a stored secret (:func:`.clear_secrets.github_authority_folder`), closed to the file tools
-and to every fence. The certificate for a host is made for this process and kept in it.
+The authority is made when this process first needs it and is kept in it alone: every child that
+trusts it was told so by this process. The certificate for a host is made the same way.
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from __future__ import annotations
 import datetime
 import os
 import ssl
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -30,12 +30,11 @@ if TYPE_CHECKING:
     from cryptography import x509
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 
-_FILE = "authority.pem"
 _AUTHORITY_DAYS = 3650
 _HOST_DAYS = 90
 _RENEW_DAYS = 30
 _LOCK = threading.Lock()
-_AUTHORITY: tuple[Path, EllipticCurvePrivateKey, x509.Certificate] | None = None
+_AUTHORITY: tuple[EllipticCurvePrivateKey, x509.Certificate] | None = None
 _CONTEXTS: dict[str, tuple[datetime.datetime, ssl.SSLContext]] = {}
 
 
@@ -133,70 +132,39 @@ def _written(folder: Path, text: bytes) -> Path:
     return path
 
 
-def _read(path: Path) -> tuple[EllipticCurvePrivateKey, x509.Certificate] | None:
-    """What ``path`` holds, or ``None`` when it is missing, broken or about to end."""
-
-    from cryptography import x509  # noqa: PLC0415
-    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-    from cryptography.hazmat.primitives.asymmetric.ec import (  # noqa: PLC0415
-        EllipticCurvePrivateKey,
-    )
-
-    try:
-        text = path.read_bytes()
-        key = serialization.load_pem_private_key(text, None)
-        certificate = x509.load_pem_x509_certificate(text)
-    except (FileNotFoundError, ValueError, TypeError):
-        return None
-    ends = certificate.not_valid_after_utc - datetime.timedelta(days=_RENEW_DAYS)
-    if not isinstance(key, EllipticCurvePrivateKey) or ends < _now():
-        return None
-    return key, certificate
-
-
 def _authority() -> tuple[EllipticCurvePrivateKey, x509.Certificate]:
-    """This installation's authority, made when there is none (the caller holds the lock)."""
+    """This process's authority, made when there is none (the caller holds the lock)."""
 
     global _AUTHORITY  # noqa: PLW0603 - one for the process
-    folder = private_folder(github_authority_folder())
-    path = folder / _FILE
-    if _AUTHORITY is not None and _AUTHORITY[0] == path:
-        return _AUTHORITY[1], _AUTHORITY[2]
-    found = _read(path)
-    if found is None:
+    if _AUTHORITY is None:
         key = _new_key()
-        made = _written(folder, _pem(key, _certificate("CLIO on this computer", key, None)))
-        if path.exists():  # broken or about to end
-            os.replace(made, path)
-        else:
-            try:  # another server of this home may make it at the same time: the first one stays
-                os.link(made, path)
-            except FileExistsError:
-                pass
-            except OSError:  # a file system without links
-                os.replace(made, path)
-            made.unlink(missing_ok=True)
-        private_file(path)
-        found = _read(path)
-        if found is None:
-            raise OSError("CLIO's certificate for the agent's Git could not be read back")
-    _AUTHORITY = (path, *found)
-    _CONTEXTS.clear()
-    return found
+        _AUTHORITY = (key, _certificate("CLIO on this computer", key, None))
+    return _AUTHORITY
 
 
 def certificate_text() -> str:
-    """The authority's public certificate (PEM), which the agent's Git trusts for GitHub.
-
-    Raises:
-        OSError: The secret store cannot be written.
-    """
+    """The authority's public certificate (PEM), which the agent's Git trusts for GitHub."""
 
     from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
 
     with _LOCK:
         certificate = _authority()[1]
     return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+def _load(context: ssl.SSLContext, text: bytes) -> None:
+    if sys.platform.startswith("linux"):
+        held = os.memfd_create("clio-certificate")
+        with os.fdopen(held, "wb") as memory:
+            memory.write(text)
+            memory.flush()
+            context.load_cert_chain(f"/proc/self/fd/{held}")
+        return
+    path = _written(private_folder(github_authority_folder()), text)
+    try:
+        context.load_cert_chain(path)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def server_context(host: str) -> ssl.SSLContext:
@@ -210,11 +178,7 @@ def server_context(host: str) -> ssl.SSLContext:
         key = _new_key()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         # The library reads a key from a file alone; this one is gone when it has.
-        path = _written(github_authority_folder(), _pem(key, _certificate(host, key, authority)))
-        try:
-            context.load_cert_chain(path)
-        finally:
-            path.unlink(missing_ok=True)
+        _load(context, _pem(key, _certificate(host, key, authority)))
         until = _now() + datetime.timedelta(days=_HOST_DAYS - _RENEW_DAYS)
         _CONTEXTS[host] = (until, context)
         return context

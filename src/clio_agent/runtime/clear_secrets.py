@@ -11,7 +11,7 @@ file tools refuse them and every fence closes them. One is *handed* to a child b
   relay takes to a site.
 
 The agent's ``gh`` is no such program: CLIO adds its sign-in outside (:mod:`.github_forward`), with
-a certificate whose key is in :func:`github_authority_folder`, handed to nobody.
+a certificate whose key is in this process alone (:mod:`.github_authority`).
 
 The rest stay where the program that owns them keeps them, and :func:`outside_the_store` names
 their folders: the passwords of the databases CLIO set up, the sign-ins a plugin keeps itself
@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import shutil
+import stat
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -51,9 +52,46 @@ def _store() -> Path:
     return paths.user_config_dir() / "storage-auth"
 
 
-def plugin_folders_root() -> Path:
-    """The folder that holds one folder for each plugin CLIO hands a secret to."""
+def protected_folder() -> Path | None:
+    """Where CLIO on Linux keeps the secrets that it must have in plain files and can make again;
+    ``None`` elsewhere, and where the runtime state folder is pinned.
 
+    The fence of such a computer may be one that cannot close a folder inside a workspace, and
+    the secret store is in the home folder. ``/var/tmp`` is on every Linux, outlives a login
+    session, and is no folder programs are given to write. Everybody can make a folder there, so
+    one that is not this account's alone is not used. ``clio_core_registry.rs::protected_state_dir``
+    is the twin.
+    """
+    from clio_agent.arc.home_runtime import pinned_state_dir  # noqa: PLC0415 - import cycle
+
+    if not sys.platform.startswith("linux") or pinned_state_dir() is not None:
+        return None
+    folder = Path(f"/var/tmp/clio-agent-{os.getuid()}")  # noqa: S108 - checked below
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        found = folder.lstat()
+    except OSError as exc:
+        logger.warning("reason=protected_folder_unusable path=%s error=%r", folder, exc)
+        return None
+    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+        logger.warning("reason=protected_folder_not_own path=%s", folder)
+        return None
+    return folder
+
+
+def plugin_folders_root() -> Path:
+    """The folder that holds one folder for each plugin CLIO hands a secret to.
+
+    What is in it is a copy of what the vault, or the person, has: a server that starts writes it
+    again.
+    """
+    from clio_agent.arc.home_namespace import (  # noqa: PLC0415 - import cycle
+        home_identity,
+        namespace_for,
+    )
+
+    if (own := protected_folder()) is not None:
+        return own / "plugins" / namespace_for(home_identity())
     return _store() / "plugins"
 
 
@@ -63,8 +101,16 @@ def plugin_folder(plugin: str) -> Path:
     return plugin_folders_root() / plugin
 
 
+def ticket_folder(plugin: str) -> Path:
+    """Where the copy of the person's Kerberos ticket is that the servers of ``plugin`` read
+    (:mod:`.kept_copies`; it may not exist)."""
+
+    return plugin_folder(plugin) / "kerberos"
+
+
 def github_authority_folder() -> Path:
-    """Where the key is with which CLIO answers the agent's Git for GitHub (it may not exist)."""
+    """Where a key with which CLIO answers the agent's Git for GitHub is for the moment in which
+    the TLS library reads it, on a system that has no file in memory (it may not exist)."""
 
     return _store() / "github-tls"
 
@@ -199,7 +245,7 @@ def server_records() -> Iterator[Path]:
 
     from clio_agent.arc.home_runtime import host_runtime_dir, pinned_state_dir  # noqa: PLC0415
 
-    for folder in (host_runtime_dir(create=False), pinned_state_dir()):
+    for folder in (protected_folder(), host_runtime_dir(create=False), pinned_state_dir()):
         if folder is not None:
             yield folder / "gact-servers"
 
@@ -221,6 +267,8 @@ def outside_the_store() -> tuple[Path, ...]:
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     found: list[Path] = []
+    if (own := protected_folder()) is not None:
+        found.append(own)  # whole, since a home's folder in it may be made later
     for look in (plugin_sign_in_folders, service_password_folders, server_records):
         try:
             found += look()
@@ -239,10 +287,15 @@ def retire_old_places() -> None:
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415 - import cycle
 
+    for ticket in plugin_folders_root().glob("*/kerberos"):
+        shutil.rmtree(ticket, ignore_errors=True)  # of a CLIO that ended; made again when needed
     store = plugin_store_root(provision=False)
     gh = paths.user_cache_dir() / "github-cli"
     kept = (store / "grants", store / "handoff", gh / "account", gh / "site-account")
-    for old in (*kept, _store() / "gh", *_left_in_memory()):
+    keys = (github_authority_folder(),) if sys.platform.startswith("linux") else ()
+    if plugin_folders_root() != (earlier := _store() / "plugins"):
+        keys = (*keys, earlier)
+    for old in (*kept, *keys, _store() / "gh", *_left_in_memory()):
         if not old.is_dir():
             continue
         try:
@@ -264,10 +317,12 @@ __all__ = [
     "plugin_sign_in_folders",
     "private_file",
     "private_folder",
+    "protected_folder",
     "program_folders",
     "recorded_service_folders",
     "retire_old_places",
     "server_records",
     "service_password_folders",
     "service_roots",
+    "ticket_folder",
 ]

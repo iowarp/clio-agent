@@ -68,6 +68,10 @@ STORED_SECRETS = ":stored_secrets"
 CLIO_FOLDERS = ":clio_folders"
 #: The read rule subject naming the person's own keys and sign-ins (:mod:`.sign_ins`).
 SIGN_INS = ":sign_ins"
+#: The subject of a row that is no read rule: the person let programs run in a workspace where a
+#: fence cannot close what :data:`BESIDE_KEY` of its metadata names (:mod:`.workspace_limits`).
+BESIDE_SIGN_INS = ":beside_sign_ins"
+BESIDE_KEY = "beside"
 #: Typed reason for a read a Block rule refuses (file tools, fence diagnosis).
 REASON_READ_BLOCKED = "read_blocked"
 #: A spawn whose fence does not apply the read rules records this, never silently.
@@ -226,7 +230,7 @@ def rules_from_policies(
         if str(policy.get("kind") or "") != KIND_FS_READ:
             continue
         pattern = str(policy.get("path_pattern") or "").strip()
-        if not pattern:
+        if not pattern or pattern == BESIDE_SIGN_INS:
             continue
         raw = str(policy.get("action") or "").strip().lower()
         action = ACTION_BLOCK if raw == "deny" else ACTION_ASK if raw == "ask" else ACTION_ALLOW
@@ -267,6 +271,24 @@ def _applies(rule: ReadRule) -> bool:
 def current_rules() -> tuple[ReadRule, ...]:
     """The read rules in force now, for the conversation a tool runs in."""
     return tuple(rule for rule in _stored_rules() if _applies(rule))
+
+
+def allowed_beside_sign_ins(workspace: str) -> set[str]:
+    """What the person let programs of ``workspace`` (its real path) run beside."""
+    path = policies_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path is not None else {}
+    except (OSError, ValueError):
+        return set()  # nothing says that they did
+    rows = data.get("policies") if isinstance(data, Mapping) else None
+    return {
+        str(subject)
+        for row in rows or ()
+        if isinstance(row, Mapping) and row.get("path_pattern") == BESIDE_SIGN_INS
+        for metadata in [row.get("metadata") or {}]
+        if metadata.get(WORKSPACE_ROOT) == workspace and row.get("action") == "allow"
+        for subject in metadata.get(BESIDE_KEY) or ()
+    }
 
 
 def _stored_rules() -> tuple[ReadRule, ...]:
@@ -849,6 +871,7 @@ def fence_read_spec(
         *(_resolve(root) for root in write_roots),
         *(_resolve(root) for root in caller_permitted(profile)),
         *runtime_read_roots(),
+        *sign_ins.certificate_places(),
         *command_read_roots(sys.executable, (command, *args)),
         *allowed,
         *given,
@@ -880,6 +903,7 @@ def profile_read_spec(
     """
     from clio_agent.runtime import landlock_exec  # noqa: PLC0415 - only on this path
     from clio_agent.runtime.clear_secrets import plugin_sign_in_folders  # noqa: PLC0415
+    from clio_agent.runtime.sign_ins import certificate_places  # noqa: PLC0415
 
     blocked, unfenced = _expand(r for r in current_rules() if _blocks(r))
     # A plugin that keeps a sign-in in its own data still reads it.
@@ -899,6 +923,7 @@ def profile_read_spec(
         Path(sys.prefix),
         Path(sys.base_prefix),
         Path(landlock_exec.__file__).resolve().parents[1],
+        *certificate_places(),
         *command_read_roots(sys.executable, (command,), path_folders=False),
     ]
     # Each root as it is spelled too: a fence that shows only what is listed must show the
@@ -942,6 +967,8 @@ __all__ = [
     "ACTION_ALLOW",
     "ACTION_ASK",
     "ACTION_BLOCK",
+    "BESIDE_KEY",
+    "BESIDE_SIGN_INS",
     "CLIO_FOLDERS",
     "CLIO_FOLDERS_REASON",
     "DEFAULT_READ_RULES",
@@ -966,6 +993,7 @@ __all__ = [
     "ReadDecision",
     "ReadProfile",
     "ReadRule",
+    "allowed_beside_sign_ins",
     "blocked_roots",
     "closed_entries",
     "caller_permitted",

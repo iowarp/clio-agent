@@ -274,7 +274,9 @@ def test_a_command_uses_neither_clios_api_nor_anothers_proxy(
         if not sys.platform.startswith("linux"):
             pytest.skip("Linux alone has a second fence")
         # Codex cannot keep its files there, so CLIO falls back to Landlock.
-        clio = own_clio("landlock", extra_env={"CODEX_HOME": "/dev/null/codex"})
+        # Its own home is in the temporary folder, and no program runs where its secrets are open.
+        env = {"CODEX_HOME": "/dev/null/codex", "CLIO_ALLOW_SYSTEM_TEMP": "false"}
+        clio = own_clio("landlock", extra_env=env)
         clio.start()
     else:
         clio = request.getfixturevalue("clio")

@@ -22,14 +22,16 @@ import urllib.request
 def recorded_token(port: int) -> str | None:
     """The access key the server on ``port`` published, or ``None``."""
 
-    from clio_agent.gact.server_credentials import credential_record_path  # noqa: PLC0415
+    from clio_agent.gact.server_credentials import credential_record_paths  # noqa: PLC0415
 
-    try:
-        record = json.loads(credential_record_path(port).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    token = record.get("bearer_token") if isinstance(record, dict) else None
-    return token if isinstance(token, str) and token else None
+    for path in credential_record_paths(port):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        token = record.get("bearer_token") if isinstance(record, dict) else None
+        return token if isinstance(token, str) and token else None
+    return None
 
 
 def call(port: int, path: str, method: str = "GET", timeout_s: float = 10.0) -> str:

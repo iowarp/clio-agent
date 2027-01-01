@@ -288,12 +288,14 @@ def _ask(argv: list[str], said: str) -> str:
 
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
+    folder = paths.user_config_dir()
     try:
+        folder.mkdir(parents=True, exist_ok=True)
         done = subprocess.run(  # noqa: S603 - fixed programs, no shell
             argv,
             input=said,
             env=_outside_environment(),
-            cwd=paths.user_config_dir(),
+            cwd=folder,
             capture_output=True,
             text=True,
             timeout=_ASK_TIMEOUT_S,

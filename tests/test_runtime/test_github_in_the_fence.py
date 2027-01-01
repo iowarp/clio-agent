@@ -184,10 +184,6 @@ def test_gh_and_git_work_with_a_sign_in_they_never_have(github: GitHub, agent: A
     home = agent.workspace.parent
     found = agent.run(f"grep -rlaF {TOKEN[4:]} {home}/clio {home}/work {home}/.* /proc/*/environ")
     assert found.stdout == ""
-    kept = home / "clio" / "config" / "storage-auth" / "github-tls" / "authority.pem"
-    assert kept.stat().st_mode & 0o077 == 0
-    if agent.fence != "outside":
-        assert agent.run(f"cat {kept}").returncode != 0
     # Another program of this computer that finds the port has nothing to show there.
     done = agent.run(
         "door=$(git config http.https://github.com/.proxy | sed 's/.*@//');"
