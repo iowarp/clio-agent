@@ -213,6 +213,11 @@ def _prepare_turn_off_loop_steps(
     if state.context_file_error is not None:
         return "proceed"
     _check_not_cancelled(state)
+    from clio_agent.gact import workspace_limits_question  # noqa: PLC0415 - import cycle
+
+    # Before the first program of the workspace: a hook, a server, a kernel, another agent.
+    workspace_limits_question.ask(state.app, state.sid, state.turn_cancel_event)
+    _check_not_cancelled(state)
     from clio_agent.hooks.user_prompt import run_user_prompt_submit  # noqa: PLC0415
 
     with bringup_timing.timer_for_session(state.app, state.sid).phase("prologue.prompt_hooks"):

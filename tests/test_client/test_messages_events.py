@@ -7,6 +7,7 @@ resume semantics and the bounded, logged reconnect path.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Iterator
@@ -27,6 +28,7 @@ from clio_agent.client import (
     SessionStatusChanged,
     StreamEvent,
 )
+from clio_agent.gact import plugin_update_follow
 from tests.test_client.conftest import StreamingASGITransport, StubAgent
 from tests.turn_signals import TURN_SIGNAL_BACKSTOP_S, wait_for_terminal_status
 
@@ -78,6 +80,14 @@ def test_post_text_and_read_settled_ledger(client: ClioClient, stub_agent: StubA
     assert fetched.turn_id == ack.message_id
 
 
+def _why(event: StreamEvent) -> str:
+    """Why an event that should not be there was sent: its reason and what it says changed first."""
+
+    said = ("reason", "plugins", "files", "mistakes")
+    rest = {key: value for key, value in event.payload.items() if key not in said}
+    return json.dumps({**{key: event.payload.get(key) for key in said}, **rest}, default=str)
+
+
 def test_live_sse_consume_of_a_stubbed_turn(client: ClioClient, app: Any) -> None:
     sess = client.sessions.create(title="sse live")
 
@@ -94,6 +104,14 @@ def test_live_sse_consume_of_a_stubbed_turn(client: ClioClient, app: Any) -> Non
         assert snapshot.id == 0
         assert snapshot.status == "idle"
 
+        # The look at the open conversations, every two seconds, can come now: nothing that
+        # this one runs changed, so it is told nothing.
+        # It looks at those a window is open on, which the stream is once it waits for more.
+        deadline = time.monotonic() + TURN_SIGNAL_BACKSTOP_S
+        while not app.state.bus.watcher(sess.id):
+            assert time.monotonic() < deadline, "the stream was never listened to"
+            time.sleep(0.01)
+        plugin_update_follow.follow_open_sessions(app)
         ack = client.messages.post(sess.id, text="stream me")
 
         seen: list[StreamEvent] = []
@@ -106,7 +124,7 @@ def test_live_sse_consume_of_a_stubbed_turn(client: ClioClient, app: Any) -> Non
         # Durable root-task acceptance precedes dispatch/running and uses the
         # same handle returned in the SDK acknowledgement.
         first = seen[0]
-        assert first.type == "task.updated", types
+        assert first.type == "task.updated", f"{types}\n{_why(first)}"
         accepted = first.payload
         assert isinstance(ack.task_handle, str) and ack.task_handle.startswith("task_")
         assert accepted["handle"] == ack.task_handle

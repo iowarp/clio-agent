@@ -1135,12 +1135,12 @@ class ExternalAgentManager:
                     elif self._agents.get(key) is agent:
                         self._publish_settings(session_id, new_state)
 
-                launch_metadata = binding
+                launch_metadata = {**binding, "belongs_to": self._workspace_cwd(session)}
                 if coder_provider.first_party(decl):
                     # A repo_path-only session has no registered workspace. Its binding
                     # retains the original repository even after cwd moves to the worktree.
                     launch_metadata = {
-                        **binding,
+                        **launch_metadata,
                         "egress_root": self._workspace_cwd(session, allow_process_cwd=False)
                         if session.workspace_id
                         else binding["repo_root"],

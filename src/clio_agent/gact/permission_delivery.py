@@ -49,7 +49,8 @@ def permission_summary(name: str, context: Mapping[str, Any] | None, subject: st
     """
 
     if context and context.get("kind") == "native" and context.get("summary"):
-        return str(context["summary"])[:500]
+        # CLIO's own question of trust has each thing it is about with what to do instead.
+        return str(context["summary"])[: 4000 if context.get("trust_question") else 500]
     if subject == "external MCP tool":
         annotations = (context or {}).get("annotations")
         listed = (context or {}).get("title") or (

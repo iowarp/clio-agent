@@ -190,6 +190,7 @@ class PeerProcess:
         inherit_env: bool = True,
         write_roots: Sequence[Path | str] = (),
         egress_root: str | None = None,
+        belongs_to: str | None = None,
         confine: bool = True,
         confinement_mechanism: str = "",
         label: str = "external-agent",
@@ -199,6 +200,8 @@ class PeerProcess:
         ``env`` is laid over the variables any program needs to start
         (:data:`~clio_agent.runtime.command_environment.BASELINE`). Nothing else of CLIO's
         environment reaches it. With ``inherit_env`` false, ``env`` is all it gets.
+        ``belongs_to`` is the workspace of the conversation it works for, which ``cwd`` is not
+        where it works in a copy (:func:`.sandbox.wrap_confined`); a check of its own has none.
         """
 
         if not argv:
@@ -226,6 +229,7 @@ class PeerProcess:
                     pdeathsig=True,
                     cwd=cwd,
                     egress_root=egress_root,
+                    belongs_to=belongs_to,
                     handed=coding_agents(),  # it signs in with its own, as outside CLIO
                 )
             except sandbox.SandboxCompositionError as exc:

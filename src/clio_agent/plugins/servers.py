@@ -90,6 +90,8 @@ CLIO_SUPPLIED_VARIABLES = (
 )
 _SUPPLIED = re.compile(r"\$\{(" + "|".join(CLIO_SUPPLIED_VARIABLES) + r")(?::-[^}]*)?\}")
 
+_TICKET = re.compile(r"\$\{CLIO_KERBEROS_TICKET(?::-[^}]*)?\}")
+
 _LOCK = threading.Lock()
 _SETS: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
 #: The key of a server's row and of its gateway declaration that says whose names it has
@@ -199,6 +201,7 @@ def _handed(
         plugin_folders_root,
         private_folder,
     )
+    from clio_agent.runtime.kept_copies import copy_for  # noqa: PLC0415
     from clio_agent.runtime.sign_ins import kerberos_tickets, ssh_sign_ins  # noqa: PLC0415
 
     folders = [data]
@@ -213,8 +216,23 @@ def _handed(
     if Identity.ssh_agent in identities_of(spec):
         folders += map(str, ssh_sign_ins())
     if Identity.kerberos in identities_of(spec):
-        folders += map(str, kerberos_tickets())
+        copy = copy_for(plugin)
+        folders += map(str, (copy.parent,) if copy is not None else kerberos_tickets())
     return folders
+
+
+def _with_ticket_copy(plugin: str, env: dict[str, str]) -> dict[str, str]:
+    """``env`` with the copy of the person's ticket where it names theirs, for a server that
+    reads one (:mod:`clio_agent.runtime.kept_copies`)."""
+
+    from clio_agent.runtime.kept_copies import copy_for  # noqa: PLC0415 - cycle
+
+    if not any(_TICKET.search(value) for value in env.values()):
+        return env
+    copy = copy_for(plugin)
+    if copy is None:
+        return env
+    return {key: _TICKET.sub(f"FILE:{copy}", value) for key, value in env.items()}
 
 
 def _variables_owner(row: Mapping[str, Any], plugin: str) -> dict[str, Any]:
@@ -272,6 +290,7 @@ def server_declarations(
             env.update({"PLUGIN_ROOT": root, "PLUGIN_DATA": data})
             env.update(accounts)
             extra[HANDED_KEY] = _handed(str(row["plugin"]), data, accounts, spec, values)
+            env = _with_ticket_copy(owner, env)
             env.update(
                 {key: value for key, value in values.items() if references_variable(spec, key)}
             )

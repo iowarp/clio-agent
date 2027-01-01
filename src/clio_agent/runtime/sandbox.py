@@ -32,12 +32,14 @@ from typing import Any, Literal, Optional
 
 from clio_agent import paths
 from clio_agent.runtime import (
+    kept_copies,
     read_rules,
     sandbox_landlock,
     sandbox_linux_reads,
     windows_containers,
     windows_own_memory,
     windows_read_access,
+    workspace_limits,
 )
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
 from clio_agent.runtime.fence_powershell import execution_policy_env
@@ -786,6 +788,7 @@ def wrap_confined(
     state: Optional[SandboxResult] = None,
     cwd: Path | str | None = None,
     egress_root: Path | str | None = None,
+    belongs_to: Path | str | None = None,
     container_env: Optional[Mapping[str, str]] = None,
     read_profile: read_rules.ReadProfile | None = None,
     forward: Sequence[tuple[str, int]] = (),
@@ -811,6 +814,10 @@ def wrap_confined(
     ``cwd`` selects the command directory without adding or reordering permission grants.
     ``egress_root`` is the workspace the child's network egress belongs to (deny mode and
     approvals are per workspace); without it the first write root is used.
+    ``belongs_to`` is the workspace whose agent, server, hook or plugin the child is: it starts
+    there only once the person let it, where a fence cannot close what they are asked about
+    (:mod:`.workspace_limits`). Without it that is ``egress_root``; a child of CLIO's own has
+    neither.
     ``container_env`` names ``TEMP``/``TMP``/``LOCALAPPDATA`` values the caller chose in
     granted territory; on Windows' MXC fence they are set inside the container, where MXC
     would otherwise replace them (:func:`_mxc_container_env`). Elsewhere it is unused.
@@ -849,6 +856,11 @@ def wrap_confined(
             details={"platform": sys.platform},
         )
 
+    if workspace := belongs_to or egress_root:
+        try:
+            workspace_limits.check(workspace)
+        except PermissionError as exc:
+            raise SandboxCompositionError(str(exc)) from exc
     cmd: str = command
     composed_at = time.time()
     roots = [str(root) for root in write_roots]
@@ -886,6 +898,10 @@ def wrap_confined(
                 reads, roots, own=read_profile is not None
             ),
         )
+        if resolved_state.active and resolved_state.mechanism == MECHANISM_LANDLOCK:
+            workspace_limits.require_stored_secrets_closed(
+                sandbox_linux_reads.landlock_reads(reads, roots, own=read_profile is not None)[1]
+            )
     except PermissionError as exc:
         raise SandboxCompositionError(str(exc)) from exc
     arg_list: list[str] = list(args)
@@ -906,6 +922,7 @@ def wrap_confined(
         proxy_port: Optional[int] = None
         from clio_agent.runtime import sandbox_net  # noqa: PLC0415 - B4 egress-wiring sibling
 
+        env_overlay.update(kept_copies.certificates())
         net_child_id, proxy_port, net_env = sandbox_net.open_child_egress(
             resolved_state, write_roots, workspace_root=egress_root
         )

@@ -57,6 +57,7 @@ _ADDRESS = re.compile(
 #: agent waits for that, never for a clock: a slow publish is still a publish.
 _NEGATIVE_S = 5.0
 _DIAL_S = 5.0
+_LAST_LINES_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -389,15 +390,29 @@ def main(argv: list[str]) -> int:
         args=(sys.stdin.buffer, server.stdin, lambda line: rewrite(line, control.inbound)),
         daemon=True,
     ).start()
+    at_work = threading.Event()  # a line waits for CLIO's answer about an address in it
+
+    def told(line: bytes) -> bytes:
+        at_work.set()
+        try:
+            return control.outgoing_stderr(line)
+        finally:
+            at_work.clear()
+
     err_thread = threading.Thread(
         target=_pump,
-        args=(server.stderr, sys.stderr.buffer, control.outgoing_stderr),
+        args=(server.stderr, sys.stderr.buffer, told),
         kwargs={"close_sink": False},
         daemon=True,
     )
     err_thread.start()
     _pump(server.stdout, sys.stdout.buffer, control.outgoing)
-    err_thread.join(timeout=2.0)
+    # Its last lines, but not for as long as a program it left running holds the stream open.
+    until = time.monotonic() + _LAST_LINES_S
+    while err_thread.is_alive() and time.monotonic() < until:
+        err_thread.join(timeout=0.05)
+        if at_work.is_set():
+            until = time.monotonic() + _LAST_LINES_S
     code = server.wait()
     # The thread that reads for the server still waits for input, and Python cannot end in order
     # while it does: it would say so in place of the server's own last words.

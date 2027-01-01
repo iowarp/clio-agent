@@ -255,7 +255,9 @@ def notify_refused_call(
     token = REFUSED_CALL.set(True)
     by_token = REFUSED_BY.set(str(getattr(decision, "decided_by", "") or ""))
     try:
-        notify_tool_observer(observer, name, args, "completed", reason)
+        boundary = getattr(decision, "boundary", None)
+        shown = {"structuredContent": {"boundary": boundary}} if boundary else None
+        notify_tool_observer(observer, name, args, "completed", reason, result=shown)
     finally:
         REFUSED_BY.reset(by_token)
         REFUSED_CALL.reset(token)

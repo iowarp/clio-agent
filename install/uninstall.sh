@@ -199,6 +199,11 @@ if [[ "$PURGE" -eq 1 ]]; then
 else
   echo "  clio config:     $CLIO_CONFIG  (KEPT — pass --purge to remove)"
 fi
+# What CLIO on Linux hands to plugins' servers: copies of sign-ins (docs/PERMISSIONS.md).
+HANDED="/var/tmp/clio-agent-$(id -u)"
+if [[ "$PURGE" -eq 1 && -d "$HANDED/plugins" && -O "$HANDED" && ! -L "$HANDED" ]]; then
+  echo "  plugin sign-ins: $HANDED/plugins  (--purge)"
+fi
 if [[ "$PURGE" -eq 1 && -d "$CLIO_HOST_STATE/core-hosts" ]]; then
   echo "  core records:    $CLIO_HOST_STATE/core-hosts  (--purge)"
 fi
@@ -485,6 +490,10 @@ remove_core_memory_files
 
 # Compare against the seeds before the payloads holding them go.
 if [[ "$PURGE" -eq 1 ]]; then purge_core_seed; fi
+if [[ "$PURGE" -eq 1 && -d "$HANDED/plugins" && -O "$HANDED" && ! -L "$HANDED" ]]; then
+  rm -rf -- "$HANDED/plugins"
+  rmdir -- "$HANDED/gact-servers" "$HANDED" 2>/dev/null || true
+fi
 
 # ---- tools the installer added (install.sh's installed-tools) ---------
 # clio-kit first, with the uv the installer used, then uv and uvx if it installed them.

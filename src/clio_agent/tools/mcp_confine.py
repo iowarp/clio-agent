@@ -183,6 +183,7 @@ def confine_spec_server(
     and then, with no conversation to ask in, so that the others can read them is recorded.
     """
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     cwd = os.getcwd()
     lineage, identity = _lineage(name, "", cwd, "")
@@ -195,6 +196,7 @@ def confine_spec_server(
         profile=sandbox.PROFILE_FLEET,
         pdeathsig=True,
         cwd=cwd,
+        belongs_to=get_active_tool_workspace_root() or cwd,
         before_sharing=lambda: [f"{name}/{variable}" for variable in given],
     )
     confined, loopback_token = _publishing_outside(

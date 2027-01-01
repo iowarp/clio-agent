@@ -5,7 +5,8 @@ Fenced stdio MCP servers and fenced ``shell_bash`` commands run behind
 front — or before stdout/stderr mentions it — the shared browser, subsequent workspace
 shell commands and ``run_python`` scripts use this module to discover active listeners in
 the workspace's fenced launches, publish them on demand via :class:`LoopbackPublisher`,
-and rewrite loopback addresses to the published ``127.0.0.1`` host port.
+and rewrite loopback addresses to the published ``127.0.0.1`` host port. (On Linux a command or a
+script reaches only its own launch's listeners, so there the browser alone does.)
 """
 
 from __future__ import annotations
@@ -119,9 +120,13 @@ def publish_port(port: int, identity: str = "") -> int | None:
 
 
 def published_ports(identity: str) -> dict[int, int]:
-    """``{inner_port: host_port}`` for active loopback listeners of ``identity`` needing rewrite."""
+    """``{inner_port: host_port}`` for active loopback listeners of ``identity`` needing rewrite.
 
-    if not identity or not publishing_active():
+    None on Linux: each launch has a loopback of its own there, so a port on it is the launch's
+    own (its server, or the proxy that is its way out), and a host port is out of its reach.
+    """
+
+    if _LINUX or not identity or not publishing_active():
         return {}
     pub = publisher()
     with pub._lock:
@@ -143,18 +148,6 @@ def published_ports(identity: str) -> dict[int, int]:
         if host_port != inner_port:
             mapping[inner_port] = host_port
     if not servers:
-        return mapping
-    if _LINUX:
-        from clio_agent.runtime.fence_service import launch_listening_ports  # noqa: PLC0415
-
-        for server in servers:
-            for port in sorted(launch_listening_ports(server.pid)):
-                if port in seen:
-                    continue
-                seen.add(port)
-                published = _safe_publish(pub, server, port)
-                if published is not None and published[0] != port:
-                    mapping[port] = published[0]
         return mapping
     table = connections()
     if not table:

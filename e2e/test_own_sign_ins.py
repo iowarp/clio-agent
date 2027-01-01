@@ -40,6 +40,8 @@ from tests.fixtures.github_standin import (
 pytestmark = pytest.mark.e2e
 
 PASSWORD = "the-password-of-the-person-on-their-git-host"
+#: The question about a workspace in which the sandbox cannot close them.
+BESIDE = "workspace_beside_sign_ins"
 SUMMARY = {
     "web": "Allow reading your saved sign-ins for other hosts (~/.netrc)?",
     "ssh": "Allow reading your SSH keys (~/.ssh)?",
@@ -274,14 +276,25 @@ def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
         tool_turn("look", "shell_bash", command, say="On it.", then="Seen: {{tool_result}}")
     )
     with clio.client() as client:
-        agent = _Agent(clio, client.sessions.create(approval_mode="bypass").id)
-    for action in ("deny", "allow_session"):
-        agent.begin("Please look.")
-        (row,) = wait_for(agent.asks, 60, "the question before the command")
-        # What else signs in as the person here, this computer's own tools put there.
-        assert row["summary"].startswith("Allow reading your SSH keys (~/.ssh)"), row
-        assert "cannot close a folder inside" in row["access"]["reason"], row
-        clio.post(f"/v1/permissions/{row['id']}", {"action": action})
-        told = agent.told()
-        assert ("the-key" in told) == (action != "deny"), told
-    assert "the-key" in agent.does("Please look.") and not agent.asks()
+        made = [client.sessions.create(approval_mode="bypass").id for _ in range(3)]
+    declined, agent, other = (_Agent(clio, sid) for sid in made)
+
+    def question(asked: _Agent) -> dict[str, Any]:
+        rows = clio.get(f"/v1/permissions?session_id={asked.sid}&status=pending")["permissions"]
+        return next((r for r in rows if r["tool_call"]["tool_name"] == BESIDE), {})
+
+    declined.begin("Please look.")
+    row = wait_for(lambda: question(declined), 60, "the question before the turn's programs")
+    assert row["actions"] == ["allow", "deny"] and "your SSH keys (~/.ssh)" in row["summary"], row
+    assert "cannot close a folder inside the workspace" in row["summary"], row
+    clio.post(f"/v1/permissions/{row['id']}", {"action": "deny"})
+    told = declined.told()
+    assert "the-key" not in told and "workspace_not_answered" in told, told
+    assert "workspace_not_answered" in declined.does("Please look."), "a no holds here"
+    assert not question(declined)
+
+    agent.begin("Please look.")
+    row = wait_for(lambda: question(agent), 60, "the question of the next conversation")
+    clio.post(f"/v1/permissions/{row['id']}", {"action": "allow"})
+    assert "the-key" in agent.told()
+    assert "the-key" in other.does("Please look.") and not question(other)

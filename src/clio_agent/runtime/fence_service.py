@@ -18,6 +18,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 FENCE_CHILD_VARIABLE = "CLIO_FENCE_CHILD"
 
 _HELPER_EXIT_S = 5.0
+_LOOPBACK_PORT = re.compile(rb"(?:127\.0\.0\.1|localhost|\[::1\]):(\d{1,5})(?!\d)")
 
 # Joins the namespace's owning user namespace (NS_GET_USERNS) and the namespace, then dials.
 _HELPER = r"""
@@ -138,14 +140,41 @@ def listening_addresses(table: str) -> dict[int, str]:
     return found
 
 
-def listening_ports(table: str) -> set[int]:
-    """The loopback/any-address ports in LISTEN state in a ``/proc/net/tcp{,6}`` table."""
+def _named_by_proxies(pid: int) -> set[int]:
+    """The loopback ports the proxy variables of ``pid`` name (empty for another user's)."""
 
-    return set(listening_addresses(table))
+    try:
+        environ = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return set()
+    return {
+        int(found.group(1))
+        for name, _, value in (entry.partition(b"=") for entry in environ.split(b"\0"))
+        if name.upper().endswith((b"_PROXY", b"_SOCKS5"))
+        for found in _LOOPBACK_PORT.finditer(value)
+    }
+
+
+def is_fence_proxy(pid: int, port: int) -> bool:
+    """Whether ``port`` in ``pid``'s network namespace is the way out the fence gives its child.
+
+    The fence and CLIO's helper serve the child's proxies there. They are no listener of the
+    child's: published, every program of this computer could leave through them as this child,
+    and a later child whose own proxy has that port would be sent to the published one.
+    """
+
+    inode = _net_inode(pid)
+    if inode is None:
+        return False
+    beside = (int(entry.name) for entry in Path("/proc").iterdir() if entry.name.isdigit())
+    return any(_net_inode(one) == inode and port in _named_by_proxies(one) for one in beside)
 
 
 def listener_in(pid: int, port: int) -> str | None:
-    """The address to dial for loopback ``port`` in ``pid``'s network namespace, or ``None``."""
+    """The address to dial for loopback ``port`` in ``pid``'s network namespace, or ``None``.
+
+    The fence's own proxies there are none (:func:`is_fence_proxy`).
+    """
 
     for name in ("tcp", "tcp6"):
         try:
@@ -154,7 +183,7 @@ def listener_in(pid: int, port: int) -> str | None:
             continue
         address = listening_addresses(table).get(port)
         if address is not None:
-            return address
+            return None if is_fence_proxy(pid, port) else address
     return None
 
 
@@ -235,22 +264,6 @@ def launch_listener(root: int, port: int) -> tuple[FencedNamespace, str] | None:
     return None
 
 
-def launch_listening_ports(root: int) -> set[int]:
-    """All loopback ports in LISTEN state in ``root``'s fenced network namespaces."""
-
-    ports: set[int] = set()
-    for pids in _fenced_namespaces(root).values():
-        for name in ("tcp", "tcp6"):
-            try:
-                table = Path(f"/proc/{pids[0]}/net/{name}").read_text(
-                    encoding="ascii", errors="replace"
-                )
-            except OSError:
-                continue
-            ports.update(listening_ports(table))
-    return ports
-
-
 def connect_in_namespace(
     target: FencedNamespace, port: int, timeout: float = 10.0, address: str = "127.0.0.1"
 ) -> socket.socket:
@@ -315,8 +328,6 @@ __all__ = [
     "fenced_services_possible",
     "find_fenced_namespace",
     "launch_listener",
-    "launch_listening_ports",
     "listener_in",
     "listening_addresses",
-    "listening_ports",
 ]

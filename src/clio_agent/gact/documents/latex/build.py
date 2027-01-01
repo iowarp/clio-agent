@@ -149,6 +149,7 @@ def _run(
             net_policy=sandbox.NET_ALLOW_RECORD,
             profile=sandbox.PROFILE_SHELL,
             cwd=cwd,
+            belongs_to=workspace_root,  # what it runs is the agent's or the person's document
         )
     except sandbox.SandboxCompositionError as exc:
         raise LatexBuildError("sandbox_composition_failed", str(exc)) from exc

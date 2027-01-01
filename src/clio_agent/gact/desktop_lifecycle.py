@@ -37,6 +37,7 @@ import os
 import signal
 import socket
 import sys
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from types import FrameType
@@ -384,6 +385,7 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
     app.state.uvicorn_server = server
     app.state.served_port = port
     from clio_agent.gact.server_credentials import (  # noqa: PLC0415
+        keep_record,
         prune_stale_server_credentials,
         publish_server_credentials,
         remove_server_credentials,
@@ -398,9 +400,12 @@ def serve_foreground(app: "FastAPI", *, host: str, port: int) -> None:
         publish_server_credentials(port, app.state.bearer_token)
     except OSError as exc:
         logger.warning("gact_credential_record_unpublished port=%s error=%r", port, exc)
+    over = threading.Event()
+    threading.Thread(target=keep_record, args=(port, over), name="record", daemon=True).start()
     try:
         server.run()
     finally:
+        over.set()
         remove_server_credentials(port)
 
 

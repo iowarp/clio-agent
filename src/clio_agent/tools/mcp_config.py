@@ -758,10 +758,12 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
         from clio_agent.plugins.shared_sign_ins import NotAnsweredError  # noqa: PLC0415
         from clio_agent.runtime.sandbox import (  # noqa: PLC0415 - import cycle
             ConfinedSpawn,
+            SandboxCompositionError,
             current_state,
         )
         from clio_agent.runtime.windows_containers import Containers, usable  # noqa: PLC0415
         from clio_agent.runtime.windows_read_access import REASON_SIGN_IN_SHARED  # noqa: PLC0415
+        from clio_agent.runtime.workspace_limits import WorkspaceNotAnsweredError  # noqa: PLC0415
         from clio_agent.tools.mcp_confine import confine_stdio_server  # noqa: PLC0415
 
         state, shared = current_state(), None
@@ -784,8 +786,11 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
                     handed=spec.handed,
                     kit=Path(spec.command).stem == "clio-kit",
                 )
-            except NotAnsweredError as exc:
-                if starting or state is None:
+            except (NotAnsweredError, SandboxCompositionError) as exc:
+                asked = isinstance(exc, NotAnsweredError) or isinstance(
+                    exc.__cause__, WorkspaceNotAnsweredError
+                )
+                if starting or state is None or not asked:
                     raise
                 waits = str(exc)  # by its start the person may have answered
             else:

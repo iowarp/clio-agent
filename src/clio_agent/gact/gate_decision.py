@@ -31,6 +31,7 @@ class GateDecision(str):
         "answered",
         "answers",
         "arguments",
+        "boundary",
         "changed",
         "decided_by",
         "hook_records",
@@ -62,6 +63,9 @@ class GateDecision(str):
     note: str
     #: The typed reason of a refusal that has one.
     reason: str
+    #: For a refusal by the sandbox, what the call's row tells the person of it, in the form of
+    #: the sandbox's other findings (``boundary`` of a shell result).
+    boundary: Mapping[str, Any] | None
     #: ``"cancelled"`` when the turn stopped while the question waited: nobody refused.
     outcome: str
     #: The tool's own server asks the person about this call (``mcp_server_confirm``).
@@ -82,6 +86,7 @@ class GateDecision(str):
         decided_by: str = "",
         note: str = "",
         reason: str = "",
+        boundary: Mapping[str, Any] | None = None,
         outcome: str = "",
         server_confirm: bool = False,
         hook_records: tuple[Mapping[str, Any], ...] = (),
@@ -94,7 +99,7 @@ class GateDecision(str):
         made.answers = tuple(answers)
         made.message, made.decided_by, made.note = message, decided_by, note
         made.reason, made.outcome, made.server_confirm = reason, outcome, server_confirm
-        made.hook_records = tuple(hook_records)
+        made.boundary, made.hook_records = boundary, tuple(hook_records)
         return made
 
     @classmethod
