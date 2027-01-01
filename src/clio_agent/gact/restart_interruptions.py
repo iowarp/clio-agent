@@ -1,16 +1,18 @@
 """Turns a restart interrupted: marked at startup from the records, closed per conversation.
 
 A user message is durable before its assistant turn starts, so a process that stops
-mid-turn leaves the conversation recorded ``running`` (``stopping`` after a Stop, or ``waiting_user``, where a
-plugin's question held the turn) with no executor, and a transcript that ends in the
-user's message. Two things follow, at different costs:
+mid-turn leaves the conversation recorded ``running`` (``stopping`` after a Stop, or
+``waiting_user``, where a plugin's question held the turn) with no executor, and a
+transcript that ends in the user's message. One that stops just after the reply was
+recorded leaves the same record, and the turn had ended. Two things follow:
 
-* **The mark** -- the record says ``error`` with ``metadata.restart_interruption``. It
-  is read from the session records alone, so startup does it for every such
-  conversation before ``ready`` (:func:`mark_restart_interrupted`); every request sees
-  the interrupted state from the first moment.
+* **The status** -- startup reads the transcripts of these few conversations before
+  ``ready`` (:func:`mark_restart_interrupted`). One whose turn had ended gets the status
+  its reply ends with. Any other says ``error`` with ``metadata.restart_interruption``.
+  Every request sees that status from the first moment, and closing the transcript does
+  not change it.
 * **The transcript** -- the typed interrupted-turn row after the dangling user message
-  and the record's message count. That reads the conversation's history, so it is
+  and the record's message count. That writes the conversation's history, so it is
   per-conversation work done after ``ready``, by whichever comes first:
 
   - the obligations lane, oldest first (:meth:`RestartInterruptions.settle_all`);
@@ -35,6 +37,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
 from clio_agent.gact.metrics_counters import conversation_count
@@ -51,7 +54,13 @@ logger = logging.getLogger(__name__)
 RESTART_INTERRUPTED_REASON = "server_restart_interrupted"
 #: Typed reason when closing an interrupted transcript failed (it stays pending).
 SETTLE_FAILED_REASON = "restart_interruption_settle_failed"
+#: Typed reason when startup could not read whether a turn had ended: it reads as interrupted.
+STATUS_UNREAD_REASON = "restart_interruption_status_unread"
 TRANSCRIPT_PENDING = "pending"
+#: The activities of an assignment whose turn runs (or ran, when the service died).
+_WORKING = frozenset(
+    {"queued", "busy", "executing", "stopping", "cancelling", "interrupted", "recovering"}
+)
 
 #: Metadata on a reply the restart's recovery produced: the turn id it continues. A
 #: client shows that interrupted turn as resumed, without Retry (CC-O1).
@@ -119,12 +128,15 @@ def _held_by_question(session: "Session") -> bool:
 
 
 def mark_restart_interrupted(app: "FastAPI") -> None:
-    """Startup: mark every conversation whose turn was running as interrupted.
+    """Startup: give every conversation that reads as working its true status.
 
-    Reads only the records the status index names (``running``; ``stopping``, where a Stop had not
-    ended the turn yet; ``waiting_user``, where a question held a turn that ran; and ``error`` for the conversations an earlier start marked
-    but never closed) -- no transcript. Installs
-    the owner on ``app.state.restart_interruptions`` (oldest first).
+    Reads the records the status index names (``running``; ``stopping``, where a Stop had not
+    ended the turn yet; ``waiting_user``, where a question held a turn that ran; and ``error`` for
+    the conversations an earlier start marked but never closed), and the transcript of the first
+    three alone: whether their last turn had ended is written there. One whose reply was recorded
+    gets the status that reply ends with. Any other was interrupted: its record says ``error``
+    with the reason, and its transcript is closed later, which changes its status no more.
+    Installs the owner on ``app.state.restart_interruptions`` (oldest first).
     """
 
     from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
@@ -139,6 +151,8 @@ def mark_restart_interrupted(app: "FastAPI") -> None:
     for session in reversed(sessions.select(query)):  # newest created first -> oldest first
         info = session.metadata.get("restart_interruption")
         if session.status in ("running", "stopping") or _held_by_question(session):
+            if _settle_ended(app, session):
+                continue
             previous = "stopping" if session.status == "stopping" else "running"
             mark = _mark(pending=True, previous=previous)
             sessions.update(session.id, status="error", metadata_patch=mark)
@@ -147,6 +161,53 @@ def mark_restart_interrupted(app: "FastAPI") -> None:
             continue
         pending.append(session.id)
     app.state.restart_interruptions = RestartInterruptions(app, pending)
+
+
+def _settle_ended(app: "FastAPI", session: "Session") -> bool:
+    """Give a conversation whose last turn had ended, and only its status not, that status."""
+
+    try:
+        rows = _read_transcript(app, session.id)
+    except OSError as exc:
+        logger.error(
+            "restart interruption status not read reason=%s session=%s error=%r",
+            STATUS_UNREAD_REASON,
+            session.id,
+            exc,
+        )
+        return False
+    last = rows[-1] if rows else None
+    if last is None or last.role != "assistant" or last.stop_reason in ("", "incomplete"):
+        return False
+    stopped = last.stop_reason == "cancelled"
+    if not (stopped and session.status == "stopping") and not _of_last_turn(app, session.id, last):
+        return False
+    status = "cancelled" if stopped else "error" if last.error_info else "idle"
+    app.state.sessions.update(
+        session.id,
+        status=status,
+        message_count=conversation_count(rows),
+        metadata_patch={"restart_interruption": None},
+    )
+    trace.event("SESSION", "restart_settled session=%s status=%s", session.id, status)
+    return True
+
+
+def _of_last_turn(app: "FastAPI", session_id: str, reply: "Message") -> bool:
+    """Whether ``reply`` is of the turn that ran last, and not of one before it.
+
+    A turn that a message started has that message after the earlier reply. One that a finished
+    task woke may have nothing in the transcript yet: the conversation's assignment says when it
+    began, and the reply of an earlier turn is older.
+    """
+
+    history = getattr(app.state, "task_history", None)
+    assignment = history.latest_assignment(session_id) if history is not None else None
+    if assignment is None:
+        return False
+    if assignment.terminal_at is not None or assignment.activity not in _WORKING:
+        return True
+    return datetime.fromisoformat(reply.updated_at) >= datetime.fromisoformat(assignment.updated_at)
 
 
 def settle_restart_interruption(
@@ -273,16 +334,10 @@ def _close_transcript(app: "FastAPI", session_id: str, messages: Optional[list["
     session = sessions.get(session_id)
     mark = (session.metadata if session else {}).get("restart_interruption") or {}
     previous = str(mark.get("previous_status") or "running")
-    # A Stop whose cancelled reply was recorded had ended the turn; only its status was not.
-    stopped = previous == "stopping" and last is not None and last.stop_reason == "cancelled"
-    sessions.update(
+    sessions.update(  # the status is the one startup gave it
         session_id,
-        status="cancelled" if stopped else None,
         message_count=conversation_count(durable),
-        # A stopped turn was not interrupted: nothing of the restart is left to say.
-        metadata_patch={"restart_interruption": None}
-        if stopped
-        else _mark(pending=False, previous=previous),
+        metadata_patch=_mark(pending=False, previous=previous),
     )
     trace.event(
         "SESSION",
