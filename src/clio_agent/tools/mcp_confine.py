@@ -60,6 +60,7 @@ def confine_stdio_server(
 
             unconfined = sandbox_outside.spawn(command, args, outside_sandbox.REASON_ALLOWED)
             return unconfined, dict(env)
+    from clio_agent.runtime import windows_containers  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
     from clio_agent.runtime.fence_loopback_agent import VARIABLE  # noqa: PLC0415
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
@@ -74,8 +75,11 @@ def confine_stdio_server(
 
     def fenced(inside: Any) -> tuple[Any, str]:
         """Its spawn, in a container where ``inside`` says what it has there."""
+        started = command, list(args)
+        if inside is not None:
+            started = windows_containers.started_by_python(command, args)
         program, rest, token = _publishing(
-            lineage, identity, command, args, env, contained=inside is not None
+            lineage, identity, *started, env, contained=inside is not None
         )
         spawn = sandbox.wrap_confined(
             program,

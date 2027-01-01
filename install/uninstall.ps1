@@ -247,7 +247,9 @@ function Remove-ClioEntries {
     foreach ($entry in $entries) {
         if (-not (Test-Path -LiteralPath $entry.path)) { continue }
         foreach ($trustee in @($entry.trustees | Where-Object { $_ })) {
-            & $icacls $entry.path '/remove:g' $trustee '/Q' | Out-Null
+            # Files below may have entries of their own, as Python's packages do.
+            $below = @(if ($entry.below) { '/T'; '/C' })
+            & $icacls $entry.path '/remove:g' $trustee @below '/Q' | Out-Null
             if ($LASTEXITCODE -ne 0) { $left++ }
         }
         if ($entry.shielded) {

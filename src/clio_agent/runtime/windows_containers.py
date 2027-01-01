@@ -36,8 +36,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from clio_agent.runtime import plugin_places, windows_entries
+from clio_agent.runtime import plugin_places, windows_entries, windows_linked_files
 from clio_agent.runtime import windows_container_launch as launch
+from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS
 from clio_agent.runtime.read_rules import FenceReadSpec
 from clio_agent.runtime.storage_access import storage_access_roots
 
@@ -98,6 +99,9 @@ class Plan:
     reads: tuple[Path, ...]
     writes: tuple[Path, ...]
     shielded: tuple[Path, ...] = ()
+    #: The folders it was given, those in another with an entry among them. Python's packages in
+    #: one are opened by themselves (:mod:`.windows_linked_files`).
+    given: tuple[Path, ...] = ()
     #: The variables its program needs there (:func:`settings_for`).
     settings: Mapping[str, str] = field(default_factory=dict)
 
@@ -150,7 +154,7 @@ def plan(reads: FenceReadSpec, write_roots: Sequence[Path | str]) -> Plan:
         for path in dict.fromkeys((*given, *may_read))
         if path not in writes and (path in may_read or own_entry(path, [*given, *writes]))
     ]
-    return Plan(tuple(wanted), tuple(writes), tuple(shields))
+    return Plan(tuple(wanted), tuple(writes), tuple(shields), tuple(given))
 
 
 #: Variables that name the certificates a program trusts, which it must be able to read.
@@ -227,6 +231,17 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
                     _entry(path, sid, write, execute)
                 windows_entries.keep(path, [f"*{sid}"])
                 _GIVEN[path, write] = identity
+        for folder in wanted.given:
+            around = [entry for entry in wanted.entries if folder.is_relative_to(entry[0])]
+            if not around or windows_linked_files.packages_folder(folder) is None:
+                continue
+            path, write = max(around, key=lambda entry: len(entry[0].parts))
+            sid = capability(path, write=write)
+            windows_entries.keep(folder, [f"*{sid}"], below=True)
+            try:
+                made += windows_linked_files.open_packages(folder, sid)
+            except FALLBACK_ERRORS as exc:
+                raise NotExpressible(Containers.not_given, f"packages in {folder}: {exc}") from exc
         for folder in (Path(folder).resolve() for folder in handed):
             around = [entry for entry in wanted.entries if folder.is_relative_to(entry[0])]
             if not around:
@@ -367,6 +382,18 @@ def _python_of(program: Path) -> Path:
     beside = program.with_name("python.exe" if os.name == "nt" else "python")
     of_environment = (program.parent.parent / "pyvenv.cfg").is_file() and beside.is_file()
     return beside if of_environment and program.stem.lower() != "clio-kit" else program
+
+
+def started_by_python(command: str, args: Sequence[str]) -> tuple[str, list[str]]:
+    """The command line that runs a command of an environment (``Scripts\\name.exe``) there.
+
+    Such a command looks its own path up in full, which Windows refuses in a container. It is a
+    script with a starter before it, and the environment's Python runs it as it is."""
+    program = Path(shutil.which(command) or command)
+    python = _python_of(program)
+    if python == program or program.suffix.lower() != ".exe" or program.stem.lower() == "pythonw":
+        return command, list(args)
+    return str(python), [str(program), *args]
 
 
 def _base_of(program: Path) -> Path:

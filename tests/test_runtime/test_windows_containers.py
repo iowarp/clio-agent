@@ -11,7 +11,13 @@ from pathlib import Path
 import pytest
 
 from clio_agent import paths
-from clio_agent.runtime import sandbox, windows_containers, windows_entries, windows_read_access
+from clio_agent.runtime import (
+    sandbox,
+    windows_containers,
+    windows_entries,
+    windows_linked_files,
+    windows_read_access,
+)
 from clio_agent.runtime import windows_container_launch as launch
 from clio_agent.runtime.read_profiles import plugin_server_profile, plugin_worker_profile
 
@@ -251,8 +257,8 @@ def test_what_is_opened_outside_clio_is_listed_for_the_uninstallers(
     receipt = json.loads(windows_entries.receipt_path().read_text(encoding="utf-8"))
     assert receipt["codex_version"] == "1"
     assert sorted(receipt["entries"], key=lambda row: row["path"]) == [
-        {"path": str(places["work"]), "trustees": [capability], "shielded": False},
-        {"path": str(closed), "trustees": [], "shielded": True},
+        {"path": str(places["work"]), "trustees": [capability], "shielded": False, "below": False},
+        {"path": str(closed), "trustees": [], "shielded": True, "below": False},
     ]
 
 
@@ -321,3 +327,53 @@ def test_a_servers_first_start_in_a_workspace_can_use_its_cache_folder(
         assert ["icacls", str(cache.resolve()), "/grant", opened, "/Q"] in asked
     finally:
         spawn.release()
+
+
+def test_a_containers_python_packages_get_entries_of_their_own(tmp_path: Path) -> None:
+    """``uv`` links them to its cache, so an entry on the environment does not reach them."""
+    folder, cache = tmp_path / "env" / "Lib" / "site-packages", tmp_path / "cache"
+
+    def add(name: str) -> set[str]:
+        files = {f"{name}/__init__.py", f"{name}-1.dist-info/METADATA"}
+        for file in files:
+            for place in (cache, folder):
+                (place / file).parent.mkdir(parents=True, exist_ok=True)
+            (cache / file).write_text(name, encoding="utf-8")
+            os.link(cache / file, folder / file)
+        record = folder / f"{name}-1.dist-info" / "RECORD"
+        record.write_text("".join(f"{file},,\n" for file in sorted(files)), encoding="utf-8")
+        return {str(folder / file) for file in files}
+
+    class Lists:
+        given: set[str] = set()
+
+        def readable(self, path: str, sid: str, *, own: bool) -> bool:
+            return not own or path in self.given
+
+        def let_read(self, path: str, sid: str) -> None:
+            self.given.add(path)
+
+    lists, first = Lists(), add("numbers")
+    assert windows_linked_files.open_packages(tmp_path / "env", "S-1", lambda: lists) == 2
+    assert lists.given == first
+    assert windows_linked_files.open_packages(tmp_path / "env", "S-1", lambda: lists) == 0
+    added = add("words")
+    os.utime(folder, ns=(1, 1))  # as a later change of the folder
+    assert windows_linked_files.open_packages(tmp_path / "env", "S-1", lambda: lists) == 2
+    assert lists.given == first | added
+
+
+def test_an_environments_command_is_run_by_its_python(tmp_path: Path) -> None:
+    """Its starter looks up its own full path, which a container is not told."""
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    (tmp_path / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+    python = scripts / ("python.exe" if os.name == "nt" else "python")
+    for program in (python, scripts / "relay.exe", scripts / "clio-kit.exe"):
+        program.touch()
+    run = windows_containers.started_by_python
+    relay = str(scripts / "relay.exe")
+    assert run(relay, ["--stdio"]) == (str(python), [relay, "--stdio"])
+    assert run(str(python), ["x.py"]) == (str(python), ["x.py"])
+    kit = str(scripts / "clio-kit.exe")
+    assert run(kit, ["mcp-server"]) == (kit, ["mcp-server"])
