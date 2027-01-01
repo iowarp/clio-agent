@@ -24,7 +24,7 @@ from clio_agent.policy.loader import active_managed_policy
 IdentityMode = Literal["anonymous", "pseudonymous_cohort", "attributed"]
 DeploymentMode = Literal["personal", "managed_client", "hub"]
 RolloutRing = Literal["canary", "pilot", "general"]
-CollectorSource = Literal["policy", "environment", "hub_enrollment", "none"]
+CollectorSource = Literal["policy", "environment", "settings", "none"]
 
 _FORBIDDEN_RESOURCE_ATTRS = frozenset(
     {
@@ -356,7 +356,7 @@ def load_telemetry_config() -> TelemetryConfig:
     elif conf_collector_url:
         collector_url = conf_collector_url
         collector_source = (
-            "environment" if conf_collector_src in ("environment", "launch") else "hub_enrollment"
+            "environment" if conf_collector_src in ("environment", "launch") else "settings"
         )
     elif (env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep) and (
         envelope is None or allow_external

@@ -1,4 +1,4 @@
-"""OS-managed policy loader (MDM, system files, Hub enrollment cache).
+"""OS-managed policy loader (MDM and system files).
 
 Resolves the highest-precedence policy envelope in deterministic order:
 1. ``CLIO_MANAGED_POLICY_PATH`` (explicit path for isolated/QA runs)
@@ -6,8 +6,7 @@ Resolves the highest-precedence policy envelope in deterministic order:
    ``%ProgramData%\\IOWarp\\CLIO\\policy.{yaml,yml,json}``
    macOS: ``/Library/Managed Preferences/ai.iowarp.clio.plist`` then
    ``/Library/Application Support/IOWarp/CLIO/policy.{yaml,yml,json}``
-   Linux: ``/etc/clio-agent/policy.{yaml,yml,json}`` + ``/etc/clio-agent/policy.d/*.yaml``
-3. Hub enrollment cache: ``<data_dir>/policy/enrolled.json``
+   Linux: ``/etc/clio-agent/policy.{yaml,yml,json}``
 
 Integrity: when ``sha256`` is supplied in the envelope, it is checked against
 the canonical JSON of ``{profile, locked, defaults}``; tampered envelopes are
@@ -28,9 +27,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
-
-from clio_agent import paths
-from clio_agent.runtime.certificates import tls_context
 
 if TYPE_CHECKING:
     from clio_schemas.policy_profile import PolicyDeliverySource, PolicyEnvelope, PolicyProfile
@@ -252,6 +248,9 @@ def _read_macos_mdm_plist() -> Mapping[str, Any] | None:
     try:
         with plist_path.open("rb") as fh:
             parsed = plistlib.load(fh)
+        # The profile the policy wizard writes carries the policy as one JSON text.
+        if isinstance(parsed, Mapping) and isinstance(parsed.get("PolicyJson"), str):
+            parsed = json.loads(parsed["PolicyJson"])
         return parsed if isinstance(parsed, Mapping) else None
     except (OSError, ValueError) as exc:
         logger.warning("managed_policy_plist_failed path=%s error=%r", plist_path, exc)
@@ -312,19 +311,6 @@ def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("managed_policy_invalid path=%s error=%r", candidate, exc)
 
-    # Hub enrollment cache
-    try:
-        enrolled = paths.user_data_dir() / "policy" / "enrolled.json"
-        doc = _read_yaml_or_json(enrolled)
-        if doc is not None:
-            env = _parse_policy_document(doc, source="hub_enrollment")
-            if env is not None:
-                return env, str(enrolled)
-    except ImportError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("managed_policy_enrolled_skipped error=%r", exc)
-
     return None, ""
 
 
@@ -351,7 +337,7 @@ def _terms(envelope: PolicyEnvelope | None) -> tuple[Any, ...] | None:
 
 
 def reload_managed_policy() -> PolicyEnvelope | None:
-    """Clear cache and re-read managed policy from OS/system/Hub.
+    """Clear cache and re-read managed policy from the OS and the system files.
 
     The token vault is opened again only when the policy says something else than before.
     Every read of the settings comes through here, and the open vault holds what no file has:
@@ -491,63 +477,6 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
         return SecretStoragePolicy(), False
 
 
-def resolve_hub_enrollment_token() -> str:
-    """Resolve the Hub policy-enrollment bearer token from the Vault or env."""
-    try:
-        from clio_agent.vault import get_vault  # noqa: PLC0415
-
-        stored = get_vault().secret("hub/enrollment_token")
-        if stored and stored.strip():
-            return stored.strip()
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("hub_enrollment_token_vault_unavailable error=%r", exc)
-    return (os.environ.get("CLIO_HUB_ENROLLMENT_TOKEN") or "").strip()
-
-
-def fetch_enrolled_policy(
-    hub_url: str,
-    *,
-    seat_id: str = "",
-    timeout_s: float = 5.0,
-) -> PolicyEnvelope | None:
-    """Poll ``GET <hub_url>/v1/org/policy`` using the SecretStore enrollment token.
-
-    Persists the validated secret-free envelope to ``<data_dir>/policy/enrolled.json``
-    and refreshes the in-process policy cache.
-    """
-    import httpx  # noqa: PLC0415
-
-    base = hub_url.strip().rstrip("/")
-    if not base:
-        return None
-    url = f"{base}/v1/org/policy"
-    headers: dict[str, str] = {}
-    token = resolve_hub_enrollment_token()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    params = {"seat_id": seat_id} if seat_id else None
-    resp = httpx.get(url, params=params, headers=headers, timeout=timeout_s, verify=tls_context())
-    resp.raise_for_status()
-    payload = resp.json()
-    if not isinstance(payload, dict):
-        return None
-    envelope_doc = payload.get("envelope")
-    if not isinstance(envelope_doc, dict):
-        return None
-    env = _parse_policy_document(envelope_doc, source="hub_enrollment")
-    if env is None:
-        return None
-    enrolled_path = paths.user_data_dir() / "policy" / "enrolled.json"
-    enrolled_path.parent.mkdir(parents=True, exist_ok=True)
-    # Enrolled policy file is strictly secret-free: only the validated PolicyEnvelope JSON.
-    enrolled_path.write_text(
-        json.dumps(env.model_dump(mode="json"), indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
-    reload_managed_policy()
-    return env
-
-
 def locked_keys() -> dict[str, Any]:
     """Return compiled dot-path keys unconditionally locked by the active policy."""
     env = active_managed_policy()
@@ -617,7 +546,6 @@ __all__ = [
     "active_managed_policy_source_path",
     "active_secret_storage_policy",
     "canonical_policy_sha256",
-    "fetch_enrolled_policy",
     "is_key_locked",
     "load_managed_policy",
     "lock_reason",
@@ -626,5 +554,4 @@ __all__ = [
     "recent_policy_violations",
     "record_policy_violation",
     "reload_managed_policy",
-    "resolve_hub_enrollment_token",
 ]

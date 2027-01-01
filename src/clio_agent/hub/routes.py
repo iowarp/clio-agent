@@ -5,7 +5,6 @@ Active when ``hub.enabled = true`` (``CLIO_HUB_ENABLED=true``).
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import os
@@ -16,7 +15,6 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Request
 
 from clio_agent import conf, paths
-from clio_agent.policy.loader import active_managed_policy, resolve_hub_enrollment_token
 from clio_agent.runtime.report_redaction import Redactor
 
 
@@ -84,27 +82,8 @@ def _require_hub_ingest_auth(request: Request) -> None:
     _require_bearer_token(request, _resolve_hub_ingest_token(), realm="Hub OTLP ingest")
 
 
-def _require_hub_enrollment_auth(request: Request) -> None:
-    _require_bearer_token(request, resolve_hub_enrollment_token(), realm="Hub policy enrollment")
-
-
-def _assign_ring(seat_id: str) -> str:
-    """Deterministically assign a rollout ring (canary / pilot / general) for ``seat_id``."""
-    envelope = active_managed_policy()
-    if envelope is not None and envelope.profile.rollout.ring_required:
-        return envelope.profile.rollout.ring_required
-    if not seat_id:
-        return "general"
-    bucket = int(hashlib.blake2b(seat_id.encode(), digest_size=2).hexdigest(), 16) % 100
-    if bucket < 5:
-        return "canary"
-    if bucket < 25:
-        return "pilot"
-    return "general"
-
-
 def register_hub_routes(app: FastAPI) -> None:
-    """Mount OTLP/HTTP receiver and Organization Hub rollup/policy/report routes."""
+    """Mount OTLP/HTTP receiver and Organization Hub rollup/report routes."""
 
     @app.get("/v1/otel/health")
     async def get_otel_health() -> dict[str, Any]:
@@ -278,18 +257,6 @@ def register_hub_routes(app: FastAPI) -> None:
         _require_hub()
         written = get_hub_store().export_daily_parquet(day_utc=day_utc)
         return {"status": "ok", "parquet_files": written}
-
-    @app.get("/v1/org/policy")
-    async def get_org_policy(request: Request, seat_id: str = "") -> dict[str, Any]:
-        """Serve the Hub's active signed/versioned org policy + rollout ring assignment."""
-        _require_hub()
-        _require_hub_enrollment_auth(request)
-        envelope = active_managed_policy()
-        return {
-            "managed": envelope is not None,
-            "assigned_ring": _assign_ring(seat_id),
-            "envelope": envelope.model_dump(mode="json") if envelope is not None else None,
-        }
 
     @app.post("/v1/org/reports")
     async def post_org_report(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:

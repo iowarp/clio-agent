@@ -500,7 +500,6 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
 | `CLIO_HOME_VAULT_DIR` | bootstrap | `src/clio_agent/client/deploy.py`, `src/clio_agent/paths.py`, `src/clio_agent/vault/paths_internal.py` |
 | `CLIO_HOST_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
-| `CLIO_HUB_ENROLLMENT_TOKEN` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_HUB_INGEST_TOKEN` | unmigrated | `src/clio_agent/hub/routes.py` |
 | `CLIO_INSTALL_CORE_READY` | unmigrated | `src/clio_agent/runtime/document_install.py` |
 | `CLIO_INSTALL_DEFER_OPTIONAL` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
