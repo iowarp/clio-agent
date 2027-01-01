@@ -438,7 +438,13 @@ def follow_session(
         return []
     moved = _moved(pinned, resolution)
     # Named by id, once: what an update brought in or took out too.
-    updated = list(dict.fromkeys((*updated, *moved.ids)))
+    if plugin_service(app).is_bootstrap_standard(pinned):
+        # Its agent's own plugins complete its start; only the person's files are news.
+        places = {name for name, entry in store.marketplaces().items() if entry.get("place")}
+        mine = [ref for ref in moved.refs if ref.partition("/")[0] in places]
+        updated = list(dict.fromkeys((*updated, *(ref.partition("/")[2] for ref in mine))))
+    else:
+        updated = list(dict.fromkeys((*updated, *moved.ids)))
     restarted_now = "unchanged"
     if any(executable for _plugin, executable in changes):
         restarted_now = _restart_fleet(app, session_id, store.every_installed_record(), restarted)

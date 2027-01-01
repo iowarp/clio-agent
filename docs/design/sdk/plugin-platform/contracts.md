@@ -1511,7 +1511,8 @@ A marketplace's plugin is among them when the person added it here. It is publis
 (`plugin_update_follow.announce`). It is what "Lab Safety changed", **See what changed** and **Undo** are shown from.
 The same event, sent for that alone, tells each conversation that is open which plugin files it would
 use have a mistake: `mistakes: [{ref, title, file, line, code, message, fix, more, runs}]`, all of them
-each time, `[]` once there are none, and absent when the event says nothing of them
+each time, `[]` once there are none any more (never as the first word), and absent when the event
+says nothing of them. A window forgets those it has as its stream connects, and hears what stands then
 (`gact/plugin_mistakes.py`). `more` counts the file's other mistakes, and `runs` says that the version
 accepted before goes on.
 `resolve_for_session` names the project of the session; for one not created yet pass

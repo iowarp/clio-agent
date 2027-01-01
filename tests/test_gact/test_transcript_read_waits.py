@@ -15,11 +15,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from clio_agent.gact.app import build_app
 from clio_agent.gact.conversation_recovery import write_transcript
 from clio_agent.gact.part_atoms import MESSAGE_PART_SCOPE
+from clio_agent.gact.restart_interruptions import mark_restart_interrupted
 from clio_agent.gact.session_store import append_confirmed_message
 from clio_agent.gact.types import Message
 
@@ -92,3 +94,24 @@ def test_a_request_waits_for_the_writer_and_keeps_what_recovery_adds(tmp_path: P
         recovery.result(30)
         app.state.messages.discard(sid)
         assert [row.id for row in app.state.messages[sid]] == ["u1", "a1", "u2", "note"]
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_stop_the_service_did_not_live_to_record_is_settled(
+    tmp_path: Path, answered: bool
+) -> None:
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        sid = client.post("/v1/sessions", json={"title": "Stopped"}).json()["id"]
+        app.state.messages[sid] = []
+        append_confirmed_message(app, sid, _message(sid, "u1", "user", 0))
+        if answered:
+            reply = _message(sid, "a1", "assistant", 1)
+            reply.stop_reason = "cancelled"
+            append_confirmed_message(app, sid, reply)
+        app.state.sessions.update(sid, status="stopping")
+
+        mark_restart_interrupted(app)  # what the next start does with what it finds
+        app.state.restart_interruptions.settle(sid)
+        status = "cancelled" if answered else "error"
+        assert client.get(f"/v1/sessions/{sid}").json()["status"] == status

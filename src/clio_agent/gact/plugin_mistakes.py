@@ -7,7 +7,9 @@ all the mistakes there are for it, in ``mistakes`` of the ``session.updated`` ev
 it which of its plugins changed (:mod:`clio_agent.gact.plugin_update_follow`), and hears them again
 when they are others. No mistake left is an empty list, which takes the notice away.
 
-It is told to whoever is there: a window that opens the conversation later hears what stands then.
+It is told to whoever is there: a window that opens the conversation later hears what stands then,
+and nothing when nothing does. What a window had from before it connected, perhaps from an earlier
+server, it forgets as it connects, so a conversation without mistakes is never told of them.
 My plugins lists the same findings.
 """
 
@@ -54,8 +56,8 @@ def tell(app: Any, session_ids: Iterable[str], revision: Any) -> None:
             continue
         rows = mistakes_in(app, session_id)
         told[session_id] = (key, rows)
-        # The first time since the start, a window may show what an earlier server told it.
-        if before is None or rows != before[1] or (rows and before[0][-1] != watcher):
+        seen = before[1] if before is not None else []
+        if rows != seen or (rows and before is not None and before[0][-1] != watcher):
             publish_session(app, session_id, [], [], mistakes=rows)
 
 
