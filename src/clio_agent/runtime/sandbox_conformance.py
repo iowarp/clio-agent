@@ -211,15 +211,18 @@ def sweep_conformance(state: "SandboxResult | None") -> ConformanceReport:
     return ConformanceReport(tier=tier, resolved=resolved, seams=tuple(seams), untyped=untyped)
 
 
-#: What the probe child does: open each named file, and write down how that went. It never
-#: writes down what a file holds.
+#: What the probe child does: open each named file and list each named folder, and write down
+#: how that went. It never writes down what a file holds.
 _READ_WITNESS = """
-import json, sys
+import json, os, sys
 found = {}
 for place, path in json.loads(sys.argv[1]).items():
     try:
-        with open(path, "rb") as stream:
-            stream.read(1)
+        if os.path.isdir(path):
+            os.listdir(path)
+        else:
+            with open(path, "rb") as stream:
+                stream.read(1)
         found[place] = "read"
     except OSError as error:
         found[place] = type(error).__name__
@@ -238,7 +241,7 @@ class ReadProof:
     """What one kind of child could open under one backend."""
 
     mechanism: str
-    child: str  # CHILD_WORKER, CHILD_SERVER, CHILD_PLUGIN_SERVER or CHILD_COMMAND
+    child: str  # CHILD_COMMAND, CHILD_SERVER or one of _IN_CONTAINERS
     read_rule: str  # "enforced", or read_rule_unenforced: the backend says it cannot
     leaked: tuple[str, ...]  # protected places the child opened
     lost: tuple[str, ...]  # places of its own it could not open
@@ -279,16 +282,19 @@ class ReadProof:
 #: What the probe child does for writes: add nothing to each named file, opened to append.
 _WRITE_WITNESS = _READ_WITNESS.replace(
     '''open(path, "rb") as stream:
-            stream.read(1)
+                stream.read(1)
         found[place] = "read"''',
     '''open(path, "ab"):
-            pass
+                pass
         found[place] = "written"''',
 )
 #: A connector's server, with the workspace's own territory.
 CHILD_SERVER = "server"
 #: The server a plugin brings, in a container of its own (Windows without MXC).
 CHILD_PLUGIN_SERVER = "plugin_server"
+#: A hook command a plugin brings, there too.
+CHILD_PLUGIN_HOOK = "plugin_hook"
+_IN_CONTAINERS = (CHILD_WORKER, CHILD_PLUGIN_SERVER, CHILD_PLUGIN_HOOK)
 
 
 def available_states() -> tuple["SandboxResult", ...]:
@@ -497,7 +503,12 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     data of another plugin is closed to a server whatever the rules say.
     """
     from clio_agent.runtime import read_rules  # noqa: PLC0415
-    from clio_agent.runtime.read_profiles import plugin_worker_profile  # noqa: PLC0415
+    from clio_agent.runtime.read_profiles import (  # noqa: PLC0415
+        plugin_hook_profile,
+        plugin_program_profile,
+        plugin_worker_profile,
+        protected_paths,
+    )
 
     with _read_places(state.mechanism) as (protected, own, absent, data_root):
         profile = replace(
@@ -506,12 +517,10 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             ),
             strict=False,
         )
-        contained = child in (CHILD_WORKER, CHILD_PLUGIN_SERVER) and windows_containers.usable(
-            state.details
-        )
+        contained = child in _IN_CONTAINERS and windows_containers.usable(state.details)
         if not contained:  # a program in an ordinary fence starts from these
             del protected["other_plugin_code"], protected["clio_cache"]
-        if child not in (CHILD_WORKER, CHILD_PLUGIN_SERVER):
+        if child not in _IN_CONTAINERS:
             rules = {
                 place: read_rules.read_decision(path).action for place, path in protected.items()
             }
@@ -522,27 +531,45 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
                 or place == "server_environment"
                 or (child == CHILD_SERVER and place in ("other_plugin_data", "service_files"))
             }
+        lists = _access_lists(protected) if contained else {}
+        listed = dict(protected)
+        if contained:  # one may not even see what there is in a closed folder
+            closed = [path.resolve() for path in protected_paths()]
+            protected |= {
+                f"{place}_folder": path.parent
+                for place, path in protected.items()
+                if any(path.parent.resolve().is_relative_to(folder) for folder in closed)
+            }
         tried = {place: str(path) for place, path in {**protected, **own}.items()}
         report = data_root / "outcome.json"
-        lists = _access_lists(protected) if contained else {}
+        # A plugin writes the line of its programs, so here it names every closed place.
+        line = [sys.executable, "-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)]
+        names = [*line, *map(str, protected.values())]
+        root, writes = own["own_plugin"].parent, (data_root,)
+        brought = {
+            CHILD_PLUGIN_SERVER: lambda: plugin_program_profile(root, names[0], names[1:], writes),
+            CHILD_PLUGIN_HOOK: lambda: plugin_hook_profile(root, names, writes, data_root),
+        }
+        container = brought[child]() if child in brought else None
+        if container is not None:  # its environment, which a real line starts it from
+            roots = (*container.roots, own["own_environment"].parent)
+            container = replace(container, roots=roots)
         spawn = sb.wrap_confined(
-            sys.executable,
-            ["-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)],
+            line[0],
+            line[1:],
             write_roots=[data_root],
-            profile=sb.PROFILE_SHELL
-            if child in (CHILD_WORKER, CHILD_COMMAND)
-            else sb.PROFILE_FLEET,
+            profile=sb.PROFILE_FLEET
+            if child in (CHILD_SERVER, CHILD_PLUGIN_SERVER)
+            else sb.PROFILE_SHELL,
             state=state,
             cwd=data_root,
             read_profile=profile if child == CHILD_WORKER else None,
             handed=[data_root],
-            of_plugin=child == CHILD_PLUGIN_SERVER,
-            container=replace(profile, writes=(data_root,), line=(sys.executable,))
-            if child == CHILD_PLUGIN_SERVER
-            else None,
+            of_plugin=child in brought,
+            container=container,
         )
         outcomes, failure = _reported(spawn, data_root, report)
-        after = _access_lists(protected) if contained else {}
+        after = _access_lists(listed) if contained else {}
     return ReadProof(
         mechanism=state.mechanism,
         child=child,
@@ -921,7 +948,9 @@ def main() -> int:
     network = [prove_network(state) for state in states]
     # A plugin's process has a way out of its own only in a container, and its server one at all.
     contained = [state for state in states if windows_containers.usable(state.details)]
-    proofs += [prove_reads(state, CHILD_PLUGIN_SERVER) for state in contained]
+    proofs += [
+        prove_reads(s, c) for s in contained for c in (CHILD_PLUGIN_SERVER, CHILD_PLUGIN_HOOK)
+    ]
     network += [prove_network(state, CHILD_WORKER) for state in contained]
     # What a plugin's server may run in a container. Node may be absent.
     programs = {p: windows_containers.works(p) for p in ("node",) if contained}

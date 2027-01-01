@@ -20,7 +20,7 @@ import threading
 import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -214,14 +214,12 @@ def _container(hook: Hook, argv: list[str], root: Path, writes: Sequence[Path]) 
     state = sandbox.current_state()
     if not hook.plugin or state is None or not windows_containers.usable(state.details):
         return None
-    from clio_agent.runtime.read_profiles import plugin_program_profile  # noqa: PLC0415
+    from clio_agent.runtime.read_profiles import plugin_hook_profile  # noqa: PLC0415
 
     source = Path(hook.source) if hook.source else None
-    profile = plugin_program_profile(
-        source if source is not None and source.exists() else None, argv[0], argv[1:], writes
+    return plugin_hook_profile(
+        source if source is not None and source.exists() else None, argv, writes, root
     )
-    # It reads the project it is about, also where it may not write there.
-    return replace(profile, roots=(*profile.roots, root))
 
 
 def _record_unfenced(hook: Hook, event: HookEvent, why: str) -> None:

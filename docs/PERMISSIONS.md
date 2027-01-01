@@ -220,8 +220,8 @@ The gate decides in this order:
    **A plugin's worker, its MCP servers, its hook commands and the programs it
    starts with `host.processes` run in Windows containers**, one for each
    (`runtime/windows_containers.py`). Such a process reads the folders it is
-   given: its plugin, its packages, its program, its data, its sign-in and its
-   workspace. No other fenced process opens its memory, and its one way out is
+   given: its plugin, its packages, its program, its data, its sign-in, its
+   workspace, and what its command line names unless that is closed to plugins. No other fenced process opens its memory, and its one way out is
    its channel of CLIO's proxy. CLIO tries a container at each start
    (`details["containers"]`) and each program before its first use: Python and
    Node work there, while Git and `uv` open `NUL`, which Windows does not let a
