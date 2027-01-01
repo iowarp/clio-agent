@@ -229,6 +229,7 @@ def _publishing(
     Linux the agent goes around the fenced argv instead (:func:`_publishing_outside`)."""
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
     from clio_agent.runtime.fence_loopback import AGENT_OUTSIDE, wrap_publishing  # noqa: PLC0415
+    from clio_agent.runtime.windows_container_launch import own_python  # noqa: PLC0415
     from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
 
     if AGENT_OUTSIDE:
@@ -240,6 +241,8 @@ def _publishing(
         command, list(args), state, lineage, identity
     )
     env.update(loopback_env)
+    if contained and token:
+        command = own_python()  # CLIO's agent runs there, which needs no environment
     return command, wrapped, token
 
 

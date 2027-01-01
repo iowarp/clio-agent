@@ -198,6 +198,13 @@ _CONTAINERS: dict[bytes, list[float]] = {}
 _CONTAINER_LINE = re.compile(
     rb"sandbox (container given|container tried|packages opened) .*?ms=([\d.]+)"
 )
+#: What a container refused, in the words of a server's log, and how often: also where it all
+#: passed, since CLIO then runs the program outside one.
+_REFUSED: dict[bytes, int] = {}
+_REFUSED_LINE = re.compile(
+    rb"sandbox container node [^\r\n]+(?:\r?\n\{[^\r\n]+)?|sandbox container left [^\r\n]+"
+    rb"|plugin process not in a container [^\r\n]+|clio container: [^\r\n]+"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -214,6 +221,8 @@ def _what_opening_reads_took(request: pytest.FixtureRequest) -> Iterator[None]:
                 row[0] += float(ms)
                 row[1] += int(entries)
                 row[2] += kind == b"opened"
+            for line in _REFUSED_LINE.findall(new):
+                _REFUSED[line] = _REFUSED.get(line, 0) + 1
             for step, ms in _CONTAINER_LINE.findall(new):
                 took = _CONTAINERS.setdefault(step, [0.0, 0])
                 took[0] += float(ms)
@@ -238,6 +247,10 @@ def pytest_terminal_summary(terminalreporter: Any) -> None:
         terminalreporter.write_line(
             f"{ms / 1000:7.1f} s  {times:5.0f} times  {ms / times:7.1f} ms each  {step.decode()}"
         )
+    if _REFUSED:
+        terminalreporter.section("what containers refused")
+    for line, times in _REFUSED.items():
+        terminalreporter.write_line(f"{times:5.0f} times  {line.decode(errors='replace')}")
     if not rows:
         return
     terminalreporter.section("time spent opening reads to fenced children")

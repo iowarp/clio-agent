@@ -201,6 +201,7 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
         return ""
 
     monkeypatch.setattr(windows_containers, "_fails", fails)
+    monkeypatch.setattr(windows_containers, "_entry", lambda *_: None)
     line = ("cmd", "/c", "echo start && node index.js")
     assert windows_containers.settings_for(line, ()) == {} and set(tried) == {"cmd", "node"}
     with pytest.raises(windows_containers.NotExpressible):
@@ -212,24 +213,39 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
     assert refused.value.reason is windows_containers.Containers.program_fails
 
 
-def test_a_node_without_pipes_runs_what_may_need_them_outside_from_the_start(
+def test_only_a_node_without_pipes_runs_what_may_need_them_outside(
     places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Also where a package it was installed with is what starts the program."""
+    """Also where a package it was installed with is what starts the program. No code is read for
+    a Node that has them, whatever another one on the computer lacks."""
     lacks = {"NODE_OPTIONS": windows_containers.NODE_NO_CHILDREN}
-    monkeypatch.setattr(windows_containers, "_TRIED", {("node", 1, 1): lacks})
-    monkeypatch.setattr(windows_containers, "_settings", lambda *_: lacks)
+    has = {"NODE_OPTIONS": windows_containers.NODE_CHILD_PIPES}
+    nodes = [places["work"] / name / "node" for name in ("old", "new")]
+    tried = {}
+    for node, settings in zip(nodes, (lacks, has), strict=True):
+        node.parent.mkdir()
+        node.write_text("#!/bin/sh\n", encoding="utf-8")
+        node.chmod(0o755)
+        stat = node.stat()
+        tried[os.path.normcase(node), stat.st_size, stat.st_mtime_ns] = settings
+    monkeypatch.setattr(windows_containers, "_TRIED", tried)
     modules = places["plugin"] / "node_modules"
     for name, code in (("runs", "require('helps')"), ("helps", "")):
         (modules / name).mkdir(parents=True)
         (modules / name / "main.js").write_text(code, encoding="utf-8")
-    line = ("node", str(modules / "runs" / "main.js"))
-    assert windows_containers.settings_for(line, ()) == lacks
+    old, new = ((str(node), str(modules / "runs" / "main.js")) for node in nodes)
+    assert windows_containers.fits(old) and windows_containers.settings_for(old, ()) == lacks
     starts = 'require("node:child_process")'
     (modules / "helps" / "main.js").write_text(starts, encoding="utf-8")
-    assert not windows_containers.fits(line)
+    assert not windows_containers.fits(old)
     with pytest.raises(windows_containers.NotExpressible):
-        windows_containers.settings_for(line, ())
+        windows_containers.settings_for(old, ())
+
+    def read(*_: object) -> bool:
+        raise AssertionError("its code was read")
+
+    monkeypatch.setattr(windows_container_findings, "mentions", read)
+    assert windows_containers.fits(new) and windows_containers.settings_for(new, ()) == has
 
 
 def test_a_program_that_left_its_container_stays_out_until_its_package_changes(

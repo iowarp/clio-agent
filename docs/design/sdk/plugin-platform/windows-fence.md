@@ -186,7 +186,10 @@ pipes or loopback, those of one plugin included.
   server of `mcp.yaml` that is given values, with the next message.
 - **A Node program that needs a child's pipes** gets them from a stand-in
   (`_container_site/child_pipes.cjs`), which makes them under `LOCAL` with Node's own `net`, and
-  has a child that is waited for write to files. CLIO tries it once for each Node. Where it does
+  has a child that is waited for write to files. CLIO tries it once for each Node, with Node
+  as each child, in a folder the container reads: libuv names the working folder when it starts a
+  child, and `CreateProcessW` refuses one that cannot be opened (`ERROR_DIRECTORY`, shown as
+  `ENOENT`). Where it does
   not work, a program whose code or packages name `child_process` starts under the accounts, so no
   call fails for it. A child with a channel (`fork`) has the program end and say so. At its start
   CLIO starts it again at once, under the accounts. During a call that call fails, since repeating
