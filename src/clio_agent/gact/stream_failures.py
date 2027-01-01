@@ -587,13 +587,13 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         return ErrorInfo(
             error="provider_error", message=known, details=known_details, recoverable=True
         )
-    from clio_agent.gact.agents.clio_react_recovery import transport_failure  # noqa: PLC0415
+    from dspy.utils.exceptions import LMServerError, LMTimeoutError  # noqa: PLC0415
 
-    transport = transport_failure(exc)
-    if transport is not None:
-        from dspy.utils.exceptions import LMTimeoutError  # noqa: PLC0415
+    from clio_agent.gact.agents.clio_react_recovery import model_failure  # noqa: PLC0415
 
-        timed_out = isinstance(transport, LMTimeoutError)
+    failure = model_failure(exc)
+    if failure is not None and not isinstance(failure, LMServerError):
+        timed_out = isinstance(failure, LMTimeoutError)
         reason = "model_request_timeout" if timed_out else "model_stream_interrupted"
         label = provider_label(provider_id) or "Model provider"
         message, stall_details = _stall_cause_summary(exc, timed_out=timed_out)
@@ -606,7 +606,7 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
                 "reason": reason,
                 "provider_id": provider_id,
                 "provider_label": label,
-                "diagnostic": str(transport),
+                "diagnostic": str(failure),
                 "recovery_actions": ["retry"],
             },
             recoverable=True,
@@ -618,6 +618,22 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
             details["model_request_admission"] = admission
         return ErrorInfo(
             error="provider_error", message=provider_message, details=details, recoverable=True
+        )
+    if isinstance(failure, LMServerError):
+        label = provider_label(provider_id) or "Model provider"
+        return ErrorInfo(
+            error="provider_error",
+            message=f"{label}: {failure.message}",
+            details={
+                **details,
+                "reason": "model_server_failed",
+                "code": failure.provider_code or "",
+                "provider_id": provider_id,
+                "provider_label": label,
+                "diagnostic": str(failure),
+                "recovery_actions": ["retry"],
+            },
+            recoverable=True,
         )
     return ErrorInfo(
         error="agent_error",

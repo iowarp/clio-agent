@@ -12,6 +12,8 @@ contract before any network I/O:
 * Outgoing headers are strictly ``Authorization: Bearer <token>`` and
   ``Content-Type: application/json``.
 * The SSE parser enforces CLIO's operator-configurable byte ceiling.
+* A failure inside the stream, and a stream that closes before the response completed, are
+  typed by :mod:`~clio_agent.providers.codex.stream_errors`.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from dspy.lm15 import (
 
 from clio_agent import conf
 from clio_agent.providers.codex import constants as c
+from clio_agent.providers.codex.stream_errors import CodexStreamDroppedError, terminal_error
 from clio_agent.providers.codex.wire_validation import validate_codex_payload
 from clio_agent.providers.usage.capture import record_codex_headers
 
@@ -52,6 +55,19 @@ def sse_limit() -> int:
     if limit < 1:
         raise ValueError("lm15.sse_limit must be a positive byte count")
     return limit
+
+
+#: The frames that end a response some other way than ``response.completed``.
+_FAILED = frozenset({"error", "response.error", "response.failed"})
+_INCOMPLETE = "response.incomplete"
+
+
+def _frame(raw: Any) -> dict[str, Any]:
+    """The JSON object of one SSE event (empty for the bare ``[DONE]`` terminator)."""
+    if not raw.data or raw.data == "[DONE]":
+        return {}
+    payload = json.loads(raw.data)
+    return payload if isinstance(payload, dict) else {}
 
 
 def _extract_item_text(item: Any) -> str:
@@ -156,17 +172,31 @@ class CodexSSEWire(AsyncOpenAILM):
                     )
                     _sdk._attach_error_metadata(error, response.headers)
                     raise error
+                over = False
                 try:
                     async for raw in _sdk.aparse_sse(
                         _sdk._aiter_lines(response),
                         max_line_bytes=limit,
                         max_event_bytes=max(limit, 1024 * 1024),
                     ):
+                        frame = _frame(raw)
+                        if frame.get("type") in _FAILED:
+                            failed = terminal_error(self._inner, prepared, frame)
+                            yield _sdk._stream_error_metadata(failed, response.headers)
+                            return
+                        over |= frame.get("type") == _INCOMPLETE
                         for event in self._inner.parse_stream_events(prepared, raw):
                             if event is not None:
+                                over |= event.type == "end"
                                 yield _sdk._stream_error_metadata(event, response.headers)
+                except _sdk.NetworkTransportError as error:
+                    raise CodexStreamDroppedError(str(error)) from error
                 except ProviderError as error:
                     _sdk._attach_error_metadata(error, response.headers)
                     raise
+                if not over:
+                    raise CodexStreamDroppedError(
+                        "Codex closed the connection before the reply was complete"
+                    )
         except _sdk.NetworkTransportError as error:
             raise TransportError(str(error)) from error

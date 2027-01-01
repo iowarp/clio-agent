@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from collections.abc import Iterable, Iterator
 from typing import Any
@@ -15,38 +14,10 @@ class ToolCallAssembler:
 
     def __init__(self) -> None:
         self.arguments: dict[int, str] = {}
-        self.items: dict[str, int] = {}
         self.headers: dict[int, tuple[str, str]] = {}
 
-    def parse(self, wire: Any, request: Any, event: Any) -> list[Any]:
-        """Preserve full final arguments without duplicating streamed fragments or calls."""
-        payload = json.loads(event.data)
-        item = payload.get("item")
-        kind = str(payload.get("type") or event.event)
-        index = int(payload.get("output_index", 0))
-        if isinstance(item, dict) and item.get("type") == "function_call":
-            identity = str(item.get("id") or "")
-            if identity:
-                self.items[identity] = index
-            header = (str(item.get("call_id") or identity), str(item.get("name") or ""))
-            previous = self.headers.get(index)
-            if previous is not None and header != previous:
-                raise TransportError("Codex completed tool identity disagrees with its stream")
-            self.headers[index] = header
-            if kind == "response.output_item.done":
-                return self._complete(index, item.get("arguments"))
-        if kind.startswith("response.function_call_arguments."):
-            identity = str(payload.get("item_id") or "")
-            if identity in self.items:
-                index = self.items[identity]
-                payload["output_index"] = index
-                event = dataclasses.replace(event, data=json.dumps(payload))
-            if kind.endswith(".done") and index in self.headers:
-                return self._complete(index, payload.get("arguments"))
-        return list(self.stream(wire.parse_stream_events(request, event)))
-
     def stream(self, events: Iterable[Any]) -> Iterator[Any]:
-        """Apply the same completed-item contract to canonical HTTP/SSE events."""
+        """Preserve full final arguments without duplicating streamed fragments or calls."""
         for part in events:
             delta = getattr(part, "delta", None)
             if isinstance(delta, ToolCallDelta):

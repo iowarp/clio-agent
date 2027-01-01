@@ -18,6 +18,7 @@ from typing import Any
 
 import dspy
 import pytest
+from clio_schemas.vault import Bearer
 from dspy.lm15 import (
     ContinuationState,
     FunctionTool,
@@ -31,6 +32,7 @@ from dspy.lm15 import (
     ToolResultPart,
     Usage,
 )
+from dspy.utils.exceptions import LMProviderError, LMServerError
 
 from clio.hooks import HookSpec, On, Power, Purpose, hook
 from clio_agent.config import LMProviderConfig, create_lm
@@ -44,6 +46,7 @@ from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._reasons import hook_reasons
 from clio_agent.lm.diffusion import DIFFUSING_FIELD
 from clio_agent.lm.model_points import REPEATS, HookDeniedModelCall, with_points
+from clio_agent.providers.codex.errors import CodexPlanLimitError
 
 ID = "P123456"
 PIXEL = (
@@ -113,6 +116,44 @@ def server() -> Iterator[tuple[str, list[dict[str, Any]]]]:
     http = ThreadingHTTPServer(("127.0.0.1", 0), Keep)
     threading.Thread(target=http.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{http.server_address[1]}/v1", bodies
+    http.shutdown()
+    http.server_close()
+
+
+@pytest.fixture
+def codex(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[list[list[dict[str, Any]]], list[dict[str, Any]]]]:
+    """A Codex server on this computer: each request takes the next list of frames."""
+
+    script: list[list[dict[str, Any]]] = []
+    asked: list[dict[str, Any]] = []
+
+    class Say(BaseHTTPRequestHandler):
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+        def do_POST(self) -> None:  # noqa: N802
+            asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            for frame in script[min(len(asked), len(script)) - 1]:
+                self.wfile.write(f"event: {frame['type']}\ndata: {json.dumps(frame)}\n\n".encode())
+
+    http = ThreadingHTTPServer(("127.0.0.1", 0), Say)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    monkeypatch.setattr(
+        "clio_agent.providers.codex.constants.OPENAI_API_BASE",
+        f"http://127.0.0.1:{http.server_address[1]}/v1",
+    )
+    monkeypatch.setattr(
+        "clio_agent.providers.codex.direct_engine._acquire_credential",
+        lambda: SimpleNamespace(secret=Bearer(token="k"), upkeep=None),
+    )
+    monkeypatch.setenv("CLIO_LM_TRANSIENT_RETRIES", "1")
+    yield script, asked
     http.shutdown()
     http.server_close()
 
@@ -431,3 +472,51 @@ def test_a_failure_is_asked_about_once_the_recovery_is_over_and_stands_without_a
     with pytest.raises(ConnectionError, match="the server is down"):
         recover_stream(lm, lambda: given, call, lambda: None)
     assert hook_reasons()[-1]["reason"] == "hook_route_unavailable"
+
+
+BEGUN = {"type": "response.created", "response": {"id": "resp_1", "model": "gpt-5.5"}}
+THOUGHT = {"type": "response.reasoning_summary_text.delta", "output_index": 0, "delta": "Two."}
+WRITTEN = {"type": "response.output_text.delta", "output_index": 1, "delta": "Here."}
+DONE = {"type": "response.completed", "response": {"id": "resp_1", "output": [], "usage": {}}}
+OVERLOADED = {"code": "server_is_overloaded", "message": "At capacity."}
+ERROR = {"type": "error", "error": OVERLOADED}
+FAILED = {"type": "response.failed", "response": {"id": "resp_1", "error": OVERLOADED}}
+
+
+@pytest.mark.parametrize(
+    "broken", [[ERROR], [BEGUN, FAILED], [BEGUN, THOUGHT, FAILED], [BEGUN, THOUGHT], [BEGUN]]
+)
+def test_a_codex_reply_that_breaks_off_is_asked_for_again(
+    broken: list[Any], hooked: Callable[..., None], codex: Any
+) -> None:
+    script, asked = codex
+    script += [broken, [BEGUN, THOUGHT, WRITTEN, DONE]]
+    lm = model_of("codex")
+    given = Request(model=lm.model, messages=(Message.user("Hi"),))
+    reply = recover_stream(lm, lambda: given, call_lm, lambda: None)
+    assert [p.text for p in reply.message.parts if isinstance(p, TextPart)] == ["Here."]
+    assert len(asked) == 2 and asked[0] == asked[1]
+
+
+@pytest.mark.parametrize(
+    ("broken", "tries", "error"),
+    [
+        ([ERROR], 2, LMServerError),
+        ([BEGUN, WRITTEN, FAILED], 1, LMServerError),  # the person has read part of the answer
+        ([{**ERROR, "error": {"code": "usage_not_included"}}], 1, LMProviderError),
+        ([{**ERROR, "error": {"code": "usage_limit_reached"}}], 1, CodexPlanLimitError),
+        ([{**ERROR, "status": 403, "error": {"code": "forbidden"}}], 1, LMProviderError),
+    ],
+)
+def test_a_codex_failure_that_stays_or_is_final_ends_the_call_with_its_reason(
+    broken: list[Any], tries: int, error: type, hooked: Callable[..., None], codex: Any
+) -> None:
+    script, asked = codex
+    script.append(broken)
+    lm = model_of("codex")
+    given = Request(model=lm.model, messages=(Message.user("Hi"),))
+    with pytest.raises(error) as failed:
+        recover_stream(lm, lambda: given, call_lm, lambda: None)
+    assert len(asked) == tries
+    if error is LMServerError:
+        assert "At capacity." in str(failed.value)

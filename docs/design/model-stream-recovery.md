@@ -8,12 +8,12 @@ the gateway's model connection alive.
 
 DSPy retries typed transient failures before forwarding any stream chunk.
 After that boundary it refuses automatic replay. CLIO can recover more narrowly
-for stateless OpenAI-compatible chat requests that propose only local function
-tools, because the agent loop executes tools only after accepting the complete
+for stateless OpenAI-compatible chat requests and for Codex, whose calls resend the
+whole conversation, when they propose only local function tools, because the agent loop executes tools only after accepting the complete
 model response.
 
-- Before public answer text appears, a typed transport failure can restart the
-  current generation. Previously completed tool calls and results remain in ARC
+- Before public answer text appears, a typed transport failure, or a failure of the
+  model's server such as an overload, can restart the current generation. Previously completed tool calls and results remain in ARC
   and in the new request. They are not executed again by recovery.
 - Interrupted reasoning remains in the transcript. A visible service notice
   closes that passage before the new attempt. Partial reasoning and incomplete
