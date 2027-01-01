@@ -201,6 +201,7 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
         return ""
 
     monkeypatch.setattr(windows_containers, "_fails", fails)
+    monkeypatch.setattr(windows_containers, "_entry", lambda *_: None)
     line = ("cmd", "/c", "echo start && node index.js")
     assert windows_containers.settings_for(line, ()) == {} and set(tried) == {"cmd", "node"}
     with pytest.raises(windows_containers.NotExpressible):
