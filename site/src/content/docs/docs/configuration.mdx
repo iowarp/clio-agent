@@ -115,7 +115,7 @@ By default the file tools can use the workspace folder, the folder CLIO was star
 
 ## Settings an organization fixes
 
-An administrator can fix some settings for every person on a computer, with a managed policy. A fixed setting comes before every `config.yaml` and every variable, and the app shows it as locked. The policy is a YAML or JSON file that only an administrator can write, or it comes from device management:
+An administrator can fix some settings for every person on a computer, with a managed policy. A fixed setting comes before every `config.yaml` and every variable, and the app shows it as locked. The policy is a YAML or JSON file, or it comes from device management:
 
 | System | File |
 |---|---|
@@ -124,6 +124,8 @@ An administrator can fix some settings for every person on a computer, with a ma
 | Windows | `%ProgramData%\IOWarp\CLIO\policy.yaml` |
 
 CLIO reads it when it starts. `GET /v1/policy/effective?reload=true` reads it again, and answers what is in force.
+
+The operating system's permissions protect the policy. Make sure that only an administrator can write the file and its folder: CLIO does not check who wrote it. A policy file that CLIO compiled carries a digest of its content, and CLIO ignores the file, with a warning in its log, when the two do not match. The digest finds a damaged or half-edited file. It does not stop a person who can write the file, because that person can also write a new digest. A CLIO started with `CLIO_MANAGED_POLICY_PATH` reads the file that variable names instead.
 
 ### Allowed model providers
 

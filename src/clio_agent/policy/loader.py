@@ -11,7 +11,8 @@ Resolves the highest-precedence policy envelope in deterministic order:
 Integrity: when ``sha256`` is supplied in the envelope, it is checked against
 the JSON of ``{profile, locked, defaults}`` as deployed, before any retired key
 is dropped; envelopes that do not match are rejected with a structured warning
-instead of silently accepted. ``signature`` is carried and not checked.
+instead of silently accepted. The digest has no key: it finds an accidental change,
+and the operating system's permissions on the policy decide who can write it.
 """
 
 from __future__ import annotations

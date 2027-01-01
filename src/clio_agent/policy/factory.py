@@ -82,7 +82,7 @@ def organization_policy_template() -> PolicyProfile:
 
 
 class PolicyFactory:
-    """Compiles a declarative ``PolicyProfile`` into a verified envelope and OS artifacts."""
+    """Compiles a declarative ``PolicyProfile`` into an envelope and OS artifacts."""
 
     @classmethod
     def validate_profile(cls, profile: PolicyProfile) -> None:
@@ -111,7 +111,7 @@ class PolicyFactory:
         *,
         source: PolicyDeliverySource = "bundle",
     ) -> PolicyEnvelope:
-        """Compile ``profile`` into a signed-ready ``PolicyEnvelope`` with locked keys."""
+        """Compile ``profile`` into a ``PolicyEnvelope`` with locked keys."""
         cls.validate_profile(profile)
         locked: dict[str, Any] = {}
         defaults: dict[str, Any] = {}
