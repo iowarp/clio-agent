@@ -13,7 +13,7 @@ import pytest
 from clio_agent import paths
 from clio_agent.runtime import sandbox, windows_containers, windows_entries, windows_read_access
 from clio_agent.runtime import windows_container_launch as launch
-from clio_agent.runtime.read_profiles import plugin_worker_profile
+from clio_agent.runtime.read_profiles import plugin_server_profile, plugin_worker_profile
 
 #: Windows' own, from DeriveCapabilitySidsFromName("registryRead").
 REGISTRY_READ = (
@@ -290,3 +290,34 @@ def test_a_command_uses_clios_proxy_where_codex_says_there_is_no_network(
     assert found["HTTPS_PROXY"] == codex["HTTPS_PROXY"]
     assert found["PATH"] == "/usr/bin"
     assert found["PATHEXT"] == ".COM;.EXE;.BAT;.CMD"
+
+
+def test_a_servers_first_start_in_a_workspace_can_use_its_cache_folder(
+    places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its temporary and profile folders are there, which FastMCP and others need to start."""
+    asked: list[list[str]] = []
+    monkeypatch.setattr(
+        "clio_agent.runtime.sandbox_cli._run_icacls", lambda argv: (asked.append(argv), (0, ""))[1]
+    )
+    details = {
+        "codex": {"implementation": "elevated"},
+        "net_enforcement": "env-cooperative",
+        "containers": {"state": "containers_usable"},
+    }
+    spawn = sandbox.wrap_confined(
+        *(sys.executable, ["server.py"]),
+        write_roots=[places["work"]],
+        profile=sandbox.PROFILE_FLEET,
+        state=sandbox.SandboxResult("codex", True, "test", details),
+        container=plugin_server_profile(
+            places["plugin"], sys.executable, ["server.py"], workspace=str(places["work"]), own=()
+        ),
+    )
+    try:
+        cache = Path(spawn.env_overlay["FASTMCP_HOME"])
+        assert cache.is_dir() and not cache.is_relative_to(places["work"])
+        opened = f"*{windows_containers.capability(cache.resolve(), write=True)}:(OI)(CI)(M)"
+        assert ["icacls", str(cache.resolve()), "/grant", opened, "/Q"] in asked
+    finally:
+        spawn.release()

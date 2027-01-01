@@ -341,10 +341,18 @@ def _settings(program: str, capabilities: Sequence[str]) -> dict[str, str]:
     arguments = next((rest for known, rest in _TRIES if known.fullmatch(name)), None)
     if arguments is None or not found.is_file() or found.suffix.lower() in (".cmd", ".bat"):
         raise NotExpressible(Containers.program_untried, f"{program} was not tried in a container")
-    stat = found.stat()
-    key = (os.path.normcase(found), stat.st_size, stat.st_mtime_ns)
+    # An environment's Python is its base's: one trial is for all of them. CLIO's own needs none,
+    # since the launcher runs it in every container.
+    itself = _base_of(found)
+    if itself == _base_of(Path(sys.executable)):
+        return {}
+    stat = itself.stat()
+    key = (os.path.normcase(itself), stat.st_size, stat.st_mtime_ns)
     if key not in _TRIED:
+        started = time.perf_counter()
         _TRIED[key] = _try(found, arguments, capabilities)
+        ms = (time.perf_counter() - started) * 1000
+        logger.info("sandbox container tried program=%s ms=%.1f", found, ms)
     known = _TRIED[key]
     if isinstance(known, str):
         raise NotExpressible(Containers.program_fails, f"{program}: {known}")
@@ -359,6 +367,19 @@ def _python_of(program: Path) -> Path:
     beside = program.with_name("python.exe" if os.name == "nt" else "python")
     of_environment = (program.parent.parent / "pyvenv.cfg").is_file() and beside.is_file()
     return beside if of_environment and program.stem.lower() != "clio-kit" else program
+
+
+def _base_of(program: Path) -> Path:
+    """The Python an environment was made from, where ``program`` is one's; else ``program``."""
+    try:
+        lines = (program.parent.parent / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return program.resolve()
+    home = next(
+        (v.strip() for k, _, v in (x.partition("=") for x in lines) if k.strip() == "home"), ""
+    )
+    base = Path(home, program.name)
+    return (base if home and base.is_file() else program).resolve()
 
 
 def _try(

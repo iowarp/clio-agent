@@ -849,16 +849,24 @@ def _contained(
     args: Sequence[str],
     handed: Sequence[Path],
     reads: read_rules.FenceReadSpec,
+    cache: Path,
 ) -> tuple[SandboxResult, windows_containers.Plan | None, read_rules.FenceReadSpec]:
     """``state`` as this child's, what its container is given, and what it then reads.
 
     Without a plan the child stays in Codex's fence; ``container`` in its record says why.
+    ``cache`` is where its temporary and profile folders are (:func:`_child_cache_env`). Only a
+    folder that is there can be opened to it, so it is made first.
     """
     if not windows_containers.usable(state.details):
         reason = str((state.details.get(windows_containers.KEY) or {}).get("state") or "")
         return replace(state, details={**state.details, "container": reason}), None, reads
     if profile.writes is not None:
         roots = [str(root) for root in profile.writes]
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        roots = [*roots, str(cache)]
+    except OSError as exc:
+        logger.warning("sandbox container without a cache folder dir=%s error=%r", cache, exc)
     listed = read_rules.profile_read_spec(replace(profile, strict=True), roots, command)
     # What is handed to it is closed to all others, and a sign-in it keeps in its data as well.
     its = [Path(folder).resolve() for folder in handed if Path(folder).exists()]
@@ -969,7 +977,8 @@ def wrap_confined(
         inside = read_profile if read_profile and read_profile.contained else container
         if inside is not None:
             resolved_state, contained, reads = _contained(
-                resolved_state, inside, roots, command, args, handed, reads
+                *(resolved_state, inside, roots, command, args, handed, reads),
+                cache or paths.workspace_cache_dir(roots[0]),
             )
         if contained is None:
             reads = windows_read_access.same_for_all(reads)

@@ -421,6 +421,11 @@ def inside(setting: Mapping[str, Any], argv: Sequence[str]) -> int:
     """Run ``argv`` with the variables CLIO chose and the container's way out."""
     os.environ.update(setting["env"])
     os.environ["CLIO_CONTAINER"] = "1"
+    # Python programs ask Windows for these folders by name, which answers with the container's own
+    # or not at all: ``platformdirs`` takes them from here.
+    for key, name in (("LOCALAPPDATA", "LOCAL_APPDATA"), ("APPDATA", "APPDATA")):
+        if value := os.environ.get(key):
+            os.environ[f"WIN_PD_OVERRIDE_{name}"] = value
     fitting = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_container_site")
     os.environ["PYTHONPATH"] = os.pathsep.join(
         part for part in (fitting, os.environ.get("PYTHONPATH", "")) if part
