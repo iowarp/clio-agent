@@ -62,8 +62,9 @@ def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> 
         return answer is True
 
 
-def refused_reason(workspace: str) -> str:
+def refused_reason(app: Any, session_id: str) -> str:
     """What the agent reads of a command that did not run."""
+    workspace = _root_of(app, app.state.sessions.get(session_id))
     if why := workspace_limits.refusal(workspace):
         return f"{why} Tell the person; do not look for another way to run it."
     found = workspace_limits.unanswered(workspace)

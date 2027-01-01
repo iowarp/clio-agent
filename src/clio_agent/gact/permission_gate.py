@@ -760,8 +760,7 @@ def _judge(
         return decided
     runs_code = name == "shell_bash" or name in _SCRIPT_TOOLS
     if runs_code and not hooked.answered and not workspace_limits_question.ask(app, sid, cancelled):
-        root = str(getattr(current, "workspace_root", "") or "")
-        return GateDecision.deny(workspace_limits_question.refused_reason(root))
+        return GateDecision.deny(workspace_limits_question.refused_reason(app, sid))
     folders = [] if hooked.answered else requested_folders(name, args)
     approval_mode = script_grants.approval_mode(current)  # a script keeps its accepted mode
     judged = _judged(app, sid, current, name, args, context)

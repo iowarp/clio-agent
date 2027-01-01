@@ -693,7 +693,7 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
     # asked before one runs there: here they said yes. The journeys ask (e2e/test_own_sign_ins.py).
     from clio_agent.runtime import workspace_limits  # noqa: PLC0415
 
-    monkeypatch.setattr(workspace_limits, "check", lambda _workspace: None)
+    monkeypatch.setattr(workspace_limits, "unanswered", lambda _workspace: None)
     # CLIO_USER_DIR is the only override platformdirs honors on EVERY OS —
     # XDG alone is a no-op on Windows, which let route-level writes (the
     # plugin store) land in the real %LOCALAPPDATA% (~100 dead pytest fixture
