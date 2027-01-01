@@ -871,11 +871,15 @@ def compaction_limit(window: int, threshold: float, floor: int) -> float:
 
     With no floor it is ``threshold * window``. With one (what compaction left was
     already over that), it is ``floor + threshold * (window - floor)``: the threshold
-    applied to the room still free above what compaction cannot remove.
+    applied to the room still free above what compaction cannot remove. What was left
+    can itself count more than the window while the provider takes it (attached pictures
+    that its count, or a working window, makes larger): no free room is known then, and a
+    limit at the floor would compact at every step for nothing, so the threshold applies
+    to a window's worth of new work.
     """
     if floor <= 0:
         return threshold * window
-    return floor + threshold * max(window - floor, 0)
+    return floor + threshold * (window - floor if floor < window else window)
 
 
 def maybe_autocompact(guard: AutoCompactionGuard) -> None:
