@@ -50,6 +50,14 @@ def plugins_of(peer: type[ExternalAgent]) -> dict[str, Any]:
     }
 
 
+def name_of(peer: type[ExternalAgent]) -> str:
+    """What to call ``peer`` when asking a server: its id, with that of the plugin that declares
+    it, since another plugin may have a peer with the same id."""
+
+    brings = [] if defined_by_script(peer) else list(plugins_of(peer))
+    return f"{peer.id}@{brings[0]}" if len(brings) == 1 else str(peer.id)
+
+
 def peers_of(cls: type) -> Iterator[type[ExternalAgent]]:
     """The peers ``cls`` and its parents list, less those whose plugin it dropped."""
 
@@ -105,4 +113,13 @@ def plugin_id(entry: Any) -> str:
     return PluginRef.parse(entry if isinstance(entry, str) else entry.ref).id
 
 
-__all__ = ["is_peer", "own_peers", "peers_of", "plugin_id", "plugins_of", "tokens", "variables"]
+__all__ = [
+    "is_peer",
+    "name_of",
+    "own_peers",
+    "peers_of",
+    "plugin_id",
+    "plugins_of",
+    "tokens",
+    "variables",
+]

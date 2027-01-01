@@ -33,7 +33,7 @@ def source_fields(
         editable = person_peers.FIELDS[decl.protocol]
     else:
         editable = person_peers.PLUGIN_FIELDS if decl.protocol == PeerProtocol.a2a else ()
-    said = person_peers.shown(decl.id)
+    said = person_peers.shown(decl.setting)
     return {
         "source": PERSON if own else PLUGIN,
         "agent": None,
@@ -125,6 +125,7 @@ def row(decl: ExternalAgentDeclaration, avail: Any) -> dict[str, Any]:
 
     return {
         "id": decl.id,
+        "key": decl.key,
         "plugin_id": decl.plugin_id,
         "plugin_ref": f"{decl.plugin_id}@{decl.marketplace}"
         if decl.marketplace

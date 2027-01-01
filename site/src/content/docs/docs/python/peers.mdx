@@ -339,7 +339,8 @@ CLIO calls an agent through the client of the protocol's own SDK (`a2a-sdk`), so
 - An A2A peer is sent text and returns text. It takes no `CodeTask` and returns no typed report. Structured data it sends is shown as JSON, a linked file as its address, and a file sent whole is only named.
 - Files of the workspace named in `files=` are sent as text.
 - CLIO does not check the signatures of a card, and does not use push notifications or the extended card.
-- An operator can also bind the address of a peer that a plugin declares, under `peers:` in `config.yaml`. A peer of your own needs none of that.
+- An operator can also bind the address of a peer that a plugin declares, under `peers:` in `config.yaml`, by the peer's id. A peer of your own needs none of that.
+- Two plugins may have a peer with the same id. Each is a peer of its own, with its own address and token. One that shares its id is named with its plugin: `weather@lab` for `spawn_agent_task` and `@`, and its `key` (`weather@lab@lab-market`) for `client.peers` and `config.yaml`. The id alone is refused then (`peer_ambiguous`), and in `config.yaml` it means the peer of the plugin that was installed first.
 
 ## When something goes wrong
 

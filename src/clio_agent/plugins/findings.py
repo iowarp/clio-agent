@@ -35,8 +35,6 @@ class FindingCode(StrEnum):
     plugin_class_several = "plugin_class_several"
     #: Another plugin has this id.
     plugin_id_taken = "plugin_id_taken"
-    #: Another plugin that was installed first has a peer with this id.
-    peer_id_taken = "peer_id_taken"
     #: The accepted file raised while it was imported.
     plugin_import_failed = "plugin_import_failed"
     #: A listed function was not there after the import, or is another kind of part.

@@ -35,6 +35,7 @@ from typing import Any
 from clio.external import ExternalAgent
 from clio.flow import Flow
 from clio.hooks.words import CallOrigin
+from clio.peer import plugins_of
 from clio_agent.flows.budget import FlowBudget
 from clio_agent.flows.call_metadata import FlowCall, child_model
 from clio_agent.flows.call_wait import CallWaiter, join_retirement
@@ -195,8 +196,15 @@ class FlowContext:
             return "agent", "self", None
         resolution = self.resolution
         if resolution is not None:
-            peer = next((row for row in peer_targets(resolution) if row["id"] == name), None)
-            if peer and (not peer_class or peer["peer_id"] == target.id):
+            peers = peer_targets(resolution)
+            if peer_class:
+                peers = [row for row in peers if row["peer_id"] == target.id]
+                if len(peers) > 1:  # of two plugins: the class is of one of them
+                    brings = plugins_of(target)
+                    peers = [row for row in peers if row["plugin"] in brings]
+                if len(peers) == 1:
+                    return "subagent", peers[0]["id"], peers[0]
+            elif peer := next((row for row in peers if row["id"] == name), None):
                 return "subagent", name, peer
         if peer_class:
             raise FlowTargetUnknown(

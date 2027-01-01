@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.plugins import applies_to as places
-from clio_agent.plugins import authored, peer_owners, personal_packages, personal_state
+from clio_agent.plugins import authored, personal_packages, personal_state
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE
 from clio_agent.plugins.card import Card, CardDifference, CardSetting, card, difference
@@ -460,9 +460,6 @@ class PersonalPlugins:
         problems = [Diagnostic(**problem) for problem in row["diagnostics"]]
         if taken:
             problems.append(_taken(name, plugin, taken))
-        waits = personal_state.candidate(state, entry, plugin)
-        if version := waits or personal_state.running(state, entry, plugin):
-            problems += peer_owners.diagnostics(version, peer_owners.others(state, version))
         if plugin and not personal_state.plugin_allowed(plugin):
             problems.append(_not_allowed(name, plugin))
         current = None if shared else personal_state.running(state, entry, plugin)

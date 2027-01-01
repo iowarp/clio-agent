@@ -48,7 +48,7 @@ from clio_agent.gact.agents.resolution import (
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.lm import sent_prompt
-from clio_agent.plugins import personal_state
+from clio_agent.plugins import peer_names, personal_state
 from clio_agent.plugins.check import check
 from clio_agent.plugins.compose_final import final_prompt_text
 from clio_agent.plugins.inspection import inspect_plugin_files
@@ -136,7 +136,7 @@ def plugin_row(
             check_plugin_peers_sync,
         )
 
-        peers = check_plugin_peers_sync(record, trusted=trusted, taken={})
+        peers = check_plugin_peers_sync(record, trusted=trusted, by_id=frozenset())
     return {
         "id": record.id,
         "title": str(record.host.get("title") or ""),
@@ -158,14 +158,21 @@ def plugin_row(
         "catalogs": [row.id for row in record.catalogs],
         "fragments": [row.id for row in record.fragments],
         "platforms": list(record.platforms),
-        "peers": [{**peer, "unavailable": peers.of(peer["id"])} for peer in record.peers],
+        "peers": [
+            {
+                **peer,
+                "key": peer_names.key(peer["id"], record.id, record.marketplace),
+                "unavailable": peers.of(peer["id"]),
+            }
+            for peer in record.peers
+        ],
         "unavailable": peers.unavailable,
         "trusted": trusted,
         "pending_trust": pending,
         # Of one of the person's plugin files that runs: the version in the file, when that is
         # another (``personal_state.waits``).
         "waiting": None,
-        "diagnostics": [row.to_dict() for row in (*record.diagnostics, *peers.diagnostics)],
+        "diagnostics": [row.to_dict() for row in record.diagnostics],
         # Follows a connector (CN9 *Amended*): a conversation adds it while that
         # connector is on; the listing adds ``connector`` (``gact.connector_plugins``).
         "follows": record.follows,
@@ -258,7 +265,7 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             pending = list(store.pending())
             found = {
                 id(record): evaluate_static_availability(
-                    record, trusted=is_trusted, taken=store.peers_of_others(record)
+                    record, trusted=is_trusted, by_id=store.peers_by_id(record)
                 )
                 for record, is_trusted in (*trusted_records, *((row, False) for row in pending))
             }
@@ -332,8 +339,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             files = inspect_plugin_files(
                 inspected, inherited_root=Path(record.root) if skill else None
             )
-            taken = service.store.peers_of_others(record)
-            peers = evaluate_static_availability(record, trusted=is_trusted, taken=taken)
+            by_id = service.store.peers_by_id(record)
+            peers = evaluate_static_availability(record, trusted=is_trusted, by_id=by_id)
             return record, is_trusted, files, peers
 
         record, is_trusted, files, peers = await _call(inspect)

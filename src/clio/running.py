@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from clio import peer_settings, presentation, run_inputs, run_settings, setup_check, workspaces
 from clio.banner import print_run
 from clio.external import ExternalAgent
+from clio.peer import name_of
 from clio.run_settings import Run, _session
 from clio.script_secrets import secrets_with_session, server_env
 from clio.settings import Approval, SettingValue, check_settings, known_settings, resolve
@@ -540,7 +541,7 @@ def _open(
         fields |= {"inputs": inputs} if inputs else {}
         fields |= presentation.session_fields(cls)
         if issubclass(cls, ExternalAgent):
-            fields["external_agent_id"] = cls.id
+            fields["external_agent_id"] = name_of(cls)
         opened = client._create_session(
             agent_ref, workspace_id=setup.workspace_id, model=ref, fields=fields
         )

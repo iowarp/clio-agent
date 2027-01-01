@@ -15,7 +15,7 @@ import contextlib
 import logging
 import subprocess
 import threading
-from collections.abc import AsyncIterator, Callable, Coroutine, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Mapping
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -34,7 +34,6 @@ from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.availability import (
     check_peer_availability_sync,
     declarations_from_plugin,
-    id_taken,
 )
 from clio_agent.gact.external_agents.elicitation import relay_elicitation
 from clio_agent.gact.external_agents.lifetime import (
@@ -47,8 +46,8 @@ from clio_agent.gact.external_agents.permission_relay import relay_permission
 from clio_agent.gact.external_agents.rewind import archive_continuation, recover_transcript
 from clio_agent.gact.external_agents.script_peers import (
     ScriptPeers,
-    binding_key,
     is_script_binding,
+    session_key,
 )
 from clio_agent.gact.external_agents.transcript import finish_parts, peer_transcript, record_update
 from clio_agent.gact.external_agents.types import (
@@ -70,8 +69,8 @@ from clio_agent.gact.session_store import append_confirmed_message
 from clio_agent.gact.transcript import TurnTranscript
 from clio_agent.gact.transcript_reads import session_messages
 from clio_agent.gact.types import ErrorInfo, Message, ModelRef
-from clio_agent.plugins import person_peers
-from clio_agent.plugins.records import PluginRecord
+from clio_agent.plugins import peer_names, person_peers
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.plugins.store import PluginStore
 
 logger = logging.getLogger(__name__)
@@ -314,55 +313,25 @@ class ExternalAgentManager:
         return revision, installed | self._scripts.declared()
 
     @staticmethod
-    def _plugins(
-        store: PluginStore,
-    ) -> list[tuple[PluginRecord, list[ExternalAgentDeclaration]]]:
-        """The peers of each trusted plugin: the installed ones, those of the projects, and one
-        CLIO builds for each peer a person added."""
+    def _installed(store: PluginStore) -> dict[str, ExternalAgentDeclaration]:
+        """Every peer by its key: of the trusted plugins that are installed, of those of the
+        projects, and of the plugin CLIO builds for each peer a person added."""
 
         records = store.records()
-        mine = person_peers.records(records)
-        return [
-            *(
-                (
-                    record,
-                    declarations_from_plugin(
-                        record,
-                        trusted=store.trusted(record),
-                        project=store.project_of(record.marketplace),
-                    ),
-                )
-                for record in (*records, *store.project_records())
-                if record.peers
-            ),
-            *((record, declarations_from_plugin(record, trusted=True)) for record in mine),
+        declared = [
+            decl
+            for record in (*records, *store.project_records())
+            if record.peers
+            for decl in declarations_from_plugin(
+                record,
+                trusted=store.trusted(record),
+                by_id=store.peers_by_id(record),
+                project=store.project_of(record.marketplace),
+            )
         ]
-
-    @classmethod
-    def _installed(cls, store: PluginStore) -> dict[str, ExternalAgentDeclaration]:
-        """Every peer the trusted plugins bring, by its key. One whose id another plugin has is
-        not among them (:mod:`clio_agent.plugins.peer_owners`)."""
-
-        return {
-            decl.key: decl
-            for record, declared in cls._plugins(store)
-            for taken in (store.peers_of_others(record),)
-            for decl in declared
-            if decl.id not in taken
-        }
-
-    def _id_taken(self) -> list[tuple[ExternalAgentDeclaration, ExternalAgentAvailability]]:
-        """The peers of trusted plugins that cannot be used because another plugin has their id,
-        without those of the projects."""
-
-        store = plugin_service(self._app).store
-        return [
-            (decl, id_taken(decl.id, taken[decl.id]))
-            for record, declared in self._plugins(store)
-            if (taken := store.peers_of_others(record))
-            for decl in declared
-            if decl.id in taken and not decl.project
-        ]
+        for record in person_peers.records(records):
+            declared += declarations_from_plugin(record, trusted=True)
+        return {decl.key: decl for decl in declared}
 
     def discover_declarations(self) -> dict[str, ExternalAgentDeclaration]:
         """The peers the server knows by key, without those a script defined for its session."""
@@ -372,36 +341,131 @@ class ExternalAgentManager:
         except ExternalAgentError:
             return {}
 
-    def _script_peer(self, agent_id: str) -> tuple[str, dict[str, Any]] | None:
-        """The peer ``agent_id`` that a script brought, with the id of the plugin it is in."""
+    def _script_peer(self, name: str) -> tuple[str, dict[str, Any]] | None:
+        """The peer called ``name`` that a script brought, with the id of its plugin."""
 
-        rows = listing.script_defined(self._app)
-        return next(((plugin, peer) for _, plugin, peer in rows if peer["id"] == agent_id), None)
+        return next(
+            (
+                (plugin, peer)
+                for _, plugin, peer in listing.script_defined(self._app)
+                if name in peer_names.names(peer["id"], plugin, SCRIPT_MARKETPLACE)
+            ),
+            None,
+        )
 
-    def knows(self, agent_id: str) -> bool:
-        """Whether a peer of this id is installed, a project's, a person's, or one a script
-        defined."""
+    def sessions_of(self, name: str) -> Callable[[str, Mapping[str, Any]], bool] | None:
+        """Whether a session with this id and binding is of the peer called ``name``; ``None``
+        when there is no such peer.
 
-        known = any(decl.id == agent_id for decl in self.discover_declarations().values())
-        return known or bool(self._script_peer(agent_id))
+        Raises:
+            ExternalAgentError: Several plugins have a peer of this name.
+        """
 
-    def get_declaration(self, key: str) -> ExternalAgentDeclaration | None:
-        """The peer known by ``key``: its id, or :func:`~.script_peers.binding_key`."""
+        known = self.discover_declarations()
+        decl = self._find(name, known)
+        if decl is None and self._script_peer(name) is None:
+            return None
 
-        return self.discover_declarations().get(key)
+        def of_it(session_id: str, binding: Mapping[str, Any]) -> bool:
+            if is_script_binding(binding):
+                plugin = str(binding.get("plugin_id") or "")
+                return name in peer_names.names(str(binding["id"]), plugin, SCRIPT_MARKETPLACE)
+            return decl is not None and decl.key == self._key(session_id, binding, known.values())
 
-    def get_agent(self, agent_id: str) -> ExternalAgent:
-        return self._bind(agent_id, *self._declaration_snapshot())
+        return of_it
+
+    @staticmethod
+    def _find(
+        name: str, current: Mapping[str, ExternalAgentDeclaration]
+    ) -> ExternalAgentDeclaration | None:
+        """The peer called ``name``: its key, or its id with or without its plugin's as long as
+        no other has that name. One that is only for a project or a session has its key alone.
+
+        Raises:
+            ExternalAgentError: Several plugins have a peer of this name.
+        """
+
+        if (known := current.get(name)) is not None:
+            return known
+        found = [
+            decl
+            for decl in current.values()
+            if name in decl.names and not decl.project and not decl.session_id
+        ]
+        if len(found) > 1:
+            keys = [decl.key for decl in found]
+            raise ExternalAgentError(
+                peer_names.ambiguous(name, keys),
+                reason="peer_ambiguous",
+                agent_id=name,
+                peers=keys,
+            )
+        return found[0] if found else None
+
+    def get_declaration(self, name: str) -> ExternalAgentDeclaration | None:
+        """The peer called ``name`` (:meth:`_find`)."""
+
+        return self._find(name, self.discover_declarations())
+
+    def get_agent(self, name: str) -> ExternalAgent:
+        return self._bind(name, *self._declaration_snapshot())
+
+    def _key(
+        self,
+        session_id: str,
+        binding: Mapping[str, Any],
+        known: Iterable[ExternalAgentDeclaration] | None = None,
+    ) -> str:
+        """The key of the peer a session is bound to.
+
+        A binding saved before it named the marketplace of its plugin is of the peer that the
+        plugin with its id has now.
+
+        Args:
+            session_id: The session.
+            binding: Its binding.
+            known: The peers to look for that one in; the default is every one there is.
+        """
+
+        if is_script_binding(binding):
+            return session_key(session_id, binding)
+        peer_id = str(binding.get("id") or "").strip()
+        plugin = str(binding.get("plugin_id") or "")
+        if peer_id and not binding.get("marketplace"):
+            for decl in self.discover_declarations().values() if known is None else known:
+                if decl.id == peer_id and plugin in ("", decl.plugin_id) and not decl.project:
+                    return decl.key
+        return peer_names.key(peer_id, plugin, str(binding.get("marketplace") or ""))
+
+    def _known_key(
+        self, session_id: str, binding: Mapping[str, Any], *, again: bool = False
+    ) -> str:
+        """:meth:`_key`, once the peer a script gave the session is known with its token."""
+
+        if is_script_binding(binding):
+            return self._scripts.read(session_id, binding, again=again)
+        return self._key(session_id, binding)
+
+    def bound_declaration(
+        self, session_id: str, binding: Mapping[str, Any]
+    ) -> ExternalAgentDeclaration | None:
+        """The peer of a plugin or a person that a session is bound to, as it is now."""
+
+        if is_script_binding(binding):
+            return None
+        known = self.discover_declarations()
+        return known.get(self._key(session_id, binding, known.values()))
 
     def session_agent(self, session_id: str, binding: Mapping[str, Any]) -> ExternalAgent:
         """The peer a session is bound to: an installed one, or its script's own."""
 
-        return self.get_agent(self._scripts.read(session_id, binding))
+        return self.get_agent(self._known_key(session_id, binding))
 
     def _live_agent(self, session_id: str, binding: Mapping[str, Any]) -> ExternalAgent | None:
         """The same, when it is in use already."""
 
-        return self._agents.get(binding_key(session_id, binding))
+        live = [agent.declaration for agent in self._agents.values()]
+        return self._agents.get(self._key(session_id, binding, live))
 
     def _bind(
         self,
@@ -409,7 +473,7 @@ class ExternalAgentManager:
         revision: Revision,
         current: dict[str, ExternalAgentDeclaration],
     ) -> ExternalAgent:
-        decl = current.get(agent_id)
+        decl = self._find(agent_id, current)
         if decl is None:
             raise ExternalAgentError(
                 f"External agent {agent_id!r} is not installed",
@@ -436,7 +500,7 @@ class ExternalAgentManager:
         return agent
 
     async def list_agents(self, *, only: str = "") -> list[dict[str, Any]]:
-        """Every peer the server knows, or the one whose id is ``only``.
+        """Every peer the server knows, or the one whose key is ``only``.
 
         A listing is retried once if an install or trust change races discovery or a probe.
         """
@@ -458,10 +522,10 @@ class ExternalAgentManager:
         self, revision: Revision, decls: dict[str, ExternalAgentDeclaration], only: str
     ) -> list[dict[str, Any]] | None:
         rows: list[dict[str, Any]] = []
-        listed = (key for key, decl in decls.items() if key == decl.id)
-        for agent_id in sorted(key for key in listed if only in ("", key)):
-            decl = decls[agent_id]
-            agent = self._bind(agent_id, revision, decls)
+        for key, decl in sorted(decls.items()):
+            if decl.project or decl.session_id or only not in ("", key):
+                continue
+            agent = self._bind(key, revision, decls)
             avail = await self._check_agent_availability(agent)
             card: dict[str, Any] | None = None
             if decl.protocol == "a2a" and avail.available:
@@ -475,10 +539,6 @@ class ExternalAgentManager:
                 }
             )
         if not only:
-            for decl, refused in await run_off_loop(self._id_taken):
-                # The address a person sets for the id is of the peer that has it.
-                own = {**listing.source_fields(decl), "editable": [], "token_set": False}
-                rows.append({**listing.row(decl, refused), **own})
             rows += await run_off_loop(listing.script_rows, self._app)
         return rows if self._registry.current(revision) else None
 
@@ -501,7 +561,7 @@ class ExternalAgentManager:
         try:
             for sid in set(self._proxy_leases) | set(self._mcp_tokens):
                 binding = self.session_binding(sid)
-                owner = binding_key(sid, binding) if binding else ""
+                owner = self._key(sid, binding, (agent.declaration,)) if binding else ""
                 if owner == agent.key or (not owner and agent.has_live_session(sid)):
                     await self._release_grants(sid)
         finally:
@@ -510,17 +570,15 @@ class ExternalAgentManager:
     async def check_availability(
         self, agent_id: str, *, session_id: str = ""
     ) -> ExternalAgentAvailability:
-        """Whether a peer can be used now; ``session_id`` when it is the one of a session."""
+        """Whether the peer called ``agent_id`` can be used now; ``session_id`` when it is the
+        one of a session."""
 
         revision, current = await self._current_snapshot()
         binding = self.session_binding(session_id) if session_id else None
         if binding and not is_script_binding(binding):
-            agent_id = binding_key(session_id, binding)
-        elif agent_id not in current:
-            rows = await run_off_loop(self._id_taken)
-            if refused := next((said for decl, said in rows if decl.id == agent_id), None):
-                return refused
-        if agent_id not in current and (own := await run_off_loop(self._script_peer, agent_id)):
+            agent_id = self._key(session_id, binding, current.values())
+        found = self._find(agent_id, current)
+        if found is None and (own := await run_off_loop(self._script_peer, agent_id)):
             brought_by, peer = own
             static = await run_off_loop(script_peers.static_availability, peer)
             if peer["protocol"] != "a2a" or peer["auth"] or not static.available:
@@ -596,16 +654,8 @@ class ExternalAgentManager:
         session = self._app.state.sessions.get(session_id)
         if session is None or _model_ref_dict(session.model) != selected.model_dump():
             return False
-        decl = (
-            None
-            if is_script_binding(binding)
-            else self.get_declaration(binding_key(session_id, binding))
-        )
-        return (
-            decl is not None
-            and binding.get("plugin_id") == decl.plugin_id
-            and coder_provider.first_party(decl)
-        )
+        decl = self.bound_declaration(session_id, binding)
+        return decl is not None and coder_provider.first_party(decl)
 
     def _workspace_cwd(self, session: Any, *, allow_process_cwd: bool = True) -> str:
         workspaces = getattr(self._app.state, "workspaces", None)
@@ -961,7 +1011,7 @@ class ExternalAgentManager:
         ).strip()
         bound = self.session_binding(session_id) or {"id": peer_id}
         # A continued run may have brought another token, so a script's peer is read anew.
-        key = await run_off_loop(self._scripts.read, session_id, bound, again=True)
+        key = await run_off_loop(self._known_key, session_id, bound, again=True)
         revision, current = await self._current_snapshot(starting=key)
         async with self._registry.session(session_id, key, checkpoint=bool(checkpoint_peer)):
             session = self._app.state.sessions.get(session_id)
@@ -1181,6 +1231,7 @@ class ExternalAgentManager:
                 **extra_meta,
                 "id": decl.id,
                 "plugin_id": decl.plugin_id,
+                "marketplace": decl.marketplace,
                 "protocol": decl.protocol,
                 "title": decl.title,
                 "cwd": cwd,
@@ -2098,7 +2149,11 @@ class ExternalAgentManager:
         requested_sid = session_id.strip()
         if requested_sid:
             binding = self.session_binding(requested_sid)
-            if binding and str(binding.get("id") or "") == agent_id:
+            if binding and agent_id in peer_names.names(
+                binding["id"],
+                str(binding.get("plugin_id") or ""),
+                str(binding.get("marketplace") or ""),
+            ):
                 return await self.list_settings(requested_sid), requested_sid
         agent = self.get_agent(agent_id)
         return (
@@ -2124,7 +2179,7 @@ class ExternalAgentManager:
 
     async def _close_session(self, session_id: str, binding: Mapping[str, Any] | None) -> None:
         agent_id = str((binding or {}).get("id") or "").strip()
-        key = binding_key(session_id, binding or {})
+        key = await run_off_loop(self._key, session_id, binding or {})
         async with self._registry.session(session_id, key, closing=True):
             await self._release_grants(session_id)
             if binding is None:
