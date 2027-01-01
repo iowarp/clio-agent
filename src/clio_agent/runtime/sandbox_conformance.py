@@ -495,7 +495,34 @@ def _runs_in_a_container(state: "SandboxResult", program: str, args: Sequence[st
     return f"does not work: exit {done.returncode}: {done.stderr.strip()[-1500:]}"
 
 
+@contextmanager
+def _home_in_a_workspace() -> Iterator[Path]:
+    """A workspace that holds CLIO's folders, in the computer's temporary folder.
+
+    A person can work in the folder around them, or keep CLIO in a temporary one. Then closed
+    places lie in folders a program is given."""
+    before = os.environ.get("CLIO_AGENT_HOME")
+    with tempfile.TemporaryDirectory(prefix="clio-proof-", ignore_cleanup_errors=True) as made:
+        workspace = Path(made).resolve()
+        os.environ["CLIO_AGENT_HOME"] = str(workspace / "home")
+        try:
+            yield workspace
+        finally:
+            if before is None:
+                del os.environ["CLIO_AGENT_HOME"]
+            else:
+                os.environ["CLIO_AGENT_HOME"] = before
+
+
 def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
+    """:func:`_prove_reads`; a plugin's hook in a workspace that holds CLIO's folders."""
+    if child != CHILD_PLUGIN_HOOK:
+        return _prove_reads(state, child)
+    with _home_in_a_workspace() as workspace:
+        return _prove_reads(state, child, workspace)
+
+
+def _prove_reads(state: "SandboxResult", child: str, workspace: Path | None = None) -> ReadProof:
     """Start a ``child`` under ``state`` and see what it opens.
 
     A plugin's server and an ordinary command (here a plugin's hook) are held to the person's
@@ -509,6 +536,7 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
         plugin_worker_profile,
         protected_paths,
     )
+    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
 
     with _read_places(state.mechanism) as (protected, own, absent, data_root):
         profile = replace(
@@ -545,10 +573,13 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
         # A plugin writes the line of its programs, so here it names every closed place.
         line = [sys.executable, "-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)]
         names = [*line, *map(str, protected.values())]
-        root, writes = own["own_plugin"].parent, (data_root,)
+        root, writes, work = own["own_plugin"].parent, (data_root,), workspace or data_root
         brought = {
             CHILD_PLUGIN_SERVER: lambda: plugin_program_profile(root, names[0], names[1:], writes),
-            CHILD_PLUGIN_HOOK: lambda: plugin_hook_profile(root, names, writes, data_root),
+            # A hook is offered the temporary folder too, which its profile leaves out.
+            CHILD_PLUGIN_HOOK: lambda: plugin_hook_profile(
+                *(root, names, (work, *system_temp_roots(), *writes), work)
+            ),
         }
         container = brought[child]() if child in brought else None
         if container is not None:  # its environment, which a real line starts it from

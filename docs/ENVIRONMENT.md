@@ -469,7 +469,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | --- | --- | --- |
 | `CLIO_AGENT_CONFIG_DIR` | bootstrap | `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
 | `CLIO_AGENT_DATA_DIR` | unmigrated | `src/clio_agent/paths.py` |
-| `CLIO_AGENT_HOME` | bootstrap | `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
+| `CLIO_AGENT_HOME` | bootstrap | `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/runtime/sandbox_conformance.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/store/scoping.py` |
 | `CLIO_AGENT_PACKAGE_OVERLAY` | unmigrated | `src/clio_agent/runtime/package_overlay.py` |
 | `CLIO_AGENT_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_AUTH_TOKEN` | secret | `src/clio_agent/gact/auth.py`, `src/clio_agent/gact/desktop_boot.py` |
