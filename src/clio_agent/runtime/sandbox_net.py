@@ -14,6 +14,7 @@ name the child (no timing heuristic).
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import uuid
 from collections.abc import Mapping, Sequence
@@ -161,9 +162,19 @@ def wrap_udp_proxy(
     if not udp or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
         if always or net_env.get(net_github.ROUTE_VARIABLE):
             script = str(Path(net_github.__file__).resolve())
-            return sys.executable, ["-I", script, "--", command, *args]
+            return _own_python(), ["-I", script, "--", command, *args]
         return command, list(args)
-    return sys.executable, ["-I", helper, "socks5", "--", command, *args]
+    return _own_python(), ["-I", helper, "socks5", "--", command, *args]
+
+
+def _own_python() -> str:
+    """CLIO's interpreter, for a helper of CLIO's that needs only its standard library.
+
+    On a Mac it is the file itself, not the links to it: an environment made from Homebrew's
+    Python starts through links in two other places, and Seatbelt refused the first of them to a
+    child that reads only what is listed. The environment around a link is of no use here.
+    """
+    return os.path.realpath(sys.executable) if sys.platform == "darwin" else sys.executable
 
 
 def _linux_proxy_fence(state: "SandboxResult") -> bool:

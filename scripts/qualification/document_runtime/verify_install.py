@@ -7,8 +7,11 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
+
+from helper_chain import explain
 
 from clio_agent.runtime import sandbox
 from clio_agent.runtime.document_runtime import (
@@ -23,6 +26,8 @@ def _convert(runtime: dict[str, Any], action: str, source: Path, root: Path) -> 
     """Convert a file as the agent's document tool does, and stop when it fails."""
     done = run_document_action(runtime, action, source, [], cwd=root)
     if done["status"] != "complete" or (action == "recalculate" and done["formula_count"] != 1):
+        if done.get("reason") in ("helper_not_started", "helper_stopped"):
+            explain(source, root / "smoke" / "helper-chain")
         raise SystemExit(f"{action} of {source.name} failed: {json.dumps(done, indent=2)}")
     print(f"{action} of {source.name}: {done.get('converter')}, sandbox {done.get('sandbox')}")
 
@@ -50,6 +55,8 @@ def main() -> None:
             _convert(result, "render", source, root)
             if source.suffix == ".xlsx":
                 _convert(result, "recalculate", source, root)
+        if sys.platform == "darwin":
+            explain(Path(made[0]), root / "smoke" / "helper-chain", links_only=True)
     script = Path(result["javascript"]["workspace"]) / "verify-installed.cjs"
     script.write_text(
         "require('docx'); require('pptxgenjs'); require('sharp'); "

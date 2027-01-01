@@ -182,6 +182,9 @@ def use_web_search(port: int, token: str) -> None:
     print(f"Web search sources: {', '.join(str(n) for n in names)}", flush=True)
 
 
+#: Says which step of starting the helper was refused, when one was.
+_HELPER_CHAIN = Path(__file__).parent / "qualification" / "document_runtime" / "helper_chain.py"
+
 # Runs as an agent document tool would: the server's protection and its fence first, then
 # the documents helper converts a file and calculates a workbook inside that fence. Without
 # the fence a run proves nothing of what the sandbox lets the helper read.
@@ -208,6 +211,10 @@ runtime = prepare_document_runtime(workspace)
 for action, name in (("render", "seal.docx"), ("recalculate", "seal.xlsx")):
     result = run_document_action(runtime, action, workspace / name, [], cwd=workspace)
     if result.get("status") != "complete":
+        if result.get("reason") in ("helper_not_started", "helper_stopped"):
+            chain = {"__name__": "helper_chain"}
+            exec(compile(Path(sys.argv[2]).read_text(encoding="utf-8"), sys.argv[2], "exec"), chain)
+            chain["explain"](workspace / name, workspace / "helper-chain")
         raise SystemExit(f"{action} failed: {result}")
     held = result["sandbox"]
     if not (held["reads_limited"] and held["network_closed"]):
@@ -221,10 +228,11 @@ def use_documents(runtime: Path, root: Path, env: dict[str, str]) -> None:
     workspace.mkdir()
     subprocess.run(
         [str(runtime / "python/bin/python3.14"), "-I", "-B", "-X", "utf8", "-c", _DOCUMENT_USE]
-        + [str(workspace)],
+        + [str(workspace), str(_HELPER_CHAIN)],
         env=env,
         check=True,
-        timeout=600,
+        # Trying a chain that does not start takes up to a minute for each of its steps.
+        timeout=1200,
     )
 
 

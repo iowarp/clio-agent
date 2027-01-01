@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -198,6 +199,8 @@ def _run(
         for name, value in confined.launch_env(command_environ(())).items()
         if not name.startswith("NODE_") or name in confined.env_overlay
     }
+    # Node.js reads the computer's OpenSSL settings as it starts, and ends when it may not.
+    env["OPENSSL_CONF"] = os.devnull
     try:
         done = complete(
             [confined.command, *confined.args],
