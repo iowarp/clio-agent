@@ -431,7 +431,9 @@ The gate decides in this order:
    A yes is a row among the permission rules (`:beside_sign_ins`), which the
    person can remove, and covers what the card named: another sign-in there asks
    again. After a no nothing of the kind runs there, each says so with
-   `workspace_not_answered`, and that conversation is not asked again. In a
+   `workspace_not_answered`, and that conversation is not asked again.
+   Conversations that wait for it at the same time share one question, which
+   keeps no other workspace waiting (`gact/shared_question.py`). In a
    script's run `trust.unattended` answers. The spawn's record has
    `read_rule_unenforced` or the places in `read_rule_at_start`. Where no fence
    is active only the file tools ask.
