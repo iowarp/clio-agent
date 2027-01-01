@@ -198,3 +198,48 @@ def test_a_connectors_key_is_shared_only_after_a_yes(
     assert row["state"]["status"] == "ready", f"{row['state']}{clio.explain()}"
     log = clio.log_path().read_text(encoding="utf-8", errors="replace")
     assert "reason=sign_in_shared part=bridge/token" in log and key not in log, clio.explain()
+
+
+@pytest.mark.timeout(480)
+@pytest.mark.skipif(os.name != "nt", reason="only Windows' older fence has programs share one")
+def test_a_server_of_mcp_yaml_gets_its_values_only_after_a_yes(
+    own_clio: Callable[..., Clio],
+) -> None:
+    """The person wrote it by hand. They are asked with their next message, and once."""
+    clio = own_clio()
+    server = FIXTURES / "connector_fixture_server.py"
+    lab = {
+        "command": sys.executable,
+        "args": ["-B", str(server), "--mode", "secret"],
+        "env": {"FIXTURE_TOKEN": "the-key-of-the-person"},
+    }
+    (clio.home / "config").mkdir(parents=True, exist_ok=True)
+    (clio.home / "config" / "mcp.yaml").write_text(
+        yaml.safe_dump({"mcp_servers": {"lab": lab}}), encoding="utf-8"
+    )
+    for said in ("hello there", "hello again"):
+        clio.model.play([{"when": {"user": said}, "reply": {"text": "Hello."}}])
+    clio.start()
+    started = "reason=sign_in_shared part=mcp.yaml:user:lab/FIXTURE_TOKEN"
+
+    def log() -> str:
+        return clio.log_path().read_text(encoding="utf-8", errors="replace")
+
+    with clio.client() as client:
+        sid = client.sessions.create(title="Lab", approval_mode="ask").id
+        client.messages.post(sid, "hello there")
+        try:
+            question = wait_for(
+                lambda: _pending(clio, sid, question=True), 240, "the question", step=0.5
+            )
+        except pytest.fail.Exception as exc:
+            pytest.fail(f"{exc}{clio.explain()}")
+        assert "the values you gave it (FIXTURE_TOKEN)" in question["summary"]
+        assert started not in log(), "it had them before the answer"
+        clio.post(f"/v1/permissions/{question['id']}", {"action": "allow"})
+        wait_for(lambda: client.sessions.get(sid).status not in BUSY, 300, "the turn", 1.0)
+        wait_for(lambda: started in log(), 120, f"its start{clio.explain()}", 1.0)
+        client.messages.post(sid, "hello again")
+        wait_for(lambda: len(client.messages.list(sid)) > 3, 300, "the answer", 1.0)
+        assert _pending(clio, sid, question=True) is None
+    assert "the-key-of-the-person" not in log()

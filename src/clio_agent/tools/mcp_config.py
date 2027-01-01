@@ -195,6 +195,7 @@ class MCPServerSpec:
     #: place. Empty on a spec built without expansion.
     declared: Mapping[str, Any] = field(default_factory=dict, repr=False)
     connector: str = ""  # the connector this connection was saved for
+    saved_as: str = ""  # its name in the person's ``mcp.yaml``, where a plugin brings it along
     #: Takes the place of a session plugin's same-named server (``mcp_person_precedence``).
     replaces_plugin_server: bool = False
     #: The secrets its plugin declares that the person has not given: it does not start
@@ -471,6 +472,8 @@ def spec_from_declaration(
         spec = connector_spec(spec, str(value["connector"]), run)
     elif owner is None and (spec.env or spec.headers):  # ``${secret.<key>}`` references
         spec = fill_secrets(str(fields.get("saved_connection") or name), spec)
+    if fields.get("saved_connection"):
+        spec = replace(spec, saved_as=str(fields["saved_connection"]))
     if owner is not None and lacking:
         why = server_variables.needs_secret_message(str(owner["plugin"]), lacking)
         spec = replace(spec, needs_secret=lacking, validation_errors=(why,))
@@ -751,6 +754,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
             final_command, final_args, env = direct
         else:
             final_command, final_args = resolved, resolved_args
+        from clio_agent.connectors import shared_sandbox  # noqa: PLC0415 - import cycle
         from clio_agent.plugins.shared_sign_ins import NotAnsweredError  # noqa: PLC0415
         from clio_agent.runtime.sandbox import (  # noqa: PLC0415 - import cycle
             ConfinedSpawn,
@@ -775,6 +779,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
                     env,
                     cwd,
                     connector=spec.connector or "",
+                    served=shared_sandbox.served(spec),
                     source=spec.source or "",
                     handed=spec.handed,
                     kit=Path(spec.command).stem == "clio-kit",
@@ -922,7 +927,9 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
         from clio_agent.tools.mcp_confine import confine_spec_server  # noqa: PLC0415
 
         name = str(spec.get("name") or "configured")
-        confined = confine_spec_server(name, command, list(raw_args), base_env)
+        confined = confine_spec_server(
+            name, command, list(raw_args), base_env, given=sorted(raw_env or ())
+        )
         launch_env = confined.launch_env(base_env)
         return dmr.build_confined_stdio_transport(confined, launch_env, name, spec=spec)
     if transport_kind in _HTTP_TRANSPORTS:

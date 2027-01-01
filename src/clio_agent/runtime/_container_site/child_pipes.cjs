@@ -37,7 +37,11 @@ function scratch(content) {
 function discard(files) {
   for (const { fd, name } of files) {
     fs.closeSync(fd);
-    fs.rmSync(name, { force: true });
+    try {
+      fs.unlinkSync(name);
+    } catch {
+      // A child still has it open. It goes with the program's temporary folder.
+    }
   }
 }
 

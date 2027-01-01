@@ -15,6 +15,7 @@ from clio_agent.gact.agents import resolution
 from clio_agent.plugins import own_access, shared_sign_ins
 from clio_agent.plugins.store import PluginStore
 from clio_agent.runtime import sandbox
+from clio_agent.tools.mcp_config import MCPServerSpec, load_mcp_servers
 
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0"
 
@@ -115,3 +116,46 @@ def test_a_connector_shares_its_key_only_after_a_yes(
         connector_outside.ask_in_conversation(app, "one", "fixture-secret", "turn_on")
     assert asked == ["connector_shared_sign_in"] * 2
     assert shared_sandbox.check("fixture-secret") == ("fixture-secret/token",)
+
+
+def test_a_server_of_mcp_yaml_shares_its_values_only_after_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another value asks nothing, another variable does, and no value is kept."""
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(shared_sandbox, "_WAITING", set())
+    monkeypatch.setattr(question, "_may_need", lambda: True)
+    monkeypatch.setattr(question.unattended_trust, "answer_alone", lambda *_: None)
+    monkeypatch.setattr(resolution, "plugin_service", lambda _app: SimpleNamespace(store=store))
+    store = PluginStore(tmp_path / "store")
+    written = tmp_path / "home" / "config" / "mcp.yaml"
+    written.parent.mkdir(parents=True)
+
+    def write(**env: str) -> MCPServerSpec:
+        servers = {"lab": {"command": "lab-server", "env": env}, "bare": {"command": "bare"}}
+        written.write_text(json.dumps({"mcp_servers": servers}), encoding="utf-8")
+        return load_mcp_servers(cwd=tmp_path)["lab"]
+
+    asked: list[str] = []
+
+    def person(_app: object, _session: str, _name: str, _args: object, card: dict, *_: object):
+        asked.append(card["summary"])
+        return "allow"
+
+    monkeypatch.setattr(permission_gate, "_ask_person", person)
+    session = SimpleNamespace(workspace_id="", working_directory=str(tmp_path))
+    monkeypatch.setattr(question, "session_workspace_root", lambda *_: str(tmp_path))
+    app = SimpleNamespace(state=SimpleNamespace(sessions={"one": session}))
+    lab = shared_sandbox.served(write(LAB_LOGIN="sesame", LEVEL="2"))
+    with pytest.raises(shared_sign_ins.NotAnsweredError, match="LAB_LOGIN, LEVEL"):
+        shared_sandbox.check(lab)
+    question.ask(app, "one", set())
+    shared_sandbox.served(write(LAB_LOGIN="another", LEVEL="2"))
+    question.ask(app, "one", set())
+    assert len(asked) == 1 and "LAB_LOGIN, LEVEL" in asked[0] and "sesame" not in asked[0]
+    assert shared_sandbox.check(lab) == (f"{lab}/LAB_LOGIN", f"{lab}/LEVEL")
+    kept = (written.parent / "connectors.yaml").read_text(encoding="utf-8")
+    assert "sesame" not in kept and "another" not in kept
+    shared_sandbox.served(write(LAB_LOGIN="another", OTHER="2"))
+    question.ask(app, "one", set())
+    assert len(asked) == 2

@@ -182,13 +182,15 @@ pipes or loopback, those of one plugin included.
   given a sign-in, the card says that the others under the accounts can read it while it runs, and
   accepting the card is the yes (`plugins/shared_sign_ins.py`). A part without one says it of the
   plugin's data folder, where it may keep a sign-in of its own. A connector has no card: its
-  question comes where the person turns it on (`connectors/shared_sandbox.py`).
+  question comes where the person turns it on (`connectors/shared_sandbox.py`). So does one for a
+  server of `mcp.yaml` that is given values, with the next message.
 - **A Node program that needs a child's pipes** gets them from a stand-in
   (`_container_site/child_pipes.cjs`), which makes them under `LOCAL` with Node's own `net`, and
   has a child that is waited for write to files. CLIO tries it once for each Node. Where it does
-  not work, and for a child with a channel (`fork`), the program ends and says so. At its start CLIO
-  starts it again at once, under the accounts, and no call fails. During a call that call fails,
-  since repeating it could do twice what it had done. It is written in the setup receipt
+  not work, a program whose code or packages name `child_process` starts under the accounts, so no
+  call fails for it. A child with a channel (`fork`) has the program end and say so. At its start
+  CLIO starts it again at once, under the accounts. During a call that call fails, since repeating
+  it could do twice what it had done, and the agent is told so (`tools/container_left.py`). It is written in the setup receipt
   (`runtime/windows_container_findings.py`) with the program, its Python or Node and the code of
   its package, so it happens once, also after a restart, until one of these changes.
 - **A launch that is not started yet opens nothing.** Composing one under the accounts opens its

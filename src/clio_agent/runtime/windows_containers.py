@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -347,6 +348,7 @@ NODE_AS_GIVEN = "--preserve-symlinks --preserve-symlinks-main"
 #: The first makes them where it may. The second, for a Node where that does not work, says so.
 NODE_CHILD_PIPES = f'--require "{(_SITE / "child_pipes.cjs").as_posix()}"'
 NODE_NO_CHILDREN = f'--require "{(_SITE / "no_children.cjs").as_posix()}"'
+_NODE_SCRIPTS = frozenset({"", ".js", ".cjs", ".mjs", ".ts"})
 #: Programs whose arguments are a program of their own.
 _SHELLS = frozenset({"cmd", "pwsh", "powershell", "sh", "bash", "zsh"})
 _WORDS = re.compile(r"[^\s;|&()<>\"'`=,]+")
@@ -364,6 +366,11 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
     if known_outside(argv):
         raise NotExpressible(Containers.program_fails, f"{argv[0]} needs what no container has")
     found = _settings(argv[0], capabilities)
+    if _may_lack_pipes(argv):
+        raise NotExpressible(
+            Containers.program_fails,
+            f"{argv[0]} runs code that starts programs, which it cannot give pipes in a container",
+        )
     if Path(argv[0]).stem.lower() in _SHELLS:
         for word in _WORDS.findall(" ".join(argv[1:])):
             if shutil.which(word) or (Path(word).suffix and Path(word).is_file()):
@@ -379,7 +386,19 @@ def fits(argv: Sequence[str]) -> bool:
     programs = [argv[0]]
     if Path(argv[0]).stem.lower() in _SHELLS:
         programs += [word for word in _WORDS.findall(" ".join(argv[1:])) if shutil.which(word)]
-    return all(map(_may_work, programs))
+    return all(map(_may_work, programs)) and not _may_lack_pipes(argv)
+
+
+def _may_lack_pipes(argv: Sequence[str]) -> bool:
+    """Whether ``argv`` runs a script on a Node that was found to have no pipes for a child, and
+    its code may start one. Such a call would fail, so it does not wait for one to."""
+    found = [said for said in _TRIED.values() if isinstance(said, dict)]
+    if not any(NODE_NO_CHILDREN in said.get("NODE_OPTIONS", "") for said in found):
+        return False
+    return any(
+        file.suffix.lower() in _NODE_SCRIPTS and findings.mentions(file, b"child_process")
+        for file in _known_as(argv)[1][1:]  # not Node itself
+    )
 
 
 def _may_work(program: str) -> bool:
@@ -395,6 +414,11 @@ def _may_work(program: str) -> bool:
 def known_outside(argv: Sequence[str]) -> bool:
     """Whether ``argv`` was seen to need what no container has, now or before CLIO started."""
     return findings.known(_known_as(argv)[0])
+
+
+def known_as(argv: Sequence[str]) -> tuple[str, ...]:
+    """What a finding about ``argv`` is kept by."""
+    return _known_as(argv)[0]
 
 
 def left(argv: Sequence[str], said: str, declared: Sequence[str] = ()) -> str:
@@ -509,11 +533,28 @@ def _try(
     child = [str(program), str(_SITE / "try_child.cjs")]
     if _fails(child, capabilities, {"NODE_OPTIONS": options}, timeout=8):
         piped = f"{options} {NODE_CHILD_PIPES}".strip()
-        if said := _fails(child, capabilities, {"NODE_OPTIONS": piped}):
+        if said := _fails_with_scratch(child, capabilities, {"NODE_OPTIONS": piped}):
             logger.warning("sandbox container node without children's pipes: %s", said)
             piped = f"{options} {NODE_NO_CHILDREN}".strip()
         options = piped
     return {"NODE_OPTIONS": options} if options else {}
+
+
+def _fails_with_scratch(
+    argv: Sequence[str], capabilities: Sequence[str], more: Mapping[str, str]
+) -> str:
+    """:func:`_fails` with a temporary folder that the container writes, as each program has."""
+    from clio_agent import paths  # noqa: PLC0415 - import cycle
+    from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
+
+    around = paths.user_cache_dir()
+    around.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="clio-try-", dir=around, ignore_cleanup_errors=True
+    ) as name:
+        sid = capability(Path(name), write=True)
+        _entry(Path(name), sid, True, _run_icacls)
+        return _fails(argv, (*capabilities, sid), {**more, "TEMP": name, "TMP": name})
 
 
 def works(program: str) -> str:
@@ -558,7 +599,7 @@ def _fails(
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return str(exc)
-    return "" if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.strip()[-300:]}"
+    return "" if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.strip()[-2000:]}"
 
 
 def command(
@@ -645,6 +686,7 @@ __all__ = [
     "command",
     "give",
     "kit_folders",
+    "known_as",
     "known_outside",
     "left",
     "plan",

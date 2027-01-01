@@ -15,7 +15,7 @@ import hashlib
 import logging
 import os
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +23,7 @@ from clio_agent.runtime import windows_entries
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["KEY", "forget", "keep", "known"]
+__all__ = ["KEY", "forget", "keep", "known", "mentions", "seen"]
 
 #: Where the receipt keeps them, by the digest of what was run.
 KEY = "outside"
@@ -36,6 +36,8 @@ _CODE = frozenset({".js", ".cjs", ".mjs", ".ts", ".py", ".cmd", ".bat", ".ps1"})
 _NOT_ITS_OWN = frozenset({"node_modules", ".git", ".venv", "__pycache__"})
 #: A package with more code than this is told by its script alone.
 _MOST_FILES = 2000
+#: In more code than this nothing is searched for: it may be there.
+_MOST_SEARCHED = 20000
 
 
 def known(line: Sequence[str]) -> bool:
@@ -45,7 +47,16 @@ def known(line: Sequence[str]) -> bool:
         found = _KNOWN.get(name) or (windows_entries.receipt().get(KEY) or {}).get(name)
     if not isinstance(found, dict):
         return False
-    return found.get("as") == _as_it_is([Path(path) for path in found.get("files") or ()])
+    if found.get("as") == _as_it_is([Path(path) for path in found.get("files") or ()]):
+        return True
+    with _LOCK:
+        _KNOWN.pop(name, None)  # it is another now
+    return False
+
+
+def seen(line: Sequence[str]) -> bool:
+    """Whether this process saw ``line`` need that, and has not looked at it again since."""
+    return _digest(line) in _KNOWN
 
 
 def keep(line: Sequence[str], files: Sequence[Path]) -> None:
@@ -119,9 +130,25 @@ def _code_beside(file: Path) -> list[Path]:
     return sorted(code)
 
 
-def _files(package: Path) -> Iterator[Path]:
+def mentions(script: Path, word: bytes) -> bool:
+    """Whether ``script``, the code of its package or that of a package beside it has ``word``."""
+    beside = [at for at in script.parents if at.name == "node_modules"]
+    around = (
+        beside[-1]
+        if beside
+        else next((at for at in script.parents if (at / "package.json").exists()), None)
+    )
+    if word in _read(script):
+        return True
+    for count, path in enumerate(_files(around, ()) if around else ()):
+        if count > _MOST_SEARCHED or word in _read(path):
+            return True
+    return False
+
+
+def _files(package: Path, left_out: Collection[str] = _NOT_ITS_OWN) -> Iterator[Path]:
     for folder, folders, names in os.walk(package):
-        folders[:] = [name for name in folders if name not in _NOT_ITS_OWN]
+        folders[:] = [name for name in folders if name not in left_out]
         yield from (
             Path(folder, name)
             for name in names

@@ -279,7 +279,9 @@ async def _probe_user_mcp_server_result(
     fetching = transport_spec["transport"] == "stdio" and launcher in _FETCHING_LAUNCHERS
     normalized = None
     try:
-        normalized = spec_from_declaration(name, transport_spec)
+        # One the person named is theirs: what it is given is asked about (shared_sandbox).
+        source = "" if name == "configuration" else "user"
+        normalized = spec_from_declaration(name, transport_spec, source=source)
         if not normalized.usable:
             raise MCPTransportError("; ".join(normalized.validation_errors))
         if normalized.transport == "stdio" and mcp_prepare.builds_outside_fence():

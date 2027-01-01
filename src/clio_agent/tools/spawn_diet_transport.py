@@ -49,8 +49,10 @@ class RootedStdioTransport(StdioTransport):
     _clio_stderr_pipe: Any = None
     _clio_prepare_before_spawn: Callable[[], Any] | None = None
     _clio_prepared_replacement: Any = None
-    #: Its server runs in a Windows container of its own.
-    _clio_contained: bool = False
+    #: The line of its server and what that is known by, while it runs in a Windows container.
+    _clio_contained: tuple[tuple[str, ...], tuple[str, ...]] | None = None
+    #: The line that was declared, which its card names.
+    _clio_declared: tuple[str, ...] = ()
     #: For a server given a sign-in beside the agent's commands: what closes that again, and what
     #: composes its next start, which opens it.
     _clio_shared: tuple[Callable[[], None], Callable[[], Any]] | None = None
@@ -71,14 +73,23 @@ class RootedStdioTransport(StdioTransport):
             stamp_net_child(self, child)
         self._clio_prepared_replacement = fresh
         self._clio_prepare_before_spawn = getattr(fresh, "_clio_prepare_before_spawn", None)
-        self._clio_contained = getattr(fresh, "_clio_contained", False)
+        self._clio_contained = getattr(fresh, "_clio_contained", None)
+        self._clio_declared = getattr(fresh, "_clio_declared", ())
         self._clio_shared = getattr(fresh, "_clio_shared", None)
+
+    def leaves(self) -> bool:
+        """Whether its server was found not to work in the container it is still in."""
+        from clio_agent.runtime import windows_container_findings  # noqa: PLC0415 - heavy
+
+        contained = self._clio_contained
+        return contained is not None and windows_container_findings.seen(contained[1])
 
     async def prepare_for_spawn(self) -> None:
         """Finish a deferred build before the caller locks the launcher cache for startup."""
 
         task = self._connect_task
-        if task is not None and (task.done() or self._is_session_dead()):
+        ended = task is not None and (task.done() or self._is_session_dead())
+        if ended or (not self._active_sessions and self.leaves()):
             # Its server has exited. FastMCP would start the same one again in its place.
             await self.disconnect()
         if self._connect_task is None and self._clio_prepare_before_spawn is not None:
@@ -102,6 +113,8 @@ class RootedStdioTransport(StdioTransport):
         if not spawning or sink is None:
             return await super().connect(**kwargs)
 
+        contained = self._clio_contained
+        sink.contained = (contained[0], self._clio_declared) if contained else None
         pipe = sink.open_pipe()
         self._clio_stderr_pipe = pipe
         self.log_file = pipe.writer
@@ -232,8 +245,9 @@ def _left_container(
         from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
         from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
 
-        declared = (str(spec.command), *map(str, spec.args))
-        if not windows_containers.left(line, _said(transport), declared):
+        if not transport.leaves() and not windows_containers.left(
+            line, _said(transport), transport._clio_declared
+        ):
             return None
         sink = transport._clio_stderr_sink
         sink.acted_on = sink.current_offset()  # another version may start in a container again
@@ -296,14 +310,16 @@ def stdio_transport(
     if not deferred_provision and not contained and shared is None:
         return make
 
-    if contained:
-        from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
+    from clio_agent.runtime import windows_containers  # noqa: PLC0415 - heavy
 
+    if contained:
         windows_containers.stays((str(spec.command), *map(str, spec.args)))
 
     def _make(*args: Any, **kwargs: Any) -> RootedStdioTransport:
         transport = make(*args, **kwargs)
-        transport._clio_contained = bool(contained)
+        if contained:
+            transport._clio_contained = contained, windows_containers.known_as(contained)
+            transport._clio_declared = (str(spec.command), *map(str, spec.args))
         if shared is not None:
             transport._clio_shared = shared, partial(transport_for, spec, cwd=cwd, starting=True)
         elif deferred_provision:

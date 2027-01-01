@@ -210,7 +210,7 @@ def _agent_tools(
         )
     namespaces = sorted(resolution.mcp_servers) if agent_def.tools else []
     mount_failures: dict[str, str] = {}
-    if namespaces or resolution.hooks:
+    if agent_def.tools or resolution.hooks:
         with _build_phase("tools.shared_sign_ins"):
             shared_sign_in_question.ask(
                 _ctx.active_app(),

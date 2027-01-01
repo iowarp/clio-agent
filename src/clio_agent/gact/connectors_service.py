@@ -753,6 +753,10 @@ async def take_back_outside_sandbox(app: Any, connector_id: str) -> dict[str, An
 
     from clio_agent.gact.connector_outside import restart_servers  # noqa: PLC0415
 
+    if connector_id.startswith(shared_sandbox.WRITTEN):  # a server of ``mcp.yaml``
+        await asyncio.to_thread(shared_sandbox.forget, connector_id)
+        await asyncio.to_thread(restart_servers, app, connector_id, "shares_sandbox_taken_back")
+        return {"id": connector_id, "decision": None}
     found = entry(connector_id)
     shares = shared_sandbox.decision(found.id)
     if not found.outside_sandbox and shares is None:

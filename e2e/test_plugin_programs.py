@@ -160,10 +160,16 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
         raise AssertionError(f"{tool} never joined: {servers}{clio.explain()}")
 
     windows = os.name == "nt"
-    # It gives a child pipes, which Node 22 does not make where a Windows container lets it.
+    # It gives a child pipes, which Node 22 does not make where a Windows container lets it. CLIO
+    # has it make them where one does, or else runs such a program outside from the start.
     counted = asked("count the readings", "desk_count", {"path": str(readings)})
-    where = "1" if windows else "no"
-    assert f"lines=3 child=42 container={where}" in counted, counted + clio.explain()
+    assert "lines=3 child=42" in counted, counted + clio.explain()
+    if windows and "container=no" in counted:
+        log = clio.log_path().read_text(encoding="utf-8", errors="replace")
+        assert "node without children's pipes" in log, clio.explain()
+        assert "not in a container reason=container_program_fails" in log, clio.explain()
+    else:
+        assert f"container={'1' if windows else 'no'}" in counted, counted
 
     path = {"file_path": str(readings)}
     pressed = asked("compress the readings", "press_compress_file_tool", path)
