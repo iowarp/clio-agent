@@ -265,14 +265,11 @@ def _line(line: CardLine) -> str:
             return f"One part runs with your own access to this computer: {what}"
         case SharesSandboxLine():
             what = f"{line.name}, {_part(line.part)}"
-            signs_in = (
-                ". While it runs, they and other programs there can read what it signs in with"
-                if line.signs_in
-                else ""
-            )
+            signs_in = "what it signs in with and " if line.signs_in else ""
             return (
                 "One part shares the sandbox of the agent's commands, and can read what they "
-                f"can: {what}{signs_in}"
+                f"can: {what}. While it runs, they and other programs there can read {signs_in}"
+                "what the plugin keeps in its data folder, sign-ins included"
             )
         case ProjectLine():
             return "In this project, from its files"

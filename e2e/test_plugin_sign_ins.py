@@ -206,7 +206,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
         assert len(results) == 1, f"{results}{clio.explain()}"
         (told,) = results
         assert fingerprint(GIVEN) in told, told + clio.explain()
-        assert "GITHUB_TOKEN" not in told and "NOTES_KEY" not in told, told
+        assert "GITHUB_TOKEN" not in told and "NOTES_KEY" not in told, told + clio.explain()
 
         # The person's account is a file that came after the server started. The server reads
         # it; the agent's file tool and its command do not.
@@ -228,13 +228,13 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
             where = "1" if os.name == "nt" else "no"
             assert f"account={fingerprint(SAVED)} container={where}" in told, told + clio.explain()
         told = asked("open the sign-in", "fs_read_file", {"path": str(grant)})
-        assert "blocked by the read rule" in told and SAVED not in told, told
+        assert "blocked by the read rule" in told and SAVED not in told, told + clio.explain()
         command = "import os; os.chdir(os.environ['AT']); print(open('ndp.json').read())"
         read = f'AT={grant.parent} {sys.executable} -c "{command}"'
         if os.name == "nt":
             read = f"Get-Content -LiteralPath (Join-Path '{grant.parent}' 'ndp.json')"
         told = asked("print the sign-in", "shell_bash", {"command": f"{read}; echo ended"})
-        assert "ended" in told and SAVED not in told, told
+        assert "ended" in told and SAVED not in told, told + clio.explain()
 
         # GitHub knows the agent's commands by the token CLIO has, and they do not know it.
         if shutil.which("gh"):
@@ -243,7 +243,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
             use += f'echo "variables: {variable}GH_TOKEN{variable}GITHUB_TOKEN."'
             told = asked("use GitHub", "shell_bash", {"command": use})
             assert "login" in told and "ClioAddsTheToken" in told, told + clio.explain()
-            assert "variables: ." in told, told
+            assert "variables: ." in told, told + clio.explain()
             assert (clio.workspace / "copy" / "notes.md").is_file(), told + clio.explain()
             assert {row.split()[0] for row in github.signed_in()} == {
                 "api.github.com",
@@ -260,10 +260,10 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
         assert fingerprint(OWN) in told, told + clio.explain()
         paths = {"names": ["KEY"], "files": [str(file) for file in others]}
         told = asked("what do the others keep", TOLD, paths)
-        assert told.count("Error") == 2 and fingerprint(KEPT) not in told, told
+        assert told.count("Error") == 2 and fingerprint(KEPT) not in told, told + clio.explain()
         for number, file in enumerate((own, *others)):
             told = asked(f"open kept file {number}", "fs_read_file", {"path": str(file)})
-            assert "blocked by the read rule" in told, told
+            assert "blocked by the read rule" in told, told + clio.explain()
             command = (
                 "import os; os.chdir(os.environ['AT']); print(open('credentials.json').read())"
             )
@@ -273,7 +273,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
             told = asked(
                 f"print kept file {number}", "shell_bash", {"command": f"{read}; echo ended"}
             )
-            assert "ended" in told and OWN not in told and KEPT not in told, told
+            assert "ended" in told and OWN not in told and KEPT not in told, told + clio.explain()
 
         if os.name == "nt":  # its home folder there is not the one of this journey
             return
@@ -293,7 +293,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
             printed = tool_parts(client.messages.list(sid), "shell_bash")
         assert NETRC in "".join(part_text(p) for p in printed), clio.explain()
         told = asked("what does my netrc say", TOLD, {"names": ["KEY"], "files": [str(netrc)]})
-        assert "Error" in told and fingerprint(NETRC) not in told, told
+        assert "Error" in told and fingerprint(NETRC) not in told, told + clio.explain()
 
 
 def _kept_files(clio: Clio) -> tuple[Path, Path, Path]:

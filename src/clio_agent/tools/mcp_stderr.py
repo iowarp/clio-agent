@@ -329,6 +329,11 @@ class MCPLogSink:
         self._lock = threading.Lock()
         self._total_bytes = 0
         self._run_start_total = 0
+        #: The offset up to which a container's refusal in it was acted on
+        #: (:mod:`clio_agent.tools.spawn_diet_transport`).
+        self.acted_on = 0
+        #: The line that started it, and the declared one, while it runs in a Windows container.
+        self.contained: tuple[tuple[str, ...], tuple[str, ...]] | None = None
         self._launched = False
 
     @property
@@ -704,7 +709,20 @@ def append_stderr_to_result(
 
 
 def with_stderr(result: Any, namespace: str | None, since_offset: int | None = None) -> Any:
-    """Short alias for :func:`append_stderr_to_result`."""
+    """:func:`append_stderr_to_result`, and what CLIO has to say where the server met something
+    that its Windows container cannot do."""
+    from clio_agent.tools.container_left import left_during_call  # noqa: PLC0415 - import cycle
+
+    content = getattr(result, "content", None)
+    blocks = content if isinstance(content, list) else []
+    failed = blocks if getattr(result, "is_error", False) else []
+    words = "\n".join(str(getattr(block, "text", "") or "") for block in failed)
+    if left := left_during_call(namespace, since_offset, words):
+        import mcp_types  # noqa: PLC0415
+
+        result = replace_result_content(
+            result, [*blocks, mcp_types.TextContent(type="text", text=left)]
+        )
     return append_stderr_to_result(result, namespace, since_offset=since_offset)
 
 
@@ -715,11 +733,15 @@ def enrich_error_with_stderr(
     since_offset: int | None = None,
 ) -> Exception:
     """Attach verbatim server stderr to a propagated call/connect exception."""
-    original = str(error) or type(error).__name__
+    from clio_agent.tools.container_left import left_during_call  # noqa: PLC0415 - import cycle
+
+    plain = str(error) or type(error).__name__
+    left = left_during_call(namespace, since_offset, plain)
+    original = f"{plain}\n{left}" if left else plain
     enriched = append_stderr_to_reason(
         original, namespace, since_offset=since_offset, fallback_tail=True
     )
-    if enriched == original:
+    if enriched == plain:
         return error
     return RuntimeError(enriched)
 

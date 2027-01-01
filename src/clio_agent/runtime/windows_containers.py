@@ -28,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -38,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.runtime import plugin_places, windows_entries, windows_linked_files
+from clio_agent.runtime import windows_container_findings as findings
 from clio_agent.runtime import windows_container_launch as launch
 from clio_agent.runtime.acl_parallel import FALLBACK_ERRORS, FileLists
 from clio_agent.runtime.read_rules import FenceReadSpec
@@ -59,7 +61,7 @@ NULL_DEVICE_NOTE = (
     "a program that does not open it."
 )
 #: How CLIO's own stand-in says it in a Node that cannot make a child's pipes there
-#: (``_container_site/no_children.cjs``).
+#: (``_container_site/refused.cjs``).
 _PIPES_REFUSED = "ERR_CLIO_CONTAINER_PIPES"
 PIPES_NOTE = (
     "CLIO: this program gives a child process pipes, which its version of Node cannot do in a "
@@ -343,15 +345,15 @@ _TRIES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
 #: a script's path as it is given.
 NODE_AS_GIVEN = "--preserve-symlinks --preserve-symlinks-main"
 #: Node 22 waits for ever for a child it gives pipes, since it may not make them where it does.
-#: This has it say so instead.
+#: The first makes them where it may. The second, for a Node where that does not work, says so.
+NODE_CHILD_PIPES = f'--require "{(_SITE / "child_pipes.cjs").as_posix()}"'
 NODE_NO_CHILDREN = f'--require "{(_SITE / "no_children.cjs").as_posix()}"'
+_NODE_SCRIPTS = frozenset({"", ".js", ".cjs", ".mjs", ".ts"})
 #: Programs whose arguments are a program of their own.
 _SHELLS = frozenset({"cmd", "pwsh", "powershell", "sh", "bash", "zsh"})
 _WORDS = re.compile(r"[^\s;|&()<>\"'`=,]+")
 #: What was found for a program: its variables, or why it does not work.
 _TRIED: dict[tuple[str, int, int], dict[str, str] | str] = {}
-#: The command lines whose program said, in a container, that it needs what there is none of.
-_LEFT: set[tuple[str, ...]] = set()
 
 
 def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, str]:
@@ -361,9 +363,14 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
     Raises:
         NotExpressible: One does not work there, or CLIO has no way to try it.
     """
-    if tuple(argv) in _LEFT:
+    if known_outside(argv):
         raise NotExpressible(Containers.program_fails, f"{argv[0]} needs what no container has")
     found = _settings(argv[0], capabilities)
+    if _may_lack_pipes(argv):
+        raise NotExpressible(
+            Containers.program_fails,
+            f"{argv[0]} runs code that starts programs, which it cannot give pipes in a container",
+        )
     if Path(argv[0]).stem.lower() in _SHELLS:
         for word in _WORDS.findall(" ".join(argv[1:])):
             if shutil.which(word) or (Path(word).suffix and Path(word).is_file()):
@@ -374,12 +381,24 @@ def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, 
 def fits(argv: Sequence[str]) -> bool:
     """Whether CLIO runs ``argv`` in a container, from its name and what was found before, without
     a trial: what the plugin's card says before the person decides."""
-    if tuple(argv) in _LEFT:
+    if known_outside(argv):
         return False
     programs = [argv[0]]
     if Path(argv[0]).stem.lower() in _SHELLS:
         programs += [word for word in _WORDS.findall(" ".join(argv[1:])) if shutil.which(word)]
-    return all(map(_may_work, programs))
+    return all(map(_may_work, programs)) and not _may_lack_pipes(argv)
+
+
+def _may_lack_pipes(argv: Sequence[str]) -> bool:
+    """Whether ``argv`` runs a script on a Node that was found to have no pipes for a child, and
+    its code may start one. Such a call would fail, so it does not wait for one to."""
+    found = [said for said in _TRIED.values() if isinstance(said, dict)]
+    if not any(NODE_NO_CHILDREN in said.get("NODE_OPTIONS", "") for said in found):
+        return False
+    return any(
+        file.suffix.lower() in _NODE_SCRIPTS and findings.mentions(file, b"child_process")
+        for file in _known_as(argv)[1][1:]  # not Node itself
+    )
 
 
 def _may_work(program: str) -> bool:
@@ -392,13 +411,50 @@ def _may_work(program: str) -> bool:
     return known and not failed and found.suffix.lower() not in (".cmd", ".bat")
 
 
-def left(argv: Sequence[str], said: str) -> str:
-    """:func:`unfit_note` on what a failed ``argv`` said. It is then not run in a container
-    again while CLIO runs: what a script starts is known only by running it."""
+def known_outside(argv: Sequence[str]) -> bool:
+    """Whether ``argv`` was seen to need what no container has, now or before CLIO started."""
+    return findings.known(_known_as(argv)[0])
+
+
+def known_as(argv: Sequence[str]) -> tuple[str, ...]:
+    """What a finding about ``argv`` is kept by."""
+    return _known_as(argv)[0]
+
+
+def left(argv: Sequence[str], said: str, declared: Sequence[str] = ()) -> str:
+    """:func:`unfit_note` on what a failed ``argv`` said. What a script starts is known only by
+    running it, so CLIO keeps that (:mod:`.windows_container_findings`) and does not run it in a
+    container again until it changes. ``declared`` is the line ``argv`` came from, as its card
+    names it, where that is another."""
     if note := unfit_note(said):
         logger.warning("sandbox container left reason=%s: %s", Containers.program_fails, argv[0])
-        _LEFT.add(tuple(argv))
+        line, files = _known_as(argv)
+        findings.keep(line, files)
+        if declared and (named := _known_as(declared)[0]) != line:
+            findings.keep(named, files)
     return note
+
+
+def stays(declared: Sequence[str]) -> None:
+    """The line ``declared`` starts a program in a container now: another one, if it was seen to
+    leave before."""
+    findings.forget(_known_as(declared)[0])
+
+
+def _known_as(argv: Sequence[str]) -> tuple[tuple[str, ...], list[Path]]:
+    """What a finding about ``argv`` is kept by, and the files it is about. A program that runs a
+    script is known by the two, whatever else it is given; a shell by its whole line."""
+    program = Path(shutil.which(argv[0]) or argv[0])
+    runs = _base_of(_python_of(program))
+    itself = [] if runs == program.resolve() else [program]
+    if Path(argv[0]).stem.lower() in _SHELLS:
+        words = _WORDS.findall(" ".join(argv[1:]))
+        named = [Path(shutil.which(word) or word) for word in words]
+        return tuple(argv), [runs, *(file for file in named if file.is_file())]
+    script = next((Path(word) for word in argv[1:] if Path(word).is_file()), None)
+    if script is None:
+        return tuple(argv), [runs, *itself]
+    return (str(program), str(script)), [runs, *itself, script]
 
 
 def _settings(program: str, capabilities: Sequence[str]) -> dict[str, str]:
@@ -476,8 +532,29 @@ def _try(
         return said
     child = [str(program), str(_SITE / "try_child.cjs")]
     if _fails(child, capabilities, {"NODE_OPTIONS": options}, timeout=8):
-        options = f"{options} {NODE_NO_CHILDREN}".strip()
+        piped = f"{options} {NODE_CHILD_PIPES}".strip()
+        if said := _fails_with_scratch(child, capabilities, {"NODE_OPTIONS": piped}):
+            logger.warning("sandbox container node without children's pipes: %s", said)
+            piped = f"{options} {NODE_NO_CHILDREN}".strip()
+        options = piped
     return {"NODE_OPTIONS": options} if options else {}
+
+
+def _fails_with_scratch(
+    argv: Sequence[str], capabilities: Sequence[str], more: Mapping[str, str]
+) -> str:
+    """:func:`_fails` with a temporary folder that the container writes, as each program has."""
+    from clio_agent import paths  # noqa: PLC0415 - import cycle
+    from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
+
+    around = paths.user_cache_dir()
+    around.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix="clio-try-", dir=around, ignore_cleanup_errors=True
+    ) as name:
+        sid = capability(Path(name), write=True)
+        _entry(Path(name), sid, True, _run_icacls)
+        return _fails(argv, (*capabilities, sid), {**more, "TEMP": name, "TMP": name})
 
 
 def works(program: str) -> str:
@@ -522,7 +599,7 @@ def _fails(
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return str(exc)
-    return "" if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.strip()[-300:]}"
+    return "" if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.strip()[-2000:]}"
 
 
 def command(
@@ -609,11 +686,14 @@ __all__ = [
     "command",
     "give",
     "kit_folders",
+    "known_as",
+    "known_outside",
     "left",
-    "unfit_note",
     "plan",
     "restored",
     "settings_for",
+    "stays",
+    "unfit_note",
     "works",
     "usable",
 ]

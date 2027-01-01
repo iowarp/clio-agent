@@ -327,6 +327,21 @@ def version_id(root: str | Path) -> str:
     return path.parent.parent.name if path.parent.name == "plugins" else path.name
 
 
+def is_version(root: str | Path, version: str) -> bool:
+    """Whether the version kept at ``root`` is the one named ``version``, or that one with the
+    packages that were found for it since, which name it anew."""
+
+    path = Path(root)
+    if version_id(path) == version:
+        return True
+    if path.name != PACKAGE:
+        return False
+    kept = {it.name: it for it in path.parent.parent.iterdir()}.get(version)
+    if kept is None or not (kept / PACKAGE).is_dir() or (kept / LOCK_FILE).is_file():
+        return False
+    return tree_digests(kept / PACKAGE) == tree_digests(path)
+
+
 def declaration_of(record: PluginRecord) -> PluginDeclaration | None:
     """What the version of ``record`` states, as it was read when it was kept.
 
@@ -362,6 +377,7 @@ __all__ = [
     "PACKAGE",
     "FileReading",
     "declaration_of",
+    "is_version",
     "keep_card",
     "left_out_rows",
     "load_version",

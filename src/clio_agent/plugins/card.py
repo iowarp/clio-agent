@@ -453,7 +453,8 @@ class OwnAccessLine(_Line):
 
 class SharesSandboxLine(_Line):
     """The part ``name`` runs in the sandbox of the agent's commands, where the plugin's other
-    parts have one each: it reads what they can, and looks up any computer's name."""
+    parts have one each: it reads what they can, and looks up any computer's name. While it runs
+    they can read what the plugin keeps in its data folder, sign-ins included."""
 
     kind: Literal[LineKind.shares_sandbox] = LineKind.shares_sandbox
     part: PartKind

@@ -99,7 +99,7 @@ handle opens it, but Windows forgets that when it restarts, and `icacls` cannot 
   (`runtime/_container_site`), with the two other things that do not fit a container: the names of
   its pipes, and the access list of a folder made with mode `0o700`.
 - Any other program that opens it fails, Git first among them. Where CLIO hands its output on, it
-  says what the message means (`windows_containers.null_device_note`).
+  says what the message means (`windows_containers.unfit_note`).
 
 Measured with pipes alone: Python with its packages, its children, its pools and its temporary
 folders, cmd, PowerShell 7, and Node. Not Git and `uv`, which open the device, Git's `bash`, which
@@ -180,9 +180,21 @@ pipes or loopback, those of one plugin included.
 - **A program that does not work in a container** stays in Codex's fence. Its launch's record has
   the reason (`container`, `container_detail`), and the plugin's card names the part. Where it is
   given a sign-in, the card says that the others under the accounts can read it while it runs, and
-  accepting the card is the yes (`plugins/shared_sign_ins.py`).
-- **A Node program that needs a child's pipes** is found when it asks for them. It ends, and CLIO
-  starts it under the accounts from then on.
+  accepting the card is the yes (`plugins/shared_sign_ins.py`). A part without one says it of the
+  plugin's data folder, where it may keep a sign-in of its own. A connector has no card: its
+  question comes where the person turns it on (`connectors/shared_sandbox.py`). So does one for a
+  server of `mcp.yaml` that is given values, with the next message.
+- **A Node program that needs a child's pipes** gets them from a stand-in
+  (`_container_site/child_pipes.cjs`), which makes them under `LOCAL` with Node's own `net`, and
+  has a child that is waited for write to files. CLIO tries it once for each Node. Where it does
+  not work, a program whose code or packages name `child_process` starts under the accounts, so no
+  call fails for it. A child with a channel (`fork`) has the program end and say so. At its start
+  CLIO starts it again at once, under the accounts. During a call that call fails, since repeating
+  it could do twice what it had done, and the agent is told so (`tools/container_left.py`). It is written in the setup receipt
+  (`runtime/windows_container_findings.py`) with the program, its Python or Node and the code of
+  its package, so it happens once, also after a restart, until one of these changes.
+- **A launch that is not started yet opens nothing.** Composing one under the accounts opens its
+  sign-in, so it is composed when the server starts, and closed when its connection ends.
 - **What a command line names** is opened, except what is closed to plugins; the nearest folder
   around a path decides. The plugin wrote that line.
 - **Folders Windows opens to every container**, its own and most installed programs', get no entry.
@@ -205,7 +217,8 @@ shim inside the fence takes that back, since CLIO's proxy is there.
 - A plugin's process reads the folders it was given, no longer everything that is not closed. A
   file elsewhere is refused.
 - A server whose program does not work in a container shares its sign-in with what else runs under
-  the accounts, while it runs. Its card says so, and nothing starts that way before the yes.
+  the accounts, while it runs, and what its plugin keeps in its data folder. Its card says so, or
+  for a connector a question, and nothing is given a sign-in that way before the yes.
 - The agent's commands can still look up names, under either account: Windows' name service asks
   for them, and no rule of the account's holds that. What a name carries can leave that way, so
   setup tries it and the network is reported as not held, by the name `codex_windows_names_open`.

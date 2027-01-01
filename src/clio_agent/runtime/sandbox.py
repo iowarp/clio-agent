@@ -798,7 +798,7 @@ def wrap_confined(
     runs_from: Sequence[Path] = (),
     github: bool = False,
     of_plugin: bool = False,
-    before_sharing: Callable[[], None] | None = None,
+    before_sharing: Callable[[], Sequence[str]] | None = None,
     container: read_rules.ReadProfile | None = None,
     ports: Sequence[int] = (),
 ) -> ConfinedSpawn:
@@ -872,6 +872,7 @@ def wrap_confined(
         )
     )
     contained: windows_containers.Plan | None = None
+    shared: tuple[str, ...] = ()
     if resolved_state.active and windows_read_access.used_by(resolved_state.details):
         inside = read_profile if read_profile and read_profile.contained else container
         if inside is not None:
@@ -881,7 +882,7 @@ def wrap_confined(
             )
         if contained is None:
             if before_sharing is not None and windows_containers.usable(resolved_state.details):
-                before_sharing()
+                shared = windows_read_access.told_shared(before_sharing())
             reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
@@ -1032,8 +1033,8 @@ def wrap_confined(
                 else {}
             ),
             **(
-                {windows_read_access.REASON_SIGN_IN_SHARED: list(opened.shared)}
-                if opened is not None and opened.shared
+                {windows_read_access.REASON_SIGN_IN_SHARED: [*shared, *in_files]}
+                if (in_files := opened.shared if opened is not None else ()) or shared
                 else {}
             ),
         },

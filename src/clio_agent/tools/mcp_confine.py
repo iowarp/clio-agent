@@ -26,6 +26,7 @@ def confine_stdio_server(
     cwd: str | None,
     *,
     connector: str = "",
+    served: str = "",
     source: str = "",
     handed: Sequence[str] = (),
     kit: bool = False,
@@ -40,7 +41,8 @@ def confine_stdio_server(
     the same server for its loopback listeners (``fence_ownership.server_identity``).
     ``handed`` are the closed folders only this server reads
     (:mod:`clio_agent.runtime.clear_secrets`); the data folder of its plugin it also writes.
-    ``kit`` says that it is declared as a server of ``clio-kit``'s.
+    ``served`` is what the person is asked by about what it is given, where it is no plugin's own
+    (:func:`clio_agent.connectors.shared_sandbox.served`). ``kit`` says that it is declared as a server of ``clio-kit``'s.
 
     A ``connector`` whose person allowed its server outside the sandbox
     (:mod:`clio_agent.connectors.outside_sandbox`) spawns unconfined instead.
@@ -61,6 +63,7 @@ def confine_stdio_server(
 
             unconfined = sandbox_outside.spawn(command, args, outside_sandbox.REASON_ALLOWED)
             return unconfined, dict(env)
+    from clio_agent.connectors import shared_sandbox  # noqa: PLC0415 - import cycle
     from clio_agent.plugins import shared_sign_ins  # noqa: PLC0415 - import cycle
     from clio_agent.runtime import windows_containers  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
@@ -72,6 +75,9 @@ def confine_stdio_server(
     env = {**env, **fence_ssh_environment(env), **socket_safe_temp(env)}
     lineage, identity = _lineage(name, connector, cwd, source)
     plugin = source.removeprefix("plugin:") if source.startswith("plugin:") else ""
+    sharing = partial(shared_sign_ins.check, plugin, name) if plugin else None
+    if served:
+        sharing = partial(shared_sandbox.check, served)
     own = [Path(folder) for folder in handed]
     data = [folder for folder in own if folder.is_relative_to(plugin_data_root())]
     container = _container(command, args, env, cwd, source, data, kit)
@@ -99,7 +105,7 @@ def confine_stdio_server(
             handed=own,
             runs_from=[Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else (),
             of_plugin=source.startswith("plugin:"),
-            before_sharing=partial(shared_sign_ins.check, plugin, name) if plugin else None,
+            before_sharing=sharing,
             container=inside,
             ports=_loopback_ports(env) if inside is not None else (),
             cache=data[0] / ".cache" if inside is not None and data else None,
@@ -161,11 +167,20 @@ def _loopback_ports(env: dict[str, str]) -> tuple[int, ...]:
     return (int(port),) if port.isdigit() else ()
 
 
-def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[str, str]) -> Any:
+def confine_spec_server(
+    name: str,
+    command: str,
+    args: Sequence[str],
+    env: dict[str, str],
+    *,
+    given: Sequence[str] = (),
+) -> Any:
     """The fenced spawn of a stored-spec stdio server (``transport_from_spec``).
 
     It dies with the clio server (``pdeathsig``) and its loopback listeners are published
-    like :func:`confine_stdio_server`'s; ``env`` gains the variables its launch needs.
+    like :func:`confine_stdio_server`'s; ``env`` gains the variables its launch needs. ``given``
+    names the values its caller gave it. Who installs a server through the API gives them there
+    and then, with no conversation to ask in, so that the others can read them is recorded.
     """
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
     from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
@@ -182,6 +197,7 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
         pdeathsig=True,
         cwd=cwd,
         belongs_to=get_active_tool_workspace_root() or cwd,
+        before_sharing=lambda: [f"{name}/{variable}" for variable in given],
     )
     confined, loopback_token = _publishing_outside(
         lineage, identity, confined, env, loopback_token, pdeathsig=True

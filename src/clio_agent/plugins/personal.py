@@ -62,6 +62,7 @@ from clio_agent.plugins.personal_state import (
 from clio_agent.plugins.personal_versions import (
     FileReading,
     declaration_of,
+    is_version,
     keep_card,
     left_out_rows,
     lock_of,
@@ -699,6 +700,9 @@ class PersonalPlugins:
     ) -> PluginRecord:
         """The person accepts a version: it runs from the next message, where it applies.
 
+        One that runs already is theirs from now on: a conversation that accepts everything can
+        have taken it while they looked at it, and what they chose with their yes still counts.
+
         Args:
             ref: The plugin, as ``marketplace/id``.
             version: The version they saw (:attr:`Waiting.version`).
@@ -718,7 +722,7 @@ class PersonalPlugins:
 
         folder, plugin = self._folder(ref)
         if applies_to is not None and self._place_for(folder, applies_to) != folder:
-            self._candidate(self.store.view(), folder, plugin, version)
+            self._candidate(self.store.view(), folder, plugin, version, running=True)
             before = self._applies_to(folder, plugin)
             moved = self.set_applies_to(ref, applies_to)
             try:
@@ -733,15 +737,17 @@ class PersonalPlugins:
                 taken.append(str(folder.path / name))
         if taken:
             raise StoreError(FindingCode.plugin_id_taken.value, str(_taken("", plugin, taken)))
-        entry, shown = self._candidate(self.store.view(), folder, plugin, version)
+        entry, shown = self._candidate(self.store.view(), folder, plugin, version, running=True)
         if keep_applying and not self._can_keep(folder, shown):
             raise _no_keeping(ref)
         self._find_packages(folder, plugin)
         confined = can_confine(folder.market)  # it may start a process: not under the lock
         with self._changing() as state:
-            entry, record = self._candidate(state, folder, plugin)
+            entry, record = self._candidate(state, folder, plugin, running=True)
             if _files(record) != _files(shown):  # its packages may be there now, and no more
                 raise _changed(plugin)
+            if not seen and personal_state.candidate(state, entry, plugin) is None:
+                return record  # the person was first, and saw its card
             if keep_applying and not self._can_keep(folder, record):
                 raise _no_keeping(ref)
             first = not entry["accepted"].get(plugin)
@@ -854,14 +860,26 @@ class PersonalPlugins:
                 (entry.get("keep_applying") or {}).pop(plugin, None)
 
     def _candidate(
-        self, state: dict[str, Any], folder: _Folder, plugin: str, version: str = ""
+        self,
+        state: dict[str, Any],
+        folder: _Folder,
+        plugin: str,
+        version: str = "",
+        *,
+        running: bool = False,
     ) -> tuple[dict[str, Any], PluginRecord]:
-        """The version that waits, which is ``version`` when that is given."""
+        """The version that waits, which is ``version`` when that is given. With ``running``, the
+        one that runs when none waits."""
 
         entry = state["marketplaces"].get(folder.market)
-        record = personal_state.candidate(state, entry, plugin) if entry else None
-        if entry is None or record is None:
+        if entry is None or all(row["plugin"] != plugin for row in entry["files"].values()):
             raise _not_there(f"{folder.market}/{plugin}")
+        record = personal_state.candidate(state, entry, plugin)
+        if record is None:
+            runs = personal_state.running(state, entry, plugin) if running else None
+            if runs is None or (version and not is_version(runs.root, version)):
+                raise _none_waits(plugin)
+            return entry, runs
         if version and version_id(record.root) != version:
             raise _changed(plugin)
         return entry, record
@@ -1012,6 +1030,14 @@ def _packages(record: PluginRecord) -> tuple[tuple[str, str], ...]:
 def _changed(plugin: str) -> StoreError:
     return StoreError(
         "trust_content_changed", f"{plugin} changed after it was reviewed; review it again"
+    )
+
+
+def _none_waits(plugin: str) -> StoreError:
+    return StoreError(
+        "trust_content_changed",
+        f"no version of {plugin} waits for an answer any more: it was accepted, or its file "
+        "changed. My plugins shows what runs now",
     )
 
 

@@ -195,6 +195,7 @@ class MCPServerSpec:
     #: place. Empty on a spec built without expansion.
     declared: Mapping[str, Any] = field(default_factory=dict, repr=False)
     connector: str = ""  # the connector this connection was saved for
+    saved_as: str = ""  # its name in the person's ``mcp.yaml``, where a plugin brings it along
     #: Takes the place of a session plugin's same-named server (``mcp_person_precedence``).
     replaces_plugin_server: bool = False
     #: The secrets its plugin declares that the person has not given: it does not start
@@ -471,6 +472,8 @@ def spec_from_declaration(
         spec = connector_spec(spec, str(value["connector"]), run)
     elif owner is None and (spec.env or spec.headers):  # ``${secret.<key>}`` references
         spec = fill_secrets(str(fields.get("saved_connection") or name), spec)
+    if fields.get("saved_connection"):
+        spec = replace(spec, saved_as=str(fields["saved_connection"]))
     if owner is not None and lacking:
         why = server_variables.needs_secret_message(str(owner["plugin"]), lacking)
         spec = replace(spec, needs_secret=lacking, validation_errors=(why,))
@@ -751,42 +754,56 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
             final_command, final_args, env = direct
         else:
             final_command, final_args = resolved, resolved_args
+        from clio_agent.connectors import shared_sandbox  # noqa: PLC0415 - import cycle
         from clio_agent.plugins.shared_sign_ins import NotAnsweredError  # noqa: PLC0415
         from clio_agent.runtime.sandbox import (  # noqa: PLC0415 - import cycle
             ConfinedSpawn,
             SandboxCompositionError,
             current_state,
         )
-        from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
+        from clio_agent.runtime.windows_containers import Containers, usable  # noqa: PLC0415
+        from clio_agent.runtime.windows_read_access import REASON_SIGN_IN_SHARED  # noqa: PLC0415
         from clio_agent.runtime.workspace_limits import WorkspaceNotAnsweredError  # noqa: PLC0415
         from clio_agent.tools.mcp_confine import confine_stdio_server  # noqa: PLC0415
 
-        try:
-            confined, env = confine_stdio_server(
-                spec.name,
-                final_command,
-                final_args,
-                env,
-                cwd,
-                connector=spec.connector or "",
-                source=spec.source or "",
-                handed=spec.handed,
-                kit=Path(spec.command).stem == "clio-kit",
-            )
-        except (NotAnsweredError, SandboxCompositionError) as exc:
-            state = current_state()
-            waits = isinstance(exc, NotAnsweredError) or isinstance(
-                exc.__cause__, WorkspaceNotAnsweredError
-            )
-            if starting or state is None or not waits:
-                raise
-            # By its start the person may have answered, and what it starts from may be
-            # prepared. This stands in until then, and is never what starts.
-            say = ["-c", "import sys; sys.exit(sys.argv[1])", str(exc)]
-            confined, needs_deferred_provision = (
-                ConfinedSpawn(sys.executable, say, {}, {}, state),
-                True,
-            )
+        state, shared = current_state(), None
+        waits = ""
+        if needs_deferred_provision and not starting and state and usable(state.details):
+            # Its launcher runs in no container. Composing that launch would share the sign-in
+            # of a server that then starts in one, from what is prepared.
+            waits = "its environment is prepared when it starts"
+        else:
+            try:
+                confined, env = confine_stdio_server(
+                    spec.name,
+                    final_command,
+                    final_args,
+                    env,
+                    cwd,
+                    connector=spec.connector or "",
+                    served=shared_sandbox.served(spec),
+                    source=spec.source or "",
+                    handed=spec.handed,
+                    kit=Path(spec.command).stem == "clio-kit",
+                )
+            except (NotAnsweredError, SandboxCompositionError) as exc:
+                asked = isinstance(exc, NotAnsweredError) or isinstance(
+                    exc.__cause__, WorkspaceNotAnsweredError
+                )
+                if starting or state is None or not asked:
+                    raise
+                waits = str(exc)  # by its start the person may have answered
+            else:
+                if confined.result.details.get(REASON_SIGN_IN_SHARED):
+                    shared = confined.release
+                    if not starting:  # it is open from composing the launch on
+                        shared()
+                        waits = "its sign-in is opened when it starts"
+        if waits and state is not None:
+            # This stands in until the launch is composed at its start, and is never what starts.
+            say = ["-c", "import sys; sys.exit(sys.argv[1])", waits]
+            confined, shared = ConfinedSpawn(sys.executable, say, {}, {}, state), None
+            needs_deferred_provision = True
         # A dieted launch re-declares itself once its plan is dropped (VF-D9).
         transport = spawn_diet_transport.stdio_transport(
             spec,
@@ -796,6 +813,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
             contained=(final_command, *final_args)
             if confined.result.details.get("container") == Containers.usable
             else (),
+            shared=shared,
         )(
             command=confined.command,
             args=confined.args,
@@ -914,7 +932,9 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
         from clio_agent.tools.mcp_confine import confine_spec_server  # noqa: PLC0415
 
         name = str(spec.get("name") or "configured")
-        confined = confine_spec_server(name, command, list(raw_args), base_env)
+        confined = confine_spec_server(
+            name, command, list(raw_args), base_env, given=sorted(raw_env or ())
+        )
         launch_env = confined.launch_env(base_env)
         return dmr.build_confined_stdio_transport(confined, launch_env, name, spec=spec)
     if transport_kind in _HTTP_TRANSPORTS:
