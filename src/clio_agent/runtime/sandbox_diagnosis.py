@@ -104,6 +104,8 @@ _BEFORE_MISSING = re.compile(r"(\S+): No such file or directory", re.IGNORECASE)
 
 #: The ``signature`` of a diagnosis made from a sign-in that failed for want of a closed file.
 SIGN_IN_MISSED = "SIGN_IN_MISSED"
+#: The ``signature`` of one made from a program that could not be started since it is closed.
+PROGRAM_UNREADABLE = "PROGRAM_UNREADABLE"
 
 #: The reasons of :data:`KIND_FENCE_START_FAILED`: its configuration could not be read, the
 #: system refused to set it up, or a program of CLIO's that starts inside it is missing.
@@ -121,7 +123,7 @@ _FENCE_FAILURES: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"|default_permissions requires|CODEX_HOME points to)"
         ),
     ),
-    (FENCE_SETUP, re.compile(r"landlock_exec reason=(?!exec_failed)\w+")),
+    (FENCE_SETUP, re.compile(r"landlock_exec reason=\w+")),
     (FENCE_SETUP, re.compile(r"bwrap: ")),
     (
         FENCE_HELPER,
@@ -284,6 +286,17 @@ def diagnose_boundary(
     kept = _kept_reads(said, command or "", cwd, write_roots, mechanism, flavor, seam)
     if kept is not None and kept.confidence == CONFIRMED:
         return kept
+    if flavor.native and exit_code != 0 and (programs := rd.unreadable_programs(said)):
+        roots = _dedupe(_ask_for(p, platform) for p in programs if rd.asked_for(p))
+        return BoundaryDiagnosis(
+            kind=rd.KIND_READ_DENIED,
+            confidence=CONFIRMED,
+            mechanism=mechanism,
+            paths=tuple(programs),
+            request_roots=tuple(roots),
+            message=rd.programs_message(programs, roots, seam=seam),
+            signature=PROGRAM_UNREADABLE,
+        )
     if flavor.native and (missed := rd.missed_sign_ins(said, command or "", failed=exit_code != 0)):
         return BoundaryDiagnosis(
             kind=rd.KIND_READ_DENIED,
@@ -795,8 +808,10 @@ def _line_candidates(lines: Sequence[str], flavor: _Flavor) -> list[str]:
         # A tool that names the path earlier in the line ("Problem unlinking the file
         # /var/lib/apt/... - PrepareFiles (13: Permission denied)"): absolute paths only.
         for line in lines:
-            for token in line.split():
-                token = token.strip(_TRIM)
+            for place, token in enumerate(line.split()):
+                if place == 0 and token.endswith(":"):
+                    continue  # the program that says it
+                token = token.strip(_TRIM).rstrip(":")
                 if token.startswith("/") and _path_like(token, flavor, quoted=False):
                     found.append(token)
     return found
