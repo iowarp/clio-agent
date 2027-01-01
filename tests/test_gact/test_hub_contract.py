@@ -24,7 +24,7 @@ def _make_jwt(payload: dict[str, str]) -> str:
     return f"{header}.{body}.sig-placeholder"
 
 
-def test_hub_otlp_ingest_and_policy_enforce_bearer_auth(
+def test_hub_otlp_ingest_enforces_bearer_auth(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -32,7 +32,6 @@ def test_hub_otlp_ingest_and_policy_enforce_bearer_auth(
     monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("CLIO_HUB_ENABLED", "true")
     monkeypatch.setenv("CLIO_HUB_INGEST_TOKEN", "ingest-secret-token-xyz")
-    monkeypatch.setenv("CLIO_HUB_ENROLLMENT_TOKEN", "enroll-secret-token-xyz")
     monkeypatch.setenv("CLIO_SECRET_STORE", "memory")
     reset_vault()
 
@@ -55,13 +54,6 @@ def test_hub_otlp_ingest_and_policy_enforce_bearer_auth(
         headers={"Authorization": "Bearer ingest-secret-token-xyz"},
     )
     assert ok_resp.status_code == 200
-
-    assert client.get("/v1/org/policy").status_code == 401
-    policy_resp = client.get(
-        "/v1/org/policy",
-        headers={"Authorization": "Bearer enroll-secret-token-xyz"},
-    )
-    assert policy_resp.status_code == 200
     reset_vault()
 
 

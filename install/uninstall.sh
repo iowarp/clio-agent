@@ -16,12 +16,13 @@
 #     --purge-data    also remove the Agent data and state roots: conversations,
 #                     workspaces, memory, the clio-core store, service environments
 #                     and a source install's clone. This cannot be undone.
-#     --desktop       macOS: also remove CLIO Desktop.app from ~/Applications and
-#                     /Applications plus its caches and logs (with --purge or
-#                     --purge-data, also its Application Support folder). Quit the app
-#                     first.
+#     --desktop       also remove what CLIO Desktop keeps in this account: its caches
+#                     and logs, with --purge or --purge-data its whole data folder, and
+#                     with --purge the SSH keys, API keys and sign-ins it saved in the
+#                     system credential store. On macOS the app itself goes too. Quit
+#                     the app first.
 #
-#   Remove everything:  --purge --purge-caches --purge-data (and --desktop on macOS)
+#   Remove everything:  --purge --purge-caches --purge-data --desktop
 #
 #   Environment overrides (must match the install):
 #     CLIO_PREFIX   install root      (default: <agent data>/app, as install.sh; macOS:
@@ -568,6 +569,21 @@ remove_codex_links "${codex_roots[@]}"
 if [[ "$PURGE" -eq 1 && -x "$AGENT_PYTHON" ]]; then
   say "Purging stored credentials for this CLIO home"
   "$AGENT_PYTHON" -c 'from clio_agent.ui.auth_cli import run_auth_cli; raise SystemExit(run_auth_cli(["purge-home", "--yes"]))' >/dev/null 2>&1 || true
+fi
+
+# The SSH keys, API keys and sign-ins CLIO Desktop saved in the system credential store.
+# Only the app can find them, so this runs before the app is removed. A version without the
+# option would open its window instead, so the program is asked whether it has it.
+purge_desktop_credentials() {
+  grep -aq -- "--purge-desktop-credentials" "$1" || return 0
+  say "Removing the sign-ins and keys CLIO Desktop saved in the system credential store"
+  "$1" --purge-desktop-credentials \
+    || warn "Some could not be removed. Look for ai.iowarp.gact.desktop in the system credential store."
+}
+if [[ "$PURGE" -eq 1 && "$DESKTOP" -eq 1 ]]; then
+  for program in /usr/bin/clio-desktop ${DESKTOP_APPS[@]+"${DESKTOP_APPS[@]/%//Contents/MacOS/clio-desktop}"}; do
+    [[ ! -x "$program" ]] || purge_desktop_credentials "$program"
+  done
 fi
 
 # ---- remove files ----------------------------------------------------

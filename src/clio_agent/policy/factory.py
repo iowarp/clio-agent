@@ -214,10 +214,9 @@ class PolicyFactory:
 
     @classmethod
     def compile_bundle(cls, profile: PolicyProfile) -> dict[str, Any]:
-        """Compile ``profile`` into canonical envelope + Windows/macOS/Linux/Hub artifacts."""
+        """Compile ``profile`` into canonical envelope + Windows/macOS/Linux artifacts."""
         envelope = cls.compile(profile, source="bundle")
         envelope_dict = envelope.model_dump(mode="json")
-        hub_json = json.dumps(envelope_dict, indent=2, sort_keys=True)
         linux_yaml = yaml.safe_dump(envelope_dict, sort_keys=True)
 
         escaped_json = (
@@ -273,7 +272,6 @@ class PolicyFactory:
         return {
             "envelope": envelope_dict,
             "artifacts": {
-                "hub_json": hub_json,
                 "linux_yaml": linux_yaml,
                 "windows_reg": windows_reg,
                 "macos_mobileconfig": macos_mobileconfig,

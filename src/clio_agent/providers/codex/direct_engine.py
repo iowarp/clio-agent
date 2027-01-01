@@ -11,6 +11,9 @@ Auth is obtained per call from :func:`clio_agent.vault.get_vault` with a
 vault (:meth:`~clio_agent.vault.Vault.rejected`); if the credential is
 self-renewing (``Upkeep.ITSELF``) and no output has started yet, the engine
 re-acquires once (triggering single-flight refresh) and retries the request once.
+
+A momentary failure (an overload, a dropped stream) is typed, repeated by DSPy and shown
+with its number of tries (:mod:`~clio_agent.providers.codex.stream_errors`).
 """
 
 from __future__ import annotations
@@ -144,6 +147,9 @@ class AsyncCodexDirectEngine:
 
     supports_function_calling = True
     supports_reasoning = True
+    #: Each call resends the whole conversation, so the agent loop may ask again when a
+    #: reply broke off before its answer.
+    resends_whole_requests = True
 
     def __init__(
         self,
@@ -177,7 +183,7 @@ class AsyncCodexDirectEngine:
     async def _events(self, request: Request, *, listened: bool) -> AsyncGenerator[Any, None]:
         events: AsyncStreamQueue[Any] = AsyncStreamQueue()
         future = StreamProducer(_OWNER.loop(), lambda: self._call(request, events))
-        outcome = CallOutcome(_RETRY_LOG, request, listened=listened)
+        outcome = CallOutcome(_RETRY_LOG, request, self.model, listened=listened)
         try:
             while True:
                 item = await future.receive(events.get())
@@ -248,14 +254,14 @@ class AsyncCodexDirectEngine:
                 async with contextlib.aclosing(wire.stream(target_request)) as events:
                     async for event in events:
                         for assembled in assembler.stream((event,)):
-                            if assembled.type == "error" and not output_started:
+                            if assembled.type == "error":
                                 err_code = getattr(assembled.error, "provider_code", None) or ""
                                 if err_code in c.USAGE_LIMIT_CODES:
                                     raise CodexPlanLimitError(
                                         assembled.error.message or err_code,
                                         code=err_code,
                                     )
-                                if is_file_preparation_refusal(
+                                if not output_started and is_file_preparation_refusal(
                                     request, assembled.error.message or ""
                                 ):
                                     raise FilePreparationUnsupportedError(assembled.error.message)
@@ -311,7 +317,7 @@ class CodexDirectEngine(AsyncCodexDirectEngine):
     def _sync_events(self, request: Request, *, listened: bool) -> Iterator[Any]:
         events: queue.SimpleQueue[Any] = queue.SimpleQueue()
         asyncio.run_coroutine_threadsafe(self._call(request, events), _OWNER.loop())
-        outcome = CallOutcome(_RETRY_LOG, request, listened=listened)
+        outcome = CallOutcome(_RETRY_LOG, request, self.model, listened=listened)
         try:
             while True:
                 item = events.get()
