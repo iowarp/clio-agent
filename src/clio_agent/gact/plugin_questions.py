@@ -365,10 +365,11 @@ def decided(
                 files.decline(question.ref, question.version_id)
                 installed_changed(app)
         return None
-    if (there := accepted_already(files, question)) is not None:
-        return there
+    there = accepted_already(files, question)
     if not by_person:
-        return None
+        return there
+    if there is not None:  # accepted elsewhere first, and maybe moved: this yes counts as well
+        question = question.model_copy(update={"ref": f"{there.marketplace}/{there.id}"})
     return _accept(
         app,
         session_id,

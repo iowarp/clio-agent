@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from clio_agent.gact import plugin_scope
+from clio_agent.gact import plugin_questions, plugin_scope
 from clio_agent.gact.agents.resolution import plugin_service, session_resolution
 from clio_agent.gact.app import build_app
 from clio_agent.gact.project_plugins import session_plugins
@@ -153,9 +154,39 @@ def test_a_viewer_made_for_a_person_opens_the_files_that_had_none(desk: Desk) ->
     assert desk.opens(desk.made, "a.run") == "text" and desk.row()["opens"] == []
 
 
-def test_a_type_that_has_a_viewer_is_taken_over_only_when_ticked(desk: Desk) -> None:
+@pytest.mark.parametrize("late", [False, True])
+def test_a_type_that_has_a_viewer_is_taken_over_only_when_ticked(desk: Desk, late: bool) -> None:
     waiting = desk.row()["waiting"]
+    if late:  # a conversation that accepts everything took it while the card was open
+        files = session_plugins(desk.app, desk.made)
+        files.accept(desk.row()["ref"], waiting["version"], seen=False)
     desk.change("/accept", version=waiting["version"], opens=[".csv"])
     assert desk.row()["opens"] == [".csv", ".run"]
     assert desk.opens(desk.made, "a.csv") == "notes-tab/run"
     assert desk.opens(desk.other, "a.csv") == "clio"
+
+
+def test_a_yes_on_the_card_counts_when_a_conversation_was_first(desk: Desk) -> None:
+    files = session_plugins(desk.app, desk.made)
+    version = desk.row()["waiting"]["version"]
+    plugin_questions.ask_waiting(desk.app, desk.made)
+    asked = _until(lambda: [*desk.app.state.permissions.values()])[0]
+    files.accept(desk.row()["ref"], version, seen=False)
+    chose = {"version_id": version, "applies_to": "workspace", "opens": [".csv"]}
+    answer = desk.http.post(
+        f"/v1/permissions/{asked['id']}", json={"action": "allow", "input": chose}
+    )
+    assert answer.status_code == 204, answer.text
+    _until(lambda: desk.row()["place"] == "project" and desk.row()["opens"])
+    assert desk.row()["opens"] == [".csv", ".run"]
+    assert desk.users(desk.made, desk.other, desk.recipe) == [True, True, False]
+
+
+def _until[T](look: Callable[[], T]) -> T:
+    """What a look finds once it finds something: a question is asked on a thread of its own."""
+
+    deadline = time.monotonic() + 20
+    while not (found := look()):
+        assert time.monotonic() < deadline, "nothing was found in time"
+        time.sleep(0.05)
+    return found

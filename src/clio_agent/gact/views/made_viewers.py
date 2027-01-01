@@ -83,18 +83,17 @@ def types_of(record: PluginRecord) -> list[str]:
 
 
 def offered(files: PersonalPlugins, ref: str) -> tuple[OpensFiles, ...]:
-    """The types of file the waiting version of a plugin has a viewer for and the version that
-    runs has not; none for a plugin CLIO did not write."""
+    """The types of file the version the person is asked about has a viewer for and the one
+    before it has not; none for a plugin CLIO did not write. A version a conversation took by
+    itself meanwhile offers what its card did
+    (:meth:`~clio_agent.plugins.personal.PersonalPlugins.asked_about`)."""
 
     market, _, plugin = ref.partition("/")
-    state = files.store.view()
-    entry = state["marketplaces"].get(market) or {}
-    record = personal_state.candidate(state, entry, plugin) if entry.get("place") else None
+    record, before = files.asked_about(ref)
     name = authored.record_name(market, plugin)
     if record is None or authored.authorship(files.store.root, name, Path(record.root)) is None:
         return ()
-    runs = personal_state.running(state, entry, plugin)
-    had = types_of(runs) if runs is not None else []
+    had = types_of(before) if before is not None else []
     rows: dict[str, OpensFiles] = {}
     for part in declared_views(record).viewers:
         for kind in map(_type, part.files):

@@ -208,6 +208,24 @@ def test_a_no_holds_for_that_version(store: PluginStore, mine: PersonalPlugins) 
     notes(store.my_plugins, mark="NOTE")
     assert kinds(mine) == [("waiting", OWN)] and only(mine).ref == OWN
 
+    # Also when a conversation that accepts everything was first, with one before it or without.
+    second = only(mine).version
+    mine.accept(OWN, second, seen=False)
+    mine.decline(OWN, second)
+    assert mine.waiting() == [] and mine.refresh() == () and running(store) == {}
+    with pytest.raises(StoreError):
+        mine.accept(OWN, second, seen=False)
+    mine.accept(OWN, second)
+    notes(store.my_plugins, mark="Note")
+    mine.refresh()
+    third = only(mine).version
+    mine.accept(OWN, third, seen=False)
+    mine.decline(OWN, third)
+    assert mine.waiting() == [] and running(store) == {OWN: second}
+    # What a person accepted on its card is taken back with Undo.
+    with pytest.raises(StoreError):
+        mine.decline(OWN, second)
+
 
 def test_a_mistake_leaves_the_version_from_before(
     store: PluginStore, mine: PersonalPlugins
@@ -272,6 +290,7 @@ def test_keep_applying_my_changes_covers_what_the_card_does_not_show(
     mine.refresh()
     waiting = only(mine)
     assert waiting.can_keep_applying
+    mine.accept(OWN, waiting.version, seen=False)  # a conversation was first
     mine.accept(OWN, waiting.version, keep_applying=True)
 
     notes(store.my_plugins, mark="NOTE")
