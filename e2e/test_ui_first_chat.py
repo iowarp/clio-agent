@@ -55,12 +55,22 @@ def test_web_first_chat(own_clio: Callable[..., Clio]) -> None:
     )
     clio.start()
 
+    # A person gets in by the link CLIO prints; it works once.
+    link = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-m", "clio_agent.ui.cli", "web-link", "--port", str(clio.port)],
+        env=clio.env(),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    ).stdout.strip()
+    assert link.startswith(f"{clio.url}/#sign-in="), link
     browser = subprocess.run(  # noqa: S603 - fixed argv
         [
             node,
             "scripts/cloud/ui_check.mjs",
             "--ui",
-            f"{clio.url}/",
+            link,
             "--agent",
             clio.url,
             "--label",

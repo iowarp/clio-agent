@@ -12,11 +12,16 @@ const agentPort = String(process.env.AGENT_PORT || 8787);
 const uiPorts = new Set([String(process.env.UI_PORT || 5173), "4174"]);
 const keys = new Map();
 
-/** The access key of the CLIO behind `url`, or "" when none answers there. */
+/** The port of the CLIO behind `url`. */
+const portOf = (url) => {
+  const own = new URL(url).port || "80";
+  return uiPorts.has(own) ? agentPort : own;
+};
+
+/** The access key of the CLIO behind `url`, or "" when this account has no record of one. */
 export function accessKey(url) {
   if (process.env.CLIO_GACT_BEARER_TOKEN) return process.env.CLIO_GACT_BEARER_TOKEN;
-  const own = new URL(url).port || "80";
-  const port = uiPorts.has(own) ? agentPort : own;
+  const port = portOf(url);
   if (!keys.get(port)) {
     const asked = spawnSync("uv", ["run", "--no-sync", "python", "-m", "clio_agent.local_api", "token", "--port", port], {
       cwd: root,
@@ -25,6 +30,13 @@ export function accessKey(url) {
     keys.set(port, (asked.stdout || "").trim());
   }
   return keys.get(port);
+}
+
+/** Takes the key a page got for the CLIO at `endpoint` from its one-use link. */
+export async function keyOfPage(page, endpoint) {
+  const stored = `clio.access-key:${endpoint.replace(/\/+$/, "")}`;
+  const key = await page.evaluate((name) => window.sessionStorage.getItem(name), stored);
+  if (key) keys.set(portOf(endpoint), key);
 }
 
 /** Gives the pages of a browser context the key of the CLIO at `endpoint`, as `clio web` does. */
