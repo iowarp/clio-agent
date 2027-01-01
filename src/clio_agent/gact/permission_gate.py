@@ -773,11 +773,17 @@ def _judge(
         # TD53: a deny from any layer, or an ask rule or default, holds for reads too.
         if layered.action == "deny":
             return _layered_deny(app, sid, name, args, subject, layered, "")
+        asked = GateDecision.allow()
         if layered.action == "ask" and not hooked.approved:
-            return ask("ask")
-        if folders and sid:
-            return request_folder_access(app, sid, current, name, args, folders)
-        return GateDecision.allow()
+            asked = ask("ask")
+        if asked != "allow" or not (folders and sid):
+            return asked
+        # A yes to the tool is not a yes to a folder it may not read.
+        answer = request_folder_access(app, sid, current, name, args, folders)
+        if asked.note and not answer.note:
+            answer.note = asked.note
+        answer.answers = (*asked.answers, *answer.answers)
+        return answer
     if denial := _spotter_clearance(
         app, sid, current, name, args, subject, _record_resolved_permission
     ):
