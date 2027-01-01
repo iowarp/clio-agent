@@ -168,6 +168,9 @@ jobs:
         run: uv run python scripts/gen_hook_reference.py --check
       - name: The Python SDK's reference lists every public name, and its pages show code that runs
         run: uv run python scripts/gen_sdk_reference.py --check
+      - name: The model is sent what is recorded in a conversation with no hooks
+        # A difference meant to be there is recorded with --write, in the change that makes it.
+        run: uv run python -B scripts/model_request_baseline.py --check
       - name: The pinned clio-schemas package exports its schemas intact
         run: |
           uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export"
