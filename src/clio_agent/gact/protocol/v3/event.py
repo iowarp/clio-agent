@@ -115,7 +115,7 @@ def _session_updated(event: Event, payload: dict[str, Any], session: Any) -> _Pr
     if projected is None or payload.get("reason") != "plugin_updated":
         return projected
     said: dict[str, Any] = {
-        key: payload[key] for key in ("reason", "plugins", "files") if key in payload
+        key: payload[key] for key in ("reason", "plugins", "files", "mistakes") if key in payload
     }
     return _Projection("session.updated", {**projected.payload, **said}, projected.entity_id)
 
