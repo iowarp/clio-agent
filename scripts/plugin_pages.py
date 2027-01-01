@@ -473,7 +473,8 @@ def _adapted(name: str, drop: tuple[str, ...], titles: Mapping[str, str]) -> str
         if kind == "references":
             stem = path.removesuffix(".md")
             return f"[{titles[stem]}](#{_anchor(titles[stem])})"
-        return f"[the example `{path}`]({SOURCE}/{(CAPTURE / 'examples' / path).relative_to(REPO)})"
+        source = (CAPTURE / "examples" / path).relative_to(REPO).as_posix()
+        return f"[the example `{path}`]({SOURCE}/{source})"
 
     text = re.sub(r"`(references|examples)/([\w./-]+?)/?`", link, text)
     # The table of the class's lists names the files of the parts without their folder.

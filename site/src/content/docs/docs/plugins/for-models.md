@@ -261,7 +261,7 @@ First choose where it shows:
 | The person wants | Make |
 | --- | --- |
 | One answer drawn as a chart, table or map | No plugin: `create_a2ui_surface` |
-| The same drawing each time from a file of theirs | A skill that says how ([the example `training-curves`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\training-curves)) |
+| The same drawing each time from a file of theirs | A skill that says how ([the example `training-curves`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/training-curves)) |
 | Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
 | Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
 | To look at a kind of file ("when I open a .scan file I only get text") | **A viewer** |
@@ -281,9 +281,9 @@ the card says so: "Opens your .scan files, in place of plain text." Name the typ
 that has a viewer already (a table, a picture, a PDF, a mesh, a web page, a document, a plugin's) the
 card asks, and leaves it as it is unless they tick it. So list only the types they asked about.
 
-Load the one example closest to it whole, and change it: [the example `table-viewer`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\table-viewer) for a file,
-[the example `notes-tab`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\notes-tab) for a list the agent keeps, [the example `live-plot`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\live-plot) for a chart that grows,
-[the example `tracker-tab`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\tracker-tab) for a service with a key.
+Load the one example closest to it whole, and change it: [the example `table-viewer`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/table-viewer) for a file,
+[the example `notes-tab`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/notes-tab) for a list the agent keeps, [the example `live-plot`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/live-plot) for a chart that grows,
+[the example `tracker-tab`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/tracker-tab) for a service with a key.
 
 ### In the class
 
@@ -636,7 +636,7 @@ Name the axes with their units. A log scale, a second curve or a zoom comes on t
 written once, never edited or removed: what is true now is what they add up to. No other plugin
 reads them.
 
-In [the example `task-board`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\task-board), agents fill a board together while the person watches it.
+In [the example `task-board`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/task-board), agents fill a board together while the person watches it.
 
 A subagent works in a conversation of its own. So which records a query finds depends on its scope:
 
