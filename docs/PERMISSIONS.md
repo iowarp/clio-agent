@@ -219,7 +219,14 @@ The gate decides in this order:
    row says `own_memory_closed`, or `own_memory_open` with the reason. Where it is
    open, the row says so and a plugin asks before it starts. The conformance
    sweep has a command try it (`memory`). Programs the person starts themselves,
-   CLIO Desktop's window among them, are not CLIO's to close.
+   are not CLIO's to close; CLIO Desktop closes itself the same way.
+
+   A plugin's worker gets a Windows container of its own where Windows lets
+   CLIO's containers open the null device (`runtime/windows_containers.py`).
+   There it reads the folders it is given and nothing else, no other process
+   opens its memory, and its one way out is its channel of CLIO's proxy. CLIO
+   tries this at each start: `details["containers"]` has the answer, and a
+   spawn's `container` says why one was not used.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a

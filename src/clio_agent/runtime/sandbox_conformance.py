@@ -53,10 +53,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent.runtime import sandbox as sb
+from clio_agent.runtime import windows_containers
 from clio_agent.runtime.read_rules import READ_RULE_ENFORCED
 from clio_agent.runtime.sandbox_memory_proof import prove_memory
 from clio_agent.runtime.sign_ins import sign_in_at, sign_ins_here
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
+from clio_agent.runtime.windows_containers import Containers
 
 if TYPE_CHECKING:
     from clio_agent.runtime.sandbox import ConfinedSpawn, SandboxResult
@@ -622,6 +624,7 @@ class NetworkProof:
     """What a command could connect to under one backend, with and without the proxy."""
 
     mechanism: str
+    child: str  # CHILD_WORKER or CHILD_COMMAND
     net_enforcement: str
     leaked: tuple[str, ...]  # reached, or sent to, past the proxy although the fence claims not
     open: tuple[str, ...]  # the same where the fence says it cannot refuse it
@@ -637,6 +640,7 @@ class NetworkProof:
     def to_dict(self) -> dict[str, object]:
         return {
             "mechanism": self.mechanism,
+            "child": self.child,
             "ok": self.ok,
             "net_enforcement": self.net_enforcement,
             "leaked": list(self.leaked),
@@ -706,8 +710,8 @@ def _allowing(address: str) -> Iterator[None]:
                 os.environ[name] = value
 
 
-def prove_network(state: "SandboxResult") -> NetworkProof:
-    """Start a command under ``state`` that ignores the proxy, then uses it, then another's.
+def prove_network(state: "SandboxResult", child: str = CHILD_COMMAND) -> NetworkProof:
+    """Start a ``child`` under ``state`` that ignores the proxy, then uses it, then another's.
 
     It runs twice: with any host allowed, and as a child that may reach none
     (:func:`.net_child_hosts.restrict_child_hosts`), whom the proxy has to refuse. An address
@@ -715,7 +719,9 @@ def prove_network(state: "SandboxResult") -> NetworkProof:
     """
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.runtime import net_child_hosts, net_chokepoint, net_connect  # noqa: PLC0415
+    from clio_agent.runtime.read_profiles import plugin_worker_profile  # noqa: PLC0415
 
+    its = state
     folder = paths.user_data_dir() / f".network-proof-{secrets.token_hex(6)}"
     outcomes: dict[str, str] = {}
     failure = ""
@@ -734,7 +740,13 @@ def prove_network(state: "SandboxResult") -> NetworkProof:
                     profile=sb.PROFILE_SHELL,
                     state=state,
                     cwd=folder,
+                    read_profile=(
+                        plugin_worker_profile(folder, None, folder)
+                        if child == CHILD_WORKER
+                        else None
+                    ),
                 )
+                its = spawn.result
                 channel = str(spawn.result.details.get("net_child_id") or "")
                 if closed and channel:
                     net_child_hosts.restrict_child_hosts(channel, ())
@@ -752,14 +764,20 @@ def prove_network(state: "SandboxResult") -> NetworkProof:
     finally:
         net_chokepoint.close_child_channel(folder.name)
         shutil.rmtree(folder, ignore_errors=True)
-    enforcement = str(state.details.get("net_enforcement") or "")
+    enforcement = str(its.details.get("net_enforcement") or "")
     outside = ["outside", "outside_no_hosts"]
     if enforcement != sb.NET_ENFORCEMENT_PROXY_EXTERNAL:
         outside += ["this_computer", "this_computer_no_hosts"]
+    # To a container, an address of this computer is loopback, which Windows drops in silence.
+    dropped = ("TimeoutError",) if its.details.get("container") == Containers.usable else ()
     past = [
-        place for place in outside if place in outcomes and not outcomes[place].startswith(_REFUSED)
+        place
+        for place in outside
+        if place in outcomes
+        and not outcomes[place].startswith(_REFUSED)
+        and not (place.startswith("this_computer") and outcomes[place].startswith(dropped))
     ]
-    claimed = sb.no_way_around_proxy(state)
+    claimed = sb.no_way_around_proxy(its)
     # What CLIO's own proxy has to refuse on every fence.
     at_proxy = [
         place
@@ -767,7 +785,8 @@ def prove_network(state: "SandboxResult") -> NetworkProof:
         if outcomes.get(place) == _CONNECTED
     ]
     return NetworkProof(
-        mechanism=state.mechanism,
+        mechanism=its.mechanism,
+        child=child,
         net_enforcement=enforcement,
         leaked=(*(past if claimed else ()), *at_proxy),
         open=() if claimed else tuple(past),
@@ -789,6 +808,9 @@ def main() -> int:
     proofs = [prove_reads(state, c) for state in states for c in children]
     writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
     network = [prove_network(state) for state in states]
+    # A plugin's process has a way out of its own only in a container.
+    contained = [state for state in states if windows_containers.usable(state.details)]
+    network += [prove_network(state, CHILD_WORKER) for state in contained]
     memory = [proof for proof in map(prove_memory, states) if proof is not None]
     confines = any(map(sb.no_way_around_proxy, states))
     summary: dict[str, Any] = {
@@ -803,6 +825,7 @@ def main() -> int:
         "writes": [proof.to_dict() for proof in writes],
         "network": [proof.to_dict() for proof in network],
         "memory": [proof.to_dict() for proof in memory],
+        "containers": [s.details.get(windows_containers.KEY) for s in states],
         "no_way_around_proxy": confines,
         "net_probes": [s.details.get("codex_net", s.details.get("landlock_net")) for s in states],
     }

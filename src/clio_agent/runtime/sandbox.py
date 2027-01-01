@@ -34,6 +34,7 @@ from clio_agent.runtime import (
     landlock_exec,
     read_rules,
     sandbox_landlock,
+    windows_containers,
     windows_own_memory,
     windows_read_access,
 )
@@ -808,6 +809,34 @@ def _compose_fence_prefix(
     raise SandboxCompositionError(f"unknown active mechanism for composition: {mechanism}")
 
 
+def _contained(
+    state: SandboxResult,
+    profile: read_rules.ReadProfile,
+    roots: Sequence[str],
+    command: str,
+    reads: read_rules.FenceReadSpec,
+) -> tuple[SandboxResult, windows_containers.Plan | None, read_rules.FenceReadSpec]:
+    """``state`` as this child's, what its container is given, and what it then reads.
+
+    Without a plan the child stays in Codex's fence; ``container`` in its record says why.
+    """
+    if not windows_containers.usable(state.details):
+        reason = str((state.details.get(windows_containers.KEY) or {}).get("state") or "")
+        return replace(state, details={**state.details, "container": reason}), None, reads
+    listed = read_rules.profile_read_spec(replace(profile, strict=True), roots, command)
+    try:
+        wanted = windows_containers.plan(listed, roots)
+        windows_containers.give(wanted, listed.handed)
+    except windows_containers.NotExpressible as exc:
+        logger.warning("plugin process not in a container reason=%s: %s", exc.reason, exc)
+        kept = {**state.details, "container": str(exc.reason), "container_detail": str(exc)}
+        return replace(state, details=kept), None, reads
+    # Windows gives it no network, so its one way out is the pipe to its channel.
+    own = {"container": str(windows_containers.Containers.usable)}
+    own["net_enforcement"] = NET_ENFORCEMENT_PROXY
+    return replace(state, details={**state.details, **own}), wanted, listed
+
+
 # The single spawn-composition point.
 def wrap_confined(
     command: str,
@@ -884,8 +913,14 @@ def wrap_confined(
             profile, roots, command, args, handed=handed, of_plugin=of_plugin
         )
     )
+    contained: windows_containers.Plan | None = None
     if resolved_state.active and windows_read_access.used_by(resolved_state.details):
-        reads = windows_read_access.same_for_all(reads)
+        if read_profile is not None and read_profile.contained:
+            resolved_state, contained, reads = _contained(
+                resolved_state, read_profile, roots, command, reads
+            )
+        if contained is None:
+            reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
     from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415
@@ -929,7 +964,7 @@ def wrap_confined(
         env_overlay.update(
             _child_cache_env(write_roots, state=resolved_state, profile=profile, own=cache)
         )
-        if resolved_state.mechanism == MECHANISM_CODEX:
+        if resolved_state.mechanism == MECHANISM_CODEX and contained is None:
             from clio_agent.runtime.sandbox_codex_probe import codex_home_env  # noqa: PLC0415
 
             # Codex must read its -p layer from the home CLIO wrote it to.
@@ -963,18 +998,24 @@ def wrap_confined(
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
         if resolved_state.mechanism == MECHANISM_CODEX and sys.platform == "darwin":
             cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env)
-        cmd, arg_list, reads_enforced = _compose_fence_prefix(
-            resolved_state,
-            profile,
-            cmd,
-            arg_list,
-            write_roots,
-            proxy_port=proxy_port,
-            cwd=cwd,
-            reads=reads,
-            own_reads=read_profile is not None,
-        )
-        if resolved_state.mechanism == MECHANISM_CODEX:
+        if contained is not None:
+            cmd, arg_list = windows_containers.command(
+                contained.capabilities, [cmd, *arg_list], proxy=proxy_port or 0
+            )
+            reads_enforced = True
+        else:
+            cmd, arg_list, reads_enforced = _compose_fence_prefix(
+                resolved_state,
+                profile,
+                cmd,
+                arg_list,
+                write_roots,
+                proxy_port=proxy_port,
+                cwd=cwd,
+                reads=reads,
+                own_reads=read_profile is not None,
+            )
+        if resolved_state.mechanism == MECHANISM_CODEX and contained is None:
             codex_layer = layer_hold(arg_list)
             if windows_read_access.used_by(resolved_state.details):
                 opened = windows_read_access.open_for_child(reads, roots, runs_from=runs_from)
@@ -1055,7 +1096,10 @@ def install_sandbox(*, env: Optional[Mapping[str, str]] = None) -> SandboxResult
     result = _resolve_backend(env=env)
     if result.active and windows_read_access.used_by(result.details):
         # The programs of this fence have the person's logon session, which opens CLIO's process.
-        own = {windows_own_memory.KEY: windows_own_memory.close_own_memory().to_dict()}
+        own = {
+            windows_own_memory.KEY: windows_own_memory.close_own_memory().to_dict(),
+            windows_containers.KEY: windows_containers.check(),
+        }
         result = replace(result, details={**result.details, **own})
     _STATE = result
     logger.info(

@@ -132,12 +132,15 @@ class ReadProfile:
 
     It reads everything but ``denied``, or with ``strict`` only ``roots`` and what a program
     needs to start. ``roots`` stay readable under a denied folder, and so does the territory
-    the child writes. The person's Block rules apply on top.
+    the child writes. The person's Block rules apply on top. ``contained`` is a plugin's
+    process, which Windows runs in a container of its own where it can
+    (:mod:`.windows_containers`): there it reads ``roots`` alone, ``strict`` or not.
     """
 
     denied: tuple[Path, ...] = ()
     roots: tuple[Path, ...] = ()
     strict: bool = False
+    contained: bool = False
 
 
 @dataclass(frozen=True)

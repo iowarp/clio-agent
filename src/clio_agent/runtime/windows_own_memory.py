@@ -35,8 +35,6 @@ OPEN_NOTE = (
     "it holds: closing it failed."
 )
 
-_EVERYTHING = "0x1fffff"  # PROCESS_ALL_ACCESS
-
 
 class OwnMemory(StrEnum):
     """Whether a command the agent runs can open CLIO's own processes."""
@@ -51,10 +49,17 @@ class OwnMemoryState:
 
     state: OwnMemory
     processes: tuple[int, ...] = ()
+    #: The access lists of ``processes`` and of what this process starts, as Windows has them.
+    lists: tuple[str, ...] = ()
     detail: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {"state": str(self.state), "processes": list(self.processes), "detail": self.detail}
+        return {
+            "state": str(self.state),
+            "processes": list(self.processes),
+            "lists": list(self.lists),
+            "detail": self.detail,
+        }
 
 
 class Windows(Protocol):
@@ -76,20 +81,36 @@ class Windows(Protocol):
 def close_own_memory(windows: Windows | None = None) -> OwnMemoryState:
     """Close this process, its launchers and what it starts to the logon session."""
 
-    pids = (os.getpid(), *_launchers())
+    return _set(windows, session_rights="")
+
+
+def open_as_signed_in(windows: Windows | None = None) -> OwnMemoryState:
+    """Give this process and its launchers the list a sign-in gives a person's programs: the
+    logon session reads. For the proof, whose programs would inherit CLIO's closed one."""
+
+    return _set(windows, session_rights="GXGR")
+
+
+def _set(windows: Windows | None, *, session_rights: str) -> OwnMemoryState:
+    pids, lists = (os.getpid(), *_launchers()), list[str]()
     try:
         api = windows or _Native()
         user, session = api.sids()
-        api.close_what_starts(f"D:(A;;GA;;;{user})(A;;GA;;;SY)")
+        more = f"(A;;{session_rights};;;{session})" if session_rights else ""
+        wanted = f"(A;;GA;;;{user})(A;;GA;;;SY){more}"
+        api.close_what_starts(f"D:{wanted}")
+        # A process's own list has the rights spelled out, as Windows shows them.
+        spelled = wanted.replace("GA", "0x1fffff").replace("GXGR", "0x121411")
         for pid in pids:
-            api.close(pid, f"D:P(A;;{_EVERYTHING};;;{user})(A;;{_EVERYTHING};;;SY)")
-        still = [text for text in api.lists(pids) if session in text]
-        detail = f"the logon session is still listed: {still}" if still else ""
+            api.close(pid, f"D:P{spelled}")
+        lists = api.lists(pids)
+        detail = "the logon session is still listed" if any(session in t for t in lists) else ""
     except OSError as exc:
         detail = str(exc)
-    if detail:
+    if detail and not session_rights:
         logger.warning("sandbox own memory not closed reason=%s: %s", OwnMemory.open, detail)
-    return OwnMemoryState(OwnMemory.open if detail else OwnMemory.closed, pids, detail)
+    state = OwnMemory.open if detail else OwnMemory.closed
+    return OwnMemoryState(state, pids, tuple(lists), detail)
 
 
 def is_open(details: Mapping[str, Any]) -> bool:
@@ -240,13 +261,14 @@ class _Native:
         found = []
         for pid in pids:
             process, need = self._process(pid, 0x20000), self._wt.DWORD()  # READ_CONTROL
+            parts = 0x4 | 0x10  # its list and its integrity
             try:
                 ask = self._security.GetKernelObjectSecurity
-                ask(process, 4, None, 0, ct.byref(need))
+                ask(process, parts, None, 0, ct.byref(need))
                 buffer = ct.create_string_buffer(max(need.value, 8))
-                got = ask(process, 4, buffer, len(buffer), ct.byref(need))
+                got = ask(process, parts, buffer, len(buffer), ct.byref(need))
                 self._check(got, f"the access list of process {pid}")
-                found.append(self._text(buffer))
+                found.append(self._text(buffer, parts))
             finally:
                 self._kernel.CloseHandle(process)
         made, holder = self._told(6), ct.create_string_buffer(64)  # a SECURITY_DESCRIPTOR
@@ -256,10 +278,10 @@ class _Native:
         self._check(done, "the list of what this process starts")
         return [*found, self._text(holder)]
 
-    def _text(self, descriptor: Any) -> str:
+    def _text(self, descriptor: Any, parts: int = 0x4) -> str:
         text = self._wt.LPWSTR()
         convert = self._security.ConvertSecurityDescriptorToStringSecurityDescriptorW
-        done = convert(descriptor, 1, 4, self._ct.byref(text), None)
+        done = convert(descriptor, 1, parts, self._ct.byref(text), None)
         self._check(done, "an access list's text")
         try:
             return str(text.value)
@@ -275,4 +297,5 @@ __all__ = [
     "Windows",
     "close_own_memory",
     "is_open",
+    "open_as_signed_in",
 ]
