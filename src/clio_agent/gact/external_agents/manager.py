@@ -607,8 +607,10 @@ class ExternalAgentManager:
         if self._agents.get(agent.key) is not agent:
             raise ExternalAgentError("Peer retired", reason="external_agent_plugin_changed")
 
-    def check_availability_sync(self, key: str) -> ExternalAgentAvailability:
-        """Synchronously evaluate availability for spawn resolution and prompt discovery."""
+    def check_availability_sync(self, name: str) -> ExternalAgentAvailability:
+        """Whether the peer called ``name`` can be used now, for a caller that runs no event
+        loop."""
+
         service = plugin_service(self._app)
         try:
             service.ready()
@@ -620,12 +622,18 @@ class ExternalAgentManager:
                 message=str(exc),
                 route="unavailable",
             )
-        if (decl := installed.get(key)) is not None:
+        try:
+            decl = self._find(name, installed)
+        except ExternalAgentError as exc:
+            return ExternalAgentAvailability(
+                available=False, reason=exc.reason, message=str(exc), route="unavailable"
+            )
+        if decl is not None:
             return check_peer_availability_sync(decl)
         return ExternalAgentAvailability(
             available=False,
             reason="external_agent_not_found",
-            message=f"External agent {key!r} is not installed",
+            message=f"External agent {name!r} is not installed",
             route="unavailable",
         )
 
