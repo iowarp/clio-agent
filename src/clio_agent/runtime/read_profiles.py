@@ -75,6 +75,40 @@ def plugin_worker_profile(
     )
 
 
+def plugin_server_profile(
+    plugin_root: Path | None,
+    command: str,
+    args: Sequence[str],
+    *,
+    workspace: str,
+    own: Sequence[Path],
+) -> ReadProfile:
+    """What a plugin's MCP server has in a Windows container (:mod:`.windows_containers`).
+
+    It reads its plugin, its program and what its command line names, and writes its workspace
+    with the folders granted there, and ``own``: its data. A server of ``clio-kit``'s runs from
+    that package's folders, which hold what its servers keep, so it writes those too. The shared
+    caches, other plugins and the temporary folders of the computer are not among them.
+    """
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
+    from clio_agent.runtime.windows_containers import kit_folders  # noqa: PLC0415
+    from clio_agent.tools.file_policy import workspace_allowed_roots  # noqa: PLC0415
+
+    named = [Path(part) for part in args if Path(part).is_absolute() and Path(part).exists()]
+    programs = read_rules.command_read_roots(command, args, path_folders=False)
+    shared = {paths.user_cache_dir(), *system_temp_roots()}
+    kit = [path for path in kit_folders() if any(p.is_relative_to(path) for p in programs)]
+    territory = [root for root in workspace_allowed_roots(workspace) if root not in shared]
+    return ReadProfile(
+        denied=protected_paths(),
+        roots=(*((plugin_root,) if plugin_root else ()), *programs, *named),
+        contained=True,
+        writes=tuple(dict.fromkeys((*territory, *own, *kit))),
+        program=command,
+    )
+
+
 def documents_helper_profile(
     program: Sequence[Path], fonts: Sequence[Path], input_file: Path, output_dir: Path
 ) -> ReadProfile:
@@ -89,6 +123,7 @@ def documents_helper_profile(
 
 __all__ = [
     "documents_helper_profile",
+    "plugin_server_profile",
     "plugin_worker_profile",
     "protected_paths",
     "strict_for_plugin",

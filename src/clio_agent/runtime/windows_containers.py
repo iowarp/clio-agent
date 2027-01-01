@@ -15,8 +15,8 @@ Python's library is fitted to that (``_container_site``); another program fails,
 hands its output on, :func:`null_device_note` says what its message means.
 
 :func:`check` tries a container at start; what it found is ``details["containers"]`` of the
-sandbox's state. A launch that a list of folders cannot express (:func:`plan`) stays in Codex's
-fence, and its record says why.
+sandbox's state. A program is tried there before it is used (:func:`settings_for`); one that does
+not work stays in Codex's fence, and its launch's record says why.
 """
 
 from __future__ import annotations
@@ -25,12 +25,13 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -69,10 +70,12 @@ class Containers(StrEnum):
     usable = "containers_usable"
     #: A container could not be started.
     not_started = "container_not_started"
-    #: A folder it may use has one inside that is closed to it.
-    closed_inside = "container_folder_closed_inside"
     #: A folder could not be given to it.
     not_given = "container_folder_not_given"
+    #: Its program was tried in the container and does not work there.
+    program_fails = "container_program_fails"
+    #: CLIO knows no way to try such a program.
+    program_untried = "container_program_untried"
 
 
 class NotExpressible(Exception):
@@ -85,16 +88,28 @@ class NotExpressible(Exception):
 
 @dataclass(frozen=True)
 class Plan:
-    """What a container is given: each folder or file, for reading or for writing."""
+    """What a container is given: each folder or file, for reading or for writing.
+
+    ``shielded`` are the places inside those that are closed to it, or closed to its writes: an
+    entry on the outer folder passes on to all in it, and Windows heeds no denial of a capability
+    (measured), so these stop taking entries from above. One it may still read is in ``reads``.
+    """
 
     reads: tuple[Path, ...]
     writes: tuple[Path, ...]
+    shielded: tuple[Path, ...] = ()
+    #: The variables its program needs there (:func:`settings_for`).
+    settings: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def entries(self) -> tuple[tuple[Path, bool], ...]:
+        """Each path with an entry of its own, and whether it is for writing."""
+        return (*((p, False) for p in self.reads), *((p, True) for p in self.writes))
 
     @property
     def capabilities(self) -> tuple[str, ...]:
         """The container's capabilities, one for each entry."""
-        rows = [*((path, False) for path in self.reads), *((path, True) for path in self.writes)]
-        return tuple(dict.fromkeys(capability(path, write=w) for path, w in rows))
+        return tuple(dict.fromkeys(capability(path, write=w) for path, w in self.entries))
 
 
 def capability(path: Path, *, write: bool) -> str:
@@ -105,47 +120,89 @@ def capability(path: Path, *, write: bool) -> str:
 
 def plan(reads: FenceReadSpec, write_roots: Sequence[Path | str]) -> Plan:
     """The entries of a child that reads ``reads`` (the strict form of its rules) and writes
-    ``write_roots``.
-
-    Raises:
-        NotExpressible: A folder among them has one inside that is closed to it. An entry on the
-            outer folder passes on to all in it, and a container knows no denial.
-    """
-    writes = _outermost([Path(root).resolve() for root in write_roots])
-    given = [Path(root).resolve() for root in reads.roots]
-    wanted = _outermost([path for path in given if not _in(path, writes)])
-    for place, _ in plugin_places.closed_in(writes):
-        raise NotExpressible(Containers.closed_inside, f"{place} is closed to writes")
+    ``write_roots``."""
+    writes = _there([Path(root).resolve() for root in write_roots])
+    given = _there([path.resolve() for path in (*map(Path, reads.roots), *_certificates())])
     read_only, closed = storage_access_roots()
-    for place in read_only:
-        if _in(place, writes):
-            raise NotExpressible(Containers.closed_inside, f"{place} is closed to writes")
-    for shut in (*reads.denied, *reads.closes(closed)):
-        around = [root for root in (*wanted, *writes) if shut != root and shut.is_relative_to(root)]
-        if around and shut.exists():
-            raise NotExpressible(Containers.closed_inside, f"{shut} is closed in {around[0]}")
-    return Plan(tuple(wanted), tuple(writes))
+    shut = [path for path in (*reads.denied, *reads.closes(closed)) if path not in given]
+    places = plugin_places.closed_in(writes)
+    opened = [path for _, inside in places for path in inside if not _in(path, shut)]
+    kept_read = [*(place for place, _ in places), *read_only]
+    around = [*given, *writes]
+    shields = [
+        place
+        for place in dict.fromkeys((*kept_read, *shut))
+        if place.exists() and place not in around and _in(place, around)
+    ]
+    may_read = [place for place in shields if place not in shut and not _in(place, shut)]
+
+    def own_entry(path: Path, others: Sequence[Path]) -> bool:
+        """Whether no entry around ``path`` reaches it: none is there, or a shield is nearer."""
+        over = max(
+            (len(o.parts) for o in others if o != path and path.is_relative_to(o)), default=0
+        )
+        held = max((len(s.parts) for s in shields if path.is_relative_to(s)), default=0)
+        return held >= over
+
+    writes = [path for path in _there([*writes, *opened]) if own_entry(path, [*writes, *opened])]
+    wanted = [
+        path
+        for path in dict.fromkeys((*given, *may_read))
+        if path not in writes and (path in may_read or own_entry(path, [*given, *writes]))
+    ]
+    return Plan(tuple(wanted), tuple(writes), tuple(shields))
+
+
+#: Variables that name the certificates a program trusts, which it must be able to read.
+_CERTIFICATES = (
+    *("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"),
+    "NODE_EXTRA_CA_CERTS",
+)
+
+
+def _certificates() -> list[Path]:
+    return [Path(value) for name in _CERTIFICATES if (value := os.environ.get(name))]
 
 
 def _in(path: Path, roots: Sequence[Path]) -> bool:
     return any(path.is_relative_to(root) for root in roots)
 
 
-def _outermost(paths: Sequence[Path]) -> list[Path]:
-    found = [path for path in dict.fromkeys(paths) if path.exists()]
-    return [path for path in found if not _in(path, [other for other in found if other != path])]
+def _there(paths: Sequence[Path]) -> list[Path]:
+    return [path for path in dict.fromkeys(paths) if path.exists()]
+
+
+def kit_folders() -> tuple[Path, ...]:
+    """Where ``clio-kit`` keeps its servers' environments and what they write."""
+    import platformdirs  # noqa: PLC0415 - only for a server
+
+    from clio_agent import paths  # noqa: PLC0415 - import cycle
+
+    cache = os.environ.get("CLIO_KIT_CACHE_DIR")
+    found = (
+        paths.kit_data_dir(),
+        Path(cache) if cache else Path(platformdirs.user_cache_dir("clio-kit", appauthor=False)),
+        Path(platformdirs.user_data_dir("clio-kit", appauthor=False)),
+        Path.home() / ".cache" / "clio-kit",
+    )
+    return tuple(dict.fromkeys(path.resolve() for path in found if path.is_dir()))
 
 
 _LOCK = threading.Lock()
 #: What has its entry, as the folder or file it was then.
 _GIVEN: dict[tuple[Path, bool], tuple[int, int]] = {}
+#: The places that take no entry from above any more, in the same way.
+_SHIELDED: dict[Path, tuple[int, int]] = {}
+#: The folders of stored sign-ins handed to a program, with the entries of each.
+_HANDED: dict[Path, set[tuple[str, bool]]] = {}
 
 
 def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> float:
     """Make the entries of ``wanted`` that are missing; the milliseconds it took.
 
     ``handed`` are its folders of stored sign-ins. Each file there is closed to all but CLIO's
-    user by itself (:func:`.clear_secrets.private_file`), so each gets its entry by itself too.
+    user by itself (:func:`.clear_secrets.private_file`), so each gets its entry by itself too,
+    and again when CLIO renews it (:func:`restored`).
 
     Raises:
         NotExpressible: Windows refused one.
@@ -153,18 +210,14 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
 
     started, execute, made = time.perf_counter(), run or _run_icacls, 0
-    rows = [*((path, False) for path in wanted.reads), *((path, True) for path in wanted.writes)]
     with _LOCK:
-        for path, write in rows:
-            sid, stat = capability(path, write=write), path.stat()
-            identity = (stat.st_dev, stat.st_ino)
-            inside = [
-                file
-                for folder in handed
-                if folder.is_relative_to(path)
-                for file in folder.rglob("*")
-                if file.is_file()
-            ]
+        for place in wanted.shielded:  # before the folder around it gets its entry
+            if _SHIELDED.get(place) != (identity := _identity(place)):
+                made += 1
+                _shield(place, execute)
+                _SHIELDED[place] = identity
+        for path, write in wanted.entries:
+            sid, identity = capability(path, write=write), _identity(path)
             if _GIVEN.get((path, write)) != identity:
                 # It is kept on the folder, so a later server finds it there.
                 code, listed = execute(["icacls", str(path)])
@@ -172,12 +225,53 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
                     made += 1
                     _entry(path, sid, write, execute)
                 _GIVEN[path, write] = identity
-            for file in inside:
+        for folder in (Path(folder).resolve() for folder in handed):
+            around = [entry for entry in wanted.entries if folder.is_relative_to(entry[0])]
+            if not around:
+                continue
+            path, write = max(around, key=lambda entry: len(entry[0].parts))
+            sid = capability(path, write=write)
+            _HANDED.setdefault(folder, set()).add((sid, write))
+            for file in (f for f in folder.rglob("*") if f.is_file()):
                 made += 1
                 _entry(file, sid, write, execute)
     ms = (time.perf_counter() - started) * 1000
     logger.info("sandbox container given entries=%d ms=%.1f", made, ms)
     return round(ms, 1)
+
+
+def restored(path: Path, run: Run | None = None) -> None:
+    """Open ``path`` again to those it was handed to, after CLIO closed it to all but its user."""
+    from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
+
+    with _LOCK:
+        for folder, keys in _HANDED.items():
+            for sid, write in keys if path.is_relative_to(folder) else ():
+                try:
+                    _entry(path, sid, write, run or _run_icacls)
+                except NotExpressible as exc:
+                    logger.warning("sandbox sign-in not given reason=%s: %s", exc.reason, exc)
+
+
+def _identity(path: Path) -> tuple[int, int]:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino
+
+
+def _shield(place: Path, run: Run) -> None:
+    """Keep what is there and take CLIO's entries of the folders around ``place`` off it.
+
+    The list stays as it is for everyone else; only what comes from above is now its own.
+    """
+    code, said = run(["icacls", str(place), "/inheritance:d", "/Q"])
+    around = [capability(p, write=w) for p in place.parents for w in (True, False)]
+    if code == 0:
+        code, listed = run(["icacls", str(place)])
+        found = [f"*{sid}" for sid in around if sid in listed]
+        if code == 0 and found:
+            code, said = run(["icacls", str(place), "/remove:g", *found, "/Q"])
+    if code != 0:
+        raise NotExpressible(Containers.not_given, f"{place}: {said.strip()[:200]}")
 
 
 def _entry(path: Path, sid: str, write: bool, run: Run) -> None:
@@ -189,15 +283,96 @@ def _entry(path: Path, sid: str, write: bool, run: Run) -> None:
         raise NotExpressible(Containers.not_given, f"{path}: {said.strip()[:200]}")
 
 
+#: How CLIO tries a program in a container: what it needs there beyond starting. Python loads the
+#: libraries every server uses, Node finds a script by its path.
+_TRIES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (re.compile(r"python[\d.]*w?"), ("-I", "-c", "import asyncio, ctypes, ssl, subprocess")),
+    (re.compile(r"node"), (str(Path(launch.__file__).with_name("_container_site") / "try.cjs"),)),
+)
+#: Node looks at each folder above a script, which it may not where they are others'. So it takes
+#: a script's path as it is given.
+NODE_AS_GIVEN = "--preserve-symlinks --preserve-symlinks-main"
+_TRIED: dict[tuple[str, int, int], dict[str, str]] = {}
+
+
+def settings_for(program: str, capabilities: Sequence[str]) -> dict[str, str]:
+    """The variables ``program`` needs to work in a container, from having tried it there.
+
+    Raises:
+        NotExpressible: It does not work there, or CLIO has no way to try it.
+    """
+    found = Path(shutil.which(program) or program)
+    name = found.stem.lower()
+    arguments = next((rest for known, rest in _TRIES if known.fullmatch(name)), None)
+    if arguments is None or not found.is_file():
+        raise NotExpressible(Containers.program_untried, f"{program} was not tried in a container")
+    stat = found.stat()
+    key = (os.path.normcase(found), stat.st_size, stat.st_mtime_ns)
+    if key not in _TRIED:
+        choices = [{}, {"NODE_OPTIONS": NODE_AS_GIVEN}] if name == "node" else [{}]
+        said = ""
+        for more in choices:
+            said = _fails([str(found), *arguments], capabilities, more)
+            if not said:
+                _TRIED[key] = more
+                break
+        else:
+            raise NotExpressible(Containers.program_fails, f"{program}: {said}")
+    return _TRIED[key]
+
+
+def works(program: str) -> str:
+    """How ``program`` does in a container here, in one line: what CLIO sets for it, or why not."""
+    from clio_agent.runtime.read_rules import command_read_roots  # noqa: PLC0415 - import cycle
+
+    here = Path(launch.__file__).resolve().parents[1]
+    places = (here, Path(sys.prefix), Path(sys.base_prefix))
+    roots = (*command_read_roots(program, path_folders=False), *places)
+    try:
+        wanted = plan(FenceReadSpec(False, roots=tuple(map(str, roots))), ())
+        give(wanted)
+        more = settings_for(program, wanted.capabilities)
+    except NotExpressible as exc:
+        return f"{exc.reason}: {exc}"
+    return f"works {' '.join(f'{key}={value}' for key, value in more.items())}".strip()
+
+
+def _fails(argv: Sequence[str], capabilities: Sequence[str], more: Mapping[str, str]) -> str:
+    """Why ``argv`` does not work in a container; ``""`` when it does."""
+    program, args = command(capabilities, argv)
+    try:
+        done = subprocess.run(  # noqa: S603 - a program the person declared, with fixed arguments
+            [program, *args],
+            input="",
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=_CHECK_S,
+            check=False,
+            env={**os.environ, **more},
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    return "" if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.strip()[-300:]}"
+
+
 def command(
-    capabilities: Sequence[str], argv: Sequence[str], *, proxy: int = 0, bare: bool = False
+    capabilities: Sequence[str],
+    argv: Sequence[str],
+    *,
+    ports: Sequence[int] = (),
+    bare: bool = False,
 ) -> tuple[str, list[str]]:
     """The ``(command, args)`` that runs ``argv`` in a container with ``capabilities``.
 
-    ``proxy`` is the port of its channel of CLIO's proxy; without one it stays offline. ``bare``
-    starts it without the helper inside.
+    ``ports`` are those of CLIO's it reaches on this computer, its channel of the proxy among them;
+    without that one it stays offline. ``bare`` starts it without the helper inside.
     """
-    config: dict[str, Any] = {"capabilities": list(capabilities), "proxy": proxy}
+    config: dict[str, Any] = {
+        "capabilities": list(capabilities),
+        "ports": [port for port in ports if port],
+    }
     if bare:
         config["bare"] = True
     script = str(Path(launch.__file__).resolve())
@@ -263,7 +438,11 @@ __all__ = [
     "check",
     "command",
     "give",
+    "kit_folders",
     "null_device_note",
     "plan",
+    "restored",
+    "settings_for",
+    "works",
     "usable",
 ]

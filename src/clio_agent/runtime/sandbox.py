@@ -814,6 +814,7 @@ def _contained(
     profile: read_rules.ReadProfile,
     roots: Sequence[str],
     command: str,
+    handed: Sequence[Path],
     reads: read_rules.FenceReadSpec,
 ) -> tuple[SandboxResult, windows_containers.Plan | None, read_rules.FenceReadSpec]:
     """``state`` as this child's, what its container is given, and what it then reads.
@@ -823,10 +824,20 @@ def _contained(
     if not windows_containers.usable(state.details):
         reason = str((state.details.get(windows_containers.KEY) or {}).get("state") or "")
         return replace(state, details={**state.details, "container": reason}), None, reads
+    if profile.writes is not None:
+        roots = [str(root) for root in profile.writes]
     listed = read_rules.profile_read_spec(replace(profile, strict=True), roots, command)
+    # What is handed to it is closed to all others, and a sign-in it keeps in its data as well.
+    its = [Path(folder).resolve() for folder in handed if Path(folder).exists()]
+    listed = replace(
+        listed,
+        roots=(*listed.roots, *map(str, its)),
+        denied=tuple(p for p in listed.denied if not any(p.is_relative_to(one) for one in its)),
+    )
     try:
         wanted = windows_containers.plan(listed, roots)
-        windows_containers.give(wanted, listed.handed)
+        windows_containers.give(wanted, tuple(dict.fromkeys((*listed.handed, *handed))))
+        settings = windows_containers.settings_for(profile.program or command, wanted.capabilities)
     except windows_containers.NotExpressible as exc:
         logger.warning("plugin process not in a container reason=%s: %s", exc.reason, exc)
         kept = {**state.details, "container": str(exc.reason), "container_detail": str(exc)}
@@ -834,6 +845,7 @@ def _contained(
     # Windows gives it no network, so its one way out is the pipe to its channel.
     own = {"container": str(windows_containers.Containers.usable)}
     own["net_enforcement"] = NET_ENFORCEMENT_PROXY
+    wanted = replace(wanted, settings=settings)
     return replace(state, details={**state.details, **own}), wanted, listed
 
 
@@ -858,6 +870,8 @@ def wrap_confined(
     runs_from: Sequence[Path] = (),
     github: bool = False,
     of_plugin: bool = False,
+    container: read_rules.ReadProfile | None = None,
+    ports: Sequence[int] = (),
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -894,6 +908,9 @@ def wrap_confined(
     has the person's own ``gh`` sign-in that way, whose file no fence lets it read.
     ``of_plugin`` is a plugin's server or hook: the person's yes to a read of their keys and
     sign-ins (:mod:`.sign_ins`) is about the agent, and opens none to it.
+    ``container`` is what such a child reads in a Windows container of its own, and writes beside
+    ``handed`` (:mod:`.windows_containers`); ``ports`` are CLIO's it reaches there beside its
+    proxy's. Where it does not run in one, and on every other system, they say nothing.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -915,9 +932,10 @@ def wrap_confined(
     )
     contained: windows_containers.Plan | None = None
     if resolved_state.active and windows_read_access.used_by(resolved_state.details):
-        if read_profile is not None and read_profile.contained:
+        inside = read_profile if read_profile and read_profile.contained else container
+        if inside is not None:
             resolved_state, contained, reads = _contained(
-                resolved_state, read_profile, roots, command, reads
+                resolved_state, inside, roots, command, handed, reads
             )
         if contained is None:
             reads = windows_read_access.same_for_all(reads)
@@ -1000,8 +1018,9 @@ def wrap_confined(
             cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env)
         if contained is not None:
             cmd, arg_list = windows_containers.command(
-                contained.capabilities, [cmd, *arg_list], proxy=proxy_port or 0
+                contained.capabilities, [cmd, *arg_list], ports=(proxy_port or 0, *ports)
             )
+            env_overlay.update(contained.settings)
             reads_enforced = True
         else:
             cmd, arg_list, reads_enforced = _compose_fence_prefix(
@@ -1041,7 +1060,7 @@ def wrap_confined(
             "profile": profile,
             "net_policy": net_policy,
             "pdeathsig": pdeathsig,
-            "write_roots": [str(r) for r in write_roots],
+            "write_roots": [str(r) for r in (contained.writes if contained else write_roots)],
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
             **read_rules.fence_detail(reads, enforced=reads_enforced),

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -58,32 +59,86 @@ def confine_stdio_server(
             unconfined = sandbox_outside.spawn(command, args, outside_sandbox.REASON_ALLOWED)
             return unconfined, dict(env)
     from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415
+    from clio_agent.runtime.fence_loopback_agent import VARIABLE  # noqa: PLC0415
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
     from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415
+    from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
 
     env = {**env, **fence_ssh_environment(env), **socket_safe_temp(env)}
     lineage, identity = _lineage(name, connector, cwd, source)
-    command, args, loopback_token = _publishing(lineage, identity, command, args, env)
     own = [Path(folder) for folder in handed]
-    confined = sandbox.wrap_confined(
-        command,
-        args,
-        write_roots=(
-            *sandbox.effective_write_roots(sandbox.PROFILE_FLEET, workspace_root=cwd),
-            *(folder for folder in own if folder.is_relative_to(plugin_data_root())),
-        ),
-        net_policy=sandbox.NET_ALLOW_RECORD,
-        profile=sandbox.PROFILE_FLEET,
-        pdeathsig=False,
-        cwd=cwd if cwd is not None else os.getcwd(),
-        egress_root=cwd,
-        handed=own,
-        runs_from=[Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else (),
-        of_plugin=source.startswith("plugin:"),
-    )
+    data = [folder for folder in own if folder.is_relative_to(plugin_data_root())]
+    container = _container(command, args, env, cwd, source, data)
+
+    def fenced(inside: Any) -> tuple[Any, str]:
+        """Its spawn, in a container where ``inside`` says what it has there."""
+        program, rest, token = _publishing(
+            lineage, identity, command, args, env, contained=inside is not None
+        )
+        spawn = sandbox.wrap_confined(
+            program,
+            rest,
+            write_roots=(
+                *sandbox.effective_write_roots(sandbox.PROFILE_FLEET, workspace_root=cwd),
+                *data,
+            ),
+            net_policy=sandbox.NET_ALLOW_RECORD,
+            profile=sandbox.PROFILE_FLEET,
+            pdeathsig=False,
+            cwd=cwd if cwd is not None else os.getcwd(),
+            egress_root=cwd,
+            handed=own,
+            runs_from=[Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else (),
+            of_plugin=source.startswith("plugin:"),
+            container=inside,
+            ports=_loopback_ports(env) if inside is not None else (),
+            cache=data[0] / ".cache" if inside is not None and data else None,
+        )
+        return spawn, token
+
+    confined, loopback_token = fenced(container)
+    found = confined.result.details
+    if container is not None and found.get("container") != Containers.usable:
+        # Its program does not work in one. In Codex's fence it shares the computer's loopback.
+        confined.release()
+        env.pop(VARIABLE, None)
+        why = {key: found[key] for key in ("container", "container_detail") if key in found}
+        confined, loopback_token = fenced(None)
+        result = confined.result
+        confined = replace(confined, result=replace(result, details={**result.details, **why}))
     confined, loopback_token = _publishing_outside(lineage, identity, confined, env, loopback_token)
     _label(loopback_token, confined, identity)
     return confined, env
+
+
+def _container(
+    command: str,
+    args: Sequence[str],
+    env: dict[str, str],
+    cwd: str | None,
+    source: str,
+    data: Sequence[Path],
+) -> Any:
+    """What a plugin's server has in a Windows container of its own; None where there are none."""
+    from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415 - import cycle
+
+    state = sandbox.current_state()
+    if state is None or not source.startswith("plugin:"):
+        return None
+    if not windows_containers.usable(state.details):
+        return None
+    from clio_agent.runtime.read_profiles import plugin_server_profile  # noqa: PLC0415
+
+    root = Path(env["PLUGIN_ROOT"]) if env.get("PLUGIN_ROOT") else None
+    return plugin_server_profile(root, command, args, workspace=cwd or os.getcwd(), own=data)
+
+
+def _loopback_ports(env: dict[str, str]) -> tuple[int, ...]:
+    """The port of CLIO's loopback publisher, which a server in a container reaches by a pipe."""
+    from clio_agent.runtime.fence_loopback_agent import VARIABLE  # noqa: PLC0415
+
+    port = env.get(VARIABLE, "").partition(":")[0]
+    return (int(port),) if port.isdigit() else ()
 
 
 def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[str, str]) -> Any:
@@ -125,17 +180,26 @@ def _lineage(name: str, connector: str, cwd: str | None, source: str) -> tuple[s
 
 
 def _publishing(
-    lineage: str, identity: str, command: str, args: Sequence[str], env: dict[str, str]
+    lineage: str,
+    identity: str,
+    command: str,
+    args: Sequence[str],
+    env: dict[str, str],
+    *,
+    contained: bool = False,
 ) -> tuple[str, list[str], str]:
-    """Windows' MXC fence drops host connections to the server's loopback listeners, so the
+    """A Windows container drops host connections to the server's loopback listeners, so the
     server runs behind CLIO's loopback agent inside the container, which publishes them. On
     Linux the agent goes around the fenced argv instead (:func:`_publishing_outside`)."""
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
     from clio_agent.runtime.fence_loopback import AGENT_OUTSIDE, wrap_publishing  # noqa: PLC0415
+    from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
 
     if AGENT_OUTSIDE:
         return command, list(args), ""
     state = sandbox.current_state()
+    if contained and state is not None:
+        state = replace(state, details={**state.details, "container": Containers.usable})
     command, wrapped, loopback_env, token = wrap_publishing(
         command, list(args), state, lineage, identity
     )
@@ -156,8 +220,6 @@ def _publishing_outside(
     so CLIO's loopback agent runs outside it, around the whole fenced argv; the publisher
     dials the server's listeners by joining that namespace. ``pdeathsig`` is reapplied
     outermost, so the agent dies with CLIO and the fence with the agent."""
-    from dataclasses import replace  # noqa: PLC0415
-
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
     from clio_agent.runtime.fence_loopback import AGENT_OUTSIDE, wrap_publishing  # noqa: PLC0415
 

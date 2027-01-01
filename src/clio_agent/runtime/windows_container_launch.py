@@ -2,16 +2,17 @@
 
 CLIO starts ``python -I -S -B windows_container_launch.py <json> -- <argv>`` where it would start
 ``codex sandbox ... -- <argv>``. The JSON names the container's ``capabilities``, each of them the
-key to folders :mod:`clio_agent.runtime.windows_containers` gave it, and the ``proxy`` port.
+key to folders :mod:`clio_agent.runtime.windows_containers` gave it, and the ``ports`` of CLIO's
+it may reach: its channel of CLIO's proxy, and for a server the loopback publisher.
 
 Outside, as the person, this makes the container, starts the program in it suspended with this
 process's standard streams, puts it in a job that ends with this process, and waits. Windows gives
-a container no network, so this also serves one named pipe that only that container opens, and
-passes each connection on to the child's own channel of CLIO's proxy.
+a container no network, so this also serves one named pipe for each port that only that container
+opens, and passes each connection on to the port.
 
 Inside, the same file runs first (``inside``): it listens on the container's own loopback, which
 no other container and no program of the person's reaches, sends each connection through the pipe,
-and starts the program with the proxy variables naming that listener. ``CLIO_CONTAINER`` tells a
+and starts the program with the variables naming that listener. ``CLIO_CONTAINER`` tells a
 program where it is, and Python finds what its library needs there (``_container_site``).
 
 The program's process is closed to all but the person, the system and its container.
@@ -285,7 +286,7 @@ def _carry(link: Any, sock: socket.socket) -> None:
     sock.close()
 
 
-def serve_proxy(windows: _Windows, address: str, package: str, person: str, port: int) -> None:
+def serve_port(windows: _Windows, address: str, package: str, person: str, port: int) -> None:
     """Serve the pipe ``address`` to the container ``package``: each connection goes to ``port``."""
     import _winapi  # noqa: PLC0415 - Windows only
     from multiprocessing.connection import (  # type: ignore[attr-defined,unused-ignore]  # noqa: PLC0415
@@ -302,7 +303,7 @@ def serve_proxy(windows: _Windows, address: str, package: str, person: str, port
         handle = windows.kernel.CreateNamedPipeW(
             address, mode, 0xE, 255, _CHUNK, _CHUNK, 0, ct.byref(security)
         )
-        return _check(handle not in (None, _Pointer(-1).value) and handle, "the proxy's pipe")
+        return _check(handle not in (None, _Pointer(-1).value) and handle, "a port's pipe")
 
     def connected(handle: int) -> None:
         link = PipeConnection(handle)
@@ -343,10 +344,11 @@ def outside(config: Mapping[str, Any], argv: Sequence[str]) -> int:
         setting: dict[str, Any] = {
             "env": {key: os.environ[key] for key in _REPLACED if key in os.environ}
         }
-        if config.get("proxy"):
-            setting["pipe"] = rf"\\.\pipe\clio-fence-{uuid.uuid4().hex}"
-            setting["proxy"] = config["proxy"]
-            serve_proxy(windows, setting["pipe"], package_sid(name), person, config["proxy"])
+        setting["ports"] = {}
+        for port in config.get("ports", ()):
+            pipe = rf"\\.\pipe\clio-fence-{uuid.uuid4().hex}"
+            serve_port(windows, pipe, package_sid(name), person, port)
+            setting["ports"][port] = pipe
         line = list(argv)
         if not config.get("bare"):
             me = [sys.executable, "-I", "-S", "-B", os.path.abspath(__file__)]
@@ -403,14 +405,16 @@ def _listen(pipe: str) -> int:
     return int(server.getsockname()[1])
 
 
-def proxied(environment: Mapping[str, str], port: int, here: int) -> dict[str, str]:
-    """``environment`` with each proxy variable that names CLIO's ``port`` naming ``here``."""
-    return {
-        key: value.replace(f"127.0.0.1:{port}", f"127.0.0.1:{here}")
-        if key.lower().endswith("_proxy")
-        else value
-        for key, value in environment.items()
-    }
+def moved(environment: Mapping[str, str], port: int, here: int) -> dict[str, str]:
+    """``environment`` with each variable that names CLIO's ``port`` naming ``here``: those of a
+    proxy, and the one of CLIO's loopback publisher (``<port>:<token>``)."""
+    found = dict(environment)
+    for key, value in environment.items():
+        if key.lower().endswith("_proxy"):
+            found[key] = value.replace(f"127.0.0.1:{port}", f"127.0.0.1:{here}")
+        elif key == "CLIO_FENCE_LOOPBACK" and value.startswith(f"{port}:"):
+            found[key] = f"{here}:{value.partition(':')[2]}"
+    return found
 
 
 def inside(setting: Mapping[str, Any], argv: Sequence[str]) -> int:
@@ -421,8 +425,8 @@ def inside(setting: Mapping[str, Any], argv: Sequence[str]) -> int:
     os.environ["PYTHONPATH"] = os.pathsep.join(
         part for part in (fitting, os.environ.get("PYTHONPATH", "")) if part
     )
-    if pipe := setting.get("pipe"):
-        os.environ.update(proxied(os.environ, setting["proxy"], _listen(pipe)))
+    for port, pipe in setting["ports"].items():
+        os.environ.update(moved(os.environ, int(port), _listen(pipe)))
     # Each stream is named: a child is otherwise given none. None of them opens the null device.
     child = subprocess.Popen(list(argv), stdin=_stream(0), stdout=_stream(1), stderr=_stream(2))
     while True:
