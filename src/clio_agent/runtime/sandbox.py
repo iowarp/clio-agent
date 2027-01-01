@@ -279,6 +279,8 @@ def _resolve_backend(
                 base_details["codex"]["implementation"] = (
                     "mxc" if mxc_ready(cdet.binary_path, version=cdet.version) else "elevated"
                 )
+                if base_details["codex"]["implementation"] == "elevated":
+                    base_details["codex_net"] = scx.codex_windows_net()
                 return _activate_codex(cdet, base_details)
             return floor(creason)  # codex_windows_unprovisioned / codex_enforcement_unverified
         fence_probe = codex_linux_probe
@@ -355,10 +357,15 @@ def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
     chokepoint only through the proxy environment variables; a client that ignores them
     connects directly, unrecorded and outside deny mode. That tier is therefore reported
     ``env-cooperative``, never ``proxy``. Linux claims ``proxy`` only when the probe proved
-    the child's network namespace has no route but the managed proxy.
+    the child's network namespace has no route but the managed proxy. Windows' restricted
+    accounts keep this computer's loopback, so they are ``proxy-external`` where setup saw a
+    firewall refuse them (:func:`~.sandbox_codex_probe.probe_codex_windows_net`), and
+    ``env-cooperative`` elsewhere: Codex makes no such rule for the account it runs them under.
     """
-    mxc = base_details.get("codex", {}).get("implementation") == "mxc"
-    if mxc:
+    implementation = base_details.get("codex", {}).get("implementation")
+    mxc = implementation == "mxc"
+    held = base_details.get("codex_net", {}).get("isolated") is True
+    if mxc or (implementation == "elevated" and held):
         net_enforcement = "proxy-external"
     elif base_details.get("platform") == "darwin" or not base_details.get("codex_net", {}).get(
         "isolated", True

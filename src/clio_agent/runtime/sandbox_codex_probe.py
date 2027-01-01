@@ -56,8 +56,8 @@ class EnforcementVerdict(tuple[bool, str]):
     """``(enforced, reason)`` that also carries the probe's ``detail`` for the message.
 
     It unpacks like the plain pair, so injected verifiers returning a tuple still fit.
-    ``net_isolated`` is set only by the Linux probe once it has proven the child's network
-    is isolated behind Codex's managed proxy.
+    ``net_isolated`` is set only by a probe that saw the fence refuse a child the network
+    past the proxy.
     """
 
     detail: str
@@ -222,6 +222,82 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
         )
 
 
+#: What the fence did to a program on Windows' restricted accounts that ignores the proxy.
+REASON_CODEX_WINDOWS_NET_VERIFIED = "codex_windows_net_verified"
+REASON_CODEX_WINDOWS_NET_OPEN = "codex_windows_net_open"
+REASON_CODEX_WINDOWS_NET_UNPROVEN = "codex_windows_net_unproven"
+#: Codex may set a new account up first.
+_WINDOWS_NET_PROBE_TIMEOUT_S = 60
+#: Connect to an address reserved for documentation (RFC 5737), which reaches nobody: a firewall
+#: refuses that at once (WSAEACCES), and without one it times out. A port of this computer
+#: would show nothing, since Windows' firewall lets a program reach those.
+_WINDOWS_NET_WITNESS = """
+import socket, sys
+try:
+    socket.create_connection(("192.0.2.1", 443), 5).close()
+    found = "open"
+except OSError as error:
+    found = "refused" if getattr(error, "winerror", None) == 10013 else "open"
+with open(sys.argv[1], "w") as out:
+    out.write(found)
+"""
+
+
+def probe_codex_windows_net(binary: str) -> tuple[bool, str]:
+    """Whether the restricted accounts reach other computers only through the proxy.
+
+    Returns:
+        ``(held, reason)``. It holds only when a program in the fence was refused and the same
+        program outside it was not: a computer that refuses everybody proves nothing.
+    """
+    from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
+        compose_codex_spawn,
+        composed_layer,
+        release_codex_layer,
+    )
+
+    found: list[str] = []
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="clio-agent-codex-net-", ignore_cleanup_errors=True
+        ) as allow:
+            for place in ("inside", "outside"):
+                report = Path(allow) / place
+                program = ["-I", "-S", "-c", _WINDOWS_NET_WITNESS, str(report)]
+                argv = [sys.executable, *program]
+                layer = ""
+                if place == "inside":
+                    command, args = compose_codex_spawn(
+                        [allow],
+                        sys.executable,
+                        program,
+                        binary=binary,
+                        platform="win32",
+                        windows_sandbox="elevated",
+                    )
+                    argv, layer = [command, *args], composed_layer(args)
+                try:
+                    run = run_probe(argv, timeout=_WINDOWS_NET_PROBE_TIMEOUT_S)
+                finally:
+                    if layer:
+                        release_codex_layer(layer)
+                if not report.is_file():
+                    raise OSError(f"the program {place} the fence said nothing ({run.describe()})")
+                found.append(report.read_text(encoding="utf-8"))
+                if found == ["open"]:
+                    return False, REASON_CODEX_WINDOWS_NET_OPEN
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        logger.warning(
+            "codex fence network unproven reason=%s error=%s",
+            REASON_CODEX_WINDOWS_NET_UNPROVEN,
+            exc,
+        )
+        return False, REASON_CODEX_WINDOWS_NET_UNPROVEN
+    if found == ["refused", "open"]:
+        return True, REASON_CODEX_WINDOWS_NET_VERIFIED
+    return False, REASON_CODEX_WINDOWS_NET_UNPROVEN
+
+
 def mxc_summary(mxc: dict[str, Any]) -> str:
     """The native MXC outcome as a sentence for a failure message ('' when not tried)."""
     if not mxc.get("reason"):
@@ -238,6 +314,9 @@ def _tail(raw: bytes) -> str:
 __all__ = [
     "REASON_CODEX_LINUX_FENCE_UNAVAILABLE",
     "REASON_CODEX_LINUX_NET_UNISOLATED",
+    "REASON_CODEX_WINDOWS_NET_OPEN",
+    "REASON_CODEX_WINDOWS_NET_UNPROVEN",
+    "REASON_CODEX_WINDOWS_NET_VERIFIED",
     "RETRY_SETUP_ACTION",
     "STDERR_TAIL_CHARS",
     "EnforcementVerdict",
@@ -246,5 +325,6 @@ __all__ = [
     "kill_tree",
     "mxc_summary",
     "probe_codex_linux_fence",
+    "probe_codex_windows_net",
     "run_probe",
 ]

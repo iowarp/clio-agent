@@ -503,6 +503,18 @@ class Clio:
             f"\n--- what the MCP servers printed ---\n{self.printed()}"
         )
 
+    def allow_unconfined(self, session: str) -> bool:
+        """Allow a plugin's tool CLIO asks about because nothing here confines it, if one waits."""
+        rows = self.get(f"/v1/permissions?session_id={session}&status=pending")["permissions"]
+        asked = [row for row in rows if row.get("reason") == "plugin_unconfined"]
+        for row in asked:
+            self.post(f"/v1/permissions/{row['id']}", {"action": "allow"})
+        return bool(asked)
+
+    def confines(self) -> bool:
+        """Whether the fence here holds a plugin to its card. CLIO asks about its tools if not."""
+        return bool(self.get("/v1/system/sandbox")["network"]["enforced"])
+
     def printed(self) -> str:
         """The end of what each MCP server that started last wrote to its error output."""
         logs = (self.home / "state" / "logs" / "mcp").glob("*.log")

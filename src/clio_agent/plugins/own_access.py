@@ -206,6 +206,18 @@ def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
         raise refused
 
 
+def _what_is_missing(title: str) -> str:
+    """What the sandbox of this computer does not keep ``title`` from now."""
+
+    state = sandbox.current_state()
+    if state is not None and state.active and _reads_hold(state):
+        return (
+            f"The sandbox on this computer keeps {title} from your keys and CLIO's records, but "
+            "not off the network: its code can go online anywhere, past CLIO."
+        )
+    return f"This computer has no sandbox that can confine {title} now."
+
+
 def _ask(scope: HostScope, title: str) -> None:
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
 
@@ -223,8 +235,8 @@ def _ask(scope: HostScope, title: str) -> None:
         "kind": "native",
         "permission_title": f"Run {title} with your own access",
         "summary": (
-            f"This computer has no sandbox that can confine {title} now. If you allow it, its "
-            "code can read and change anything you can, your keys and CLIO's own files "
+            f"{_what_is_missing(title)} If you allow it, its code may run without a sandbox too: "
+            "it can then read and change anything you can, your keys and CLIO's own files "
             "included, and go online anywhere."
         ),
         "answers": ["allow", "deny"],

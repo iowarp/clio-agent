@@ -178,10 +178,8 @@ The gate decides in this order:
 
    Every fence applies this. Four cases remain. Landlock cannot close a folder
    inside one the child may write, so with CLIO's home inside the workspace or
-   the system's temporary folder its record says `read_rule_unenforced`. On
-   Windows `services` cannot be closed before the first service makes it; a
-   child from before then reads it until it is started again. Windows without
-   MXC is the next limit. Where no fence is
+   the system's temporary folder its record says `read_rule_unenforced`. Windows
+   without MXC is the next limit. Where no fence is
    active nothing can keep a command from these files; the file tools still
    refuse them.
 
@@ -204,6 +202,10 @@ The gate decides in this order:
    person's keys (`.ssh`, cloud sign-ins, browser profiles). Windows keeps that
    for every fenced process, so after a plugin with code ran, a fenced
    command of the agent, such as `git push` over SSH, may not reach them either.
+
+   Nor is the memory of one fenced process closed to another there. Windows puts
+   the person's logon session in the token of each, and their processes are open
+   to it. Accounts of their own would not change that.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a
@@ -853,8 +855,12 @@ Child egress defaults to **ALLOW + RECORD**: every spawned child routes through 
 clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), which opens no TLS but that of
 the agent's Git to GitHub (see "GitHub" above), and each connection is
 recorded as a trace-only `net.egress` event and joined into provenance as a
-`used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Windows) CLIO
-labels egress `proxy-enforced`; native MXC records external proxy enforcement and
+`used web:<domain>@<time>` ingest edge. On Windows without MXC a
+program that ignores the proxy variables connects directly: Codex runs it under an account
+no firewall rule holds. `clio sandbox setup` tries that with a fenced program, and only a
+refusal by the firewall gives the label `proxy-external`. Otherwise egress is labelled
+`env-cooperative`, `details["codex_net"]` has the reason, and a plugin with code asks the
+person before it starts. Native MXC records external proxy enforcement and
 direct host loopback separately; on macOS Codex and on Landlock/floor tiers egress is
 proxy-ENV cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge
 label never claims enforcement the tier can't provide.

@@ -165,15 +165,17 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
         assert fingerprint(SAVED) in told, told + clio.explain()
         told = asked("open the sign-in", "fs_read_file", {"path": str(grant)})
         assert "blocked by the read rule" in told and SAVED not in told, told
-        command = "import os; os.chdir(os.environ['AT']); print(open('ndp.json').read())"
-        read = f'AT={grant.parent} {sys.executable} -c "{command}"'
-        if os.name == "nt":
-            read = f"Get-Content -LiteralPath (Join-Path '{grant.parent}' 'ndp.json')"
-        told = asked("print the sign-in", "shell_bash", {"command": f"{read}; echo ended"})
         # Where Windows runs every fenced program under the same accounts, no fence can keep the
-        # command from what the server reads, and CLIO's status says so.
+        # command from what the server reads, and CLIO's status says so. The command does not
+        # print it there: it would be in the conversation then.
         shared = "read by the agent's commands" in clio.get("/v1/system/sandbox")["detail"]
-        assert "ended" in told and (shared or SAVED not in told), told
+        if not shared:
+            command = "import os; os.chdir(os.environ['AT']); print(open('ndp.json').read())"
+            read = f'AT={grant.parent} {sys.executable} -c "{command}"'
+            if os.name == "nt":
+                read = f"Get-Content -LiteralPath (Join-Path '{grant.parent}' 'ndp.json')"
+            told = asked("print the sign-in", "shell_bash", {"command": f"{read}; echo ended"})
+            assert "ended" in told and SAVED not in told, told
 
         # GitHub knows the agent's commands by the token CLIO has, and they do not know it.
         if shutil.which("gh"):
@@ -203,6 +205,8 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
         for number, file in enumerate((own, *others)):
             told = asked(f"open kept file {number}", "fs_read_file", {"path": str(file)})
             assert "blocked by the read rule" in told, told
+            if shared and file == own:
+                continue
             command = (
                 "import os; os.chdir(os.environ['AT']); print(open('credentials.json').read())"
             )
@@ -212,7 +216,7 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
             told = asked(
                 f"print kept file {number}", "shell_bash", {"command": f"{read}; echo ended"}
             )
-            assert "ended" in told and (shared or OWN not in told) and KEPT not in told, told
+            assert "ended" in told and OWN not in told and KEPT not in told, told
 
 
 def _kept_files(clio: Clio) -> tuple[Path, Path, Path]:

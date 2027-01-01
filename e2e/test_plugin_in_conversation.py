@@ -105,6 +105,7 @@ class Talk:
 
     def ended(self) -> None:
         def done() -> bool:
+            self.clio.allow_unconfined(self.id)
             rows = self.clio.get(f"/v1/sessions/{self.id}/messages")["messages"]
             said = [m for m in rows if m["role"] == "assistant" and m.get("stop_reason")]
             idle = self.clio.get(f"/v1/sessions/{self.id}")["status"] == "idle"
