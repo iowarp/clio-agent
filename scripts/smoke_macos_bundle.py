@@ -182,8 +182,9 @@ def use_web_search(port: int, token: str) -> None:
     print(f"Web search sources: {', '.join(str(n) for n in names)}", flush=True)
 
 
-# Runs as an agent document tool would: the server's protection first, then the
-# documents helper converts a file and calculates a workbook.
+# Runs as an agent document tool would: the server's protection and its fence first, then
+# the documents helper converts a file and calculates a workbook inside that fence. Without
+# the fence a run proves nothing of what the sandbox lets the helper read.
 _DOCUMENT_USE = """
 import sys
 from pathlib import Path
@@ -191,7 +192,11 @@ from clio_agent.runtime.execution_environment import protect_bundled_runtime
 protect_bundled_runtime()
 from docx import Document
 from openpyxl import Workbook
+from clio_agent.runtime import sandbox
 from clio_agent.runtime.document_runtime import prepare_document_runtime, run_document_action
+fence = sandbox.install_sandbox()
+if not fence.active:
+    raise SystemExit(f"No fence to convert in: {fence.reason}")
 workspace = Path(sys.argv[1])
 document = Document()
 document.add_paragraph("Rendering must not write bytecode into the app bundle.")
@@ -204,7 +209,10 @@ for action, name in (("render", "seal.docx"), ("recalculate", "seal.xlsx")):
     result = run_document_action(runtime, action, workspace / name, [], cwd=workspace)
     if result.get("status") != "complete":
         raise SystemExit(f"{action} failed: {result}")
-    print(f"Document {action} complete")
+    held = result["sandbox"]
+    if not (held["reads_limited"] and held["network_closed"]):
+        raise SystemExit(f"{action} ran outside its fence: {held}")
+    print(f"Document {action} complete in its fence: {held}")
 """
 
 
