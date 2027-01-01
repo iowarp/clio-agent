@@ -36,7 +36,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from clio_agent.runtime import plugin_places
+from clio_agent.runtime import plugin_places, windows_entries
 from clio_agent.runtime import windows_container_launch as launch
 from clio_agent.runtime.read_rules import FenceReadSpec
 from clio_agent.runtime.storage_access import storage_access_roots
@@ -215,6 +215,7 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
             if _SHIELDED.get(place) != (identity := _identity(place)):
                 made += 1
                 _shield(place, execute)
+                windows_entries.keep(place, shielded=True)
                 _SHIELDED[place] = identity
         for path, write in wanted.entries:
             sid, identity = capability(path, write=write), _identity(path)
@@ -224,6 +225,7 @@ def give(wanted: Plan, handed: Sequence[Path] = (), run: Run | None = None) -> f
                 if code != 0 or sid not in listed:
                     made += 1
                     _entry(path, sid, write, execute)
+                windows_entries.keep(path, [f"*{sid}"])
                 _GIVEN[path, write] = identity
         for folder in (Path(folder).resolve() for folder in handed):
             around = [entry for entry in wanted.entries if folder.is_relative_to(entry[0])]
@@ -334,7 +336,7 @@ def needs_null_device(argv: Sequence[str], said: str) -> str:
 
 
 def _settings(program: str, capabilities: Sequence[str]) -> dict[str, str]:
-    found = Path(shutil.which(program) or program)
+    found = _python_of(Path(shutil.which(program) or program))
     name = found.stem.lower()
     arguments = next((rest for known, rest in _TRIES if known.fullmatch(name)), None)
     if arguments is None or not found.is_file() or found.suffix.lower() in (".cmd", ".bat"):
@@ -347,6 +349,16 @@ def _settings(program: str, capabilities: Sequence[str]) -> dict[str, str]:
     if isinstance(known, str):
         raise NotExpressible(Containers.program_fails, f"{program}: {known}")
     return known
+
+
+def _python_of(program: Path) -> Path:
+    """The Python a command of an environment starts (``Scripts\\name.exe``), else ``program``.
+
+    ``clio-kit``'s own is left as it is: it starts ``uv``, which does not work in a container.
+    CLIO starts its servers from their environments once it knows them."""
+    beside = program.with_name("python.exe" if os.name == "nt" else "python")
+    of_environment = (program.parent.parent / "pyvenv.cfg").is_file() and beside.is_file()
+    return beside if of_environment and program.stem.lower() != "clio-kit" else program
 
 
 def _try(

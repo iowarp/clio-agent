@@ -67,6 +67,7 @@ def synthesize_codex_profile(
     platform: str = sys.platform,
     mxc: bool = False,
     read_spec: Optional["FenceReadSpec"] = None,
+    firewalled: bool = False,
 ) -> dict[str, Any]:
     """Synthesize the ``[permissions.<name>]`` table for a spawn (read-anywhere, write-fence).
 
@@ -80,6 +81,10 @@ def synthesize_codex_profile(
     reading anywhere reads the root minus the blocked paths; with it off the child reads
     Codex's ``:minimal`` platform set plus its permitted roots, minus the blocked paths.
     A root the spec reopens under a blocked folder is kept (:func:`_with_reads`).
+    ``firewalled`` turns the network off as Codex means it on Windows: the child runs under the
+    account whose firewall rules refuse every connection to another computer, and reaches CLIO's
+    own proxy, and the rest of this one, over loopback
+    (:func:`.sandbox_codex_probe.codex_firewalled`).
     """
     writes = [str(Path(r)) for r in write_roots]
     if read_roots is not None:
@@ -140,6 +145,8 @@ def synthesize_codex_profile(
     elif platform == "darwin":
         sockets = dict.fromkeys(macos_socket_folders(writes, read_spec), "allow")
         profile["network"].update(_MACOS_MANAGED_NET, unix_sockets=sockets)
+    if firewalled:
+        profile["network"]["enabled"] = False
     validate_codex_profile(profile)
     return profile
 

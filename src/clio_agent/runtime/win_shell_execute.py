@@ -38,13 +38,20 @@ if sys.platform == "win32":  # pragma: no cover - win32 live gate only (CI runs 
 
     def launch_elevated_codex_setup(argv: list[str]) -> tuple[bool, str]:
         """Wait for the explicitly approved Windows setup helper to finish."""
-        from clio_agent.runtime.sandbox_codex_probe import codex_home_env  # noqa: PLC0415
+        from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
+            codex_home_env,
+            codex_setup_record,
+        )
 
         # cmd.exe running the codex shim so a .cmd launcher resolves under elevation.
         params = " ".join(f'"{a}"' if " " in a else a for a in argv)
         # An elevated process does not inherit this environment; name the layer's home.
         if home := codex_home_env().get("CODEX_HOME"):
             params = f'set "CODEX_HOME={home}" && {params}'
+        # Codex sets its accounts up anew only without its record of the last time. This has it
+        # leave the firewalled one this computer's loopback, where CLIO's proxy is.
+        record = codex_setup_record()
+        params = f'del /q "{record}" 2>nul & set "CODEX_NETWORK_ALLOW_LOCAL_BINDING=1"&& {params}'
         info = ShellExecuteInfoW()
         info.cbSize = ctypes.sizeof(info)
         info.fMask = SEE_MASK_NOCLOSEPROCESS

@@ -29,11 +29,12 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from clio_agent.runtime import windows_entries
 from clio_agent.runtime.acl_parallel import apply_grant, grant_inherited_read_execute
 from clio_agent.runtime.fleet_runtime_paths import (
     CODEX_SANDBOX_USERS,
@@ -114,7 +115,7 @@ if sys.platform == "win32":  # pragma: no cover - win32 live gate only (CI runs 
         from clio_agent.runtime import sandbox_codex as scx  # noqa: PLC0415
 
         with tempfile.TemporaryDirectory(prefix="clio-agent-codex-setup-") as allow:
-            profile = scx.synthesize_codex_profile([allow])
+            profile = scx.synthesize_codex_profile([allow], firewalled=True)
             layer = scx.write_codex_layer("clio-setup", profile, elevated=True)
             argv = [
                 *scx.codex_prefix(binary, "clio-setup", allow, layer_name=layer),
@@ -228,6 +229,22 @@ def grant_fleet_runtime_access(
     return reasons
 
 
+#: What the one administrator step adds to this computer.
+WHAT_SETUP_ADDS = (
+    "This adds two local accounts for the agent's commands (CodexSandboxOffline and "
+    "CodexSandboxOnline), firewall rules that keep the first from every other computer, and "
+    "access for both to read CLIO's programs. Plugins run in Windows containers, which need no "
+    "approval. CLIO's uninstaller takes its access entries off your folders again."
+)
+
+
+def _keep(grants: Sequence[Mapping[str, Any]]) -> None:
+    """Write down what the accounts were given outside CLIO's folders, for the uninstaller."""
+    for row in grants:
+        if row.get("status") == "granted" and row.get("path"):
+            windows_entries.keep(Path(str(row["path"])), CODEX_SANDBOX_USERS)
+
+
 def provision_codex_windows(
     *,
     detection: Any = None,
@@ -299,6 +316,8 @@ def provision_codex_windows(
     )
     from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
         RETRY_SETUP_ACTION,
+        codex_firewalled,
+        codex_setup_record,
         mxc_summary,
         probe_codex_windows_net,
     )
@@ -365,6 +384,25 @@ def provision_codex_windows(
         if gate is not None
         else scx.codex_windows_gate(platform=platform, binary=det.binary_path, version=det.version)
     )
+
+    def elevate_setup() -> CodexProvisionResult | None:
+        elevate = elevator if elevator is not None else _elevated_codex_setup
+        if progress:
+            progress(f"{WHAT_SETUP_ADDS} Windows asks for your approval once.")
+        ok, detail = elevate(det.binary_path)
+        if not ok:
+            return CodexProvisionResult(
+                ok=False,
+                status=OUTCOME_SETUP_FAILED,
+                reason=REASON_SETUP_FAILED,
+                detail=detail,
+                next_action="Re-run `clio sandbox setup` and approve the UAC prompt.",
+                elevated=True,
+            )
+        if progress:
+            progress("Sandbox accounts created. Preparing runtime access...")
+        return None
+
     if ready:
         if progress:
             progress("Checking runtime access for the existing protected execution sandbox...")
@@ -372,6 +410,21 @@ def provision_codex_windows(
         grant_reasons = grant_fn()
         if failed := _runtime_access_failure(grant_reasons):
             return failed
+        _keep(grant_reasons)
+        if allow_elevation and gate is None and not codex_firewalled():
+            # An earlier CLIO set the accounts up, before it used the one the firewall holds.
+            # Without a yes the sandbox stays as it was, and its network is reported as open.
+            if failed := elevate_setup():
+                logger.warning("windows firewall account not set up: %s", failed.detail)
+                if not codex_setup_record().is_file():
+                    return failed
+            else:
+                scx.write_codex_provision_marker(
+                    det.version,
+                    enforcement_verified=True,
+                    enforcement_reason=scx.REASON_CODEX_ENFORCEMENT_VERIFIED,
+                    net=probe_codex_windows_net(det.binary_path),
+                )
         logger.info(
             "fleet-runtime grants (already-provisioned) statuses=%s",
             [r.get("status") for r in grant_reasons],
@@ -407,24 +460,6 @@ def provision_codex_windows(
             next_action="Open Infrastructure > CLIO hosts > Protected execution and select Set up protected execution.",
         )
 
-    def elevate_setup() -> CodexProvisionResult | None:
-        elevate = elevator if elevator is not None else _elevated_codex_setup
-        if progress:
-            progress("Creating protected execution sandbox - Windows approval required...")
-        ok, detail = elevate(det.binary_path)
-        if not ok:
-            return CodexProvisionResult(
-                ok=False,
-                status=OUTCOME_SETUP_FAILED,
-                reason=REASON_SETUP_FAILED,
-                detail=detail,
-                next_action="Re-run `clio sandbox setup` and approve the UAC prompt.",
-                elevated=True,
-            )
-        if progress:
-            progress("Sandbox accounts created. Preparing runtime access...")
-        return None
-
     if elevated:
         if not allow_elevation:
             return setup_required(
@@ -442,6 +477,7 @@ def provision_codex_windows(
     grant_reasons = grant_fn()
     if failed := _runtime_access_failure(grant_reasons, elevated=elevated):
         return failed
+    _keep(grant_reasons)
     logger.info(
         "fleet-runtime grants applied statuses=%s",
         [r.get("status") for r in grant_reasons],

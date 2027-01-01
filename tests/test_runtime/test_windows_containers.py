@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from clio_agent.runtime import sandbox, windows_containers, windows_read_access
+from clio_agent import paths
+from clio_agent.runtime import sandbox, windows_containers, windows_entries, windows_read_access
 from clio_agent.runtime import windows_container_launch as launch
 from clio_agent.runtime.read_profiles import plugin_worker_profile
 
@@ -228,3 +232,61 @@ def test_a_program_that_opens_the_null_device_is_told_what_its_message_means() -
     assert "NUL" in windows_containers.null_device_note(git)
     assert windows_containers.null_device_note("Error: EPERM: operation, open '\\\\.\\nul': denied")
     assert not windows_containers.null_device_note("annul.txt: Permission denied")
+
+
+def test_what_is_opened_outside_clio_is_listed_for_the_uninstallers(
+    places: dict[str, Path],
+) -> None:
+    """``install/uninstall.ps1`` and the desktop's ``folder_access.rs`` read this list."""
+    closed = places["work"] / "closed"
+    closed.mkdir()
+    own = paths.user_data_dir() / "x"
+    own.mkdir(parents=True)
+    capability = f"*{windows_containers.capability(places['work'], write=True)}"
+    wanted = windows_containers.Plan(
+        reads=(), writes=(places["work"], own), shielded=(closed,), settings={}
+    )
+    windows_containers.give(wanted, run=lambda _argv: (0, ""))
+    windows_entries.write_receipt({"codex_version": "1"})  # setup runs again
+    receipt = json.loads(windows_entries.receipt_path().read_text(encoding="utf-8"))
+    assert receipt["codex_version"] == "1"
+    assert sorted(receipt["entries"], key=lambda row: row["path"]) == [
+        {"path": str(places["work"]), "trustees": [capability], "shielded": False},
+        {"path": str(closed), "trustees": [], "shielded": True},
+    ]
+
+
+def test_a_command_uses_clios_proxy_where_codex_says_there_is_no_network(
+    tmp_path: Path,
+) -> None:
+    """What Codex sets for the account with the firewall rules."""
+    codex = {
+        "SBX_NONET_ACTIVE": "1",
+        "PIP_NO_INDEX": "1",
+        "GIT_SSH_COMMAND": "cmd /c exit 1",
+        "HTTPS_PROXY": "http://clio:secret@127.0.0.1:5",
+        "PATH": os.pathsep.join(["/home/x/.sbx-denybin", "/usr/bin"]),
+        "PATHEXT": ".BAT;.CMD;.COM;.EXE",
+    }
+    show = tmp_path / "show.py"
+    show.write_text(
+        f"#!{sys.executable}\nimport json, os\nprint(json.dumps(dict(os.environ)))\n",
+        encoding="utf-8",
+    )
+    show.chmod(0o755)
+    line = str(show)
+    if os.name == "nt":
+        line = subprocess.list2cmdline([sys.executable, line])
+    shim = Path(sandbox.__file__).with_name("fence_container_env.py")
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", str(shim), "{}", line],
+        env={**os.environ, **codex},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    found = json.loads(done.stdout)
+    assert not {"SBX_NONET_ACTIVE", "PIP_NO_INDEX", "GIT_SSH_COMMAND"} & found.keys()
+    assert found["HTTPS_PROXY"] == codex["HTTPS_PROXY"]
+    assert found["PATH"] == "/usr/bin"
+    assert found["PATHEXT"] == ".COM;.EXE;.BAT;.CMD"

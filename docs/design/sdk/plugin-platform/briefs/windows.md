@@ -111,8 +111,9 @@ uv run --no-sync clio-agent sandbox status --json | Tee-Object $W\out\0-status.j
 
 It may ask for an administrator once. `active` must be true and `mechanism` `codex`. Look at
 `details.codex.implementation`: `mxc` (new Windows) or `elevated` (restricted accounts). With `elevated`,
-`details.net_enforcement` is `env-cooperative` and `details.codex_net.reason` is `codex_windows_net_open`: a program
-there can go around CLIO's proxy, so a plugin with code asks before it starts. No setting
+`details.codex_net.firewalled` is true, `reason` is `codex_windows_names_open` and `details.net_enforcement` is
+`env-cooperative`: a command cannot connect past CLIO's proxy, but it can look names up, which can carry data out. Setup
+says what it adds to the computer before it asks. No setting
 chooses it; CLIO takes `mxc` where Windows has it. If the person has a second Windows computer where the
 other one comes out, run 0 and W1 to W3 there too. Otherwise write that it was not checked.
 
@@ -150,6 +151,10 @@ else runs under two accounts, where what is opened to one can be read by another
 of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then look at `icacls` of the person's
 `.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped. It is for the sandbox's accounts alone; your own
 `ssh` must work as before.
+
+Setup writes each access entry CLIO makes outside its own folders under `entries` in
+`config\sandbox\codex-windows-provisioned.json`. Keep that list for W12: after an uninstall `icacls` of those folders
+must show neither `CodexSandbox*` nor an `S-1-15-3-1024-` entry of CLIO's.
 
 ## W2. Stored sign-ins, and each plugin's own data (K2)
 

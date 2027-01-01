@@ -77,6 +77,7 @@ def open_child_egress(
         MECHANISM_LANDLOCK,
         no_way_around_proxy,
     )
+    from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415 - import cycle
 
     child_id = f"child_{uuid.uuid4().hex[:12]}"
     if workspace_root:
@@ -110,7 +111,10 @@ def open_child_egress(
     # The conversation whose turn launches the child hears its network questions.
     egress_origin.opened(child_id, *active_caller())
     overlay = _proxy_overlay(channel_url(child_id, port))
-    if state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(state):
+    details = state.details if isinstance(state.details, dict) else {}
+    alone = details.get("container") == Containers.usable  # its loopback is its own
+    firewalled = details.get("codex_net", {}).get("firewalled") and not alone
+    if firewalled or (state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(state)):
         # Such a child shares this computer's loopback and reaches it directly.
         overlay["NO_PROXY"] = overlay["no_proxy"] = _LOOPBACK_NO_PROXY
     from clio_agent.runtime import net_udp_client  # noqa: PLC0415

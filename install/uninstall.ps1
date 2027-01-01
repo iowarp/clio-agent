@@ -234,6 +234,37 @@ function Remove-CoreSegments([int[]]$Gone) {
     if ($removed) { Say ("Removed {0} clio-core memory files ({1:N1} GB)" -f $removed, ($bytes / 1GB)) }
 }
 
+# Remove-ClioEntries: take CLIO's access entries off folders that are not CLIO's. The sandbox's
+# receipt lists them (clio_agent.runtime.windows_entries). Programs in CLIO's containers and the
+# sandbox accounts read these folders by them; the folders stay.
+function Remove-ClioEntries {
+    $receipt = Join-Path $ClioConfig 'sandbox\codex-windows-provisioned.json'
+    if (-not (Test-Path -LiteralPath $receipt)) { return }
+    try { $entries = @((Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json).entries | Where-Object { $_ }) }
+    catch { Warn "The list of access entries cannot be read ($receipt): $_"; return }
+    $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+    $left = 0
+    foreach ($entry in $entries) {
+        if (-not (Test-Path -LiteralPath $entry.path)) { continue }
+        foreach ($trustee in @($entry.trustees | Where-Object { $_ })) {
+            & $icacls $entry.path '/remove:g' $trustee '/Q' | Out-Null
+            if ($LASTEXITCODE -ne 0) { $left++ }
+        }
+        if ($entry.shielded) {
+            & $icacls $entry.path '/inheritance:e' '/Q' | Out-Null
+            if ($LASTEXITCODE -ne 0) { $left++ }
+        }
+    }
+    if ($entries.Count) { Say "Removed CLIO's access entries from your folders" }
+    if ($left) { Warn "$left access entries could not be removed; they are listed in $receipt" }
+    else {
+        # Kept configuration must not say that they are still there.
+        $said = Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json
+        $said.entries = @()
+        [IO.File]::WriteAllText($receipt, ($said | ConvertTo-Json -Depth 6))
+    }
+}
+
 # ---- self-relaunch from temp so we can delete our own location ------
 if (-not $Relaunched) {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ("clio-uninstall-" + ([guid]::NewGuid().ToString('N')) + ".ps1")
@@ -428,6 +459,9 @@ if ($Purge -and (Test-Path -LiteralPath $AgentPython)) {
         & $AgentPython -c 'from clio_agent.ui.auth_cli import run_auth_cli; raise SystemExit(run_auth_cli(["purge-home", "--yes"]))' 2>$null
     } finally { $ErrorActionPreference = $SavedPreference }
 }
+
+# ---- access entries on the person's folders ---------------------------
+Remove-ClioEntries
 
 # ---- remove files ----------------------------------------------------
 foreach ($f in @($LauncherCmd, $LauncherPs1)) {

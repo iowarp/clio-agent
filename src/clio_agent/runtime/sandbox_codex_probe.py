@@ -14,6 +14,7 @@ explanation instead of a bare exit code:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import socket
@@ -275,9 +276,14 @@ def probe_codex_macos_net(binary: str) -> EnforcementVerdict:
 #: What the fence did to a program on Windows' restricted accounts that ignores the proxy.
 REASON_CODEX_WINDOWS_NET_VERIFIED = "codex_windows_net_verified"
 REASON_CODEX_WINDOWS_NET_OPEN = "codex_windows_net_open"
+#: Connections are refused, and Windows' name service still looks names up for the account: what a
+#: name carries gets out. Nothing CLIO can set up without a service of its own closes that.
+REASON_CODEX_WINDOWS_NAMES_OPEN = "codex_windows_names_open"
 REASON_CODEX_WINDOWS_NET_UNPROVEN = "codex_windows_net_unproven"
 #: Codex may set a new account up first.
 _WINDOWS_NET_PROBE_TIMEOUT_S = 60
+#: A name that is always there.
+_WINDOWS_NET_NAME = "example.com"
 #: A firewall refuses the address reserved for documentation at once (WSAEACCES), and without
 #: one it times out. A port of this computer would show nothing: Windows' firewall lets a
 #: program reach those.
@@ -288,9 +294,30 @@ _WINDOWS_NET_WITNESS = (
     "    found = 'open'\n"
     "except OSError as error:\n"
     "    found = 'refused' if getattr(error, 'winerror', None) == 10013 else 'open'\n"
+    "if found == 'refused':\n"
+    "    try:\n"
+    f"        socket.getaddrinfo('{_WINDOWS_NET_NAME}', 443)\n"
+    "        found = 'names'\n"
+    "    except OSError:\n"
+    "        pass\n"
     "with open(sys.argv[1], 'w') as out:\n"
     "    out.write(found)\n"
 )
+
+
+def codex_setup_record() -> Path:
+    """What Codex wrote down of its own setup of the accounts."""
+    return codex_home_dir() / ".sandbox" / "setup_marker.json"
+
+
+def codex_firewalled() -> bool:
+    """Whether the account with firewall rules can be used: Codex set it up with this computer's
+    loopback open, where CLIO's proxy is. Without that it would reach nothing at all."""
+    try:
+        said = json.loads(codex_setup_record().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(said, dict) and said.get("allow_local_binding") is True
 
 
 def probe_codex_windows_net(binary: str) -> tuple[bool, str]:
@@ -310,8 +337,11 @@ def probe_codex_windows_net(binary: str) -> tuple[bool, str]:
             run = _run_witness(binary, allow, code, platform="win32", timeout=limit)
             if not inside.is_file():
                 raise OSError(f"the program in the fence said nothing ({run.describe()})")
-            if inside.read_text(encoding="utf-8") == "open":
-                return False, REASON_CODEX_WINDOWS_NET_OPEN
+            if (found := inside.read_text(encoding="utf-8")) != "refused":
+                names = found == "names"
+                return False, (
+                    REASON_CODEX_WINDOWS_NAMES_OPEN if names else REASON_CODEX_WINDOWS_NET_OPEN
+                )
             argv = [sys.executable, "-I", "-c", _WINDOWS_NET_WITNESS, str(outside)]
             run = run_probe(argv, timeout=limit)
             if outside.is_file() and outside.read_text(encoding="utf-8") == "open":
@@ -344,6 +374,7 @@ __all__ = [
     "REASON_CODEX_LINUX_FENCE_UNAVAILABLE",
     "REASON_CODEX_LINUX_NET_UNISOLATED",
     "REASON_CODEX_MACOS_NET_UNPROVEN",
+    "REASON_CODEX_WINDOWS_NAMES_OPEN",
     "REASON_CODEX_WINDOWS_NET_OPEN",
     "REASON_CODEX_WINDOWS_NET_UNPROVEN",
     "REASON_CODEX_WINDOWS_NET_VERIFIED",

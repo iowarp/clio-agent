@@ -1,4 +1,4 @@
-"""In-fence environment for a Windows MXC child (stdlib only, run by path).
+"""In-fence environment for a Windows child (stdlib only, run by path).
 
 Codex's native MXC container replaces ``LOCALAPPDATA``, ``TEMP`` and ``TMP`` with a
 per-launch ``Packages\\sandbox.{GUID}\\AC`` profile that the fence does not grant and that
@@ -19,6 +19,10 @@ container. This sets the variables in ``<json>`` and runs ``<line>``, the child'
 quoted the way ``subprocess`` would quote it unfenced. Stdio is inherited, and the child's
 exit code is passed back. The same way, the child's proxy variables name its CLIO channel
 instead of Codex's (``sandbox_net.container_proxy_env``).
+
+Under the restricted account whose firewall rules keep it off the network, Codex also tells the
+usual tools that there is none. There is: CLIO's proxy, over loopback, which the child's proxy
+variables name already. So :func:`_network_through_proxy` takes those settings back.
 """
 
 from __future__ import annotations
@@ -47,11 +51,43 @@ def _prepend_pythonpath(entry: str) -> None:
     os.environ["PYTHONPATH"] = f"{entry}{os.pathsep}{existing}" if existing else entry
 
 
+#: What Codex sets for a program without a network, unless the person's environment had it.
+_NO_NETWORK = {
+    "PIP_NO_INDEX": "1",
+    "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+    "NPM_CONFIG_OFFLINE": "true",
+    "CARGO_NET_OFFLINE": "true",
+    "GIT_HTTP_PROXY": "http://127.0.0.1:9",
+    "GIT_HTTPS_PROXY": "http://127.0.0.1:9",
+    "GIT_SSH_COMMAND": "cmd /c exit 1",
+    "GIT_SSH": "cmd /c exit 1",
+    "GIT_ALLOW_PROTOCOLS": "",
+}
+
+
+def _network_through_proxy() -> None:
+    """Undo what Codex sets so that tools do not try the network, and its stand-ins for ssh."""
+    if os.environ.pop("SBX_NONET_ACTIVE", "") != "1":
+        return
+    for key, value in _NO_NETWORK.items():
+        if os.environ.get(key) == value:
+            del os.environ[key]
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    kept = [folder for folder in folders if Path(folder).name.lower() != ".sbx-denybin"]
+    os.environ["PATH"] = os.pathsep.join(kept)
+    # Codex puts .BAT and .CMD first, for the stand-ins.
+    endings = os.environ.get("PATHEXT", "").split(";")
+    os.environ["PATHEXT"] = ";".join(
+        sorted(endings, key=lambda ending: ending.upper() not in (".COM", ".EXE"))
+    )
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: fence_container_env.py <json env> <command line>", file=sys.stderr)
         return 2
     environment = json.loads(argv[0])
+    _network_through_proxy()
     os.environ.update({str(key): str(value) for key, value in environment.items()})
     for folder in {
         os.environ.get("TEMP", ""),
