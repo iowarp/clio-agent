@@ -43,7 +43,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any, Literal
 
-from clio_agent.client.connection import ServerSetupError, ServerStartFailed, ServerUnavailable
+from clio_agent.client.connection import (
+    ServerSetupError,
+    ServerStartFailed,
+    ServerUnavailable,
+    start_failed,
+)
 from clio_agent.client.launcher import Address, Found
 
 if TYPE_CHECKING:
@@ -525,9 +530,10 @@ class SshLauncher:
         )
         done = self._step(start_owned_command(self._launch), env)
         if done.returncode != 0:
-            raise ServerStartFailed(
+            raise start_failed(
+                f"{done.stdout}\n{done.stderr}",
                 f"CLIO is installed on {self._host} in {self._root} and did not start: "
-                f"{_said(done)}"
+                f"{_said(done)}",
             )
         return self._connect(token)
 

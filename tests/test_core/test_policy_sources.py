@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from clio_agent.policy import sources
-from clio_agent.policy.loader import load_managed_policy
+from clio_agent.policy.administrators_hooks import administrators_hooks
+from clio_agent.policy.loader import load_managed_policy, reload_managed_policy
 from clio_agent.policy.sources import PolicyNoticeReason
 
 
@@ -56,6 +57,27 @@ def test_the_variable_never_replaces_the_systems_policy(
     loaded = load_managed_policy()
     name = loaded.envelope.profile.name if loaded.envelope else None
     assert name == ("organization" if readable else None)
+    assert bool(loaded.unusable) is not readable, "CLIO starts without the organization's policy"
     reasons = {notice.reason for notice in loaded.notices}
     assert PolicyNoticeReason.variable_ignored in reasons
     assert (PolicyNoticeReason.policy_not_loaded in reasons) is not readable
+
+
+def test_only_the_systems_policy_names_the_administrators_hooks(
+    system_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    theirs, mine = tmp_path / "theirs.json", tmp_path / "mine.json"
+    monkeypatch.setenv("CLIO_HOOKS_MANAGED_CONFIG", str(mine))
+    reload_managed_policy()
+    assert administrators_hooks() == (mine, ())
+
+    locked = {"hooks.allow_managed_only": True, "hooks.managed_config": str(theirs)}
+    system_file.write_text(json.dumps({"locked": locked}), encoding="utf-8")
+    reload_managed_policy()
+    try:
+        named, notices = administrators_hooks()
+        assert named == theirs
+        assert PolicyNoticeReason.setting_ignored in {notice.reason for notice in notices}
+    finally:
+        system_file.unlink()
+        reload_managed_policy()

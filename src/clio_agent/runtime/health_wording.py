@@ -261,7 +261,14 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             "Your organization's policy applies on this computer.",
             "The managed policy of this computer needs attention.",
             reasons={
-                "policy_not_loaded": "A policy could not be read, so nothing in it applies.",
+                "policy_not_loaded": (
+                    "The managed policy of this computer cannot be used, and CLIO does not start "
+                    "without it."
+                ),
+                "setting_ignored": (
+                    "Your own hooks.managed_config was ignored: only the managed policy names the "
+                    "administrator's hooks file."
+                ),
                 "variable_ignored": (
                     "CLIO_MANAGED_POLICY_PATH was ignored, because this computer has a managed "
                     "policy."

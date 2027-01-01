@@ -221,7 +221,7 @@ takes the place of one with its `id` in an earlier file:
 | --------- | ----------------------------------- |
 | `user`    | `<user_config_dir>/hooks.json`      |
 | `project` | `<cwd>/.clio/hooks.json`            |
-| `managed` | what `hooks.managed_config` names   |
+| `managed` | what `hooks.managed_config` names, see below |
 
 ```jsonc
 {
@@ -600,8 +600,21 @@ hook config, not agent state, so it is not a new store):
 * fingerprint **unseen** → trust-on-first-use: `trusted` + persist. (A brand-new hook
   the operator just authored is not a "change".)
 
-`allowManagedHooksOnly` (`hooks.allow_managed_only`) is the admin lockdown: it drops
-every non-managed (`user`/`project`) source, so only managed/admin hooks run.
+An administrator's hooks are never held back by this record: theirs is the word on what runs.
+
+`hooks.allow_managed_only` leaves out the person's and the project's entries, so of `hooks.json`
+only the administrator's run. On a computer with a managed policy, that policy alone names the
+administrator's file, in its `locked` keys:
+
+```yaml
+locked:
+  hooks.allow_managed_only: true
+  hooks.managed_config: /etc/clio-agent/hooks.json
+```
+
+`hooks.managed_config` in a person's `config.yaml` and `CLIO_HOOKS_MANAGED_CONFIG` are then
+ignored, and `clio doctor` and `GET /v1/policy/effective` say so (`setting_ignored`). Without a
+managed policy they name the file.
 
 ---
 

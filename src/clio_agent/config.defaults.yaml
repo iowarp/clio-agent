@@ -1020,9 +1020,10 @@ hooks.allow_managed_only: false
 # before failing safe to deny; raise to give an approver more time.
 hooks.defer_timeout: 86400.0
 
-# CLIO_HOOKS_MANAGED_CONFIG  (str)  <- src/clio_agent/hooks/engine.py
-# Path to the admin/managed hook config file, highest precedence and opt-in
-# (no default location); set to enable managed hooks.
+# CLIO_HOOKS_MANAGED_CONFIG  (str)  <- src/clio_agent/policy/administrators_hooks.py
+# Path to the administrator's hooks file, whose hooks run last and always.
+# On a computer with a managed policy only the policy names it, and a value
+# from anywhere else is ignored with a notice.
 # hooks.managed_config:  # default unset; resolved in code
 
 # CLIO_HOOKS  (str)  <- src/clio_agent/hooks/_mode.py

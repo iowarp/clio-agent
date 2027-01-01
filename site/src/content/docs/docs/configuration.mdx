@@ -129,7 +129,9 @@ CLIO reads device management first, then the file. The permissions of the operat
 
 `CLIO_MANAGED_POLICY_PATH` names a policy file on a computer that has none of these, for example to try one. Where the computer has a managed policy, CLIO ignores the variable.
 
-`clio doctor` and `GET /v1/policy/effective` say when the variable was ignored, when a policy could not be read (nothing in it applies then), when there is more than one policy, and when the person who runs CLIO can change it. A policy sets what CLIO does. It does not stop a person who can install programs from running another one.
+CLIO does not start under a policy it cannot use: a file that cannot be read, is not valid, or does not match its digest. `clio-agent serve` then ends with `CLIO cannot start (policy_not_loaded)`, the file, what is wrong with it, and what to do. The desktop app shows the same, and a script gets `PolicyNotLoaded`. The same holds for the file `CLIO_MANAGED_POLICY_PATH` names, when it is the one that applies. A policy that breaks while CLIO runs does not take the earlier rules away. The next start is refused.
+
+`clio doctor` also works without a usable policy. With `GET /v1/policy/effective`, it says when the variable was ignored, when there is more than one policy, and when the person who runs CLIO can change it. A policy sets what CLIO does. It does not stop a person who can install programs from running another one.
 
 ### Allowed model providers
 

@@ -13,6 +13,7 @@ from clio_agent.gact.provenance.dispatcher import ProvenanceDispatcher
 from clio_agent.gact.provenance.flowcept import FlowceptProviderConfig
 from clio_agent.gact.provenance.jsonl import JsonlProvenanceProvider
 from clio_agent.gact.provenance.protocol import ProviderReceipt
+from clio_agent.gact.provenance.tiers import policy_remote_tier
 
 # The provider precedence ladder + default live in the neutral top-level module
 # (arc/ reads the same decision without a gact import); re-exported here so
@@ -121,7 +122,11 @@ def build_provenance_backend(default_root: Path) -> Any:
     )
     if queue_size < 1:
         raise ValueError("provenance.agentic.queue_size must be at least 1")
-    return ProvenanceDispatcher(providers, queue_size=queue_size)
+    return ProvenanceDispatcher(
+        providers,
+        queue_size=queue_size,
+        policy_max_remote_tier=policy_remote_tier("provenance.agentic.max_remote_tier"),
+    )
 
 
 def _deferred_flowcept(config: FlowceptProviderConfig) -> DeferredProvider:

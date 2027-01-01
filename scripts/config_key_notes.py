@@ -857,8 +857,9 @@ KEY_NOTES: dict[str, str] = {
         "to deny; raise to give an approver more time."
     ),
     "hooks.managed_config": (
-        "Path to the admin/managed hook config file, highest precedence and opt-in (no default "
-        "location); set to enable managed hooks."
+        "Path to the administrator's hooks file, whose hooks run last and always. On a computer "
+        "with a managed policy only the policy names it, and a value from anywhere else is "
+        "ignored with a notice."
     ),
     "hooks.stop_loop_cap": (
         "Hard ceiling on Stop-hook-driven turn re-drives within one stop-sequence; raise to allow "

@@ -175,6 +175,14 @@ def min_tier(*tiers: str) -> PrivacyTier:
     return _RANK_TO_TIER[lowest]
 
 
+def policy_remote_tier(key: str) -> PrivacyTier | None:
+    """The most a managed policy lets leave this computer (its lock ``key``), or None."""
+    from clio_agent.policy.loader import locked_keys  # noqa: PLC0415
+
+    locked = locked_keys().get(key)
+    return None if locked is None else normalize_tier(str(locked), default="off")
+
+
 def effective_tier(
     *,
     configured_tier: str,

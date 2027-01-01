@@ -71,6 +71,7 @@ Nothing ran and nothing was spent. All of these are a `ServerSetupError`, except
 | `SettingRefused` | A [launch setting](/docs/python/where-clio-runs/#launch-settings) was asked of a CLIO the script did not start, or the organization fixed it | Leave `on=` out, or give `on=Local()` |
 | `ServerUnavailable` | No CLIO answers there, it refused your token, or it is stopping | Check the address and the token |
 | `ServerStartFailed` | A CLIO could not be started | The message names its log |
+| `PolicyNotLoaded` | CLIO did not start, because the managed policy of its computer cannot be used. It is a `ServerStartFailed` too | The message names the policy and what is wrong. Ask whoever manages the computer |
 | `VersionMismatch` | The script and the server are different CLIO versions | Install the server's version of `clio-agent`, or update the server |
 | `SshUnavailable` | The machine cannot be reached with `ssh`. It is a `ServerUnavailable` too | `reason` says why: see [Another machine over SSH](/docs/python/remote-ssh/#errors) |
 | `ServerClaimFailed` | The port on that machine is taken by something else | Choose another `port` |
