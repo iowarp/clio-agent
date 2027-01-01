@@ -1,4 +1,5 @@
-"""The person's one question before a connector's server may run outside CLIO's sandbox.
+"""The person's one question before a connector's server may run outside CLIO's sandbox, and
+before it may run beside the agent's commands with a key.
 
 A connector entry that declares ``outside_sandbox`` (its server starts a desktop app or a
 user-scope installer, :mod:`clio_agent.connectors.outside_sandbox`) is asked about here,
@@ -17,6 +18,12 @@ layers as before. An allow restarts the connector's server outside the sandbox i
 resident fleet, so this very call already reaches the unfenced server. Nothing is asked
 in an unattended run, when a rule or the mode denies the call, or when the question ends
 with the turn: the server stays fenced and the question comes again next time.
+
+The second question is for Windows without its newer sandbox, where a server that no container of
+its own can run is given its key beside the agent's commands
+(:mod:`clio_agent.connectors.shared_sandbox`). It comes at the same places, and for a connector
+turned on with no conversation before the agent of a message has its tools
+(:func:`ask_to_share`). Without a yes that server does not start.
 """
 
 from __future__ import annotations
@@ -24,9 +31,11 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Mapping
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal
 
-from clio_agent.connectors import outside_sandbox
+from clio.settings import UnattendedTrust
+from clio_agent.connectors import outside_sandbox, shared_sandbox
 from clio_agent.errors import ClioError
 from clio_agent.runtime import trace
 
@@ -104,10 +113,22 @@ Moment = Literal["turn_on", "failed_start"]
 #: server itself is what the card is about (its input names the connector).
 SERVER_SUBJECT = "connector_server"
 
+#: The scope of each question's consent, by the field its answer is kept in.
+_SCOPES = {
+    outside_sandbox.FIELD: "connector_outside_sandbox",
+    shared_sandbox.FIELD: "connector_shared_sign_in",
+}
+
 _LEAD: dict[str, str] = {
     "turn_on": "{title} is about to start. ",
     "failed_start": "{title}'s server could not start inside CLIO's sandbox. ",
 }
+
+
+def _title(connector: str) -> str:
+    from clio_agent.connectors import state  # noqa: PLC0415
+
+    return str(getattr(state.all_entries().get(connector), "name", "") or connector)
 
 
 def card_summary(connector: str, moment: Moment | None = None) -> str:
@@ -118,10 +139,7 @@ def card_summary(connector: str, moment: Moment | None = None) -> str:
     connector on.
     """
 
-    from clio_agent.connectors import state  # noqa: PLC0415
-
-    found = state.all_entries().get(connector)
-    title = str(getattr(found, "name", "") or connector)
+    title = _title(connector)
     lead = _LEAD[moment].format(title=title) if moment else ""
     return (
         f"{lead}Let {title}'s server run outside CLIO's sandbox? "
@@ -227,9 +245,11 @@ def _put_question(
     args: Mapping[str, Any],
     context: Mapping[str, Any] | None,
     summary: str,
+    *,
+    about: ModuleType = outside_sandbox,
 ) -> Literal["allow", "deny"] | None:
-    """Show the lasting permission card and keep the answer; ``None`` when the question
-    ended with the turn (asked again next time)."""
+    """Show the lasting permission card and keep the answer in ``about``, the module of what is
+    asked; ``None`` when the question ended with the turn (asked again next time)."""
 
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - avoid import cycle
 
@@ -240,8 +260,13 @@ def _put_question(
         "summary": summary,
         "answers": ["allow", "deny"],
         # An allow is kept for the connector, not used once: the card words it so.
-        "consent": {"scope": "connector_outside_sandbox", "connector": connector, "lasting": True},
+        "consent": {"scope": _SCOPES[about.FIELD], "connector": connector, "lasting": True},
     }
+    from clio_agent.gact.connectors_service import (  # noqa: PLC0415 - import cycle
+        forget_check,
+        publish_changed,
+    )
+
     decision = gate._ask_person(
         app,
         sid,
@@ -256,14 +281,13 @@ def _put_question(
     if cancelled is not None and cancelled.is_set():
         return None  # the question ended with the turn: asked again next time
     value: Literal["allow", "deny"] = "allow" if decision == "allow" else "deny"
-    outside_sandbox.record(connector, value)
+    about.record(connector, value)
     trace.event(
-        "TOOLS", "connector_outside_sandbox_decided connector=%s decision=%s", connector, value
+        "TOOLS", "%s_decided connector=%s decision=%s", _SCOPES[about.FIELD], connector, value
     )
     if value == "allow":
-        restart_servers(app, connector, "outside_sandbox_allowed")
-    from clio_agent.gact.connectors_service import publish_changed  # noqa: PLC0415
-
+        restart_servers(app, connector, f"{about.FIELD}_allowed")
+        forget_check(app, connector)  # it may have failed for want of this answer
     publish_changed(app, connector, [sid])
     return value
 
@@ -271,49 +295,88 @@ def _put_question(
 def ask_in_conversation(
     app: "FastAPI", session_id: str, connector: str, moment: Moment
 ) -> Literal["allow", "deny"] | None:
-    """Put the question to the person of conversation ``session_id`` with no tool call:
-    when they turn the connector on there (``turn_on``, before its server first starts for
-    that) or when its server could not start inside the sandbox (``failed_start``).
+    """Put the questions about where the connector's server runs to the person of conversation
+    ``session_id`` with no tool call: when they turn the connector on there (``turn_on``,
+    before its server first starts for that) or when its server could not start inside the
+    sandbox (``failed_start``).
 
-    Blocking: run it off the event loop. ``None`` when nothing was asked (no declaration,
-    a decision saved, no fence, a script run, no such conversation) or the question ended
-    with the turn; otherwise the person's answer, kept and, for an allow, already applied
-    (the server restarted outside the sandbox).
+    Blocking: run it off the event loop. ``None`` when nothing was asked (nothing to ask, a
+    decision saved, no fence, a script run, no such conversation) or the question ended
+    with the turn; otherwise the person's last answer, kept and, for an allow, already applied
+    (the server restarted).
     """
 
     from clio_agent.gact import unattended  # noqa: PLC0415
     from clio_agent.runtime import sandbox  # noqa: PLC0415
 
-    if not session_id or not sandbox.fence_enforced() or not outside_sandbox.declared(connector):
-        return None
-    if outside_sandbox.decision(connector) is not None:
-        return None
     sessions = getattr(app.state, "sessions", None)
-    current = sessions.get(session_id) if sessions is not None else None
-    if current is None or unattended.is_unattended(app, session_id):
-        return None  # nobody to ask: the server stays fenced
+    current = sessions.get(session_id) if sessions is not None and session_id else None
+    if current is None or not sandbox.fence_enforced():
+        return None
+    answer: Literal["allow", "deny"] | None = None
+    # With nobody to ask, the server stays fenced.
+    if outside_sandbox.declared(connector) and not unattended.is_unattended(app, session_id):
+        with _lock(connector):
+            if outside_sandbox.decision(connector) is None:
+                summary = card_summary(connector, moment)
+                answer = _ask_about(app, session_id, current, connector, summary, outside_sandbox)
+    return ask_to_share(app, session_id, connector, again=moment == "turn_on") or answer
+
+
+def _ask_about(
+    app: "FastAPI", sid: str, current: Any, connector: str, summary: str, about: ModuleType
+) -> Literal["allow", "deny"] | None:
+    subject = {"connector": connector}
+    try:
+        return _put_question(
+            app, sid, current, connector, SERVER_SUBJECT, subject, None, summary, about=about
+        )
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # stays as it is
+        trace.event(
+            "TOOLS",
+            "%s_ask_failed connector=%s reason=%s",
+            _SCOPES[about.FIELD],
+            connector,
+            type(exc).__name__,
+        )
+        return None
+
+
+def ask_to_share(
+    app: "FastAPI", session_id: str, connector: str, *, again: bool = False
+) -> Literal["allow", "deny"] | None:
+    """Ask whether the connector's server may have its key beside the agent's commands, where it
+    would and nobody answered yet. ``again``: a no before is asked about once more, since the
+    person is turning the connector on."""
+
+    from clio_agent.gact import unattended_trust  # noqa: PLC0415
+
+    current = app.state.sessions.get(session_id)
     with _lock(connector):
-        if outside_sandbox.decision(connector) is not None:
+        if current is None or not shared_sandbox.needed(connector):
             return None
-        try:
-            return _put_question(
-                app,
-                session_id,
-                current,
-                connector,
-                SERVER_SUBJECT,
-                {"connector": connector},
-                None,
-                card_summary(connector, moment),
-            )
-        except (ClioError, OSError, RuntimeError, ValueError) as exc:  # stays fenced
-            trace.event(
-                "TOOLS",
-                "connector_outside_sandbox_ask_failed connector=%s reason=%s",
-                connector,
-                type(exc).__name__,
-            )
+        if shared_sandbox.decision(connector) == "deny" and not again:
             return None
+        title = _title(connector)
+        question = f"Let {title}'s server run beside the agent's commands with its key?"
+        alone = unattended_trust.answer_alone(
+            app,
+            session_id,
+            unattended_trust.TrustQuestion(
+                unattended_trust.TrustAbout.own_access, subject=connector, question=question
+            ),
+        )
+        if alone is UnattendedTrust.accept:
+            shared_sandbox.allow_for_now(connector)
+            return "allow"
+        if alone is UnattendedTrust.refuse:
+            return "deny"
+        summary = (
+            f"{question} It does not run in a container of its own on this computer. While it "
+            "runs, the agent's commands and plugins' programs that run there can read the key. "
+            "Without your yes it does not start."
+        )
+        return _ask_about(app, session_id, current, connector, summary, shared_sandbox)
 
 
 async def ask_after_failed_start(app: "FastAPI", session_id: str, found: Any) -> bool:
@@ -332,7 +395,8 @@ async def ask_after_failed_start(app: "FastAPI", session_id: str, found: Any) ->
         session_row,
     )
 
-    if not outside_sandbox.declared(found.id) or outside_sandbox.decision(found.id) is not None:
+    undecided = outside_sandbox.declared(found.id) and outside_sandbox.decision(found.id) is None
+    if not undecided and not await asyncio.to_thread(shared_sandbox.needed, found.id):
         return False
     if not state.choice(found.id).enabled or not session_id:
         return False

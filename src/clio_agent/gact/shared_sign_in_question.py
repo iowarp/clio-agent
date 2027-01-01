@@ -2,15 +2,18 @@
 
 :mod:`clio_agent.plugins.shared_sign_ins` says what that means and keeps the answer. The question
 comes in the conversation, before the agent of a message has its tools, since the part starts
-with them. A no leaves that part out, and the conversation does not ask again."""
+with them. A no leaves that part out, and the conversation does not ask again. A connector that
+was turned on with no conversation is asked about here too, in the words of its own question
+(:func:`clio_agent.gact.connector_outside.ask_to_share`)."""
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 from clio.settings import UnattendedTrust
-from clio_agent.gact import unattended_trust
+from clio_agent.gact import connector_outside, unattended_trust
 from clio_agent.plugins import shared_sign_ins
 from clio_agent.plugins.personal_state import holder_of
 
@@ -25,8 +28,9 @@ TOOL = "plugin_shared_sign_in"
 _LOCK = threading.Lock()
 
 
-def ask(app: Any, session_id: str, plugins: set[str]) -> None:
-    """Ask about each installed plugin of ``plugins`` that needs it, one after the other."""
+def ask(app: Any, session_id: str, plugins: set[str], connectors: Collection[str] = ()) -> None:
+    """Ask about each installed plugin of ``plugins``, and each of ``connectors``, that needs it,
+    one after the other."""
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
 
     if app is None or not session_id or not _may_need():
@@ -38,6 +42,8 @@ def ask(app: Any, session_id: str, plugins: set[str]) -> None:
                 parts = shared_sign_ins.missing(store, record)
                 if parts and (session_id, record.id) not in _refused(app):
                     _ask(app, session_id, store, record, parts)
+    for connector in sorted(connectors):
+        connector_outside.ask_to_share(app, session_id, connector)
 
 
 def _may_need() -> bool:

@@ -46,14 +46,33 @@ def receipt() -> dict[str, Any]:
 
 
 def write_receipt(said: dict[str, Any]) -> Path:
-    """Write what setup found, and keep the entries that were written down before."""
+    """Write what setup found, and keep what was written down here before."""
+    from clio_agent.runtime import windows_container_findings as findings  # noqa: PLC0415 - cycle
+
+    with _LOCK:
+        before = receipt()
+        kept = {KEY: before.get(KEY) or [], findings.KEY: before.get(findings.KEY) or {}}
+        return _write({**said, **kept})
+
+
+def put(part: str, name: str, row: dict[str, Any] | None) -> None:
+    """Write ``row`` under ``name`` in the receipt's ``part``; ``None`` takes it away.
+
+    Raises:
+        OSError: The receipt could not be written.
+    """
+    with _LOCK:
+        said = receipt()
+        rows = {key: value for key, value in (said.get(part) or {}).items() if key != name}
+        _write({**said, part: rows if row is None else {**rows, name: row}})
+
+
+def _write(said: dict[str, Any]) -> Path:
     from clio_agent.platform_paths import atomic_write_text  # noqa: PLC0415
 
     path = receipt_path()
-    with _LOCK:
-        entries = receipt().get(KEY) or []
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(path, json.dumps({**said, KEY: entries}, indent=2))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, json.dumps(said, indent=2))
     return path
 
 
@@ -63,7 +82,6 @@ def keep(
     """Write down that ``path``'s list names ``trustees``, or takes none from above any more.
 
     With ``below`` files in the folder name them in lists of their own."""
-    from clio_agent.platform_paths import atomic_write_text  # noqa: PLC0415
     from clio_agent.runtime.protected_folders import in_clio_folder  # noqa: PLC0415 - cycle
 
     known = (str(path), tuple(trustees), shielded, below)
@@ -75,14 +93,11 @@ def keep(
         entries = said.get(KEY) or []
         if row not in entries:
             try:
-                receipt_path().parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_text(
-                    receipt_path(), json.dumps({**said, KEY: [*entries, row]}, indent=2)
-                )
+                _write({**said, KEY: [*entries, row]})
             except OSError as exc:
                 logger.warning("sandbox entry not recorded path=%s error=%s", path, exc)
                 return
         _KEPT.add(known)
 
 
-__all__ = ["KEY", "keep", "receipt", "receipt_path", "write_receipt"]
+__all__ = ["KEY", "keep", "put", "receipt", "receipt_path", "write_receipt"]

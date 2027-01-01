@@ -401,11 +401,20 @@ async def enter_connection(client_ctx: Any) -> Any:
     LM views and call ledger -- for as long as the pooled connection lived (live, #1846:
     eleven finished agents kept alive by eleven pooled connections). The session starts
     in :func:`~clio_agent.tools.mcp_server_progress.connection_context` instead.
+
+    A server that fails because it needs what its Windows container has not starts once more,
+    outside it (:func:`~clio_agent.tools.spawn_diet_transport.starts_outside`).
     """
     from clio_agent.runtime import asyncio_wait_release  # noqa: PLC0415
     from clio_agent.tools.mcp_server_progress import connection_context  # noqa: PLC0415
+    from clio_agent.tools.spawn_diet_transport import starts_outside  # noqa: PLC0415
 
     asyncio_wait_release.install()  # each call's wait must not pin its task on the session
+    try:
+        return await asyncio.create_task(client_ctx.__aenter__(), context=connection_context())
+    except Exception:
+        if not await starts_outside(client_ctx):
+            raise
     return await asyncio.create_task(client_ctx.__aenter__(), context=connection_context())
 
 

@@ -94,8 +94,10 @@ def outside_containers(argv: Sequence[str]) -> bool:
     return (
         state is not None
         and windows_containers.usable(state.details)
-        and not starts_from_environment(argv[0], argv[1:])
         and not windows_containers.fits(argv)
+        and (
+            not starts_from_environment(argv[0], argv[1:]) or windows_containers.known_outside(argv)
+        )
     )
 
 

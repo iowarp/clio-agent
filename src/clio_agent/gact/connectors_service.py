@@ -46,6 +46,7 @@ from clio_agent.connectors import (
     materialize,
     outside_sandbox,
     secrets,
+    shared_sandbox,
     state,
 )
 from clio_agent.connectors import entries as entries_mod
@@ -652,6 +653,11 @@ def publish_changed(app: Any, connector_id: str, sessions: list[str]) -> None:
         )
 
 
+def forget_check(app: Any, connector_id: str) -> None:
+    """Have the connector checked again when it is next shown."""
+    _probes(app).pop(connector_id, None)
+
+
 async def apply(
     app: Any,
     found: Entry,
@@ -742,17 +748,20 @@ async def apply(
 
 
 async def take_back_outside_sandbox(app: Any, connector_id: str) -> dict[str, Any]:
-    """Forget the person's decision: the server runs fenced again, and is asked anew."""
+    """Forget the person's decisions on where the server runs: it is fenced again, or does not
+    start where it would share its key, and both are asked anew."""
 
     from clio_agent.gact.connector_outside import restart_servers  # noqa: PLC0415
 
     found = entry(connector_id)
-    if not found.outside_sandbox:
+    shares = shared_sandbox.decision(found.id)
+    if not found.outside_sandbox and shares is None:
         raise ConnectorError(
             "connector_not_outside_sandbox", "This connector's server runs only in the sandbox"
         )
-    was_allowed = outside_sandbox.allowed(found.id)
+    was_allowed = outside_sandbox.allowed(found.id) or shares == "allow"
     await asyncio.to_thread(outside_sandbox.forget, found.id)
+    await asyncio.to_thread(shared_sandbox.forget, found.id)
     if was_allowed:
         await asyncio.to_thread(restart_servers, app, found.id, "outside_sandbox_taken_back")
     publish_changed(app, found.id, [])

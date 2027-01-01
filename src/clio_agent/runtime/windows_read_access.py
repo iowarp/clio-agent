@@ -306,6 +306,13 @@ def open_for_child(
     return OpenedReads(held, failed, shared, execute, entries=entries, ms=ms)
 
 
+def told_shared(names: Sequence[str]) -> tuple[str, ...]:
+    """``names``: whose sign-ins one child is given in a variable, which the others can read."""
+    for name in names:
+        logger.warning("sandbox sign-in shared reason=%s part=%s", REASON_SIGN_IN_SHARED, name)
+    return tuple(names)
+
+
 def _tell(what: str, entries: int, started: float) -> float:
     """Log what one child's reads took, for whoever reads the log for time; the milliseconds."""
 

@@ -216,6 +216,11 @@ def _agent_tools(
                 _ctx.active_app(),
                 _ctx.active_session_id() or "",
                 {str(row.get("id") or "") for row in resolution.plugins},
+                {
+                    str(row["spec"]["connection"])
+                    for row in resolution.mcp_servers.values()
+                    if row["spec"].get("type") == "clio-connection"
+                },
             )
     if gateway_names or namespaces:
         try:

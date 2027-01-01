@@ -173,6 +173,15 @@ its rows and this test agree on three things: a plugin's server reads and writes
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
 process started is closed to that process; and no command of the agent can read the GitHub token, while `gh` works.
 
+**W2a. A connector's key, and what a program showed once (`elevated` only).**
+
+```powershell
+& $PY -m pytest e2e/test_offer_outside_sandbox.py e2e/test_plugin_programs.py -p no:cacheprovider -q -rs
+```
+
+**Pass:** all pass. A connector whose program is a `.cmd` file asks before it is given its key, and does not start before
+the yes. A Node server that gives a child process pipes answers its first call, from its container.
+
 `icacls $W\home\config\storage-auth` must name only you, the system and administrators. With `elevated` a folder in its
 `plugins` also names an `S-1-15-3-1024-` entry, the key of that server's container. It names `CodexSandbox*` only while
 a server runs whose card says that it shares its sign-in, and not after it ended.
