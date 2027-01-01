@@ -175,8 +175,10 @@ time ends it and everything it started.
 **Fonts** (`document_fonts.py`). The installed fonts a document names come first, then the
 pack (Carlito, Caladea, Gelasio and Liberation, which have the widths of Calibri, Cambria,
 Georgia, Arial, Times New Roman and Courier New), then an installed font for each script the
-document uses. A character none of them has is drawn as a question mark and named in
-`missing_characters`.
+document uses, whatever that font is. A character none of them has is drawn as a question mark
+and named in `missing_characters`; `missing_scripts` has each script they are of, how many
+characters, and a free font that has it, and a render's `notes` say so first. The pack has no
+Asian or Indic font: one weight of Noto Sans SC is about 11 MB, and the whole pack is 8.
 
 **What a PDF lacks.** `omitted` lists what is in the document and not on its pages: `kind`,
 `reason`, and the `places` it is on, counted in `unit`. It is in the answer of a preview, in
@@ -203,8 +205,8 @@ proxy, so a script reaches nothing. Scripts run in HTML files and not in Markdow
 | `external_links` | A workbook that takes values from other workbooks is not calculated again |
 | `timed_out` | It took longer than its limit |
 | `helper_missing` | This source checkout has not built the helper (the message says what to run), or its Node.js is not on this computer |
-| `helper_not_started` | Its sandbox could not be set up, or the system did not start it |
-| `helper_stopped`, `helper_failed` | The helper ended without an answer, or failed on the file |
+| `helper_not_started` | Its sandbox could not be set up, or the system did not start it; the message has the sandbox's or the system's own words for which file it refused |
+| `helper_stopped`, `helper_failed` | The helper ended without an answer (the message has what it said last), or failed on the file |
 | `browser_runtime_*`, `browser_sandbox_unavailable`, `html_render_launch_failed`, `print_failed` | The browser, for Markdown and HTML |
 
 ## Working on it

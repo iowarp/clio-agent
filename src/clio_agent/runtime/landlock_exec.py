@@ -435,7 +435,10 @@ def _exec_fenced(reads: Reads | None, roots: list[str], command_argv: list[str])
     try:
         os.execvp(command_argv[0], command_argv)
     except OSError as exc:  # exec failed — report loud, do not fall through unconfined
-        print(f"landlock_exec reason=exec_failed detail={exc}", file=sys.stderr)
+        print(
+            f"landlock_exec reason=exec_failed program={command_argv[0]} detail={exc}",
+            file=sys.stderr,
+        )
     return EXIT_FENCE_FAILED
 
 

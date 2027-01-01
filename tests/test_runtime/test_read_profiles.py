@@ -18,6 +18,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +42,7 @@ from clio_agent.runtime import (
 from clio_agent.runtime.clear_secrets import github_authority_folder
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
+from clio_agent.runtime.sandbox_codex import compose_codex_spawn
 from clio_agent.runtime.sign_ins import (
     KERBEROS_VARIABLE,
     MOVED_BY,
@@ -243,6 +245,44 @@ def test_the_documents_helper_reads_one_document(fence: sandbox.SandboxResult, h
     attached.write_text("attached")
     profile = documents_helper_profile([home.plugin.parent], [], attached, output)
     assert _readable(fence, [*tried, attached], [output], profile) == {attached, home.plugin}
+
+
+def test_on_a_mac_the_helper_may_pass_the_links_its_python_is_behind(
+    home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Homebrew's Python, as `uv` makes an environment from it: Seatbelt refuses a path whose
+    links it does not list, so `env` ended with 126 before the helper started.
+
+    The plan only: no Seatbelt runs here.
+    """
+    version = Path("Frameworks/Python.framework/Versions/3.14")
+    cellar = tmp_path / "homebrew" / "Cellar" / "python@3.14" / "3.14.11"
+    (cellar / version / "bin").mkdir(parents=True)
+    (cellar / version / "bin" / "python3.14").write_text("")
+    link = tmp_path / "homebrew" / "opt" / "python@3.14"
+    link.parent.mkdir()
+    link.symlink_to("../Cellar/python@3.14/3.14.11")
+    python = tmp_path / "check out" / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(link / version / "bin" / "python3.14")
+    (python.parents[1] / "pyvenv.cfg").write_text(f"home = {link / version / 'bin'}\n")
+    monkeypatch.setattr(read_rules.sys, "executable", str(python))
+    output = tmp_path / "out put"
+    output.mkdir()
+    profile = documents_helper_profile((python,), (), output / "a b.docx", output)
+    compose_codex_spawn(
+        [output],
+        "/usr/bin/env",
+        ["HTTPS_PROXY=http://127.0.0.1:1", str(python), "-I", "helper.py"],
+        binary="codex",
+        platform="darwin",
+        codex_home=tmp_path / "codex",
+        read_spec=read_rules.profile_read_spec(profile, [output], str(python)),
+    )
+    layer = tomllib.loads(next((tmp_path / "codex").glob("*.toml")).read_text(encoding="utf-8"))
+    listed = layer["permissions"]["clio"]["filesystem"]
+    assert listed[str(link)] == listed[str(python)] == "read"
+    assert str(link.parent) not in listed
 
 
 def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(

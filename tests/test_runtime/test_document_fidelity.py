@@ -24,7 +24,7 @@ import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from functools import cache
@@ -37,8 +37,10 @@ import numpy as np
 import pytest
 
 from clio_agent.runtime.document_fonts import (
+    InstalledFace,
     fonts_for,
     installed_fonts,
+    missing_scripts,
     pack_folder,
     read_pack,
 )
@@ -184,6 +186,8 @@ class Comparison:
         apart: The scripts whose letters are joined in Office's PDF and stand apart here.
         replaced: The fonts the helper replaced, in its own words.
         omitted: What the helper says it left out.
+        unfounded: Characters the helper says no font has, and a font of this computer that has them.
+        unknown: The scripts no font here has, which the helper names and draws as question marks.
         refused: The helper's reason and message, when it made no PDF.
     """
 
@@ -204,6 +208,8 @@ class Comparison:
     apart: list[str] = field(default_factory=list)
     replaced: list[str] = field(default_factory=list)
     omitted: list[str] = field(default_factory=list)
+    unfounded: list[str] = field(default_factory=list)
+    unknown: list[str] = field(default_factory=list)
     refused: str = ""
 
     def findings(self) -> list[str]:
@@ -228,6 +234,7 @@ class Comparison:
             ("text in another colour", self.recoloured),
             ("lines missing or in another colour", self.lines),
             ("letters not joined", self.apart),
+            ("drawn as question marks though a font here has them", self.unfounded),
         ):
             if places:
                 found.append(f"{name}: {_short(places)}")
@@ -402,7 +409,10 @@ def _labels_of_row(row: list[tuple[float, Letter]], most: float) -> list[Label]:
     groups = [[letters[0]]]
     for before, letter in pairwise(letters):
         gap = math.dist(before.end, letter.start)
-        if gap > most * max(before.size, letter.size):
+        # A bullet is a label of its own. In a font of pictures it is another character in each
+        # PDF, and the line beside it would then be compared only where both have that font.
+        bullet = len(groups[-1]) == 1 and not before.text.isalnum()
+        if gap > (min(most, LABEL_GAP) if bullet else most) * max(before.size, letter.size):
             groups.append([])
         groups[-1].append(letter)
     return [
@@ -797,6 +807,23 @@ def pages_of(wanted: tuple[str, ...], helper: DocumentHelperResult) -> list[int]
     return pages
 
 
+def faces_with(characters: tuple[str, ...], installed: tuple[InstalledFace, ...]) -> list[str]:
+    """The fonts of this computer that have one of the characters the helper found none for."""
+    from fontTools.ttLib import TTFont, TTLibError
+
+    wanted = {ord(character) for character in characters if len(character) == 1}
+    found = []
+    for face in installed if wanted else ():
+        try:
+            with TTFont(face.path, fontNumber=face.face, lazy=True) as font:
+                has = wanted & set(font.getBestCmap() or ())
+        except (TTLibError, OSError, AssertionError, KeyError):
+            continue  # A font neither the helper can read.
+        if has:
+            found.append(f"{chr(min(has))} in {face.family}")
+    return found
+
+
 def compare(entry: Any, office_pdf: Path, helper: DocumentHelperResult) -> Comparison:
     """Compare the two PDFs of one source.
 
@@ -821,6 +848,10 @@ def compare(entry: Any, office_pdf: Path, helper: DocumentHelperResult) -> Compa
                 f" ({entry.reason.rstrip('.')})"
                 for entry in helper.omitted
             ],
+            unknown=[
+                f"{found.characters} {found.script}"
+                for found in missing_scripts(helper.missing_characters)
+            ],
         )
         shapes = shapes_of(mine)
         result.apart = [
@@ -828,7 +859,16 @@ def compare(entry: Any, office_pdf: Path, helper: DocumentHelperResult) -> Compa
             for script, count in shapes_of(office).items()
             if count >= SHAPES_JOINED and shapes.get(script, SHAPES_JOINED) <= SHAPES_APART
         ]
-        office_lines = [lines_of(page) for page in office]
+        # What no font here has is a question mark in the helper's PDF and named in its answer, as
+        # CLIO promises. One it does not name stays itself here, and is then missing text.
+        named = set(helper.missing_characters)
+        office_lines = [
+            [
+                [replace(letter, text="?") if letter.text in named else letter for letter in line]
+                for line in lines_of(page)
+            ]
+            for page in office
+        ]
         helper_lines = [lines_of(page) for page in mine]
         wanted = [tokens(text_of(lines)) for lines in office_lines]
         drawn = [tokens(text_of(lines)) for lines in helper_lines]
@@ -888,15 +928,29 @@ def command() -> list[str]:
 
 
 @pytest.fixture(scope="module")
+def installed(tmp_path_factory: pytest.TempPathFactory) -> tuple[InstalledFace, ...]:
+    """The fonts of this computer, which decide what a pair can look like here."""
+    return installed_fonts(cache=tmp_path_factory.mktemp("fonts") / "installed.json")
+
+
+def told_fonts(installed: tuple[InstalledFace, ...]) -> str:
+    """The fonts here for the scripts the pack beside the helper lacks: why a run differs from another."""
+    told = [f"fonts here: {len({face.family for face in installed})} families"]
+    for script in ("han", "kana", "hangul", "devanagari"):
+        names = sorted({face.family for face in installed if script in face.scripts})
+        told.append(f"{script}: {_short(names, 4) if names else 'none'}")
+    return "; ".join(told)
+
+
+@pytest.fixture(scope="module")
 def fonts(
-    command: list[str], tmp_path_factory: pytest.TempPathFactory
+    command: list[str], installed: tuple[InstalledFace, ...]
 ) -> Callable[[Path], tuple[HelperFont, ...]]:
     """The fonts for one file, chosen as CLIO chooses them."""
     try:
         pack = read_pack(pack_folder(Path(command[-1])))
     except DocumentHelperError as error:
         pytest.skip(f"{error} See tools/document-helper/ci.md.")
-    installed = installed_fonts(cache=tmp_path_factory.mktemp("fonts") / "installed.json")
     return lambda source: fonts_for(source, installed, pack)
 
 
@@ -936,6 +990,7 @@ def test_a_pdf_is_faithful_to_office(
     entry: Any,
     command: list[str],
     fonts: Callable[[Path], tuple[HelperFont, ...]],
+    installed: tuple[InstalledFace, ...],
     results: dict[str, Comparison],
     tmp_path: Path,
 ) -> None:
@@ -962,29 +1017,36 @@ def test_a_pdf_is_faithful_to_office(
             encoding="utf-8",
             timeout=CONVERSION_TIMEOUT_S,
         )
-        answer = read_answer(run.stdout, run.returncode)
+        answer = read_answer(run.stdout, run.returncode, run.stderr)
     except (DocumentHelperError, subprocess.TimeoutExpired) as error:
         reason = getattr(error, "reason", DocumentHelperReason.TIMED_OUT)
         comparison = Comparison(office_pages=entry.pages, refused=f"{reason}: {error}")
     else:
         comparison = compare(entry, office_pdf, answer)
+        comparison.unfounded = faces_with(answer.missing_characters, installed)
     results[entry.id] = comparison
     findings = comparison.findings()
     if findings:
         told = list(findings)
         if comparison.replaced:
             told.append(f"replaced fonts: {', '.join(comparison.replaced)}")
+        if comparison.unknown:
+            told.append(f"no font here for: {', '.join(comparison.unknown)} characters")
+        told.append(told_fonts(installed))
         pytest.fail(f"{entry.source.name}: " + "\n  ".join(told), pytrace=False)
 
 
 def test_the_table_of_this_run(
-    results: dict[str, Comparison], capsys: pytest.CaptureFixture[str]
+    results: dict[str, Comparison],
+    installed: tuple[InstalledFace, ...],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Print a line for every pair that was compared."""
     if not results:
         pytest.skip("No pair was compared.")
     lines = [
         "",
+        told_fonts(installed),
         f"{'file':30} {'pages':>9} {'on page':>8} {'in file':>8} {'in order':>8} {'layout':>7}"
         f" {'missing':>8} {'blank':>6} {'black':>6} {'apart':>6} {'texts':>6} {'moved':>6} {'turned':>7}"
         f" {'colour':>7} {'lines':>6}  verdict",
@@ -1001,7 +1063,11 @@ def test_the_table_of_this_run(
         lines += [f"{'':32}{finding}" for finding in result.findings()]
         if result.replaced:
             lines.append(f"{'':32}replaced: {', '.join(result.replaced)}")
+        if result.unknown:
+            lines.append(f"{'':32}no font here for: {', '.join(result.unknown)} characters")
     verdicts = Counter(result.verdict for result in results.values())
     lines.append(", ".join(f"{count} {verdict}" for verdict, count in verdicts.most_common()))
     with capsys.disabled():
-        print("\n".join(lines))
+        # A Windows console has no letters for the Japanese names of fonts.
+        encoding = sys.stdout.encoding or "utf-8"
+        print("\n".join(lines).encode(encoding, "backslashreplace").decode(encoding))

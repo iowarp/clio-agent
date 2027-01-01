@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -36,6 +36,7 @@ from clio_agent.gact.documents.latex.rendition import (
 )
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import document_helper
+from clio_agent.runtime.document_fonts import missing_scripts
 from clio_agent.runtime.document_helper_contract import (
     DocumentHelperError,
     DocumentHelperReason,
@@ -54,6 +55,8 @@ if TYPE_CHECKING:
 
 #: Where a render's manifest and a rendition's producer keep the characters no font has.
 MISSING_CHARACTERS = "missing_characters"
+#: Their scripts, as a person is told of them: ``script``, ``characters`` and ``font``.
+MISSING_SCRIPTS = "missing_scripts"
 #: Where they keep what else of the document is not in its PDF.
 OMITTED = "omitted"
 
@@ -119,10 +122,12 @@ class ConvertedPdf:
 
     def lacks(self) -> dict[str, Any]:
         """What the PDF does not show, as a manifest and a producer keep it."""
-        return {
-            MISSING_CHARACTERS: list(self.missing_characters),
-            OMITTED: [entry.to_json() for entry in self.omitted],
-        }
+        return lacks_of(
+            {
+                MISSING_CHARACTERS: list(self.missing_characters),
+                OMITTED: [entry.to_json() for entry in self.omitted],
+            }
+        )
 
 
 @dataclass(frozen=True)
@@ -345,7 +350,12 @@ def lacks_of(record: Mapping[str, Any]) -> dict[str, Any]:
     One made before this was kept lacks nothing that is known.
     """
     kept = {key: record.get(key) for key in (MISSING_CHARACTERS, OMITTED)}
-    return {key: list(value) if isinstance(value, list) else [] for key, value in kept.items()}
+    lacks: dict[str, Any] = {
+        key: list(value) if isinstance(value, list) else [] for key, value in kept.items()
+    }
+    # Worked out from the characters, so that a PDF made before has it too.
+    lacks[MISSING_SCRIPTS] = [asdict(found) for found in missing_scripts(lacks[MISSING_CHARACTERS])]
+    return lacks
 
 
 def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> PreparedPdf | None:

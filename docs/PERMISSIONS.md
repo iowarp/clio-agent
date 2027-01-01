@@ -1437,6 +1437,9 @@ At startup a probe has a fenced child connect directly to an address reserved fo
 documentation; only a refusal by the system earns the label `proxy-external`. Otherwise the
 write fence is kept, egress is labelled `env-cooperative` and `details["codex_net"]` says
 `codex_macos_net_unproven` with what happened.
+A child that reads only what is listed for it also has the links its program is behind, such as
+Homebrew's `/opt/homebrew/opt/python@3.14`: Seatbelt refuses a path when a link on it is not
+listed, whatever the link leads to. The link alone is opened, not the folder around it.
 Unix sockets work only in the folders the child writes, and for the person's ssh agent
 unless it is closed to the child, as it is to a command until the person allows their SSH keys. The system resolver's socket is closed, so a program
 cannot look a name up by itself, and so is Docker's.

@@ -280,19 +280,32 @@ def helper_command(node: Path, program: Path) -> list[str]:
     return [str(node), str(program)]
 
 
-def read_answer(stdout: str, returncode: int) -> DocumentHelperResult:
+#: What ``env``, a shell, ``sandbox-exec`` and CLIO's launchers end with when they cannot start the
+#: program they were given. The helper itself ends with none of them.
+_NOT_STARTED_CODES = frozenset({71, 126, 127})
+
+
+def _said(stderr: str) -> str:
+    """The end of what a run wrote on standard error, for the message about it."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    return f" It said: {' '.join(lines[-5:])[-600:]}" if lines else " It said nothing about why."
+
+
+def read_answer(stdout: str, returncode: int, stderr: str = "") -> DocumentHelperResult:
     """The answer of a run that has ended.
 
     Args:
         stdout: Everything it wrote on standard output.
         returncode: Its exit code.
+        stderr: What it, or what was to start it, wrote on standard error.
 
     Returns:
         What it made.
 
     Raises:
         DocumentHelperError: It made nothing, with the reason it gave, or
-            ``HELPER_STOPPED`` when it ended before it answered.
+            ``HELPER_NOT_STARTED`` when its launcher could not run it, or ``HELPER_STOPPED``
+            when it ended before it answered. The last two say what was written about it.
     """
     lines = stdout.splitlines()
     try:
@@ -300,9 +313,14 @@ def read_answer(stdout: str, returncode: int) -> DocumentHelperResult:
     except ValueError:
         answer = None
     if returncode != 0 or not isinstance(answer, dict) or "ok" not in answer:
+        if returncode in _NOT_STARTED_CODES:
+            raise DocumentHelperError(
+                DocumentHelperReason.HELPER_NOT_STARTED,
+                f"The documents helper could not be started (code {returncode}).{_said(stderr)}",
+            )
         raise DocumentHelperError(
             DocumentHelperReason.HELPER_STOPPED,
-            f"The documents helper ended with code {returncode} and gave no answer.",
+            f"The documents helper ended with code {returncode} and gave no answer.{_said(stderr)}",
         )
     if not answer["ok"]:
         raise DocumentHelperError(DocumentHelperReason(answer["reason"]), answer["message"])

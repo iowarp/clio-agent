@@ -148,6 +148,15 @@ def test_a_killed_helper_is_a_stopped_one(command: list[str]) -> None:
     assert raised.value.reason is DocumentHelperReason.HELPER_STOPPED
 
 
+def test_a_helper_its_launcher_cannot_run_says_what_and_why() -> None:
+    """`env` ends with 126 for a program the sandbox keeps it from; its words are in the error."""
+    said = "env: /work/.venv/bin/python: Operation not permitted\n"
+    with pytest.raises(DocumentHelperError) as raised:
+        read_answer("", 126, said)
+    assert raised.value.reason is DocumentHelperReason.HELPER_NOT_STARTED
+    assert said.strip() in str(raised.value)
+
+
 def test_a_helper_that_is_not_installed_has_its_reason(tmp_path: Path) -> None:
     """Whoever starts it learns that it is missing before a process fails."""
     with pytest.raises(DocumentHelperError) as raised:
