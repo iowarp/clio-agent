@@ -191,7 +191,7 @@ def _handed(
     """The closed folders one server reads: its plugin's ``data``, its plugin's accounts, which
     must be there when it starts for its fence to open it, the settings of the provenance
     databases, for a server that is given CLIO's provenance configuration, and the person's SSH
-    keys, for one that says it signs in with them."""
+    keys or Kerberos ticket, for one that says it signs in with them."""
 
     from clio_agent.plugins.server_variables import identities_of  # noqa: PLC0415 - cycle
     from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415
@@ -199,7 +199,7 @@ def _handed(
         plugin_folders_root,
         private_folder,
     )
-    from clio_agent.runtime.sign_ins import ssh_sign_ins  # noqa: PLC0415
+    from clio_agent.runtime.sign_ins import kerberos_tickets, ssh_sign_ins  # noqa: PLC0415
 
     folders = [data]
     if accounts:
@@ -212,6 +212,8 @@ def _handed(
             folders.append(str(Path(settings).parent))
     if Identity.ssh_agent in identities_of(spec):
         folders += map(str, ssh_sign_ins())
+    if Identity.kerberos in identities_of(spec):
+        folders += map(str, kerberos_tickets())
     return folders
 
 

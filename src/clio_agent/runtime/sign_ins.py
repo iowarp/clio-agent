@@ -206,6 +206,14 @@ MOVED_BY = {
     "PGPASSFILE": ".pgpass",
     "RCLONE_CONFIG": "rclone",
 }
+#: The variable that says where the person's Kerberos tickets are: ``FILE:`` or ``DIR:`` and a
+#: path, or a path alone. Any other kind (``KEYRING:``, ``KCM:``, ``API:``) is in no file.
+KERBEROS_VARIABLE = "KRB5CCNAME"
+_TICKET_PLACE = re.compile(r"(?:(?:FILE|DIR|WRFILE):{1,2})?((?:[A-Za-z]:)?[^:]+)", re.IGNORECASE)
+_TICKET = "Kerberos ticket"
+#: Where Kerberos' own settings say the same for the computer, and the setting.
+_KERBEROS_SETTINGS = ("/etc/krb5.conf", "/Library/Preferences/edu.mit.Kerberos")
+_DEFAULT_TICKET = re.compile(r"^\s*default_ccache_name\s*=\s*(\S+)", re.MULTILINE)
 #: What in a closed folder is no secret, by the folder's own name: what programs look up
 #: before they sign in, and what is installed there to be run.
 _OPEN = {
@@ -304,7 +312,54 @@ def _listed() -> tuple[SignIn, ...]:
                 add(file.strip(), _GIT, "git")
         for entry in _links(home / ".ssh"):
             add(entry, _SSH, "ssh")
+    for place in _ticket_places():
+        add(place, _TICKET, "kerberos")
     return tuple(found.values())
+
+
+def _ticket_places() -> Iterator[Path]:
+    """Where Kerberos keeps the person's tickets, when it does in files: its default, what the
+    computer's settings say, and what the environment says, which is what a program here finds.
+
+    The default is on macOS and Linux alone. Windows has them in the logon session."""
+    named: list[str] = []
+    if sys.platform != "win32":
+        uid = str(os.getuid())
+        named += [f"/tmp/krb5cc_{uid}", f"/run/user/{uid}/krb5cc"]  # noqa: S108 - Kerberos' own
+        for settings in _KERBEROS_SETTINGS:
+            for place in _DEFAULT_TICKET.findall(_text(Path(settings))):
+                named.append(re.sub(r"%\{(?:uid|euid|USERID)\}", uid, place))
+    named.append(os.environ.get(KERBEROS_VARIABLE, "").strip())
+    for place in named:
+        found = _TICKET_PLACE.fullmatch(place)
+        path = Path(found.group(1)) if found and "%{" not in place else None
+        # A setting that names a folder for everybody's temporary files names no ticket.
+        if path is not None and path.is_absolute() and path not in _SHARED:
+            yield path
+
+
+#: The computer's folders for temporary files.
+_SHARED = tuple(map(Path, ("/tmp", "/var/tmp", "/private/tmp", "/run", "/dev/shm")))  # noqa: S108
+
+
+def _tickets_beside() -> tuple[SignIn, ...]:
+    """The tickets other logins of the person have: ``krb5cc_<uid>_<letters>`` beside the
+    default one. Looked for each time, since each login makes one."""
+    if sys.platform == "win32":
+        return ()
+    try:
+        names = [n for n in os.listdir(_SHARED[0]) if n.startswith("krb5cc_")]
+    except OSError:
+        return ()
+    return tuple(
+        SignIn(_TICKET, _real(_SHARED[0] / name), "kerberos")
+        for name in names
+        if _named_ticket(name)
+    )
+
+
+def _named_ticket(name: str) -> bool:
+    return sys.platform != "win32" and name.startswith(f"krb5cc_{os.getuid()}_")
 
 
 def _links(folder: Path) -> list[Path]:
@@ -344,7 +399,7 @@ def _worked_out() -> tuple[tuple[SignIn, ...], tuple[Path, ...]]:
     global _KEPT  # noqa: PLW0603 - one for the process
     variables = (
         *("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"),
-        *MOVED_BY,
+        *(*MOVED_BY, KERBEROS_VARIABLE),
     )
     seen = [
         os.stat(path).st_mtime_ns if os.path.exists(path) else 0
@@ -360,7 +415,7 @@ def _worked_out() -> tuple[tuple[SignIn, ...], tuple[Path, ...]]:
 
 def sign_ins() -> tuple[SignIn, ...]:
     """Every place of the person's keys and sign-ins, whether or not each one exists."""
-    return _worked_out()[0]
+    return tuple({one.path: one for one in (*_tickets_beside(), *_worked_out()[0])}.values())
 
 
 def sign_ins_here() -> tuple[SignIn, ...]:
@@ -387,8 +442,7 @@ def person_folders() -> tuple[Path, ...]:
 
 def sign_ins_closed() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     """``(closed, open)``: what a fence denies of them, and what in it stays readable."""
-    listed, opened = _worked_out()
-    return tuple(one.path for one in listed), opened
+    return tuple(one.path for one in sign_ins()), _worked_out()[1]
 
 
 def sign_in_at(path: Path | str) -> SignIn | None:
@@ -396,6 +450,8 @@ def sign_in_at(path: Path | str) -> SignIn | None:
     listed, opened = _worked_out()
     target = _real(path)
     found = next((one for one in listed if _within(target, one.path)), None)
+    if found is None and _named_ticket(target.name) and target.parent == _real(_SHARED[0]):
+        return SignIn(_TICKET, target, "kerberos")
     if found is None or any(_within(target, one) for one in opened):
         return None
     return found
@@ -420,6 +476,15 @@ def git_sign_ins() -> Path:
     """The file to name for what the person's Git signs in with, kept there or in a keyring."""
     stored = [one.path for one in sign_ins_here() if one.group == "git" and one.path.is_file()]
     return stored[0] if stored else _real(Path.home() / ".git-credentials")
+
+
+def kerberos_tickets() -> tuple[Path, ...]:
+    """The file or folder ``KRB5CCNAME`` names: what a server that signs in with the person's
+    ticket reads, and what it is told of. Empty where the variable names neither."""
+    named = os.environ.get(KERBEROS_VARIABLE, "").strip()
+    found = _TICKET_PLACE.fullmatch(named)
+    path = _real(found.group(1)) if found else None
+    return (path,) if path is not None and sign_in_at(path) is not None else ()
 
 
 def ssh_agent() -> Path | None:
@@ -451,6 +516,11 @@ _SAID: tuple[tuple[re.Pattern[str], tuple[str, ...], tuple[str, ...]], ...] = (
         re.compile(r"Permission denied \([\w,@.-]*publickey"),
         ("ssh", "scp", "sftp", "git", "rsync"),
         ("ssh",),
+    ),
+    (
+        re.compile(r"Permission denied \([\w,@.-]*gssapi"),
+        ("ssh", "scp", "sftp", "git", "rsync"),
+        ("kerberos",),
     ),
     (
         re.compile(
@@ -504,6 +574,15 @@ _SAID: tuple[tuple[re.Pattern[str], tuple[str, ...], tuple[str, ...]], ...] = (
         ("gnupg",),
     ),
     (re.compile(r"no password supplied"), ("psql", "pg_dump"), ("databases",)),
+    (
+        re.compile(
+            r"[Nn]o (?:Kerberos )?credentials cache found|[Cc]redentials cache [^\n]*not found"
+            r"|Credentials cache [^\n]*[Pp]ermission|No Kerberos credentials available"
+            r"|Failed to find any Kerberos tgt"
+        ),
+        ("klist", "kvno", "ssh", "curl", "git", "hdfs", "hadoop", "psql", "smbclient"),
+        ("kerberos",),
+    ),
 )
 #: A host that wants a sign-in, over HTTP: by Git, curl, pip and the programs that read
 #: ``.netrc``. A host that hides what it refuses answers "not found".
@@ -563,12 +642,14 @@ def _there(sign_in: SignIn) -> bool:
 
 
 __all__ = [
+    "KERBEROS_VARIABLE",
     "MOVED_BY",
     "OWN_GIT_ASKS",
     "SignIn",
     "coding_agents",
     "git_sign_ins",
     "homes",
+    "kerberos_tickets",
     "missed",
     "person_folders",
     "sign_in_at",

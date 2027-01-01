@@ -125,12 +125,6 @@ def revoke_write_root_grant(workspace_root: str, granted: str) -> Path:
     return resolved
 
 
-def clear_write_root_grants() -> None:
-    """Drop all registered root grants (test isolation seam)."""
-    with _GRANTS_LOCK:
-        _GRANTED_WRITE_ROOTS.clear()
-
-
 def _platform_tool_cache_dirs() -> list[Path]:
     """Platform tool-cache + tool-DATA dirs the MCP fleet must be able to write.
 
@@ -435,7 +429,6 @@ __all__ = [
     "PROFILE_FLEET",
     "PROFILE_SHELL",
     "Profile",
-    "clear_write_root_grants",
     "effective_write_roots",
     "granted_write_roots",
     "read_only_write_roots",

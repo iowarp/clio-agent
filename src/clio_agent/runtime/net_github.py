@@ -10,7 +10,7 @@ hands it :data:`ROUTE_VARIABLE`: nothing in it is a sign-in. :func:`prepare` tur
   certificate CLIO answers with, and a sign-in that is the placeholder. They are in a file in
   that folder, which one setting in the environment includes (``GIT_CONFIG_COUNT``).
 
-Both carry each connection to CLIO in a tunnel to :data:`GITHUB_AUTHORITY` through the child's
+Both carry each connection to CLIO in a tunnel to :data:`GITHUB_HOST` through the child's
 own proxy, as :mod:`net_udp_client` does for UDP. CLIO answers it (:mod:`github_forward`).
 The first line in the tunnel says which of the two it is, and proves that the connection is
 this child's: the socket is in a folder of this user alone, so its line has the child's key.
@@ -50,7 +50,6 @@ ROUTE_VARIABLE = "CLIO_GITHUB_ROUTE"
 #: The tunnel's target: in 2001:db8::/32 (RFC 3849), so it never reaches a real host.
 GITHUB_HOST = "2001:db8::c112"
 GITHUB_PORT = 443
-GITHUB_AUTHORITY = f"[{GITHUB_HOST}]:{GITHUB_PORT}"
 #: The first word of the tunnel's first line.
 SPEAKS_GH = "gh"
 SPEAKS_GIT = "git"
