@@ -127,7 +127,11 @@ def _fire(app: Any, sid: str, clock: dict[str, Any]) -> None:
 
 
 async def _expire(app: Any, sid: str, clock: dict[str, Any]) -> None:
-    """Stop the run ``clock`` limits, if its turn is still going."""
+    """Stop the run ``clock`` limits, if its turn is still going.
+
+    Who started the run may keep the same limit and stop it first, so the turn can end, and
+    the next run begin, while this looks. A Stop goes only to the turn that was looked at.
+    """
 
     from clio_agent.gact.routes.session_cancellation import (  # noqa: PLC0415
         cancel_session_state_async,
@@ -141,8 +145,13 @@ async def _expire(app: Any, sid: str, clock: dict[str, Any]) -> None:
         record_reached(app, sid, sid, (LIMIT, float(clock[LIMIT]), elapsed_s(clock)))
         return True
 
-    if not await app.state.task_history.io.run(reach):
-        return
+    runner = app.state.turn_runner
+    while True:
+        turn = runner.handle(sid)
+        if not await app.state.task_history.io.run(reach):
+            return
+        if runner.handle(sid) is turn:
+            break  # nothing awaits between here and the Stop taking hold of this turn
     logger.warning(
         "run stopped reason=run_limit_reached limit=%s value=%g session=%s",
         LIMIT,

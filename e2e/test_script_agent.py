@@ -141,11 +141,14 @@ def test_a_run_that_runs_out_of_time_is_cancelled(clio: Clio, triage: Triage) ->
     assert result.settings["timeout"] == SettingValue(5, "run")
     assert result.duration_s < 45
     client = shared_client(triage.on)
-    wait_for(
-        lambda: client.sessions.get(result.session_id).status == "cancelled",
-        60,
-        "the cancelled session to settle",
-    )
+
+    def cancelled() -> bool:
+        return client.sessions.get(result.session_id).status == "cancelled"
+
+    wait_for(cancelled, 60, "the cancelled session to settle")
+    # The server keeps the same limit, and its own Stop can land once the turn is over.
+    client.sessions.cancel(result.session_id)
+    wait_for(cancelled, 10, "the cancelled session to stay cancelled after a late Stop")
 
     # A stop that lands while the turn is still being prepared ends the same way, and the
     # message it stopped is over: the next one is answered, and it alone.
