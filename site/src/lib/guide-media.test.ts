@@ -7,7 +7,7 @@ test("guide media retain document order, matching captions and section names", (
 ## Find a message
 <Capture client:visible image={await captureImage(preview)} alt="Message preview" caption="Open the source message." version="UI abc123" />
 ## Save a review
-<WidgetRecording name="docs-session-export" title="Export the conversation" caption="Open the saved review." />`);
+<WidgetRecording name="docs-dashboard-html" title="Export the conversation" caption="Open the saved review." />`);
   expect(media).toEqual([
     {
       kind: "image",
@@ -19,7 +19,7 @@ test("guide media retain document order, matching captions and section names", (
     },
     {
       kind: "video",
-      source: "/media/docs-session-export.mp4",
+      source: "/media/docs-dashboard-html.mp4",
       alt: "Export the conversation",
       caption: "Open the saved review.",
       section: "Save a review",

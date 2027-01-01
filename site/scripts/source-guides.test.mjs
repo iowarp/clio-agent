@@ -1,39 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import sharp from 'sharp';
 
-const timeline = JSON.parse(readFileSync('video/source-marketplace-guides.edit.json', 'utf8'));
-const walkthroughs = new Set(timeline.clips.map((clip) => clip.name));
 const pages = readdirSync('src/content/docs/docs', { recursive: true })
   .filter((name) => name.endsWith('.mdx'))
   .map((name) => readFileSync(`src/content/docs/docs/${name}`, 'utf8'));
+const home = ['src/pages/index.astro', 'src/components/home/CapabilityTabs.tsx']
+  .map((name) => readFileSync(name, 'utf8'))
+  .join('\n');
 
-describe('published source and marketplace walkthroughs', () => {
-  it('ships every referenced image, video, poster, and caption file', async () => {
-    for (const page of pages) {
-      for (const match of page.matchAll(/<GuideScreenshot\s+name="([^"]+)"/g)) {
-        expect((await sharp(`public/media/${match[1]}.jpg`).metadata()).width).toBeGreaterThan(300);
-      }
-      for (const match of page.matchAll(/<WidgetRecording\s+name="([^"]+)"[^>]+\/>/g)) {
-        const name = match[1];
-        if (!walkthroughs.has(name)) continue;
-        expect(match[0]).toContain('formatLabel="Screenshot walkthrough"');
-        expect(readFileSync(`public/media/${name}.mp4`).subarray(4, 8).toString()).toBe('ftyp');
-        const poster = await sharp(`public/media/${name}.jpg`).metadata();
-        expect([poster.width, poster.height]).toEqual(timeline.size);
-        expect(readFileSync(`public/media/${name}.vtt`, 'utf8')).toMatch(/^WEBVTT/);
-      }
+const named = (pattern) => pages.flatMap((page) => [...page.matchAll(pattern)].map((match) => match[1]));
+const isVideo = (path) => readFileSync(path).subarray(4, 8).toString() === 'ftyp';
+
+describe('published recordings', () => {
+  const recordings = new Set(named(/<WidgetRecording\s+name="([^"]+)"/g));
+
+  it('ships the video, poster and captions of every recording a page shows', async () => {
+    expect(recordings.size).toBeGreaterThan(0);
+    for (const name of recordings) {
+      expect(isVideo(`public/media/${name}.mp4`), name).toBe(true);
+      expect((await sharp(`public/media/${name}.jpg`).metadata()).width).toBeGreaterThan(300);
+      expect(readFileSync(`public/media/${name}.vtt`, 'utf8')).toMatch(/^WEBVTT/);
+    }
+    for (const name of named(/<GuideScreenshot\s+name="([^"]+)"/g)) {
+      expect((await sharp(`public/media/${name}.jpg`).metadata()).width).toBeGreaterThan(300);
     }
   });
 
-  it('preserves caption coverage for every shot in the editable timeline', () => {
-    for (const clip of timeline.clips) {
-      const vtt = readFileSync(`public/media/${clip.name}.vtt`, 'utf8');
-      expect(vtt.match(/ --> /g)).toHaveLength(clip.shots.length);
-      for (const shot of clip.shots) {
-        expect(vtt).toContain(shot.caption);
-        expect(shot.seconds).toBeGreaterThanOrEqual(4);
-      }
+  it('publishes no recording that no page shows', () => {
+    const published = readdirSync('public/media').filter((name) => name.endsWith('.mp4'));
+    expect(published.filter((name) => !recordings.has(name.slice(0, -4)))).toEqual([]);
+    const clips = readdirSync('public/media/home').filter((name) => name.endsWith('.mp4'));
+    const shown = (name) =>
+      home.includes(`/media/home/${name}`) ||
+      (name.startsWith('cap-') && home.includes(`id: '${name.slice(4, -4)}'`));
+    expect(clips.filter((name) => !shown(name))).toEqual([]);
+    for (const name of clips) {
+      expect(existsSync(`public/media/home/${name.replace('.mp4', '.webp')}`), name).toBe(true);
     }
   });
 });
