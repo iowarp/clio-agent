@@ -211,6 +211,16 @@ The gate decides in this order:
    the person's logon session in the token of each, and their processes are open
    to it. Accounts of their own would not change that.
 
+   CLIO's own memory is closed to them. An ordinary program of the person's is
+   open to the logon session, so a command could read the keys a running CLIO
+   holds, or end it. CLIO takes the session off its own process, its launchers
+   and all it starts when it picks the fence (`runtime/windows_own_memory.py`),
+   reads the result back and records it: `details["own_memory"]` of the sandbox
+   row says `own_memory_closed`, or `own_memory_open` with the reason. Where it is
+   open, the row says so and a plugin asks before it starts. The conformance
+   sweep has a command try it (`memory`). Programs the person starts themselves,
+   CLIO Desktop's window among them, are not CLIO's to close.
+
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a
    placeholder or nothing, and CLIO adds the sign-in outside the fence
