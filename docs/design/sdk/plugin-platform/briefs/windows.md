@@ -128,7 +128,8 @@ output. The journeys start servers of their own, so the settings of 0.4 do not d
 **Pass:** the first ends with exit code 0 and `"ok": true`. Under `fences`, `leaked`, `lost` and `failure`
 are empty, `read_rule` is `enforced`, and `own_plugin`, `own_environment`, `own_data` say `read`. Under
 `writes`, `leaked`, `asked` and `lost` are empty. `no_way_around_proxy` is true, and under `network` `leaked`,
-`open` and `lost` are empty, and `another_childs_proxy` says it was refused. `ssh_keys` may be in `absent`: there was no file to try.
+`open` and `lost` are empty, and `another_childs_proxy` says it was refused. `absent` lists each kind of
+your own sign-ins (`sign_in_ssh`, `sign_in_browser`, ...) you have no file of: nothing was tried there.
 In the tests the `codex` cases pass and the `landlock` cases skip.
 
 **If it fails:** `leaked` is a security defect; stop and report it with the whole JSON. `lost` means the
@@ -144,8 +145,8 @@ of the agent ran there. You must still be able to change that folder yourself.
 **With `elevated`, look at one more thing.** Every fenced process runs under the same two accounts, so what is
 opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
 of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then look at `icacls` of the person's
-`.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped, and whether `git push` over SSH works in the
-agent's shell after a plugin with code ran.
+`.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped. It is for the sandbox's accounts alone; your own
+`ssh` must work as before.
 
 ## W2. Stored sign-ins, and each plugin's own data (K2)
 
@@ -175,10 +176,30 @@ Do them with `mxc` and with `elevated`, in the agent's shell of a CLIO whose Git
    is installed, and once more after `git config --global http.sslBackend schannel` in a home folder of your own.
 3. `gh auth token`, `gh auth git-credential get`, `git credential fill` and `Get-ChildItem Env:` show no token but
    `...ClioAddsTheTokenOutsideTheSandbox`. `Get-Content "$env:APPDATA\GitHub CLI\hosts.yml"` is refused.
-4. `git push` to a repository that only your own Git sign-in (Git Credential Manager) reaches works, and no window opens.
+4. `git push` to a repository that only your own Git sign-in (Git Credential Manager) reaches stops with
+   `github_own_git_sign_in_asks`, CLIO asks "Allow reading your Git sign-ins for other hosts (~\.git-credentials)?", and
+   after your yes the push works, with no window of Git's.
 
 `icacls` of `$W\home\config\storage-auth\github-tls` names you, the system and administrators, and never the
 `CodexSandbox*` accounts. Unlink the test account at the end.
+
+**W2c. Your own keys and sign-ins are asked about (K4).** The list is `src/clio_agent/runtime/sign_ins.py`; W1 proves it
+on your own files without printing one. Do this with `mxc` and with `elevated`, with a home folder made for the test
+(`$env:USERPROFILE = "$W\person"`) that holds a `.netrc`, a `_netrc`, a `.ssh` with a new key, and no sign-in of yours:
+
+1. `git push` to a host of yours whose sign-in is in `_netrc` fails, the agent names the file, CLIO asks "Allow reading
+   your saved sign-ins for other hosts (~\_netrc)?", and after a yes for the conversation the same push works. A new
+   conversation asks again.
+2. The same over ssh, for `~\.ssh`, with Git for Windows' ssh and with System32's. `~\.ssh\config` and `known_hosts` are
+   readable before the yes: `Get-Content` shows them, and the key is refused.
+3. With `elevated`, after the yes of 1 ended with its conversation: `icacls` of `_netrc` must not keep an entry that
+   opens it to `CodexSandboxOffline` or `CodexSandboxOnline`. Only this computer shows that.
+4. While a server that names `${CLIO_SSH_AGENT}` runs (relay), say whether a command of the agent can read the key of
+   `.ssh`: with `mxc` it must not; with `elevated` all have the same accounts.
+5. `Microsoft\Crypto`, `Protect` and `SystemCertificates` in `%APPDATA%` are on the list. With `mxc` the child is your
+   own account, so check that `Invoke-WebRequest https://example.org`, `curl.exe`, Git with `schannel` and Python still
+   verify certificates with them closed. If one fails, say which folder it needs.
+6. A plugin with an MCP server of its own, and a plugin's tool: neither reads `_netrc` after the yes of 1 with `mxc`.
 
 ## W3. A plugin's code in its own process
 

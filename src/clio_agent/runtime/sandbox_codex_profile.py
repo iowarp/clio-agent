@@ -305,21 +305,20 @@ def macos_socket_folders(
     write_roots: Sequence[str], read_spec: Optional["FenceReadSpec"] = None
 ) -> list[str]:
     """Where a fenced child on a Mac may bind and reach unix sockets: what it writes, and the
-    ssh agent of the person unless their keys are closed to it.
+    ssh agent of the person unless that is closed to it (:func:`.read_rules.fence_read_spec`).
 
     Every other socket stays closed, among them the resolver's, which would carry names out past
     the proxy, and Docker's. The shared ``/tmp`` is left out: tmux and other programs outside
     the fence listen there.
     """
-    import os  # noqa: PLC0415 - only on a Mac
+    from clio_agent.runtime.sign_ins import ssh_agent  # noqa: PLC0415 - only on a Mac
 
     shared = Path("/tmp").resolve()
     found = [str(root) for root in map(_resolved, write_roots) if root != shared]
-    agent = os.environ.get("SSH_AUTH_SOCK", "")
-    keys = _resolved("~/.ssh")
+    agent = ssh_agent()
     closed = read_spec.denied if read_spec is not None else ()
-    if agent and not any(keys.is_relative_to(path) for path in closed):
-        found.append(str(_resolved(agent)))
+    if agent is not None and not any(agent.is_relative_to(path) for path in closed):
+        found.append(str(agent))
     return list(dict.fromkeys(found))
 
 

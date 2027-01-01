@@ -1,6 +1,6 @@
-"""The folders nobody's plugin reads: the protected list, as data in one place.
+"""CLIO's own folders: what nobody's plugin reads, and what the person is asked about first.
 
-Three lists, each answered as paths on this computer:
+Two lists, each answered as paths on this computer:
 
 * :func:`clio_folders`: every folder CLIO keeps for itself (settings, records, stores,
   installed plugins and their data, caches), for this home and for the person's own home
@@ -9,11 +9,10 @@ Three lists, each answered as paths on this computer:
   person says so (settings, trust records, conversations, logs, and what plugins and services
   keep, :func:`clio_agent.runtime.clear_secrets.program_folders`). What such a tool runs from
   or is handed stays readable: installed plugins, caches, a workspace's state, scratch.
-* :func:`person_folders`: the person's keys and sign-ins: SSH, GnuPG, cloud, Git, package
-  registries, password stores and browser profiles.
 
-Stored secrets (:func:`clio_agent.runtime.read_rules.secret_roots`) are not repeated here;
-:mod:`clio_agent.runtime.read_profiles` adds them to every plugin's list.
+The person's own keys and sign-ins are in :mod:`.sign_ins`. Stored secrets
+(:func:`clio_agent.runtime.read_rules.secret_roots`) are not repeated here either;
+:mod:`clio_agent.runtime.read_profiles` puts all of them on every plugin's list.
 """
 
 from __future__ import annotations
@@ -22,6 +21,8 @@ import os
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+
+from clio_agent.runtime.sign_ins import homes as _homes
 
 #: In CLIO's config folder: what an ordinary tool may read, which is what the person wrote for
 #: their agents (a skill's or a hook's script runs from there) and installed plugins, but not
@@ -53,139 +54,6 @@ DATA_PRIVATE = frozenset(
     }
 )
 
-#: Keys and sign-ins under the home folder, on every system.
-_HOME_KEYS = (
-    ".ssh",
-    ".gnupg",
-    ".aws",
-    ".azure",
-    ".boto",
-    ".oci",
-    ".kube",
-    ".docker",
-    ".globus",
-    ".globusonline",
-    ".s3cfg",
-    ".rclone.conf",
-    ".terraform.d",
-    ".vault-token",
-    ".databrickscfg",
-    ".snowflake",
-    ".kaggle",
-    ".huggingface",
-    ".cache/huggingface/token",
-    ".cache/huggingface/stored_tokens",
-    ".git-credentials",
-    ".netrc",
-    "_netrc",
-    ".pypirc",
-    ".npmrc",
-    ".cargo/credentials",
-    ".cargo/credentials.toml",
-    ".password-store",
-    ".pki",
-    ".codex",
-    ".claude",
-    ".claude.json",
-    ".mozilla",
-    ".thunderbird",
-)
-#: The same under ``$XDG_CONFIG_HOME`` (``~/.config``), which macOS command-line tools use too.
-_CONFIG_KEYS = (
-    "gcloud",
-    "doctl",
-    "gh",
-    "glab-cli",
-    "hub",
-    "git/credentials",
-    "github-copilot",
-    "rclone",
-    "openstack",
-    "sops",
-    "op",
-    "1Password",
-    "Bitwarden",
-    "keepassxc",
-    "google-chrome",
-    "google-chrome-beta",
-    "google-chrome-unstable",
-    "chromium",
-    "BraveSoftware",
-    "microsoft-edge",
-    "vivaldi",
-    "opera",
-)
-_LINUX_HOME = (
-    ".local/share/keyrings",
-    ".local/share/kwalletd",
-    ".config/kwalletrc",
-    "snap/firefox",
-    "snap/chromium",
-    ".var/app/org.mozilla.firefox",
-    ".var/app/com.google.Chrome",
-    ".var/app/org.chromium.Chromium",
-    ".var/app/com.brave.Browser",
-    ".var/app/com.microsoft.Edge",
-)
-_MAC_HOME = (
-    "Library/Keychains",
-    "Library/Cookies",
-    "Library/Safari",
-    "Library/Containers/com.apple.Safari",
-    "Library/Application Support/Google/Chrome",
-    "Library/Application Support/Chromium",
-    "Library/Application Support/Firefox",
-    "Library/Application Support/BraveSoftware",
-    "Library/Application Support/Microsoft Edge",
-    "Library/Application Support/Vivaldi",
-    "Library/Application Support/Arc",
-    "Library/Application Support/com.operasoftware.Opera",
-    "Library/Application Support/1Password",
-    "Library/Application Support/Bitwarden",
-)
-_WINDOWS_ROAMING = (
-    "gnupg",
-    "gcloud",
-    "GitHub CLI",
-    "rclone",
-    "Microsoft/Credentials",
-    "Microsoft/Crypto",
-    "Microsoft/Protect",
-    "Microsoft/SystemCertificates",
-    "Microsoft/Vault",
-    "Mozilla",
-    "Opera Software",
-    "Bitwarden",
-)
-_WINDOWS_LOCAL = (
-    "Microsoft/Credentials",
-    "Microsoft/Vault",
-    "Google/Chrome/User Data",
-    "Chromium/User Data",
-    "BraveSoftware",
-    "Microsoft/Edge/User Data",
-    "Vivaldi/User Data",
-    "1Password",
-)
-#: Variables that move one of the above. ``KUBECONFIG`` may name several files.
-_MOVED_BY = (
-    "AWS_CONFIG_FILE",
-    "AWS_SHARED_CREDENTIALS_FILE",
-    "AZURE_CONFIG_DIR",
-    "CLAUDE_CONFIG_DIR",
-    "CLOUDSDK_CONFIG",
-    "CODEX_HOME",
-    "DOCKER_CONFIG",
-    "GH_CONFIG_DIR",
-    "GNUPGHOME",
-    "GOOGLE_APPLICATION_CREDENTIALS",
-    "HF_TOKEN_PATH",
-    "KUBECONFIG",
-    "NETRC",
-    "PASSWORD_STORE_DIR",
-    "RCLONE_CONFIG",
-)
-
 _ROLES = ("config", "data", "state", "cache")
 #: The role folders last worked out, and the environment they came from. A file search
 #: asks about every file it opens, and resolving them again each time is measurable.
@@ -201,58 +69,6 @@ def _real(path: Path | str) -> Path:
 
 def _unique(paths: Iterable[Path | str]) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(_real(path) for path in paths))
-
-
-def _homes() -> tuple[Path, ...]:
-    """The home folder the environment names, and the account's own when they differ."""
-    homes: list[Path] = []
-    try:
-        homes.append(Path.home())
-    except RuntimeError:
-        pass
-    if sys.platform != "win32":
-        import pwd  # noqa: PLC0415 - POSIX only
-
-        try:
-            homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
-        except (KeyError, OSError):
-            pass  # an account without an entry has only the home its environment names
-    return tuple(dict.fromkeys(homes))
-
-
-def person_folders() -> tuple[Path, ...]:
-    """Where the person's own keys and sign-ins are, whether or not each one exists.
-
-    ``sandbox.protected_folders`` adds to them; an organization sets it in a managed policy.
-    """
-    from clio_agent import conf  # noqa: PLC0415 - avoid import cycle at module load
-
-    nothing_added: list[str] = []
-    found: list[Path | str] = list(
-        conf.resolve(
-            "sandbox.protected_folders",
-            env="CLIO_SANDBOX_PROTECTED_FOLDERS",
-            default=nothing_added,
-            cast=conf.as_csv,
-        )
-    )
-    for home in _homes():
-        found += [home / name for name in _HOME_KEYS]
-        found += [home / ".config" / name for name in _CONFIG_KEYS]
-        if sys.platform == "darwin":
-            found += [home / name for name in _MAC_HOME]
-        elif sys.platform == "win32":
-            roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
-            local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
-            found += [roaming / name for name in _WINDOWS_ROAMING]
-            found += [local / name for name in _WINDOWS_LOCAL]
-        else:
-            found += [home / name for name in _LINUX_HOME]
-    if config := os.environ.get("XDG_CONFIG_HOME", "").strip():
-        found += [Path(config) / name for name in _CONFIG_KEYS]
-    for name in _MOVED_BY:
-        found += [part for part in os.environ.get(name, "").split(os.pathsep) if part.strip()]
-    return _unique(found)
 
 
 def _role_roots() -> list[dict[str, Path]]:
@@ -425,5 +241,4 @@ __all__ = [
     "clio_folders",
     "in_clio_folder",
     "is_clio_private",
-    "person_folders",
 ]

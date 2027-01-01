@@ -100,7 +100,7 @@ sandbox.enabled: true
 # person; empty forwards nothing.
 # sandbox.forward_tcp:  # default unset; resolved in code
 
-# CLIO_SANDBOX_PROTECTED_FOLDERS  (list)  <- src/clio_agent/runtime/protected_folders.py
+# CLIO_SANDBOX_PROTECTED_FOLDERS  (list)  <- src/clio_agent/runtime/sign_ins.py
 # Folders no plugin's own process reads, besides stored sign-ins, CLIO's
 # folders and the person's keys and browser profiles, which always are.
 # sandbox.protected_folders:  # computed at runtime: nothing_added

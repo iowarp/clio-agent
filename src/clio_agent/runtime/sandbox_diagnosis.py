@@ -96,6 +96,9 @@ _MISSING = re.compile(
 )
 _BEFORE_MISSING = re.compile(r"(\S+): No such file or directory", re.IGNORECASE)
 
+#: The ``signature`` of a diagnosis made from a sign-in that failed for want of a closed file.
+SIGN_IN_MISSED = "SIGN_IN_MISSED"
+
 _ELEVATION_TEXT = re.compile(
     r"requires elevation|\bERROR_ELEVATION_REQUIRED\b"
     # sudo asking for a password a confined, terminal-less command cannot give (macOS, Linux)
@@ -230,7 +233,20 @@ def diagnose_boundary(
     text = (stderr or "")[-_MAX_SCAN_CHARS:]
     flavor = _flavor(platform)
     said = f"{text}\n{(stdout or '')[-_MAX_SCAN_CHARS:]}"
-    if kept := _kept_reads(said, command or "", cwd, write_roots, mechanism, flavor, seam):
+    kept = _kept_reads(said, command or "", cwd, write_roots, mechanism, flavor, seam)
+    if kept is not None and kept.confidence == CONFIRMED:
+        return kept
+    if flavor.native and (missed := rd.missed_sign_ins(said, command or "", failed=exit_code != 0)):
+        return BoundaryDiagnosis(
+            kind=rd.KIND_READ_DENIED,
+            confidence=CONFIRMED,
+            mechanism=mechanism,
+            paths=tuple(missed),
+            request_roots=tuple(missed),
+            message=rd.missed_message(missed, seam=seam),
+            signature=SIGN_IN_MISSED,
+        )
+    if kept is not None:
         return kept
     if exit_code == 0:
         return None
@@ -392,6 +408,42 @@ def diagnose_write_targets(
     )
 
 
+def diagnose_server_sign_in(
+    text: str, *, mechanism: str, of_plugin: bool
+) -> BoundaryDiagnosis | None:
+    """Diagnose a failed call of a confined MCP server whose error names a closed sign-in.
+
+    The one thing read from such an error: a line that says a path was refused or is missing,
+    where the path exists on this computer and is a key or sign-in of the person's that is
+    closed to the server. To a plugin's server (``of_plugin``) each is, whatever the rules say.
+    """
+    flavor = _flavor(sys.platform)
+    found: list[str] = []
+    for line in text[-_MAX_SCAN_CHARS:].splitlines():
+        if _MISSING.search(line) or any(p.search(line) for _, p in DENIAL_SIGNATURES):
+            names = [*_quoted(line), *(word.strip(_TRIM + ":") for word in line.split())]
+            found += [_resolve(name, None, flavor) for name in names if _absolute(name, flavor)]
+    closed = [
+        path
+        for path in _dedupe(found)
+        if os.path.exists(path) and rd.closed_sign_in(path, of_plugin=of_plugin)
+    ]
+    if not closed:
+        return None
+    return BoundaryDiagnosis(
+        kind=rd.KIND_READ_DENIED,
+        confidence=POSSIBLE,
+        mechanism=mechanism,
+        paths=tuple(closed),
+        message=rd.server_message(closed, of_plugin=of_plugin),
+        signature=SIGN_IN_MISSED,
+    )
+
+
+def _absolute(name: str, flavor: _Flavor) -> bool:
+    return bool(name) and (flavor.absolute(name) or name.startswith("~"))
+
+
 def _scope_narrowed() -> bool:
     from clio_agent.tools.write_scope import (  # noqa: PLC0415 - avoid import cycle
         active_tool_read_only,
@@ -542,7 +594,9 @@ def _kept_reads(
 
     A path the command asked for is ``confirmed``, and the person is asked. One it only came
     across (a search of the whole disk) is ``possible``: the model is told, nobody is asked.
-    So is a folder beside a file the person already answered about for this command.
+    So is a folder beside a file the person already answered about for this command. A key or
+    sign-in that a program looked up by itself, as ssh does, is ``confirmed``: the command
+    names no folder around it.
     """
     if not flavor.native:
         return None
@@ -574,6 +628,12 @@ def _kept_reads(
         and not (answered and _is_dir(Path(p)))
     ]
     roots = _dedupe(_ask_for(path, sys.platform) for path in wanted)
+    searched = [_resolved(path) for path in (*mentioned, Path(cwd or "/"))]
+    for path in kept:
+        folder = rd.sign_in_folder(path)
+        if folder and path not in wanted and not any(_around(s, path) for s in searched):
+            wanted.append(path)
+            roots = _dedupe((*roots, folder))
     return BoundaryDiagnosis(
         kind=rd.KIND_READ_DENIED,
         confidence=CONFIRMED if wanted else POSSIBLE,
@@ -585,6 +645,10 @@ def _kept_reads(
         else rd.passed_over_message(kept),
         signature="ENOENT" if _MISSING.search(text) else "EACCES",
     )
+
+
+def _around(folder: Path, path: str) -> bool:
+    return _resolved(Path(path)).is_relative_to(folder)
 
 
 def _ask_for(path: str, platform: str) -> str:
@@ -866,10 +930,12 @@ __all__ = [
     "KIND_LAUNCH_BLOCKED",
     "KIND_WRITE_DENIED",
     "POSSIBLE",
+    "SIGN_IN_MISSED",
     "WRITE_TARGET_SIGNATURE",
     "BoundaryDiagnosis",
     "diagnose_boundary",
     "diagnose_confined",
+    "diagnose_server_sign_in",
     "diagnose_write_targets",
     "hedged",
     "nearest_existing_parent",

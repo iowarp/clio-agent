@@ -187,6 +187,7 @@ def confine(
                 cwd=cwd,
                 egress_root=root,
                 handed=own,  # of what plugins keep, only its own
+                of_plugin=bool(hook.plugin),
             )
     except (sandbox.SandboxCompositionError, OSError) as exc:
         raise HookFailed(

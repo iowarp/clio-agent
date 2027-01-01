@@ -24,7 +24,7 @@ from clio_agent.gact.permission_comment import person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event, publish_waiting_call
 from clio_agent.gact.permission_evidence import permission_identity
 from clio_agent.gact.runtime.retention import enforce_dict_bound
-from clio_agent.runtime import read_rules
+from clio_agent.runtime import read_rules, sign_ins
 from clio_agent.runtime.check_scope import checked
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
@@ -242,7 +242,10 @@ def read_question(paths: list[str]) -> str:
 
 
 def _spoken(path: str) -> str:
-    """A file by its name; a folder whole, since CLIO's folders share one name."""
+    """A key or sign-in of the person's in plain words; a file by its name; a folder whole,
+    since CLIO's folders share one name."""
+    if said := sign_ins.spoken(path):
+        return said
     if not Path(path).is_dir():
         return Path(path).name or path
     try:
@@ -254,7 +257,13 @@ def _spoken(path: str) -> str:
 def read_reason(paths: list[str]) -> str:
     """Why CLIO asks before ``paths`` are read, from the rule that says so."""
     rules = [read_rules.read_decision(path).rule for path in paths]
-    named = next((r for r in rules if r is not None and r.pattern != read_rules.CLIO_FOLDERS), None)
+    shipped = (read_rules.CLIO_FOLDERS, read_rules.SIGN_INS)
+    named = next((r for r in rules if r is not None and r.pattern not in shipped), None)
+    if named is None and any(r is not None and r.pattern == read_rules.SIGN_INS for r in rules):
+        return (
+            "CLIO asks before the agent reads your keys and sign-ins. What it runs could then use "
+            "them as you, and copy them."
+        )
     if named is None:
         return "CLIO asks before the agent reads CLIO's own settings, conversations and logs."
     why = f" ({named.reason})" if named.reason else ""

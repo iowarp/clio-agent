@@ -92,7 +92,7 @@ The gate decides in this order:
    **One read rule set.** What any tool may read is decided by ordinary
    permission rules of kind `fs_read`, in the same store Settings > Permissions
    shows (`permission_policies.json`; owner `clio_agent/runtime/read_rules.py`).
-   CLIO seeds three of them once, in the shipped priority band, recorded under
+   CLIO seeds four of them once, in the shipped priority band, recorded under
    `seeded_default_rules` so an edited or removed one is never re-added
    (`gact/runtime/default_read_rules.py`):
 
@@ -105,6 +105,10 @@ The gate decides in this order:
      (`runtime/protected_folders.py` has the list). What tools run from or are
      handed stays readable: installed plugins, caches, connected copies, a
      workspace's own state, plans and scratch.
+   - **Ask: read your keys and sign-ins** (`read-sign-ins`, path `:sign_ins`):
+     the person is asked before a tool or a command reads a file that signs in
+     as them, such as `~/.ssh` or `~/.netrc` (the table below,
+     `runtime/sign_ins.py`).
 
    A read is decided in order: a Block rule that names the path refuses it with
    the typed code `read_blocked` (never a card: no grant opens it); an Ask
@@ -201,9 +205,9 @@ The gate decides in this order:
    what services keep. A plugin's worker can read CLIO's caches and the
    code of other plugins, as a command can, and a sign-in a plugin keeps in its
    own data folder is readable to commands. A plugin's worker is also denied the
-   person's keys (`.ssh`, cloud sign-ins, browser profiles). Windows keeps that
-   for every fenced process, so after a plugin with code ran, a fenced
-   command of the agent, such as `git push` over SSH, may not reach them either.
+   person's keys and sign-ins, as every fenced process is until the person says
+   yes. What they allowed, and what one server or external agent is given, is
+   open to all of them while the process it is for runs.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a
@@ -252,9 +256,53 @@ The gate decides in this order:
    `github_not_for_this_program`. What concerns CLIO's link is also on the
    GitHub row of `GET /v1/storage/providers`, until a request succeeds.
 
-   A sign-in the person's Git keeps in a file of its own, such as
-   `~/.git-credentials`, holds other hosts too. CLIO leaves it where it is, and
-   the person's read rules decide who reads it, like any of their files.
+   The sign-in of the person's own Git holds other hosts too, so it is asked
+   about like a read of its file (`~/.git-credentials`, also where their Git
+   keeps it in a keyring): without a yes the forwarder answers
+   `github_own_git_sign_in_asks` where CLIO's account does not reach a
+   repository, and the agent is told what to ask for. Everything else with
+   GitHub works without it.
+
+   **The person's own keys and sign-ins** (`runtime/sign_ins.py`). None is
+   readable by default, by a file tool or by any process in the fence. A yes is
+   for the conversation or the workspace, as for CLIO's own files.
+
+   | What | Where | Open without asking |
+   | --- | --- | --- |
+   | SSH keys | `~/.ssh`, what its links lead to, and for a command the SSH agent | `config`, `config.d`, `known_hosts`, `authorized_keys`, `*.pub` |
+   | Git's sign-ins for other hosts | `~/.git-credentials`, `~/.config/git/credentials`, a `store --file` in Git's settings, `~/.gitcookies`, `~/.gcm`, the credential cache | |
+   | Saved sign-ins for other hosts | `~/.netrc`, `_netrc`, `~/.authinfo`, `NETRC` | |
+   | GitHub | `gh`, `hub` and `glab` in `~/.config` (the person's `gh` is never open) | |
+   | Cloud | `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.boto`, `~/.oci`, `doctl`, OpenStack | |
+   | Clusters and registries | `~/.kube`, `~/.docker`, `containers/auth.json`, Terraform, Vault | Docker's `cli-plugins` and `contexts/meta`, Terraform's plugins |
+   | Packages and models | `~/.pypirc`, `~/.npmrc`, Cargo's `credentials`, Hugging Face, Kaggle | |
+   | Data | Globus, rclone, `s3cmd`, `~/.pgpass`, Databricks, Snowflake | |
+   | Passwords and keys | `~/.gnupg`, `~/.pki`, `pass`, keyrings, the macOS keychains, Windows' credential and key stores, 1Password, Bitwarden, KeePassXC, sops | |
+   | Coding agents | `~/.claude`, `~/.claude.json`, `~/.codex`, `~/.gemini`, `github-copilot` | Their skills, prompts, commands, plugins, installed programs and worktrees |
+   | Browsers | Their profiles | |
+
+   A variable that moves one (`AWS_SHARED_CREDENTIALS_FILE`, `KUBECONFIG`,
+   `NPM_CONFIG_USERCONFIG`, ...) moves the rule with it.
+
+   | Who | What they read of these |
+   | --- | --- |
+   | A command or kernel of the agent, a server the person declared | What the person allowed |
+   | A plugin's worker or hook | Nothing, whatever was allowed |
+   | A plugin's server | Nothing. One that names `${CLIO_SSH_AGENT}` has the SSH keys: its card says it signs in with them |
+   | An external agent | The sign-ins of coding agents, and what the person allowed |
+
+   A program without its sign-in seldom names the file: Git says it has no user
+   name, ssh that no key was accepted. `sign_ins.missed` reads that from the
+   output, and for a Git host only when the closed file has a sign-in for it, so
+   the result names the file and the `access_paths` to ask with, and the
+   question is raised. A search that only came across one asks nobody. An error
+   of a declared server that names such a file says how to ask; a yes for the
+   workspace restarts the server with it.
+
+   Three cases remain. In a workspace that holds the home folder, Landlock
+   cannot close them (`read_rule_unenforced`). On Linux with Codex a key made
+   while a program runs is closed to the next one. Where no fence is active
+   only the file tools ask.
 
    Releases up to 0.9.7.9 kept the first two in `plugins/grants` and
    `plugins/handoff`, and the GitHub link in the cache or in `storage-auth/gh`.
@@ -279,7 +327,7 @@ The gate decides in this order:
    the OS's own `:minimal` set), not a fixed list. The spawn record names the
    outcome (`read_anywhere`, `read_rule: enforced`); a fence that does not
    enforce it records `read_rule: read_rule_unenforced` (the floor; Landlock when the writable territory
-   contains a blocked folder), and a Block pattern no fence
+   contains a blocked folder, which then stays readable and the others closed), and a Block pattern no fence
    folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
    while the file tools still apply it. Deny entries cover what exists at
    spawn. Landlock can only allow, so there the rules are applied as an allow
@@ -428,7 +476,7 @@ These questions go by it. Each is asked where a person is there.
 | `method` | Another request than `GET` and `HEAD` from a data function or a read-only tool |
 | `capability` | What a plugin's page wants that the plugin does not list: live connections, the microphone, the camera, the agent's answer or thinking |
 | `sign_in` | The person's sign-in at an endpoint they did not connect, used by a plugin whose card nobody has read. Accepting a card approves the endpoints it names |
-| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files included, and a file tool's write where plugins and CLIO's settings are |
+| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files and the person's keys and sign-ins included, and a file tool's write where plugins and CLIO's settings are |
 
 **A behavior's own word.** The setting is the default for a question that says nothing. A
 behavior can make the answer stricter, never looser: `always=True` asks wherever a person can be
@@ -1225,7 +1273,7 @@ documentation; only a refusal by the system earns the label `proxy-external`. Ot
 write fence is kept, egress is labelled `env-cooperative` and `details["codex_net"]` says
 `codex_macos_net_unproven` with what happened.
 Unix sockets work only in the folders the child writes, and for the person's ssh agent
-unless `~/.ssh` is closed to the child. The system resolver's socket is closed, so a program
+unless it is closed to the child, as it is to a command until the person allows their SSH keys. The system resolver's socket is closed, so a program
 cannot look a name up by itself, and so is Docker's.
 
 **What "enforced" means, by fence** (`sandbox.NET_NO_WAY_AROUND`). A plugin counts as
