@@ -987,7 +987,7 @@ list):
 | An MCP App's sandbox document and service, a plugin page's files (`/v1/views/{opening}/frame`, `/page/...`, `/report`), a linked file's byte ranges (`/v1/sessions/{sid}/source-ranges/{handle}`, on this computer) | The address carries an unguessable, short-lived secret; a frame or a data library cannot send a header |
 | A session export just prepared | One download by its one-use address |
 
-A hub's own routes also take the ingest and enrollment tokens the hub issued. WebSocket routes
+A hub's telemetry routes also take the ingest token the hub issued. WebSocket routes
 check the key themselves. An app in a script's own process serves no port and has no key.
 
 **Nor another child's proxy.** Each child's chokepoint port takes only requests with that
