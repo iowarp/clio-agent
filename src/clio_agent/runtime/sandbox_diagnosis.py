@@ -23,7 +23,10 @@ diagnosis:
 A denial with no path at all gives a hedged ``possible`` diagnosis. An exit code of 740
 or "requires elevation" gives ``elevation_required``, which no folder grant can fix. On
 Windows, ``ERROR_CANT_ACCESS_FILE`` (1920) as a program starts gives ``launch_blocked``: a
-packaged app the fence cannot start at all. On
+packaged app the fence cannot start at all. A fence that did not start itself (its own
+configuration, set-up or helper failed) gives ``fence_start_failed`` before anything else is
+read from the text, since the program never ran; and what CLIO's helpers in the fence report
+about themselves (:func:`_of_programs`) is no denial either. On
 the honest floor (mechanism ``none``) nothing is diagnosed: no fence can have caused it.
 
 The diagnosis only adds a field; it never changes the exit code, stdout or stderr, never
@@ -57,6 +60,9 @@ KIND_PRIVILEGE_DENIED = "privilege_denied"
 #: (MSIX or Store) app, such as winget, starts only outside the sandbox, so no folder
 #: grant helps; the command may run outside the sandbox with the person's allow.
 KIND_LAUNCH_BLOCKED = "launch_blocked"
+#: The fence itself did not start, so the program never ran and nothing was kept from it.
+#: ``signature`` is one of the ``FENCE_*`` reasons.
+KIND_FENCE_START_FAILED = "fence_start_failed"
 #: A write where plugins and the records of trust live, which no folder grant opens
 #: (:mod:`.plugin_places`).
 KIND_PLUGIN_PLACE = "plugin_place_protected"
@@ -98,6 +104,40 @@ _BEFORE_MISSING = re.compile(r"(\S+): No such file or directory", re.IGNORECASE)
 
 #: The ``signature`` of a diagnosis made from a sign-in that failed for want of a closed file.
 SIGN_IN_MISSED = "SIGN_IN_MISSED"
+
+#: The reasons of :data:`KIND_FENCE_START_FAILED`: its configuration could not be read, the
+#: system refused to set it up, or a program of CLIO's that starts inside it is missing.
+FENCE_CONFIGURATION = "fence_configuration_unreadable"
+FENCE_SETUP = "fence_setup_failed"
+FENCE_HELPER = "fence_helper_unreadable"
+#: How each says so, as the first line of an output that has nothing of the program's.
+_FENCE_FAILURES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # Codex, about the layer CLIO wrote for this spawn, or about the person's own config.toml,
+    # which it reads too: with its place in the file, so it could be read and has a mistake.
+    (
+        FENCE_CONFIGURATION,
+        re.compile(
+            r"Error: .*(?:\bclio-sb-[0-9a-f]+(?:-\d+)?\.config\.toml|\bconfig\.toml:\d+:\d+:"
+            r"|default_permissions requires|CODEX_HOME points to)"
+        ),
+    ),
+    (FENCE_SETUP, re.compile(r"landlock_exec reason=(?!exec_failed)\w+")),
+    (FENCE_SETUP, re.compile(r"bwrap: ")),
+    (
+        FENCE_HELPER,
+        re.compile(
+            r".*can't open file '" + re.escape(str(Path(__file__).resolve().parent)) + r"[\\/]"
+        ),
+    ),
+)
+#: Programs whose own use of bubblewrap fails in the same words.
+_USES_BWRAP = re.compile(r"\b(?:bwrap|flatpak|toolbox|podman|buildah)\b")
+#: Lines that are about CLIO's own helpers, proxy and folders, not about the program's files.
+#: ``clio: could not run ...`` and ``clio: ssh ...`` are about those.
+_OWN_NOTICE = re.compile(
+    r"clio: (?!could not run |ssh )|CLIO loopback publishing unavailable:"
+    r"|WARNING: proceeding, even though we could not create PATH aliases"
+)
 
 _ELEVATION_TEXT = re.compile(
     r"requires elevation|\bERROR_ELEVATION_REQUIRED\b"
@@ -168,6 +208,7 @@ class BoundaryDiagnosis:
             KIND_ELEVATION_REQUIRED,
             KIND_PRIVILEGE_DENIED,
             KIND_LAUNCH_BLOCKED,
+            KIND_FENCE_START_FAILED,
         ):
             return None
         return cls(
@@ -230,9 +271,14 @@ def diagnose_boundary(
     """
     if not mechanism or mechanism == "none":
         return None
-    text = (stderr or "")[-_MAX_SCAN_CHARS:]
+    text = _of_programs((stderr or "")[-_MAX_SCAN_CHARS:])
     flavor = _flavor(platform)
-    said = f"{text}\n{(stdout or '')[-_MAX_SCAN_CHARS:]}"
+    printed = _of_programs((stdout or "")[-_MAX_SCAN_CHARS:])
+    if exit_code != 0 and not printed.strip():
+        first = next((line for line in text.splitlines() if line.strip()), "")
+        if failed := _fence_failure(first, command or "", mechanism):
+            return failed
+    said = f"{text}\n{printed}"
     kept = _kept_reads(said, command or "", cwd, write_roots, mechanism, flavor, seam)
     if kept is not None and kept.confidence == CONFIRMED:
         return kept
@@ -416,10 +462,13 @@ def diagnose_server_sign_in(
     The one thing read from such an error: a line that says a path was refused or is missing,
     where the path exists on this computer and is a key or sign-in of the person's that is
     closed to the server. To a plugin's server (``of_plugin``) each is, whatever the rules say.
+    A server whose fence did not start says that instead.
     """
     flavor = _flavor(sys.platform)
     found: list[str] = []
-    for line in text[-_MAX_SCAN_CHARS:].splitlines():
+    for line in _of_programs(text[-_MAX_SCAN_CHARS:]).splitlines():
+        if failed := _fence_failure(line, "", mechanism):
+            return failed
         if _MISSING.search(line) or any(p.search(line) for _, p in DENIAL_SIGNATURES):
             names = [*_quoted(line), *(word.strip(_TRIM + ":") for word in line.split())]
             found += [_resolve(name, None, flavor) for name in names if _absolute(name, flavor)]
@@ -573,6 +622,28 @@ def _account_may_write(path: str, flavor: _Flavor) -> bool:
     if not target.exists():
         target = Path(nearest_existing_parent(path))
     return os.access(target, os.W_OK)
+
+
+def _of_programs(text: str) -> str:
+    """``text`` without what CLIO's own helpers and Codex say about themselves."""
+    return "".join(
+        line for line in text.splitlines(keepends=True) if not _OWN_NOTICE.match(line.lstrip())
+    )
+
+
+def _fence_failure(line: str, command: str, mechanism: str) -> BoundaryDiagnosis | None:
+    """The diagnosis when ``line`` is the fence saying that it did not start."""
+    line = line.strip()
+    reason = next((name for name, said in _FENCE_FAILURES if said.match(line)), "")
+    if not reason or (line.startswith("bwrap: ") and _USES_BWRAP.search(command)):
+        return None
+    return BoundaryDiagnosis(
+        kind=KIND_FENCE_START_FAILED,
+        confidence=CONFIRMED,
+        mechanism=mechanism,
+        message=_fence_failed_message(line),
+        signature=reason,
+    )
 
 
 def _kept_reads(
@@ -837,6 +908,16 @@ def _launch_blocked_message(seam: Seam) -> str:
     )
 
 
+def _fence_failed_message(line: str) -> str:
+    return (
+        f"CLIO's sandbox did not start, so nothing of this ran. It said: {line[:400]}\n"
+        "No file was refused and no access is missing: do not ask for a folder, and do not "
+        "report a file as blocked or missing because of this. Make the same call once more. "
+        "If it fails the same way, tell the person that CLIO's sandbox does not start, and "
+        "what it said; a mistake in their own config.toml of Codex is theirs to correct."
+    )
+
+
 def _elevation_message(platform: str = sys.platform) -> str:
     """Administrator rights go through the person twice: CLIO's card, then the OS's own
     prompt, which takes any password itself. CLIO never sees a password."""
@@ -926,7 +1007,11 @@ __all__ = [
     "CONFIRMED",
     "DENIAL_SIGNATURES",
     "ELEVATION_EXIT_CODE",
+    "FENCE_CONFIGURATION",
+    "FENCE_HELPER",
+    "FENCE_SETUP",
     "KIND_ELEVATION_REQUIRED",
+    "KIND_FENCE_START_FAILED",
     "KIND_LAUNCH_BLOCKED",
     "KIND_WRITE_DENIED",
     "POSSIBLE",

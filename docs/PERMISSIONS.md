@@ -1507,7 +1507,12 @@ field (`kind`, `confidence`, `mechanism`, `paths`, `request_roots`, `message`,
 found; a path inside the roots, or one the server's own account cannot write either,
 gets nothing, as does the floor (mechanism `none`). Exit 740 or "requires elevation"
 is `elevation_required`: no grant applies, and the agent tells the person the exact
-file to run. A confined stdio MCP server's failed call is diagnosed by the observer
+file to run. A fence that did not start itself is `fence_start_failed`, whatever files
+it names: nothing ran and nothing was refused. Its `signature` is
+`fence_configuration_unreadable` (the layer CLIO wrote for Codex, or the person's own
+`config.toml` of Codex), `fence_setup_failed` (the system refused it) or
+`fence_helper_unreadable` (a program of CLIO's inside it). What CLIO's helpers in the fence
+print about themselves (`clio: ...`) is no denial. A confined stdio MCP server's failed call is diagnosed by the observer
 against the recomputed fleet roots at `possible` confidence, and its message is noted
 on the error (or appended to the returned error result). A narrowed territory (plan
 mode, a read-only task, a workflow step) names where the call may write instead of a

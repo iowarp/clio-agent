@@ -194,6 +194,81 @@ def test_only_a_path_named_by_the_denial_can_support_a_folder_request(tmp_path: 
     assert specific.request_roots == (str(tmp_path.resolve()),)
 
 
+_LAYER = "clio-sb-03e93593-7932.config.toml"
+_RUNTIME = Path(sandbox.__file__).parent
+
+
+@pytest.mark.parametrize(
+    ("mechanism", "said", "reason"),
+    [
+        ("codex", "Error: Failed to read config file {codex}/{layer}: {gone}", "configuration"),
+        ("codex", "Error: {codex}/{layer}:2:11: invalid basic string", "configuration"),
+        ("codex", "Error: default_permissions requires a `[permissions]` table", "configuration"),
+        ("codex", "Error: {codex}/config.toml:1:8: unclosed array, expected `]`", "configuration"),
+        ("codex", "bwrap: Can't mount tmpfs on /newroot{codex}: Permission denied", "setup"),
+        ("landlock", "landlock_exec reason=landlock_apply_failed detail=[Errno 1]", "setup"),
+        ("codex", "python: can't open file '{runtime}/net_github.py': {gone}", "helper"),
+    ],
+)
+def test_a_fence_that_did_not_start_is_no_blocked_file(
+    mechanism: str,
+    said: str,
+    reason: str,
+    person_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The person's Codex folder is there and closed, which is what a refused read looks like."""
+    monkeypatch.setenv("HOME", str(person_folder))
+    codex = person_folder / ".codex"
+    codex.mkdir()
+    for name in (_LAYER, "config.toml"):
+        (codex / name).write_text("", encoding="utf-8")
+    gone = "No such file or directory (os error 2)"
+    line = said.format(codex=codex, layer=_LAYER, gone=gone, runtime=_RUNTIME)
+    aside = "WARNING: proceeding, even though we could not create PATH aliases: Permission denied"
+
+    def diagnose(stderr: str, **given: object) -> BoundaryDiagnosis | None:
+        call = {"exit_code": 1, "command": "echo hi", "cwd": person_folder, **given}
+        return diagnose_boundary(stderr=stderr, write_roots=[], mechanism=mechanism, **call)  # type: ignore[arg-type]
+
+    found = diagnose(f"{aside}\n{line}\n")
+    assert found is not None and (found.kind, found.confidence) == (
+        "fence_start_failed",
+        "confirmed",
+    )
+    assert found.signature.startswith(f"fence_{reason}_") and line in found.message
+    assert not found.paths and not found.request_roots
+    assert BoundaryDiagnosis.from_payload(found.to_payload()) == found
+
+    # A program that ran says it of itself, and a read it was refused is still one.
+    ran = diagnose(line, stdout="hi\n")
+    assert ran is None or ran.kind != "fence_start_failed"
+    config = codex / "config.toml"
+    read = diagnose(f"cat: {config}: {gone}", command=f"cat {config}")
+    assert read is not None and (read.kind, read.confidence) == ("read_denied", "confirmed")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "clio: gh and Git have no GitHub account here (github_forwarder_unavailable): "
+        "[Errno 13] Permission denied: '/tmp/x/.clio-gh/a'",
+        "clio: could not reach example.org:22 through the sandbox proxy: [Errno 13]",
+        "CLIO loopback publishing unavailable: [Errno 1] Operation not permitted",
+    ],
+)
+def test_what_clios_helpers_say_of_themselves_is_no_denial(said: str, tmp_path: Path) -> None:
+    found = diagnose_boundary(
+        exit_code=1,
+        stderr=f"{said}\nno such option: --frob\n",
+        command="tool --frob",
+        cwd=tmp_path,
+        write_roots=[tmp_path],
+        mechanism="codex",
+    )
+    assert found is None
+
+
 # --------------------------------------------------------------------------- #
 # The write-fence denials on the Landlock rung (the Linux Codex-fallback)        #
 # --------------------------------------------------------------------------- #
