@@ -1,10 +1,9 @@
 # Separating plugin processes on Windows without MXC
 
 Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
-memory, the network and the time to start. Whether real programs run is open: Windows keeps
-a container from its null device. Built so far: CLIO's own memory is closed to its commands, and
-a plugin's worker runs in a container where `NUL` opens there. Nothing opens it yet, so no computer
-does; the worker then stays in Codex's fence, and the sandbox's record says why (`containers`).
+files, memory, the network and the time to start. Built so far: CLIO's own processes are closed to
+its commands, and a plugin's worker runs in a container. Servers, hook commands and the agent's
+commands still run in Codex's fence.
 
 ## What has to hold
 
@@ -87,16 +86,22 @@ container, and a Node built on an older one would not start children. **To measu
 CLIO's own pipe: it opens in 0.2 ms, turns in 63 us and echoes 709 MB/s; another container's is
 refused.
 
-**The null device.** Its access list names no container, so `NUL` does not open there (Microsoft
-does not say so; the first run and [others](https://github.com/bound-agents/bound/issues/331)
-measured it). Git opens it before anything else, Python for `subprocess.DEVNULL`. An
-administrator can add an entry for a capability of CLIO's; Windows forgets it when it restarts.
-**To measure:** what runs with the entry, and what runs without it when CLIO hands a program pipes
-for its three streams. The entry is made for one capability that only CLIO's containers have. To
-keep it over a restart, `clio sandbox setup` may add a start-up task whose action is a program of
-Windows with the whole command in the task's own definition, so no file of CLIO's or the person's
-runs with the system's rights. **To measure:** whether `icacls` can name the device. CLIO tries
-the device in a container at each start and uses containers only where it opens.
+**The null device.** Its access list, `(A;;0x1201bf;;;WD)(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;RC)`,
+names no container, so `NUL` does not open there (Microsoft does not say so;
+[others](https://github.com/bound-agents/bound/issues/331) measured the same). An entry set by its
+handle opens it, but Windows forgets that when it restarts, and `icacls` cannot name the device
+(error 87), so no plain command of Windows' could set it at a start. CLIO therefore does without it:
+
+- It hands each program pipes for its three streams, so a program meets the device only when it
+  opens it itself.
+- Python's own library does, for `subprocess.DEVNULL` and `os.devnull`. CLIO gives it files instead
+  (`runtime/_container_site`), with the two other things that do not fit a container: the names of
+  its pipes, and the access list of a folder made with mode `0o700`.
+- Any other program that opens it fails, Git first among them. Where CLIO hands its output on, it
+  says what the message means (`windows_containers.null_device_note`).
+
+**To measure:** which programs run this way. If a plugin's Python or Node does not, a start-up task
+that opens the device to a capability of CLIO's containers is the remedy.
 
 **Folders on the way.** A program that looks at each folder above its own is refused there. An entry
 on the folder alone opens it, for its attributes only. `icacls` walks through all that is below to
@@ -126,7 +131,7 @@ take an administrator, and do not see what a system service sends for a program.
 | More accounts, Codex's runner | separated | **open**: one logon session | firewall per account | the same | accounts at setup |
 | More accounts, a runner of CLIO's | separated | the runner is open until it closes itself | firewall per account; the name service is not held | the same | a fixed number of accounts and stored passwords |
 | A restricted token of the person's | separated by lists | separated | **open** | most do not start | nothing |
-| **AppContainer for each plugin process** | separated | separated from the start | refused by Windows | to measure; not Git's `bash` | an entry on the null device |
+| **AppContainer for each plugin process** | separated | separated from the start | refused by Windows | Python and its packages; to measure for others; not Git | nothing |
 | Less privileged AppContainer | the same, and fewer system files | the same | the same | neither PowerShell nor Git | the same |
 
 ## The choice
@@ -186,18 +191,18 @@ commands beside them, and had each try the others.
 
 | Property | Result |
 | --- | --- |
-| 1, 2: a plugin's process reads only its own | held for what was seen: keys, CLIO's stores and the person's settings are refused. The log cut off its own folder, its sign-in and the other container's folder: the second run prints them |
+| 1, 2: a plugin's process reads only its own | held: the sweep's worker reads its plugin, its packages and its data, and is refused fifteen other places, the vault, CLIO's settings, another plugin's data and the person's keys among them |
 | 3: the agent's commands keep what they have | held: they are not changed |
-| 4: the network | held for containers. For commands, connections are refused under the other account; names are not |
+| 4: the network | held for containers: the sweep's worker reaches the proxy and nothing else, and not another child's. For commands, connections are refused under the other account; names are not |
 | 5: memory | held for containers, also while they started: of twelve, none opened in 289 rounds over every process id from a command and 284 from the other container. Not for two commands |
-| 6: programs | open: the null device |
+| 6: programs | held for a worker's Python; open for the rest |
 | 7: start | held: cmd in 0.02 s, Python in 0.04 s |
-| 8: no service, no more than setup | open: how the null device stays open after a restart |
+| 8: no service, no more than setup | held: a container needs neither |
 
-The sweep's first run said that a command could open no ordinary program either. Its control had
-inherited CLIO's own closed list, which shows that what CLIO starts is closed too; the control now
-has the list a sign-in gives, and the sweep prints both.
+The sweep has a command open two programs of the person's. The one with the access list a sign-in
+gives, `(A;;0x121411;;;<logon session>)` beside the person and the system, opened for reading its
+memory and its token and for ending it. The one that closed itself as CLIO does, without that
+entry, refused everything.
 
 The next run of the temporary journey `e2e/test_windows_process_separation.py` runs the programs in
-CLIO's own container with the null device as Windows has it and with an entry, and without the
-entries on the way.
+CLIO's own container with pipes, with and without the entries on the way.

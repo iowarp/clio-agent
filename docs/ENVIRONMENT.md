@@ -478,6 +478,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py` |
 | `CLIO_CODEX_RELEASE_TOKEN` | unmigrated | `src/clio_agent/runtime/codex_windows_helpers.py` |
 | `CLIO_CODEX_VARIANT` | unmigrated | `src/clio_agent/runtime/status.py` |
+| `CLIO_CONTAINER` | unmigrated | `src/clio_agent/hooks/worker_main.py`, `src/clio_agent/runtime/_container_site/sitecustomize.py` |
 | `CLIO_CORE_ATTACH_ONLY` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_CORE_USER` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_CRED_<PROVIDER>_<ACCOUNT>` | secret | `src/clio_agent/providers/credentials.py` |

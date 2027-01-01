@@ -11,7 +11,8 @@ passes each connection on to the child's own channel of CLIO's proxy.
 
 Inside, the same file runs first (``inside``): it listens on the container's own loopback, which
 no other container and no program of the person's reaches, sends each connection through the pipe,
-and starts the program with the proxy variables naming that listener.
+and starts the program with the proxy variables naming that listener. ``CLIO_CONTAINER`` tells a
+program where it is, and Python finds what its library needs there (``_container_site``).
 
 The program's process is closed to all but the person, the system and its container.
 """
@@ -415,6 +416,11 @@ def proxied(environment: Mapping[str, str], port: int, here: int) -> dict[str, s
 def inside(setting: Mapping[str, Any], argv: Sequence[str]) -> int:
     """Run ``argv`` with the variables CLIO chose and the container's way out."""
     os.environ.update(setting["env"])
+    os.environ["CLIO_CONTAINER"] = "1"
+    fitting = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_container_site")
+    os.environ["PYTHONPATH"] = os.pathsep.join(
+        part for part in (fitting, os.environ.get("PYTHONPATH", "")) if part
+    )
     if pipe := setting.get("pipe"):
         os.environ.update(proxied(os.environ, setting["proxy"], _listen(pipe)))
     # Each stream is named: a child is otherwise given none. None of them opens the null device.

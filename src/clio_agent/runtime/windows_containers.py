@@ -9,8 +9,12 @@ a capability of its own, for reading or for writing, once; a launch then gets th
 the folders it may use. Nothing is denied, so nothing kept from one process is kept from another.
 A process can so read what it is given here, and not the rest of the computer.
 
-It is used where :func:`check` says so: Windows keeps containers from the null device, which many
-programs open, until something lets CLIO's in. What was found is ``details["containers"]`` of the
+Windows keeps a container from its null device, ``NUL``. CLIO gives each program pipes for its
+streams, so a program needs the device only when it opens it itself, as Git does at each start.
+Python's library is fitted to that (``_container_site``); another program fails, and where CLIO
+hands its output on, :func:`null_device_note` says what its message means.
+
+:func:`check` tries a container at start; what it found is ``details["containers"]`` of the
 sandbox's state. A launch that a list of folders cannot express (:func:`plan`) stays in Codex's
 fence, and its record says why.
 """
@@ -20,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -39,8 +44,17 @@ logger = logging.getLogger(__name__)
 
 #: Where the sandbox's state keeps what :func:`check` found.
 KEY = "containers"
-#: The capability every container of CLIO's has, and nothing else: it opens the null device.
-COMMON = launch.capability_sid("clio.fence")
+#: What :func:`check` has the container's program return where it cannot open ``NUL``.
+_NO_NULL_DEVICE = 3
+#: How a program says that it could not open it: Git and other programs of MSYS, ``cmd``, Node.
+_NULL_REFUSED = re.compile(
+    r"/dev/null\b.*(?:denied|EACCES)|(?:\\\\[.?]\\)?\bnul\b.*(?:denied|EACCES|EPERM)", re.IGNORECASE
+)
+NULL_DEVICE_NOTE = (
+    "CLIO: this program opened NUL, Windows' null device, which Windows does not let a program in "
+    "a container do. CLIO runs a plugin's programs in one. Give it a file of its own instead, or "
+    "a program that does not open it."
+)
 #: It is only Windows' own programs and a start: what takes longer is broken.
 _CHECK_S = 30
 _WRITE, _READ = "(OI)(CI)(M)", "(OI)(CI)(RX)"
@@ -53,8 +67,6 @@ class Containers(StrEnum):
     """Whether plugin processes run in containers here, and why one did not."""
 
     usable = "containers_usable"
-    #: Windows refuses the null device to CLIO's containers.
-    null_device_closed = "container_null_device_closed"
     #: A container could not be started.
     not_started = "container_not_started"
     #: A folder it may use has one inside that is closed to it.
@@ -82,7 +94,7 @@ class Plan:
     def capabilities(self) -> tuple[str, ...]:
         """The container's capabilities, one for each entry."""
         rows = [*((path, False) for path in self.reads), *((path, True) for path in self.writes)]
-        return tuple(dict.fromkeys((COMMON, *(capability(path, write=w) for path, w in rows))))
+        return tuple(dict.fromkeys(capability(path, write=w) for path, w in rows))
 
 
 def capability(path: Path, *, write: bool) -> str:
@@ -193,9 +205,10 @@ def command(
 
 
 def check() -> dict[str, Any]:
-    """Start a program of Windows' own in a container and have it open the null device."""
+    """Start a program of Windows' own in a container, which also tries the null device."""
     _remove_left()
-    program, args = command((COMMON,), ["cmd.exe", "/d", "/c", "type nul > nul"], bare=True)
+    line = f"(type nul > nul) 2>&1 || exit {_NO_NULL_DEVICE}"
+    program, args = command((), ["cmd.exe", "/d", "/c", line], bare=True)
     try:
         done = subprocess.run(  # noqa: S603 - fixed argv
             [program, *args],
@@ -206,21 +219,25 @@ def check() -> dict[str, Any]:
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        said = done.stderr.strip()[-300:]
-        found = {0: Containers.usable, launch.FAILED: Containers.not_started}.get(
-            done.returncode, Containers.null_device_closed
-        )
+        if done.returncode in (0, _NO_NULL_DEVICE):
+            opens = "closed" if done.returncode else "open"
+            return {"state": str(Containers.usable), "null_device": opens, "detail": ""}
+        said = f"exit {done.returncode}: {(done.stderr + done.stdout).strip()[-300:]}"
     except (OSError, subprocess.TimeoutExpired) as exc:
-        said, found = str(exc), Containers.not_started
-    if found is not Containers.usable:
-        logger.warning("plugins run without containers reason=%s: %s", found, said)
-    return {"state": str(found), "detail": said}
+        said = str(exc)
+    logger.warning("plugins run without containers reason=%s: %s", Containers.not_started, said)
+    return {"state": str(Containers.not_started), "detail": said}
 
 
 def usable(details: Mapping[str, Any]) -> bool:
     """Whether a fence with these ``details`` puts plugin processes in containers."""
     found = details.get(KEY)
     return isinstance(found, dict) and found.get("state") == Containers.usable
+
+
+def null_device_note(text: str) -> str:
+    """What to tell beside ``text``, a failed program's own words, when it is about ``NUL``."""
+    return NULL_DEVICE_NOTE if _NULL_REFUSED.search(text) else ""
 
 
 def _remove_left() -> None:
@@ -238,7 +255,6 @@ def _remove_left() -> None:
 
 
 __all__ = [
-    "COMMON",
     "KEY",
     "Containers",
     "NotExpressible",
@@ -247,6 +263,7 @@ __all__ = [
     "check",
     "command",
     "give",
+    "null_device_note",
     "plan",
     "usable",
 ]

@@ -7,6 +7,7 @@ A program a plugin starts has the fence of the plugin's own process
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from clio._host_rules import ProgramRun, check_argv, not_started
@@ -39,7 +40,7 @@ class HostProcesses:
         running = await run_off_loop(self._started, check_argv(argv), cwd, env)
         running.feed(stdin)
         try:
-            return await running.wait(timeout)
+            return _explained(await running.wait(timeout))
         except BaseException:
             await running.stop()
             raise
@@ -87,6 +88,18 @@ class HostProcesses:
             subject={"program": program, "call": scope.call},
             payload={"plugin": scope.plugin, "program": program, "pid": pid, "call": scope.call},
         )
+
+
+def _explained(result: ProcessResult) -> ProcessResult:
+    """``result`` with CLIO's words where its program could not open Windows' null device."""
+
+    from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415
+
+    state = sandbox.current_state()
+    if not result.exit_code or state is None or not windows_containers.usable(state.details):
+        return result
+    note = windows_containers.null_device_note(result.stderr)
+    return replace(result, stderr=f"{result.stderr.rstrip()}\n{note}\n") if note else result
 
 
 __all__ = ["EVENT_TYPE", "HostProcesses", "close_programs"]
