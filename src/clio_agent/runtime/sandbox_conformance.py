@@ -439,28 +439,27 @@ _MCP_HELLO = (
 )
 
 
-def _mcp_server_answers(state: "SandboxResult") -> str:
-    """How a plugin's server on FastMCP starts in a container: in a new workspace, without a
-    folder of its own, as one whose plugin keeps nothing."""
+def _in_a_servers_container(
+    state: "SandboxResult", program: str, args: Sequence[str]
+) -> subprocess.CompletedProcess[str]:
+    """Run ``program`` as a plugin's server starts: in a new workspace, without a folder of its
+    own, as one whose plugin keeps nothing."""
     from clio_agent import paths  # noqa: PLC0415 - import cycle
     from clio_agent.runtime.read_profiles import plugin_server_profile  # noqa: PLC0415
 
-    program = ("-c", _MCP_SERVER)
     paths.user_data_dir().mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".mcp-proof-", dir=paths.user_data_dir()) as folder:
-        profile = plugin_server_profile(None, sys.executable, program, workspace=folder, own=())
         spawn = sb.wrap_confined(
-            *(sys.executable, program),
+            *windows_containers.started_by_python(program, args),
             write_roots=[folder],
             profile=sb.PROFILE_FLEET,
             state=state,
             cwd=folder,
             of_plugin=True,
-            container=profile,
+            container=plugin_server_profile(None, program, args, workspace=folder, own=()),
         )
-        started = time.perf_counter()
         try:
-            done = subprocess.run(  # noqa: S603 - the composed fence argv
+            return subprocess.run(  # noqa: S603 - the composed fence argv
                 [spawn.command, *spawn.args],
                 cwd=folder,
                 env=spawn.launch_env(os.environ),
@@ -472,12 +471,20 @@ def _mcp_server_answers(state: "SandboxResult") -> str:
                 check=False,
                 **spawn.popen_kwargs,
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return f"does not work: {error}"
         finally:
             spawn.release()
             shutil.rmtree(paths.workspace_cache_dir(folder), ignore_errors=True)
-    if '"serverInfo"' in done.stdout:
+
+
+def _runs_in_a_container(state: "SandboxResult", program: str, args: Sequence[str]) -> str:
+    """``works`` with the seconds it took, or what it said instead. A server must answer."""
+    started = time.perf_counter()
+    try:
+        done = _in_a_servers_container(state, program, args)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"does not work: {error}"
+    answered = '"serverInfo"' in done.stdout or _MCP_SERVER not in args
+    if done.returncode == 0 and answered:
         return f"works, {time.perf_counter() - started:.1f} s"
     return f"does not work: exit {done.returncode}: {done.stderr.strip()[-1500:]}"
 
@@ -916,10 +923,17 @@ def main() -> int:
     contained = [state for state in states if windows_containers.usable(state.details)]
     proofs += [prove_reads(state, CHILD_PLUGIN_SERVER) for state in contained]
     network += [prove_network(state, CHILD_WORKER) for state in contained]
-    # What a plugin's server may run in a container. CLIO's own Python ran there above.
+    # What a plugin's server may run in a container. Node may be absent.
     programs = {p: windows_containers.works(p) for p in ("node",) if contained}
     if contained:
-        programs["mcp_server"] = _mcp_server_answers(contained[0])
+        command = str(Path(sys.executable).with_name("fastmcp.exe"))
+        tried: dict[str, tuple[str, tuple[str, ...]]] = {
+            "mcp_server": (sys.executable, ("-c", _MCP_SERVER))
+        }
+        tried["command_of_an_environment"] = (command, ("version",))
+        programs |= {
+            name: _runs_in_a_container(contained[0], *line) for name, line in tried.items()
+        }
     memory = [proof for proof in map(prove_memory, states) if proof is not None]
     confines = any(map(sb.no_way_around_proxy, states))
     summary: dict[str, Any] = {
@@ -929,7 +943,8 @@ def main() -> int:
         and all(p.ok for p in proofs)
         and all(w.ok for w in writes)
         and all(n.ok for n in network)
-        and all(m.ok for m in memory),
+        and all(m.ok for m in memory)
+        and all(said.startswith("works") for name, said in programs.items() if name != "node"),
         "setup_settled": settled,
         "fences": [proof.to_dict() for proof in proofs],
         "writes": [proof.to_dict() for proof in writes],

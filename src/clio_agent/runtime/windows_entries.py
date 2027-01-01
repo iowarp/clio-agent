@@ -4,7 +4,8 @@ A program in a container, or under the sandbox's accounts, reads a folder becaus
 names the program's capability or account. CLIO's own folders go with CLIO. A person's stay, so
 each entry on one is written down here, in the receipt of the sandbox's setup, with what has to
 be taken off it. ``install/uninstall.ps1`` and CLIO Desktop's uninstaller read it and need
-nothing of CLIO's to run: ``icacls <path> /remove:g <trustee>``, and ``/inheritance:e`` for a
+nothing of CLIO's to run: ``icacls <path> /remove:g <trustee>`` (with ``/T`` where files below
+have entries of their own), and ``/inheritance:e`` for a
 folder that CLIO had stop taking entries from the one around it.
 """
 
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 #: Where the receipt keeps them.
 KEY = "entries"
 _LOCK = threading.Lock()
-_KEPT: set[tuple[str, tuple[str, ...], bool]] = set()
+_KEPT: set[tuple[str, tuple[str, ...], bool, bool]] = set()
 
 
 def receipt_path() -> Path:
@@ -56,15 +57,19 @@ def write_receipt(said: dict[str, Any]) -> Path:
     return path
 
 
-def keep(path: Path, trustees: Sequence[str] = (), *, shielded: bool = False) -> None:
-    """Write down that ``path``'s list names ``trustees``, or takes none from above any more."""
+def keep(
+    path: Path, trustees: Sequence[str] = (), *, shielded: bool = False, below: bool = False
+) -> None:
+    """Write down that ``path``'s list names ``trustees``, or takes none from above any more.
+
+    With ``below`` files in the folder name them in lists of their own."""
     from clio_agent.platform_paths import atomic_write_text  # noqa: PLC0415
     from clio_agent.runtime.protected_folders import in_clio_folder  # noqa: PLC0415 - cycle
 
-    known = (str(path), tuple(trustees), shielded)
+    known = (str(path), tuple(trustees), shielded, below)
     if known in _KEPT or in_clio_folder(path):
         return
-    row = {"path": str(path), "trustees": list(trustees), "shielded": shielded}
+    row = {"path": str(path), "trustees": list(trustees), "shielded": shielded, "below": below}
     with _LOCK:
         said = receipt()
         entries = said.get(KEY) or []

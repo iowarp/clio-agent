@@ -59,6 +59,7 @@ _INHERITED_ACE = 0x10
 _INHERIT_ONLY = 0x08
 _GRANT_ACCESS = 1
 _SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3
+_TRUSTEE_IS_SID = 0
 _TRUSTEE_IS_NAME = 1
 # SEF_DACL_AUTO_INHERIT | SEF_AVOID_PRIVILEGE_CHECK | SEF_AVOID_OWNER_CHECK
 _SEF_FLAGS = 0x19
@@ -480,3 +481,48 @@ class _Api:  # pragma: no cover - live win32 only
         )
         if rc:
             raise self.ct.WinError(rc)
+
+
+class FileLists:  # pragma: no cover - live win32 only
+    """The access lists of single files, for :mod:`clio_agent.runtime.windows_linked_files`."""
+
+    def __init__(self) -> None:
+        self._api = _Api()
+        adv, v, wt = self._api.adv, ctypes.c_void_p, self._api.wt
+        adv.ConvertStringSidToSidW.argtypes = [wt.LPCWSTR, v]
+        self._sids: dict[str, tuple[Any, bytes]] = {}
+
+    def _sid(self, text: str) -> tuple[Any, bytes]:
+        """The identifier ``text``, as Windows points to it and as its bytes."""
+        if text not in self._sids:
+            found = ctypes.c_void_p()
+            if not self._api.adv.ConvertStringSidToSidW(text, ctypes.byref(found)):
+                raise self._api._fail()
+            count = ctypes.c_ubyte.from_address((found.value or 0) + 1).value
+            self._sids[text] = (found, ctypes.string_at(found, 8 + 4 * count))
+        return self._sids[text]
+
+    def readable(self, path: str, sid: str, *, own: bool) -> bool:
+        """Whether an entry lets ``sid`` read ``path``; with ``own`` one of the file's own."""
+        return self._api.allows(path, {self._sid(sid)[1]}, own=own, whole=False)
+
+    def let_read(self, path: str, sid: str) -> None:
+        """Give ``path`` an entry of its own that lets ``sid`` read and run it."""
+        api = self._api
+        entry, made, sd = api.ExplicitAccess(), ctypes.c_void_p(), api.named_sd(path)
+        try:
+            entry.permissions, entry.mode = READ_EXECUTE, _GRANT_ACCESS
+            entry.trustee.form = _TRUSTEE_IS_SID
+            entry.trustee.name = ctypes.cast(self._sid(sid)[0], api.wt.LPWSTR)
+            code = api.adv.SetEntriesInAclW(
+                1, ctypes.byref(entry), api._dacl(sd), ctypes.byref(made)
+            )
+            code = code or api.adv.SetNamedSecurityInfoW(
+                path, _SE_FILE_OBJECT, _DACL, None, None, made, None
+            )
+            if code:
+                raise api.ct.WinError(code)
+        finally:
+            if made.value:
+                api.free(made)
+            api.free(sd)

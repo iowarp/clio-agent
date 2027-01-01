@@ -162,6 +162,14 @@ pipes or loopback, those of one plugin included.
   and loses those of CLIO's that came from there. An entry passes on to all below, and a denial
   does not hold for a capability (measured). One that may be read but not written, such as the
   plugins of a project, gets an entry of its own for reading.
+- **Python's packages get entries of their own** (`runtime/windows_linked_files.py`). `uv` links
+  them to its cache, and all links of a file share one access list, which the entry on the
+  environment's folder does not reach (measured: a server saw `fastmcp` and was refused its first
+  file). The first container of an environment pays for it; later ones look at one file a package.
+- **A command of an environment** (`Scripts\name.exe`) is run by the environment's Python. `uv`'s
+  starter looks up its own full path, which Windows refuses in a container (measured).
+- **A server of `clio-kit`'s** starts from `clio-kit`, which starts `uv`, so its first start is in
+  Codex's fence, recorded. Once CLIO knows its environment it starts from there, in a container.
 - **A program is tried once** for each version of it while CLIO runs, and a Python environment by
   the Python it was made from. CLIO's own Python is not tried: it is what starts in every
   container. CLIO's log says what a trial took (`sandbox container tried`).

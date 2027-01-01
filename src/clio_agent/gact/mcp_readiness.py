@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from clio_agent.errors import CancellationError
+from clio_agent.tools.mcp_stderr import append_stderr_to_reason
 from clio_agent.tools.shared_direct_connections import ConnectionClosing
 
 logger = logging.getLogger(__name__)
@@ -459,7 +460,10 @@ def mount_namespace_for_session(
                     mcp_prepare.FAILED,
                     phase[0],
                     reason=reason,
-                    detail=getattr(exc, "detail", "") or str(exc),
+                    # The server's own last words: the connection only says that it closed.
+                    detail=append_stderr_to_reason(
+                        getattr(exc, "detail", "") or str(exc), namespace
+                    ),
                     attempt=attempt,
                 )
             _publish_dependency_state(
@@ -515,6 +519,7 @@ def mount_namespaces_for_session(
         # A preparation joins the one already in flight for the same fleet (a turn's,
         # another warm-up's) instead of starting the server a second time.
         from clio_agent.gact import mcp_background_prepare as background  # noqa: PLC0415
+        from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
         pending = {
             namespace: background.prepare_in_background(tool_executor, namespace, spec)
@@ -535,7 +540,7 @@ def mount_namespaces_for_session(
                 "mcp_prepare_failed namespace=%s reason=%s error=%s",
                 namespace,
                 failures[namespace],
-                exc,
+                (mcp_prepare.preparation_state(namespace) or {}).get("detail") or exc,
             )
         return mounted, failures
     with ThreadPoolExecutor(max_workers=len(specs), thread_name_prefix="clio-mount") as pool:

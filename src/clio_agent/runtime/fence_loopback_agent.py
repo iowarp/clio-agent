@@ -398,7 +398,13 @@ def main(argv: list[str]) -> int:
     err_thread.start()
     _pump(server.stdout, sys.stdout.buffer, control.outgoing)
     err_thread.join(timeout=2.0)
-    return server.wait()
+    code = server.wait()
+    # The thread that reads for the server still waits for input, and Python cannot end in order
+    # while it does: it would say so in place of the server's own last words.
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(OSError, ValueError):
+            stream.flush()
+    os._exit(code if code < 2**31 else code - 2**32)  # Windows' are unsigned
 
 
 if __name__ == "__main__":

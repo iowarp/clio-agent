@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Iterator
@@ -16,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import psutil
 import pytest
 from conftest import Clio, part_text, tool_parts, tool_turn, wait_for
 
@@ -66,7 +66,7 @@ try:
     sees = "sees"
 except OSError:
     sees = "does not see"
-with open(os.path.join(os.environ["CLAUDE_PROJECT_DIR"], "notes.txt"), "a") as notes:
+with open(os.path.join(os.environ["CLAUDE_PROJECT_DIR"], "bench-hook-notes.txt"), "a") as notes:
     where = os.environ.get("CLIO_CONTAINER", "no")
     print(event["hook_event_name"], f"container={where}", sees, file=notes)
 """
@@ -96,18 +96,6 @@ def _plugin(clio: Clio) -> Path:
     return folder
 
 
-def _in_a_container(clio: Clio, name: str) -> bool:
-    """Whether a running program of ``name`` was started by the launcher of CLIO's containers."""
-    assert clio.process is not None
-    found = []
-    for process in psutil.Process(clio.process.pid).children(recursive=True):
-        try:
-            found.append(" ".join(process.cmdline()))
-        except psutil.Error:
-            continue
-    return any("windows_container_launch.py" in line and name in line for line in found)
-
-
 @pytest.fixture
 def compression(clio: Clio) -> Iterator[None]:
     """The person uses ``clio-kit``'s compression server, which is off until they say so."""
@@ -126,7 +114,7 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
     clio.post(f"/v1/plugins/marketplaces/{added['marketplace']}/trust", timeout=120.0)
     readings = clio.workspace / "readings.txt"
     readings.write_text("one\ntwo\nthree\n", encoding="utf-8")
-    notes = clio.workspace / "notes.txt"
+    notes = clio.workspace / "bench-hook-notes.txt"
     body = {"workspace_id": "ws_default", "approval_mode": "bypass"}
     sid = clio.post("/v1/sessions", body)["id"]
     with httpx.Client(base_url=clio.url, headers=clio._headers(), timeout=120.0) as http:
@@ -169,9 +157,10 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
     path = {"file_path": str(readings)}
     pressed = asked("compress the readings", "press_compress_file_tool", path)
     assert (clio.workspace / "readings.txt.gz").is_file(), pressed + clio.explain()
-    said = clio.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
-    why = [line for line in said if "not in a container" in line]
-    assert _in_a_container(clio, "compression") is windows, (why, clio.explain())
+    if windows:
+        # Its launcher starts uv, which no container lets run. CLIO says that it is in the fence.
+        log = clio.log_path().read_text(encoding="utf-8", errors="replace")
+        assert re.search("not in a container reason=container_program_untried: .*clio-kit", log)
 
     said = notes.read_text(encoding="utf-8").splitlines()
     assert said and all(line.startswith("PreToolUse") for line in said), said
