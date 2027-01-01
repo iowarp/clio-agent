@@ -12,6 +12,7 @@ import pytest
 
 from clio_agent import paths
 from clio_agent.runtime import (
+    read_profiles,
     sandbox,
     windows_containers,
     windows_entries,
@@ -19,7 +20,11 @@ from clio_agent.runtime import (
     windows_read_access,
 )
 from clio_agent.runtime import windows_container_launch as launch
-from clio_agent.runtime.read_profiles import plugin_server_profile, plugin_worker_profile
+from clio_agent.runtime.read_profiles import (
+    plugin_hook_profile,
+    plugin_server_profile,
+    plugin_worker_profile,
+)
 
 #: Windows' own, from DeriveCapabilitySidsFromName("registryRead").
 REGISTRY_READ = (
@@ -377,3 +382,22 @@ def test_an_environments_command_is_run_by_its_python(tmp_path: Path) -> None:
     assert run(str(python), ["x.py"]) == (str(python), ["x.py"])
     kit = str(scripts / "clio-kit.exe")
     assert run(kit, ["mcp-server"]) == (kit, ["mcp-server"])
+
+
+def test_a_plugins_command_line_opens_no_closed_place(
+    places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plugin wrote the line. A script it names elsewhere is opened with its folder."""
+    home, keys = places["keys"], places["keys"] / ".ssh"
+    keys.mkdir()
+    for file in (home / "tool.py", keys / "id"):
+        file.write_text("x", encoding="utf-8")
+    settings = paths.user_config_dir()
+    settings.mkdir(parents=True)
+    monkeypatch.setattr(read_profiles, "person_folders", lambda: (keys,))
+    script = places["scratch"] / "file"
+    line = [sys.executable, *map(str, (script, home / "tool.py", settings, keys, keys / "id"))]
+    profile = plugin_hook_profile(places["plugin"], line, (places["work"],), places["work"])
+    assert {script.parent, home / "tool.py", places["plugin"], places["work"]} <= {*profile.roots}
+    assert home not in profile.roots
+    assert not [r for r in profile.roots if r.is_relative_to(settings) or r.is_relative_to(keys)]

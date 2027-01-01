@@ -9,6 +9,7 @@ those rules say, and are passed to :func:`clio_agent.runtime.sandbox.wrap_confin
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from clio_agent.runtime import read_rules
@@ -80,23 +81,57 @@ def plugin_program_profile(
 ) -> ReadProfile:
     """What a program a plugin brings has in a Windows container (:mod:`.windows_containers`):
     it reads its plugin, itself and what its command line names, and writes ``writes``, which
-    leaves out CLIO's shared cache and the temporary folders of the computer."""
+    leaves out CLIO's shared cache and the temporary folders of the computer.
+
+    The plugin wrote that line, so naming one of :func:`protected_paths` opens nothing."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
 
-    named = [Path(part) for part in args if Path(part).is_absolute() and Path(part).exists()]
+    program = read_rules.command_read_roots(command, path_folders=False)
+    own = (*((plugin_root,) if plugin_root else ()), *program, *writes)
+    closed = [path.resolve() for path in protected_paths()]
+    inside = [folder.resolve() for folder in own]
+
+    def may_be_named(path: Path) -> bool:
+        real = path.resolve()
+        return any(real.is_relative_to(folder) for folder in inside) or not any(
+            real.is_relative_to(folder) for folder in closed
+        )
+
+    named: list[Path] = []
+    for part in args:
+        path = Path(part)
+        if path.is_absolute() and path.exists():
+            if not may_be_named(path):
+                continue
+            named.append(path)
+        # The folder of a script, with what it loads from beside it; not one like the person's
+        # home, which holds closed places.
+        for folder in read_rules.command_read_roots(part, path_folders=False):
+            if may_be_named(folder) and not any(c.is_relative_to(folder.resolve()) for c in closed):
+                named.append(folder)
     shared = {paths.user_cache_dir(), *system_temp_roots()}
     return ReadProfile(
         denied=protected_paths(),
         roots=(
             *((plugin_root,) if plugin_root else ()),
-            *read_rules.command_read_roots(command, args, path_folders=False),
+            *program,
             *named,
         ),
         contained=True,
         writes=tuple(dict.fromkeys(root for root in writes if root not in shared)),
         line=(command, *args),
     )
+
+
+def plugin_hook_profile(
+    plugin_root: Path | None, argv: Sequence[str], writes: Sequence[Path], project: Path
+) -> ReadProfile:
+    """What a plugin's hook command has in a Windows container: :func:`plugin_program_profile`.
+
+    It reads the ``project`` it is about, also where it may not write there."""
+    profile = plugin_program_profile(plugin_root, argv[0], argv[1:], writes)
+    return replace(profile, roots=(*profile.roots, project))
 
 
 def plugin_server_profile(
@@ -136,6 +171,7 @@ def documents_helper_profile(
 
 __all__ = [
     "documents_helper_profile",
+    "plugin_hook_profile",
     "plugin_program_profile",
     "plugin_server_profile",
     "plugin_worker_profile",
