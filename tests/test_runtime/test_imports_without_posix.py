@@ -31,7 +31,8 @@ builtins.__import__ = without_posix
 tried, failed = 0, {}
 for package in map(importlib.import_module, OURS):
     for module in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
-        if module.name.endswith("__main__"):
+        # ``sitecustomize`` is read by the interpreter at its start, never imported by this name.
+        if module.name.endswith(("__main__", ".sitecustomize")):
             continue
         tried += 1
         try:

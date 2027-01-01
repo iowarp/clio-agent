@@ -541,7 +541,9 @@ def settle(app: Any) -> None:
     state = store.view()
     for pid, row in list(app.state.permissions.items()):
         held = _payload(row)
-        if row.get("status") != "pending" or not held.get("place"):
+        # A question about a host has a place too: where the host is.
+        about_file = held.get("question_id") and held.get("place")
+        if row.get("status") != "pending" or not about_file:
             continue
         market, _, plugin = str(held.get("ref") or "").partition("/")
         entry = state["marketplaces"].get(market)

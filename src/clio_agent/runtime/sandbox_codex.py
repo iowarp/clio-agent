@@ -52,7 +52,11 @@ from typing import Any, Callable, Optional, Sequence
 # are re-exported below, so callers keep importing them from ``sandbox_codex``.
 from .read_rules import FenceReadSpec
 from .sandbox_codex_layers import composed_layer, release_codex_layer, write_codex_layer
-from .sandbox_codex_probe import EnforcementVerdict, codex_home_dir
+from .sandbox_codex_probe import (
+    REASON_CODEX_WINDOWS_NET_UNPROVEN,
+    EnforcementVerdict,
+    codex_home_dir,
+)
 from .sandbox_codex_profile import (
     CODEX_LAYER_GLOB,
     CODEX_LAYER_KEEP,
@@ -856,11 +860,13 @@ def write_codex_provision_marker(
     *,
     enforcement_verified: Optional[bool] = None,
     enforcement_reason: str = "",
+    net: tuple[bool, str] | None = None,
 ) -> Path:
     """Persist the codex Windows provisioning + enforcement verdict marker (written by setup).
 
     A later boot reads this cached verdict without re-spawning codex. ``enforcement_verified`` is
     ``True`` only when :func:`verify_codex_enforcement` observed a denied out-of-root write (#1026).
+    ``net`` is what :func:`~.sandbox_codex_probe.probe_codex_windows_net` saw.
     """
     import json  # noqa: PLC0415 - only on this path
     from datetime import datetime, timezone  # noqa: PLC0415
@@ -874,6 +880,8 @@ def write_codex_provision_marker(
         "enforcement_verified": enforcement_verified,
         "enforcement_reason": enforcement_reason,
     }
+    if net is not None:
+        payload["net_isolated"], payload["net_reason"] = net
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return path
 
@@ -910,6 +918,18 @@ def codex_windows_gate(
     if version and marker.get("codex_version") != version:
         return False, _packaged_or(REASON_CODEX_SETUP_STALE_VERSION, platform, version)
     return True, REASON_CODEX_WINDOWS_PROVISIONED
+
+
+def codex_windows_net() -> dict[str, Any]:
+    """What setup saw of the restricted accounts' network: ``{isolated, reason}``.
+
+    A receipt from before setup looked says nothing, so nothing is claimed.
+    """
+    marker = _read_codex_marker() or {}
+    return {
+        "isolated": marker.get("net_isolated") is True,
+        "reason": str(marker.get("net_reason") or REASON_CODEX_WINDOWS_NET_UNPROVEN),
+    }
 
 
 def codex_receipt_version() -> str:

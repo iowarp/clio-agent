@@ -108,7 +108,10 @@ def test_a_plugins_tool_reads_in_the_place_of_clios(clio: Clio) -> None:
     assert joined.status_code == 200, joined.text
 
     def cards() -> list[dict[str, Any]]:
-        return clio.get(f"/v1/permissions?session_id={sid}&status=pending")["permissions"]
+        """What the person is asked about, but for a tool that only reads and is not confined."""
+        rows = clio.get(f"/v1/permissions?session_id={sid}&status=pending")["permissions"]
+        reads = [row for row in rows if row["tool_call"]["tool_name"] == "fs_read_file"]
+        return [] if reads and clio.allow_unconfined(sid) else rows
 
     def turn(said: str, tool: str, args: dict[str, Any], *answers: dict[str, Any]) -> list[Any]:
         """Send a message, give ``answers`` to the cards it brings, and return the cards."""
@@ -125,7 +128,8 @@ def test_a_plugins_tool_reads_in_the_place_of_clios(clio: Clio) -> None:
                 clio.post(f"/v1/permissions/{card['id']}", answer)
             wait_for(
                 lambda: (
-                    len(client.messages.list(sid)) > before + 1
+                    not cards()
+                    and len(client.messages.list(sid)) > before + 1
                     and client.sessions.get(sid).status == "idle"
                 ),
                 120,

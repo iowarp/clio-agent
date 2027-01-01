@@ -182,10 +182,8 @@ The gate decides in this order:
 
    Every fence applies this. Four cases remain. Landlock cannot close a folder
    inside one the child may write, so with CLIO's home inside the workspace or
-   the system's temporary folder its record says `read_rule_unenforced`. On
-   Windows `services` cannot be closed before the first service makes it; a
-   child from before then reads it until it is started again. Windows without
-   MXC is the next limit. Where no fence is
+   the system's temporary folder its record says `read_rule_unenforced`. Windows
+   without MXC is the next limit. Where no fence is
    active nothing can keep a command from these files; the file tools still
    refuse them.
 
@@ -208,6 +206,10 @@ The gate decides in this order:
    person's keys and sign-ins, as every fenced process is until the person says
    yes. What they allowed, and what one server or external agent is given, is
    open to all of them while the process it is for runs.
+
+   Nor is the memory of one fenced process closed to another there. Windows puts
+   the person's logon session in the token of each, and their processes are open
+   to it. Accounts of their own would not change that.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a
@@ -901,10 +903,14 @@ Child egress defaults to **ALLOW + RECORD**: every spawned child routes through 
 clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), which opens no TLS but that of
 the agent's Git to GitHub (see "GitHub" above), and each connection is
 recorded as a trace-only `net.egress` event and joined into provenance as a
-`used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Windows) CLIO
-labels egress `proxy-enforced`; native MXC records external proxy enforcement and
+`used web:<domain>@<time>` ingest edge. On Windows without MXC a program that ignores the
+proxy variables connects directly: Codex runs it under an account no firewall rule holds.
+`clio sandbox setup` tries that with a fenced program, and only a refusal by the firewall
+gives the label `proxy-external`. Otherwise egress is labelled `env-cooperative`,
+`details["codex_net"]` has the reason, and a plugin with code asks the person before it
+starts. Native MXC records external proxy enforcement and
 direct host loopback separately, as the macOS fence and Linux's Landlock rung do; on the floor,
-and where a startup probe proved nothing, egress is proxy-ENV cooperation only
+and where a probe proved nothing, egress is proxy-ENV cooperation only
 (`env-cooperative`, raw sockets bypass) — the per-edge label never claims enforcement the
 tier can't provide.
 
@@ -1282,7 +1288,7 @@ confined where a child has no way to another computer but CLIO's proxy:
 | Fence | `net_enforcement` | Where the guarantee comes from |
 | --- | --- | --- |
 | Linux, Codex | `proxy` | a network namespace of the child's own, seen by the startup probe |
-| Windows, restricted accounts | `proxy` | Codex's firewall rules for its accounts |
+| Windows, restricted accounts | `env-cooperative`: not confined | none: Codex runs programs under an account without a firewall rule. `proxy-external` if `clio sandbox setup` saw a firewall refuse a direct connection |
 | Windows, MXC | `proxy-external` | the container; its qualification saw a direct connection refused |
 | macOS, Seatbelt | `proxy-external` | the profile; the startup probe saw a direct connection refused |
 | Linux, Landlock | `proxy-external` | the seccomp filter and its helper; the startup probe saw a direct connection refused |
@@ -1291,7 +1297,9 @@ confined where a child has no way to another computer but CLIO's proxy:
 fence of the computer: a child that ignores the variables does not get out, does through
 the proxy, does not through the proxy when it may reach no host, and never through another
 child's. With `--confined` it
-fails where no fence holds the network; CI runs it so on every system. In MXC Codex's
+fails where no fence holds the network; CI runs it so on Linux and macOS. Its Windows runner has
+only the restricted accounts, so there it runs without: a fence that says the network is open
+passes, and one that claims it while the child got out fails. In MXC Codex's
 SOCKS proxy is off for the same reason: Codex dials what a SOCKS client asks for itself,
 past CLIO.
 
@@ -1301,8 +1309,9 @@ own local servers, and any other that asks a local caller for nothing.
 On Windows, the system's own clients (WinHTTP, WinINet, and so CryptoAPI's revocation
 fetches, .NET Framework and many installers) do not read those variables. They take
 their proxy from the machine's WinHTTP setting or from the registry of the current user
-(HKCU). The legacy Codex fence blocks their direct connections, so they fail closed:
-nothing leaves unrecorded, but no ask appears either. The visible case is the
+(HKCU). MXC blocks their direct connections, so they fail closed: nothing leaves
+unrecorded, but no ask appears either. Under the restricted accounts nothing blocks them, and
+what they reach is not recorded. The visible case is the
 certificate revocation check of the `curl.exe` that ships with Windows (schannel). It
 fails with `CRYPT_E_REVOCATION_OFFLINE`, although the download itself would have gone
 through the proxy. Go-based tools such as `gh`, and Python, pip and uv, honor the

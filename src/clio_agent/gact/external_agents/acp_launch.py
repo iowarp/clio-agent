@@ -20,7 +20,6 @@ from clio_agent.gact.external_agents.types import (
     ExternalAgentError,
     ExternalAgentLauncher,
     ExternalAgentLaunchPlan,
-    as_mapping,
     coerce_availability,
     coerce_launch_plan,
 )
@@ -46,8 +45,8 @@ def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvail
     state = sandbox.current_state()
     if state is None or not state.active:
         return None
-    isolated = as_mapping(state.details.get("codex_net")).get("isolated") is True
-    if not isolated:
+    # Every other fence shares the computer's loopback, where these services listen.
+    if state.details.get("net_enforcement") != sandbox.NET_ENFORCEMENT_PROXY:
         return None
     services = []
     if declaration.model_proxy:

@@ -576,11 +576,13 @@ is an event on `GET /v1/events`, with `file` empty for the first:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability, marketplace, sign_in}` | Asks above the view, and posts `{allow, file, capability, sign_in}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
+| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability, marketplace, sign_in, lacks}` | Asks above the view, and posts `{allow, file, capability, sign_in}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
 | `view.access.settled` | `{opening}` | Takes the question away |
 
-The question about its own access says what the permission request says: this computer has no sandbox that can
-confine the plugin now, and if they allow it, its code can read and change anything they can,
+The question about its own access says what the permission request says, by `lacks` (also in the
+request's `consent`). With `sandbox` this computer has no sandbox that can confine the plugin now.
+With `network` the sandbox keeps it from their keys and CLIO's records, but not off the network
+(Windows' restricted accounts). Either way, if they allow it, it may run without one too: its code can read and change anything they can,
 their keys and CLIO's own files included, and go online anywhere. A yes is kept with the
 plugin's trust. A no holds for that plugin in that workspace while the server runs, and the page
 reads `plugin_failed`. The data function waits for the answer. The golden files are

@@ -300,6 +300,8 @@ def _resolve_backend(
                 base_details["codex"]["implementation"] = (
                     "mxc" if mxc_ready(cdet.binary_path, version=cdet.version) else "elevated"
                 )
+                if base_details["codex"]["implementation"] == "elevated":
+                    base_details["codex_net"] = scx.codex_windows_net()
                 return _activate_codex(cdet, base_details)
             return floor(creason)  # codex_windows_unprovisioned / codex_enforcement_unverified
         fence_probe = codex_linux_probe
@@ -378,14 +380,18 @@ def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
     local connections are observed.
 
     On macOS Seatbelt refuses every connection that leaves the computer, and the child shares
-    its loopback, so that tier is ``proxy-external`` too once the probe saw the refusal. Linux
-    claims ``proxy`` only when the probe proved the child's network namespace has no route but
-    the managed proxy. Without that proof either is ``env-cooperative``.
+    its loopback, so that tier is ``proxy-external`` too once the probe saw the refusal. So
+    are Windows' restricted accounts where setup saw a firewall refuse a program of theirs
+    (:func:`~.sandbox_codex_probe.probe_codex_windows_net`); Codex makes no such rule for the
+    account it runs them under. Linux claims ``proxy`` only when the probe proved the child's
+    network namespace has no route but the managed proxy. Without that proof each is
+    ``env-cooperative``.
     """
-    mxc = base_details.get("codex", {}).get("implementation") == "mxc"
-    macos = base_details.get("platform") == "darwin"
-    isolated = base_details.get("codex_net", {}).get("isolated", not macos)
-    if mxc or (macos and isolated):
+    implementation = base_details.get("codex", {}).get("implementation")
+    mxc = implementation == "mxc"
+    shares_loopback = base_details.get("platform") == "darwin" or implementation == "elevated"
+    isolated = base_details.get("codex_net", {}).get("isolated", not shares_loopback)
+    if mxc or (shares_loopback and isolated):
         net_enforcement = NET_ENFORCEMENT_PROXY_EXTERNAL
     elif not isolated:
         net_enforcement = NET_ENFORCEMENT_ENV_COOPERATIVE

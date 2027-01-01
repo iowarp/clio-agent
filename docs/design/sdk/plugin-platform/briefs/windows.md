@@ -110,7 +110,9 @@ uv run --no-sync clio-agent sandbox status --json | Tee-Object $W\out\0-status.j
 ```
 
 It may ask for an administrator once. `active` must be true and `mechanism` `codex`. Look at
-`details.codex.implementation`: `mxc` (new Windows) or `elevated` (restricted accounts). No setting
+`details.codex.implementation`: `mxc` (new Windows) or `elevated` (restricted accounts). With `elevated`,
+`details.net_enforcement` is `env-cooperative` and `details.codex_net.reason` is `codex_windows_net_open`: a program
+there can go around CLIO's proxy, so a plugin with code asks before it starts. No setting
 chooses it; CLIO takes `mxc` where Windows has it. If the person has a second Windows computer where the
 other one comes out, run 0 and W1 to W3 there too. Otherwise write that it was not checked.
 
@@ -394,7 +396,7 @@ New-Item -ItemType Directory -Force $W\doc | Out-Null
 ```
 
 **Pass:** the only skips name `CLIO_DOCUMENTS_CORPUS`. In the last one each `render of` line says
-`document-helper` with `reads_limited` and `network_closed` true. Then copy one `.docx`, one `.pptx` and one
+`document-helper` with `reads_limited` true, and `network_closed` true with `mxc` (false with `elevated`). Then copy one `.docx`, one `.pptx` and one
 `.xlsx` of `tests\fixtures\documents\corpus` to `$W\work` and open each in the app: its pages appear, with
 letters of the right width beside the `.pdf` of the same name.
 

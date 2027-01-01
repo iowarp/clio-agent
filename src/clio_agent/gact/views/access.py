@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
 from clio_agent.gact.views.contract import (
@@ -67,6 +67,7 @@ class AccessQuestions:
         file: str = "",
         capability: str = "",
         sign_in: SignInRow | None = None,
+        lacks: Literal["", "sandbox", "network"] = "",
         withdrawn: threading.Event | None = None,
         put: Callable[[], bool | None] | None = None,
     ) -> bool | None:
@@ -80,6 +81,8 @@ class AccessQuestions:
             file: The path of a file outside the workspace; empty when it is about none.
             capability: What the page wants; empty when it is about none.
             sign_in: The sign-in that is not there; ``None`` when it is about none.
+            lacks: What this computer cannot hold the plugin with, when it is about its own
+                access; empty otherwise.
             withdrawn: Takes the question away once it is set.
             put: Asks in the view's conversation, in place of above it. A no is then for that
                 conversation.
@@ -117,6 +120,7 @@ class AccessQuestions:
                 capability=PageCapability(capability) if capability else "",
                 marketplace=view.source.plugin[0],
                 sign_in=sign_in,
+                lacks=lacks,
             )
             try:
                 _publish(app, VIEW_ACCESS_REQUESTED, row.encode())

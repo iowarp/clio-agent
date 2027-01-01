@@ -56,8 +56,8 @@ class EnforcementVerdict(tuple[bool, str]):
     """``(enforced, reason)`` that also carries the probe's ``detail`` for the message.
 
     It unpacks like the plain pair, so injected verifiers returning a tuple still fit.
-    ``net_isolated`` is set only by the Linux and macOS probes, once a child has no way out
-    of the computer but the proxy.
+    ``net_isolated`` is set only by a probe that saw the fence refuse a child the network
+    past the proxy.
     """
 
     detail: str
@@ -163,7 +163,14 @@ _LINUX_NET_WITNESS = (
 )
 
 
-def _run_witness(binary: str, allow: str, code: Sequence[str], *, platform: str) -> ProbeRun:
+def _run_witness(
+    binary: str,
+    allow: str,
+    code: Sequence[str],
+    *,
+    platform: str,
+    timeout: float = _FENCE_PROBE_TIMEOUT_S,
+) -> ProbeRun:
     """Run CLIO's Python on ``code`` inside the fence real spawns get, writing in ``allow``."""
     from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
         compose_codex_spawn,
@@ -175,7 +182,7 @@ def _run_witness(binary: str, allow: str, code: Sequence[str], *, platform: str)
         [allow], sys.executable, ["-I", "-c", *code], binary=binary, platform=platform
     )
     try:
-        return run_probe([command, *args], timeout=_FENCE_PROBE_TIMEOUT_S)
+        return run_probe([command, *args], timeout=timeout)
     finally:
         release_codex_layer(composed_layer(args))
 
@@ -265,6 +272,61 @@ def probe_codex_macos_net(binary: str) -> EnforcementVerdict:
     return EnforcementVerdict(True, REASON_CODEX_MACOS_NET_UNPROVEN, detail)
 
 
+#: What the fence did to a program on Windows' restricted accounts that ignores the proxy.
+REASON_CODEX_WINDOWS_NET_VERIFIED = "codex_windows_net_verified"
+REASON_CODEX_WINDOWS_NET_OPEN = "codex_windows_net_open"
+REASON_CODEX_WINDOWS_NET_UNPROVEN = "codex_windows_net_unproven"
+#: Codex may set a new account up first.
+_WINDOWS_NET_PROBE_TIMEOUT_S = 60
+#: A firewall refuses the address reserved for documentation at once (WSAEACCES), and without
+#: one it times out. A port of this computer would show nothing: Windows' firewall lets a
+#: program reach those.
+_WINDOWS_NET_WITNESS = (
+    "import socket, sys\n"
+    "try:\n"
+    "    socket.create_connection(('192.0.2.1', 9), 5).close()\n"
+    "    found = 'open'\n"
+    "except OSError as error:\n"
+    "    found = 'refused' if getattr(error, 'winerror', None) == 10013 else 'open'\n"
+    "with open(sys.argv[1], 'w') as out:\n"
+    "    out.write(found)\n"
+)
+
+
+def probe_codex_windows_net(binary: str) -> tuple[bool, str]:
+    """Whether the restricted accounts reach other computers only through the proxy.
+
+    Returns:
+        ``(held, reason)``. It holds only when a program in the fence was refused and the same
+        program outside it was not: a computer that refuses everybody proves nothing.
+    """
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="clio-agent-codex-net-", ignore_cleanup_errors=True
+        ) as allow:
+            inside, outside = Path(allow) / "inside", Path(allow) / "outside"
+            code = [_WINDOWS_NET_WITNESS, str(inside)]
+            limit = _WINDOWS_NET_PROBE_TIMEOUT_S
+            run = _run_witness(binary, allow, code, platform="win32", timeout=limit)
+            if not inside.is_file():
+                raise OSError(f"the program in the fence said nothing ({run.describe()})")
+            if inside.read_text(encoding="utf-8") == "open":
+                return False, REASON_CODEX_WINDOWS_NET_OPEN
+            argv = [sys.executable, "-I", "-c", _WINDOWS_NET_WITNESS, str(outside)]
+            run = run_probe(argv, timeout=limit)
+            if outside.is_file() and outside.read_text(encoding="utf-8") == "open":
+                return True, REASON_CODEX_WINDOWS_NET_VERIFIED
+            detail = f"a program outside the fence was refused too ({run.describe()})"
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        detail = f"the check could not run: {exc!r}"
+    logger.warning(
+        "codex fence network unproven reason=%s detail=%s",
+        REASON_CODEX_WINDOWS_NET_UNPROVEN,
+        detail,
+    )
+    return False, REASON_CODEX_WINDOWS_NET_UNPROVEN
+
+
 def mxc_summary(mxc: dict[str, Any]) -> str:
     """The native MXC outcome as a sentence for a failure message ('' when not tried)."""
     if not mxc.get("reason"):
@@ -282,6 +344,9 @@ __all__ = [
     "REASON_CODEX_LINUX_FENCE_UNAVAILABLE",
     "REASON_CODEX_LINUX_NET_UNISOLATED",
     "REASON_CODEX_MACOS_NET_UNPROVEN",
+    "REASON_CODEX_WINDOWS_NET_OPEN",
+    "REASON_CODEX_WINDOWS_NET_UNPROVEN",
+    "REASON_CODEX_WINDOWS_NET_VERIFIED",
     "RETRY_SETUP_ACTION",
     "STDERR_TAIL_CHARS",
     "EnforcementVerdict",
@@ -291,5 +356,6 @@ __all__ = [
     "mxc_summary",
     "probe_codex_linux_fence",
     "probe_codex_macos_net",
+    "probe_codex_windows_net",
     "run_probe",
 ]
