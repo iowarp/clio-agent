@@ -199,7 +199,7 @@ def _handed(
         plugin_folders_root,
         private_folder,
     )
-    from clio_agent.runtime.sign_ins import ssh_keys  # noqa: PLC0415
+    from clio_agent.runtime.sign_ins import ssh_sign_ins  # noqa: PLC0415
 
     folders = [data]
     if accounts:
@@ -211,7 +211,7 @@ def _handed(
         if settings := store.get("settings_path"):
             folders.append(str(Path(settings).parent))
     if Identity.ssh_agent in identities_of(spec):
-        folders.append(str(ssh_keys()))
+        folders += map(str, ssh_sign_ins())
     return folders
 
 

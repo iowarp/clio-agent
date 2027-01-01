@@ -10,8 +10,11 @@ from __future__ import annotations
 import functools
 import json
 import os
+import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import textwrap
 import time
 from collections.abc import Sequence
@@ -271,6 +274,42 @@ def test_a_yes_to_a_sign_in_is_the_agents_and_no_plugins(
     assert _readable(fence, tried, writes, None, handed, of_plugin=True) == {home.ssh}
     saved.write_text(json.dumps({"policies": [], "seeded_default_rules": {}}))
     assert _readable(fence, tried, writes, None, coding_agents()) == {peer}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the socket is a POSIX one")
+def test_the_ssh_agent_opens_with_the_keys_it_signs_in_with(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    door = Path(tempfile.mkdtemp(prefix="ssh-")) / "agent"  # a socket's path is short
+    saved = home.root / "policies.json"
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(saved))
+    monkeypatch.setenv("SSH_AUTH_SOCK", str(door))
+    code = f"import socket; socket.socket(socket.AF_UNIX).connect({str(door)!r}); print('in')"
+    row = {"kind": "fs_read", "action": "allow", "path_pattern": str(home.ssh.parent)}
+
+    def reaches(allowed: bool, *handed: Path, **whose: bool) -> bool:
+        saved.write_text(json.dumps({"policies": [row] * allowed, "seeded_default_rules": {}}))
+        spawn = sandbox.wrap_confined(
+            sys.executable,
+            ["-I", "-S", "-c", code],
+            write_roots=[home.workspace.parent],
+            profile=sandbox.PROFILE_FLEET if handed else sandbox.PROFILE_SHELL,
+            state=fence,
+            cwd=home.workspace.parent,
+            handed=handed,
+            **whose,
+        )
+        return "in" in _run(spawn, home.workspace.parent).stdout
+
+    try:
+        with socket.socket(socket.AF_UNIX) as listening:
+            listening.bind(str(door))
+            listening.listen()
+            assert [reaches(False), reaches(True)] == [False, True]
+            assert not reaches(True, of_plugin=True)
+            assert reaches(False, home.ssh.parent, of_plugin=True)
+    finally:
+        shutil.rmtree(door.parent)
 
 
 def test_a_yes_opens_what_it_was_given_for_and_no_more(

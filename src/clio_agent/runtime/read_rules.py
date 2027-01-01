@@ -758,10 +758,11 @@ def fence_read_spec(
         opened += tuple(path for path in readable if path.exists())
     given = _handed(rules, handed)
     agent, keys = sign_ins.ssh_agent(), sign_ins.ssh_keys()
-    if profile != "fleet" and agent is not None and agent.exists():
-        # It signs in with the keys, so a command has it once it may read them. A server has it
-        # only where it names it, which the plugin's card says.
-        if _asked(_key(keys), rules) is not None or (of_plugin and keys not in given):
+    if agent is not None and agent.exists():
+        # It signs in with the keys, so a command has it once it may read them, and a plugin's
+        # server where its card says so. A server the person declared has it by their own word.
+        asks = profile != "fleet" and _asked(_key(keys), rules) is not None
+        if keys not in given if of_plugin else asks:
             denied += (agent,)
     denied = tuple(path for path in denied if path not in given)
     opened += tuple(

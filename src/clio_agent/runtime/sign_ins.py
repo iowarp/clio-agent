@@ -411,6 +411,11 @@ def ssh_keys() -> Path:
     return _real(Path.home() / ".ssh")
 
 
+def ssh_sign_ins() -> tuple[Path, ...]:
+    """That folder and where the links in it lead: what a server that signs in with them reads."""
+    return tuple(one.path for one in sign_ins_here() if one.group == "ssh")
+
+
 def git_sign_ins() -> Path:
     """The file to name for what the person's Git signs in with, kept there or in a keyring."""
     stored = [one.path for one in sign_ins_here() if one.group == "git" and one.path.is_file()]
@@ -573,4 +578,5 @@ __all__ = [
     "spoken",
     "ssh_agent",
     "ssh_keys",
+    "ssh_sign_ins",
 ]
