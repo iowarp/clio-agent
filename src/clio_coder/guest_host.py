@@ -64,6 +64,25 @@ def _command(distro: str) -> list[str]:
     ]
 
 
+def guest_packages() -> dict[str, Path]:
+    """Where each package the coding guest runs is installed here.
+
+    The guest runs CLIO's sandbox, so it is made from a CLIO installation. The coder's own
+    wheel does not carry CLIO: it refuses here, before anything is downloaded or imported.
+    """
+    found: dict[str, Path] = {}
+    for package in ("clio_agent", "clio_coder", "clio_schemas", "clio_tls"):
+        spec = util.find_spec(package)
+        if not spec or not spec.origin:
+            raise CoderError(
+                f"The coding guest needs {package}, which is not installed here.",
+                reason="wsl_runtime_missing",
+                fix="Install clio-agent and import the guest with its clio-coder-fx.",
+            )
+        found[package] = Path(spec.origin).resolve().parent
+    return found
+
+
 def provision_peer(distro: str, directory: Path) -> None:
     """Install only inside a newly imported, ownership-checked CLIO distribution."""
     registered, error = _read_wsl_distro_base_path(distro)
@@ -76,11 +95,7 @@ def provision_peer(distro: str, directory: Path) -> None:
     command = _command(distro)
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w:gz", compresslevel=1) as tar:
-        for package in ("clio_agent", "clio_coder", "clio_schemas", "clio_tls"):
-            spec = util.find_spec(package)
-            if not spec or not spec.origin:
-                raise CoderError(f"Missing {package}", reason="wsl_runtime_missing")
-            source = Path(spec.origin).resolve().parent
+        for package, source in guest_packages().items():
             if package == "clio_agent":
                 tar.add(source / "config.defaults.yaml", arcname="clio_agent/config.defaults.yaml")
             for path in source.rglob("*.py"):

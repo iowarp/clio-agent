@@ -1008,6 +1008,9 @@ def provision_wsl_distro(
     wsl = wsl_executable()
     if wsl is None:
         raise CoderError("wsl.exe was not found", reason=WSL_UNAVAILABLE, fix="wsl --install")
+    from clio_coder.guest_host import guest_packages
+
+    guest_packages()
     target_distro = distro.strip() or DEFAULT_WSL_DISTRO
     key = (platform_key or _detect_host_linux_platform_key()).strip()
     asset = WSL_ROOTFS_MANIFEST.get(key)
