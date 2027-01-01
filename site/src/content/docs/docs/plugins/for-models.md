@@ -261,17 +261,19 @@ First choose where it shows:
 | The person wants | Make |
 | --- | --- |
 | One answer drawn as a chart, table or map | No plugin: `create_a2ui_surface` |
-| The same drawing each time from a file of theirs | A skill that says how ([the example `training-curves`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/training-curves)) |
+| The same drawing each time from a file of theirs | A skill that says how ([the example `training-curves`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\training-curves)) |
 | Something that stays beside a conversation and fills as it goes, or has controls | **A tab** |
 | Something of its own, whatever the conversation | **A page in the left bar**: a `Tab` with `navigation=True`, one per plugin |
 | To look at a kind of file ("when I open a .scan file I only get text") | **A viewer** |
 | Another system's own screen, served by that system | An MCP App, which its MCP server shows |
 
 A viewer opens files with or without a conversation. A tab belongs to a conversation, and opens in
-a new one before its first message too, where it reads what the plugin kept in the workspace. When
-the class lists `session`, `calls`, `tasks`, `answer`, `thinking` or `send_messages`, it says that
-it starts with that message, so list those only when the plugin uses them. When the thing to see is
-a file, make a viewer, not a tab with a file picker.
+a new one before its first message too, where it reads what the plugin kept in the workspace. There
+it can already follow the answer, of which there is none yet, and have CLIO listen: what the person
+says becomes the first message. When the class lists `session`, `calls` or `tasks`, it says instead
+that it starts with that message, so list those only when the plugin uses them. That first message
+makes the conversation, and the page is loaded again in it: what it held open before ends there.
+When the thing to see is a file, make a viewer, not a tab with a file picker.
 
 A viewer you made opens its files once the person accepted the card, in the place of plain text, and
 the card says so: "Opens your .scan files, in place of plain text." Name the types themselves in
@@ -279,9 +281,9 @@ the card says so: "Opens your .scan files, in place of plain text." Name the typ
 that has a viewer already (a table, a picture, a PDF, a mesh, a web page, a document, a plugin's) the
 card asks, and leaves it as it is unless they tick it. So list only the types they asked about.
 
-Load the one example closest to it whole, and change it: [the example `table-viewer`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/table-viewer) for a file,
-[the example `notes-tab`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/notes-tab) for a list the agent keeps, [the example `live-plot`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/live-plot) for a chart that grows,
-[the example `tracker-tab`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/tracker-tab) for a service with a key.
+Load the one example closest to it whole, and change it: [the example `table-viewer`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\table-viewer) for a file,
+[the example `notes-tab`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\notes-tab) for a list the agent keeps, [the example `live-plot`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\live-plot) for a chart that grows,
+[the example `tracker-tab`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\tracker-tab) for a service with a key.
 
 ### In the class
 
@@ -565,6 +567,11 @@ await view.enlarge(true);                      // over the conversation; false g
 - To talk with CLIO, use `talkButton` or `view.listen()`, not the microphone: CLIO shows that it listens,
   and the page never has the words. They come back as the agent's answer.
 - The voice waits for whole sentences of `added`, and stops when the person talks.
+- Nobody starts a tab: it is there to read the answers and to be talked to, so it works when it is
+  open. A service that counts the time connected is opened by the page when there is something to
+  say (an answer is being written, or the person talks) and let go after a silence; the next answer
+  opens it again. A button the person has to press before anything happens stands between them and
+  what they asked for. Keep buttons for what a browser demands (sound, above) and for turning it off.
 - An answer that was `ended` when the page opened is an old one: show it, do not read it aloud.
 - A key of the service stays in the vault: a `SignIn` on the class, and a `@view_data` function that
   makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about. CLIO asks
@@ -629,7 +636,7 @@ Name the axes with their units. A log scale, a second curve or a zoom comes on t
 written once, never edited or removed: what is true now is what they add up to. No other plugin
 reads them.
 
-In [the example `task-board`](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/plugins/builtin/builder/skills/capture/examples/task-board), agents fill a board together while the person watches it.
+In [the example `task-board`](https://github.com/iowarp/clio-agent/blob/develop/src\clio_agent\plugins\builtin\builder\skills\capture\examples\task-board), agents fill a board together while the person watches it.
 
 A subagent works in a conversation of its own. So which records a query finds depends on its scope:
 
