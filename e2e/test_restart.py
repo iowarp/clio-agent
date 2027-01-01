@@ -74,7 +74,7 @@ def test_conversation_survives_a_kill_mid_turn(own_clio: Callable[..., Clio]) ->
     clio.start()
 
     with clio.client() as client:
-        listed = {session.id for session in client.sessions.list()}
+        listed = {session.id: session.status for session in client.sessions.list()}
         assert sid in listed, f"the conversation is not listed after the restart{clio.explain()}"
 
         status = wait_for(
@@ -83,6 +83,7 @@ def test_conversation_survives_a_kill_mid_turn(own_clio: Callable[..., Clio]) ->
             "the cut turn to settle after the restart",
         )
         messages = _oldest_first(client.messages.list(sid))
+        assert client.sessions.get(sid).status == listed[sid], "opening it changed its status"
         by_id = {message.id: message for message in messages}
         for message_id, earlier in before.items():
             kept = by_id.get(message_id)
