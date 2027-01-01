@@ -572,7 +572,7 @@ def test_codex_on_a_kernel_without_landlock_tells_the_caller(
 
 def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) -> None:
     groups = {one.group: one.path for one in sign_ins_here()}
-    assert all(path.is_relative_to(home.root) for path in groups.values())
+    assert "ssh" in groups and all(path.is_relative_to(home.root) for path in groups.values())
     for path in groups.values():
         # The last place of each group, as a folder with a file in it or as the file itself.
         file = path / "a-sign-in" if path.is_dir() or not path.suffix else path

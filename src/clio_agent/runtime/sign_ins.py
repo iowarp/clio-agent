@@ -420,9 +420,13 @@ def sign_ins() -> tuple[SignIn, ...]:
 
 def sign_ins_here() -> tuple[SignIn, ...]:
     """Those a program finds where it runs: not the ones in the account's home folder when the
-    environment names another."""
-    other = [_real(home) for home in homes()[1:]]
-    return tuple(one for one in sign_ins() if not any(_within(one.path, home) for home in other))
+    environment names another, which may be a folder inside it."""
+    here, *others = map(_real, homes())
+    return tuple(
+        one
+        for one in sign_ins()
+        if _within(one.path, here) or not any(_within(one.path, home) for home in others)
+    )
 
 
 def person_folders() -> tuple[Path, ...]:
