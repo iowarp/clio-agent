@@ -35,7 +35,6 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
 from clio_agent.gact.auth import peer_address_from_scope
 from clio_agent.gact.folder_attachments import client_locality
-from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.runtime.certificates import tls_context
 from clio_agent.vault import get_vault
@@ -108,14 +107,12 @@ def _require_machine_only(request: Request) -> None:
     """Restrict voice key writes and deletes to the machine running CLIO.
 
     Requires a loopback peer with no remote proxy forwarding headers
-    (:func:`client_locality`) and the server's own OS account on loopback.
-    Unknown or non-IP peer addresses are never treated as local.
+    (:func:`client_locality`). Unknown or non-IP peer addresses are never treated as local.
     """
     state = request.app.state
     peer = getattr(state, "peer_address_getter", peer_address_from_scope)(request.scope)
     locality = client_locality(peer, request.headers)
-    same_user = getattr(state, "peer_user_check", loopback_peer_is_server_user)(request.scope)
-    if locality["same_computer"] and same_user:
+    if locality["same_computer"]:
         return
     raise _http_error(
         status_code=403,

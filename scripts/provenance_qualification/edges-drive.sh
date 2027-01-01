@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The b=transform(a) edge-requalification driver (doc §14.x). Source your
 # deployment.env first. Exits after dumping the MLMD graph for inspection.
+. "$(dirname "${BASH_SOURCE[0]}")/../cloud/access_key.sh"
 set -euo pipefail
 
 : "${CLIO_PQ_PORT:?}"

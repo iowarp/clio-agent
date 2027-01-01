@@ -664,12 +664,8 @@ KEY_NOTES: dict[str, str] = {
         "receive times); set to diagnose streaming issues."
     ),
     "gact.auth.bearer_token": (
-        "Optional bearer token required on non-loopback GACT API requests; set to protect a server "
-        "exposed beyond localhost."
-    ),
-    "gact.auth.loopback_requires_token": (
-        "Require the bearer token from loopback peers too (only when a token is set); default off. "
-        "Set when a same-host reverse proxy forwards network requests, as the clio-web image does."
+        "The access key every API request has to carry. Unset, CLIO makes one for this computer "
+        "and keeps it in the Vault; set one to serve beyond localhost, which needs it."
     ),
     "gact.context_references.browse_limit_per_kind": (
         "Rows returned per reference kind when the picker opens with no query typed; raise to "

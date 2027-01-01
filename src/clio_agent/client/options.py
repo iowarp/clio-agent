@@ -126,7 +126,9 @@ class ClioOptions:
         if self.token:
             return reveal(self.token)
         if self.is_local:
-            recorded = _recorded_token(self.port)
+            from clio_agent.local_api import recorded_token  # noqa: PLC0415
+
+            recorded = recorded_token(self.port)
             if recorded:
                 return recorded
         return os.environ.get(TOKEN_ENV) or None
@@ -137,21 +139,6 @@ class ClioOptions:
         if not self.is_local:
             return self.workspace
         return os.path.abspath(os.path.expanduser(self.workspace or "."))
-
-
-def _recorded_token(port: int) -> str | None:
-    """The bearer a local server on ``port`` published in its owner-only record."""
-
-    import json  # noqa: PLC0415
-
-    from clio_agent.gact.server_credentials import credential_record_path  # noqa: PLC0415
-
-    try:
-        record = json.loads(credential_record_path(port).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    token = record.get("bearer_token") if isinstance(record, dict) else None
-    return token if isinstance(token, str) and token else None
 
 
 __all__ = ["TOKEN_ENV", "ClioOptions", "default_url"]

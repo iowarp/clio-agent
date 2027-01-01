@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 BASE = os.environ.get("CLIO_URL", "http://127.0.0.1:8787")
 

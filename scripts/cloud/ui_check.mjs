@@ -28,6 +28,7 @@ import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { signInPages } from "./access_key.mjs"; // signs the steps' own fetch calls too
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 // CLIO_UI_DIR names another gact-tui checkout, as it does for stack.sh.
@@ -112,6 +113,7 @@ const context = await browser.newContext({
   ...(touch ? { hasTouch: true, isMobile: true } : {}),
   ...(video ? { recordVideo: { dir: path.join(root, ".cloud-run/video-tmp"), size: { width, height } } } : {}),
 });
+await signInPages(context, agentUrl);
 // Start the UI already pointed at this stack's agent: seed the remembered service before
 // the first load, so the UI never tries the product default address (127.0.0.1:17800)
 // first. Only the UI's own origin is touched, and a service a step file saved is kept.

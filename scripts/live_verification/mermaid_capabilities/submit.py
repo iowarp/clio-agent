@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from clio_agent.gact.a2ui_catalogs.builtin import workspace_catalog_id
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 
 def prepare(base: str, output: Path, stage: str, model: str, mission: Path) -> Path:

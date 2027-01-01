@@ -24,7 +24,6 @@ from clio_agent.tools.execution import tool_workspace_context
 def test_what_the_model_was_shown_is_served_and_nothing_else(tmp_path: Path) -> None:
     app = build_app(sessions_path=tmp_path / "sessions.json")
     app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-    app.state.peer_user_check = lambda _scope: True
     client = TestClient(app, base_url="http://127.0.0.1:17800")
     root = tmp_path / "project"
     root.mkdir()

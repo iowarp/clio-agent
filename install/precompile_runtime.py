@@ -199,9 +199,14 @@ def _free_port() -> int:
         return int(probe.getsockname()[1])
 
 
+#: The access key of the server this starts: CLIO answers every caller only with its key.
+_KEY = "launch-path-boot"
+
+
 def _http_get(url: str, timeout: float) -> tuple[int | None, bytes]:
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310 - loopback
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {_KEY}"})  # noqa: S310
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - loopback
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, b""
@@ -228,6 +233,7 @@ def _boot_and_read_api(home: Path, timeout: float) -> list[str]:
         XDG_CACHE_HOME=str(home / ".cache"),
         XDG_STATE_HOME=str(home / ".local" / "state"),
         CLIO_AGENT_HOME=str(home / "clio-agent"),
+        CLIO_AUTH_TOKEN=_KEY,
         # Never meet another clio-core daemon on this host's default port.
         CLIO_CORE_PORT=str(_free_port()),
         # Never adopt or move pre-laid runtime trees (documents/python, documents/node_modules)

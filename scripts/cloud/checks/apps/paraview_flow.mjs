@@ -46,6 +46,7 @@
 //   {"play": NAME}             press Play, sample the step four times, shoot NAME, press Pause
 // Every request and WebSocket the page opens is recorded. PV_OUT (a file) receives the
 // log, the requests, the sockets and the turns' answers as JSON, for the token search (AQ49).
+import "../../access_key.mjs";
 import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { AGENT, allowPending, api, openConversation, send } from "./_lib.mjs";

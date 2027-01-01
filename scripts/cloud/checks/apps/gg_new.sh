@@ -2,6 +2,7 @@
 # Geo globe (GG): a new conversation in a workspace folder holding the example station
 # list, printed as "<workspace id>/<session id>" for more_conn_answer.mjs (MC_SESSION).
 #   gg_new.sh <name>     (needs AGENT_PORT and CLAUDE_PROJECT_DIR, as the stack's env sets)
+. "$(dirname "${BASH_SOURCE[0]}")/../../access_key.sh"
 set -euo pipefail
 name="$1"
 root="$CLAUDE_PROJECT_DIR/.cloud-run/apps-work/$name"

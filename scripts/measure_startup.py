@@ -45,6 +45,9 @@ from typing import Any
 
 import psutil
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 SCRIPTS = Path(__file__).resolve().parent
 
 

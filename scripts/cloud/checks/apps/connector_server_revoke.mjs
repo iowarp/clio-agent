@@ -6,6 +6,7 @@
 // Needs the fixture connectors (connector-fixtures.env.sh), fixture-signin enabled with
 // its address set to the OAuth fixture server (tests/fixtures/oauth_mcp_server.py on
 // CONNECTOR_FIXTURE_PORT, default 19101). The request is plain: it names no tool.
+import "../../access_key.mjs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { AGENT, ROOT, allowPending, api, openConversation, send, toolCalls, waitIdle } from "./_lib.mjs";

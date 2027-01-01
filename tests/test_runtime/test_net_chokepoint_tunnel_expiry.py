@@ -17,6 +17,7 @@ import time
 import pytest
 
 from clio_agent.runtime import net_chokepoint as nc
+from clio_agent.runtime import net_connect
 
 
 def _origin(reply_after_s: float, *, reset: bool = False) -> tuple[socket.socket, int]:
@@ -44,10 +45,16 @@ def _origin(reply_after_s: float, *, reset: bool = False) -> tuple[socket.socket
     return srv, srv.getsockname()[1]
 
 
-def _tunnel(port: int, up_port: int) -> socket.socket:
-    client = socket.create_connection(("127.0.0.1", port), timeout=10)
-    client.sendall(f"CONNECT 127.0.0.1:{up_port} HTTP/1.1\r\n\r\n".encode())
-    assert b"200" in client.recv(128)
+@pytest.fixture(autouse=True)
+def _origins_are_not_clio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The origins of these tests listen in this process, as CLIO's own server does."""
+    monkeypatch.setattr(nc, "_reaches_clio_listener", lambda _upstream: False)
+
+
+def _tunnel(cp: nc.Chokepoint, up_port: int) -> socket.socket:
+    port = cp.open_child_channel("child")
+    url = f"http://clio:{cp.channel_secret('child')}@127.0.0.1:{port}"
+    client, _first = net_connect.open_tunnel("127.0.0.1", up_port, url)
     return client
 
 
@@ -72,9 +79,9 @@ def test_a_reply_slower_than_the_dial_bound_is_relayed_in_full(
     """
     monkeypatch.setattr(nc, "_CONNECT_READ_TIMEOUT_S", 0.5)
     upstream, up_port = _origin(1.5)
-    cp = nc.Chokepoint().start()
+    cp = nc.Chokepoint()
     try:
-        client = _tunnel(cp.port, up_port)
+        client = _tunnel(cp, up_port)
         client.sendall(b"request")
         assert _read_all(client) == b"late reply"
         client.close()
@@ -91,10 +98,10 @@ def test_a_tunnel_broken_mid_flight_is_logged_with_a_typed_reason(
     SABOTAGE: drop the ``cut`` report in ``net_pump._Stream._finish`` -> no record -> red.
     """
     upstream, up_port = _origin(0.2, reset=True)
-    cp = nc.Chokepoint().start()
+    cp = nc.Chokepoint()
     try:
         with caplog.at_level(logging.WARNING, logger=nc.__name__):
-            client = _tunnel(cp.port, up_port)
+            client = _tunnel(cp, up_port)
             client.sendall(b"request")
             _read_all(client)
             client.close()

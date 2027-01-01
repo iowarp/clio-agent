@@ -6,6 +6,7 @@
 //   node desktop_launch.mjs --app /usr/bin/clio-desktop --home DIR --out DIR --label NAME
 //
 // Writes NAME.json (timeline, states seen, memory, quit outcome) and screenshots.
+import "../cloud/access_key.mjs";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { identity, processTracker, readWindowsProcesses, windowsProcesses } from './windows_processes.mjs';

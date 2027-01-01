@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import ssl
 import sys
 import threading
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 
 async def copy_stream(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -57,14 +58,20 @@ async def connect(
     return reader, writer
 
 
-async def _forward(endpoint: dict[str, Any], port: int, group: asyncio.TaskGroup) -> None:
-    """Offer reverse streams only to the Windows child's existing CLIO egress channel."""
+async def _forward(endpoint: dict[str, Any], proxy: SplitResult, group: asyncio.TaskGroup) -> None:
+    """Offer reverse streams only to the Windows child's existing CLIO egress channel.
+
+    The channel's secret stays on this side: it is added to each request the guest sends.
+    """
+    signed = base64.b64encode(f"{proxy.username or ''}:{proxy.password or ''}".encode())
     while True:
         stream = await connect(endpoint, "egress")
         try:
             if await stream[0].readexactly(1) != b"+":
                 raise RuntimeError("Invalid coding guest network request")
-            local = await asyncio.open_connection("127.0.0.1", port)
+            request = await stream[0].readline()
+            local = await asyncio.open_connection("127.0.0.1", proxy.port)
+            local[1].write(request + b"Proxy-Authorization: Basic " + signed + b"\r\n")
         except BaseException:
             stream[1].close()
             raise
@@ -110,7 +117,7 @@ async def client() -> None:
     try:
         print("OK", flush=True)  # what follows is the guest's
         async with asyncio.TaskGroup() as group:
-            network = group.create_task(_forward(endpoint, proxy.port, group))
+            network = group.create_task(_forward(endpoint, proxy, group))
             up = group.create_task(_send(writer))
             down = group.create_task(_receive(reader))
             await asyncio.wait([up, down], return_when=asyncio.FIRST_COMPLETED)

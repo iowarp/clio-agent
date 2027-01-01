@@ -121,6 +121,9 @@ start_ui() {
   fi
   if wait_http "http://127.0.0.1:$UI_PORT/" 120; then
     echo "ui: http://127.0.0.1:$UI_PORT"
+    # The agent answers only with its access key; a browser gets it by this link, once.
+    echo "ui link: $(cd "$ROOT" && uv run --no-sync python -m clio_agent.local_api link \
+      --port "$AGENT_PORT" --ui "http://127.0.0.1:$UI_PORT" 2>/dev/null)"
   else
     echo "ui: did not answer within 120s; see $STATE/ui.log"; return 1
   fi

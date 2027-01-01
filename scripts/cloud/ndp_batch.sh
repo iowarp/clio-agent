@@ -9,6 +9,7 @@
 # session at 390x844 for the phone capture. Outputs: .cloud-run/ndp-runs/<key>.out
 # (the study's JSON summary), screenshots in .cloud-run/shots/ndp-<key>-*.png, and the
 # session export (JSON and HTML transcript, gzipped) in .cloud-run/ndp-runs/exports/.
+. "$(dirname "${BASH_SOURCE[0]}")/access_key.sh"
 set -u
 cd "$(dirname "$0")/../.."
 mkdir -p .cloud-run/ndp-runs

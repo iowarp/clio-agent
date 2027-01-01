@@ -47,7 +47,7 @@ def service_refusal(declaration: ExternalAgentDeclaration) -> ExternalAgentAvail
     if state is None or not state.active:
         return None
     isolated = as_mapping(state.details.get("codex_net")).get("isolated") is True
-    if not isolated and state.details.get("clio_port_fence") != "kernel":
+    if not isolated:
         return None
     services = []
     if declaration.model_proxy:

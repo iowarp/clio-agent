@@ -28,6 +28,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from clio_agent.gact.turn_timeline import build_timeline, render_timeline  # noqa: E402

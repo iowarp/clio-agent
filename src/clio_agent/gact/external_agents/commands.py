@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 import logging
 import os
 import shlex
@@ -13,12 +12,11 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from clio_agent.gact.auth import has_valid_bearer, is_loopback_address, peer_address_from_scope
+from clio_agent.gact.auth import has_valid_bearer
 from clio_agent.gact.external_agents.acp import AcpExternalAgent
 from clio_agent.gact.external_agents.script_peers import binding_key, is_script_binding
 from clio_agent.gact.external_agents.types import ExternalAgentError, ExternalAgentTurnOutcome
 from clio_agent.gact.off_loop import join_cleanup, run_off_loop
-from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.runtime.command_table import command_cwd_for_request, command_row
 from clio_agent.gact.turn_runner import TurnAdmissionError
 from clio_agent.runtime import sandbox
@@ -91,25 +89,10 @@ def command_rows(app: Any, sid: str) -> list[dict[str, Any]]:
 
 
 def _authorize(request: Any, state: Any) -> None:
-    """Require a bearer or the server account, even on a tokenless network bind."""
+    """Require the access key; only an app that serves no port has none."""
     token = getattr(state, "bearer_token", None)
-    if has_valid_bearer(request.scope, token):
+    if token is None or has_valid_bearer(request.scope, token):
         return
-    address = getattr(state, "peer_address_getter", peer_address_from_scope)(request.scope)
-    try:
-        ipaddress.ip_address(address or "")
-    except ValueError:
-        if token is None:  # An in-process ASGI client has no network peer.
-            return
-    if is_loopback_address(address) and not getattr(state, "loopback_requires_token", False):
-        if getattr(state, "peer_user_check", loopback_peer_is_server_user)(request.scope):
-            return
-    if token is None and not is_loopback_address(address):
-        raise ExternalAgentError(
-            "Remote commands require a bearer token",
-            reason="remote_code_requires_token",
-            http_status=403,
-        )
     raise ExternalAgentError(
         "Commands require an authenticated connection",
         reason="authentication_required",

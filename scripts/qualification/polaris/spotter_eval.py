@@ -11,6 +11,10 @@ import json
 import os
 import sys
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 PURPOSE_TOOLS = ("review_activity", "attention_sources")
 

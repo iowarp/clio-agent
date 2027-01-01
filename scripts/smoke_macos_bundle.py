@@ -425,8 +425,8 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
             model = ScriptedModel()
             with (root / "backend.log").open("wb") as log:
                 backend = subprocess.Popen(
-                    [str(app / "Contents/MacOS/clio-agent"), "--port", str(port), "--token", token],
-                    env={**env, **no_network()},
+                    [str(app / "Contents/MacOS/clio-agent"), "--port", str(port)],
+                    env={**env, **no_network(), "CLIO_AUTH_TOKEN": token},
                     stdout=log,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,

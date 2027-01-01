@@ -208,7 +208,8 @@ def without_fence(
         egress_origin.opened(child, *active_caller())
     except net_chokepoint.ChokepointStartError as exc:
         logger.warning("agent github channel not opened reason=%s", exc.reason)
-    environment = route(child if port else "", agent=True, proxy=f"http://127.0.0.1:{port}")
+    proxy = net_chokepoint.channel_url(child, port) if port else ""
+    environment = route(child if port else "", agent=True, proxy=proxy)
     helper = str(Path(net_github.__file__).resolve())
     argv = ["-I", helper, "--", command, *args]
     return sys.executable, argv, environment, child if port else ""

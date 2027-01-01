@@ -118,12 +118,15 @@ POWERSHELL_UTF8_PREAMBLE = (
 #: WinINet settings, so inside the fence it dialled out directly and was refused. This hands
 #: the process the same ``http://`` proxy every other client in the shell already uses (the
 #: fence's chokepoint, or the person's own), local names bypassed. PowerShell 7 honours the
-#: variables itself and is left alone; with no proxy variable nothing changes.
+#: variables itself and is left alone; with no proxy variable nothing changes. A user and
+#: password in the variable (the chokepoint's secret) have to be handed over apart from it.
 POWERSHELL_PROXY_PREAMBLE = (
     "if($PSVersionTable.PSEdition -eq 'Desktop'){"
     "$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;"
     "if($p){try{[System.Net.WebRequest]::DefaultWebProxy="
-    "New-Object System.Net.WebProxy($p,$true)}catch{}}};"
+    "New-Object System.Net.WebProxy($p,$true);$u=([Uri]$p).UserInfo.Split(':',2);"
+    "if($u.Count -eq 2){[System.Net.WebRequest]::DefaultWebProxy.Credentials="
+    "New-Object System.Net.NetworkCredential($u[0],$u[1])}}catch{}}};"
 )
 
 #: Windows PowerShell 5.1 resolves a command the way current PowerShell does. PowerShell 6

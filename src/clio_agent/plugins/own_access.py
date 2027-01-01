@@ -65,10 +65,14 @@ class NotAllowedError(PermissionError):
 
 def can_confine() -> bool:
     """Whether this computer holds a plugin's process to its card: what it reads, what it
-    writes and where it goes online. It is ``CardSetting.can_confine``."""
+    writes and where it goes online. It is ``CardSetting.can_confine``.
+
+    For the network that is a fence whose child leaves the computer only through CLIO's proxy
+    (:data:`~clio_agent.runtime.sandbox.NET_NO_WAY_AROUND` says where each guarantee comes from).
+    """
 
     state = sandbox.current_state() or sandbox.install_sandbox()
-    if not state.active or state.details.get("net_enforcement") != sandbox.NET_ENFORCEMENT_PROXY:
+    if not sandbox.no_way_around_proxy(state):
         return False
     with _LOCK:
         if id(state) not in _PROVEN:

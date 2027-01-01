@@ -9,6 +9,7 @@
 // approvals and allows the four search tools for each session, as the person would;
 // any other question is printed and left unanswered. Screenshots are taken at two
 // device pixels per CSS pixel. A deep research run takes 15 to 40 minutes.
+import { signInPages } from "./access_key.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -68,6 +69,7 @@ async function openUi({ width = 1440, height = 1000, mobile = false } = {}) {
       localStorage.setItem("clio.onboarding.v1", JSON.stringify({ install: "existing", status: "skipped" }));
     } catch {}
   });
+  await signInPages(context, AGENT);
   const page = await context.newPage();
   await page.goto(args.ui, { waitUntil: "networkidle", timeout: 60000 });
   const endpoint = page.locator("#endpoint");

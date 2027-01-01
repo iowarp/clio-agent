@@ -351,7 +351,11 @@ _FACTS = 'printf "clio-ssh %s %s\\n" "$(uname -s)" "$HOME"'
 _IDENTIFY = r"""
 pid="$(listener_pid "$port")"
 [ -n "$pid" ] && [ "$(stat -c %u "/proc/$pid" 2>/dev/null)" = "$(id -u)" ] || exit 1
-echo; curl --noproxy '*' -fsS -m 10 "http://127.0.0.1:$port/v1/capabilities"
+# Only what answers as a CLIO does is asked with its own Python, which has its access key.
+case "$(curl --noproxy '*' -sS -m 10 "http://127.0.0.1:$port/v1/health")" in {*) ;; *) exit 1 ;; esac
+answered="$(cd / && "$(tr '\0' '\n' <"/proc/$pid/cmdline" | head -n 1)" -I -m clio_agent.local_api get /v1/capabilities --port "$port" 2>/dev/null)" ||
+  answered="$(curl --noproxy '*' -fsS -m 10 "http://127.0.0.1:$port/v1/capabilities")"
+echo; printf '%s\n' "$answered"
 """
 
 
@@ -421,6 +425,8 @@ class SshLauncher:
         from clio_agent.gact.infrastructure.clio_agent_deploy import (  # noqa: PLC0415
             claim_command,
             parse_claim,
+            parse_token,
+            token_command,
         )
 
         self._root = self._resolve_root()
@@ -454,7 +460,9 @@ class SshLauncher:
                 "here, or start one of this version beside it: Remote(Ssh(...), port=..., "
                 "install_root=...)."
             )
-        return Found(version, self._connect(token=None))
+        root = claim.owner if claim is not None and claim.owner else self._root
+        done = self._step(token_command(root, self._port))
+        return Found(version, self._connect(token=parse_token(done.stdout)))
 
     def _resolve_root(self) -> str:
         from clio_agent.gact.infrastructure.models import CommandSpec  # noqa: PLC0415

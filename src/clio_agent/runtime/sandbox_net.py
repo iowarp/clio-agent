@@ -36,14 +36,17 @@ def net_mechanism_label(state: "SandboxResult") -> str:
         MECHANISM_PROXY_ENFORCED,
         MECHANISM_PROXY_ENFORCED_EXTERNAL,
     )
-    from clio_agent.runtime.sandbox import NET_ENFORCEMENT_PROXY  # noqa: PLC0415
+    from clio_agent.runtime.sandbox import (  # noqa: PLC0415
+        NET_ENFORCEMENT_PROXY,
+        NET_ENFORCEMENT_PROXY_EXTERNAL,
+    )
 
     enforcement = (
         state.details.get("net_enforcement", "") if isinstance(state.details, dict) else ""
     )
-    if enforcement == "proxy-external":
-        # MXC forces non-loopback egress through the managed proxy, but permits
-        # direct host loopback. Do not claim complete loopback observation.
+    if enforcement == NET_ENFORCEMENT_PROXY_EXTERNAL:
+        # MXC and Seatbelt refuse what leaves the computer, but permit direct host
+        # loopback. Do not claim complete loopback observation.
         return MECHANISM_PROXY_ENFORCED_EXTERNAL
     return (
         MECHANISM_PROXY_ENFORCED
@@ -61,9 +64,8 @@ def open_child_egress(
     """Open a per-child chokepoint channel for a confined child (B4). Guarded, typed.
 
     Returns ``(child_id, port, env_overlay)``. ``port`` is ``None`` when no channel could be
-    opened — the fence still composes; egress falls back to the shared unattributed listener
-    (a typed reason, never a silent hole), and ``env_overlay`` is empty, except on an enforcing
-    Linux fence, where it names a closed upstream so the child stays offline. Otherwise the overlay
+    opened — the fence still composes, and ``env_overlay`` is empty, except where the fence
+    leaves no way around the proxy: there it names a closed one, so the child stays offline. Otherwise the overlay
     points ``HTTP(S)_PROXY``/``ALL_PROXY`` at the per-child channel (the child's route to the
     chokepoint on the floor/Landlock tier; srt overrides it inside the sandbox but the port
     identity is the per-child one). The channel carries the tier's honest net mechanism and
@@ -71,6 +73,11 @@ def open_child_egress(
     and the ``used web:domain@time`` join scope by workspace without a timing heuristic. The
     first write root is often a session scratch folder, which belongs to no workspace.
     """
+    from clio_agent.runtime.sandbox import (  # noqa: PLC0415
+        MECHANISM_LANDLOCK,
+        no_way_around_proxy,
+    )
+
     child_id = f"child_{uuid.uuid4().hex[:12]}"
     if workspace_root:
         workspace_root = str(workspace_root)
@@ -78,10 +85,16 @@ def open_child_egress(
         workspace_root = str(write_roots[0]) if write_roots else ""
     port: Optional[int] = None
     try:
-        from clio_agent.runtime.net_chokepoint import open_child_channel  # noqa: PLC0415
+        from clio_agent.runtime.net_chokepoint import (  # noqa: PLC0415
+            channel_url,
+            open_child_channel,
+        )
 
         port = open_child_channel(
-            child_id, mechanism=net_mechanism_label(state), workspace_root=workspace_root
+            child_id,
+            mechanism=net_mechanism_label(state),
+            workspace_root=workspace_root,
+            own_network=_linux_proxy_fence(state),
         )
     except Exception as exc:  # noqa: BLE001 — recording wiring must never break a spawn
         logger.warning(
@@ -96,7 +109,10 @@ def open_child_egress(
 
     # The conversation whose turn launches the child hears its network questions.
     egress_origin.opened(child_id, *active_caller())
-    overlay = _proxy_overlay(f"http://{_LOOPBACK_HOST}:{port}")
+    overlay = _proxy_overlay(channel_url(child_id, port))
+    if state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(state):
+        # Such a child shares this computer's loopback and reaches it directly.
+        overlay["NO_PROXY"] = overlay["no_proxy"] = _LOOPBACK_NO_PROXY
     from clio_agent.runtime import net_udp_client  # noqa: PLC0415
 
     # UDP leaves through the same proxy, in a tunnel the chokepoint answers (see net_udp).
@@ -115,7 +131,7 @@ def open_child_egress(
 
 
 def wrap_udp_proxy(
-    command: str, args: Sequence[str], net_env: Mapping[str, str]
+    command: str, args: Sequence[str], net_env: Mapping[str, str], *, udp: bool = True
 ) -> tuple[str, list[str]]:
     """Start a fenced child behind its own in-fence SOCKS5 UDP endpoint (``UDP_PROXY``).
 
@@ -126,13 +142,14 @@ def wrap_udp_proxy(
     ``CLIO_UDP_SOCKS5`` naming it. One endpoint per child, ending with it. Each ``UDP
     ASSOCIATE`` opens a tunnel through this child's own proxy, so the chokepoint gates and
     records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
-    The same helper serves the child's ``gh`` and Git (:mod:`.net_github`).
+    The same helper serves the child's ``gh`` and Git (:mod:`.net_github`), and does so alone
+    for a fence that lets a child make no UDP socket (``udp`` false).
     """
     from clio_agent.runtime import net_github, net_udp_client  # noqa: PLC0415
 
     helper = net_env.get(net_udp_client.HELPER_VARIABLE)
-    if not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
-        if net_env.get(net_github.ROUTE_VARIABLE):  # it says why there is no account
+    if not udp or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+        if net_env.get(net_github.ROUTE_VARIABLE):
             script = str(Path(net_github.__file__).resolve())
             return sys.executable, ["-I", script, "--", command, *args]
         return command, list(args)
@@ -150,15 +167,17 @@ def _linux_proxy_fence(state: "SandboxResult") -> bool:
 
 
 def _closed_upstream(state: "SandboxResult") -> dict[str, str]:
-    """Without a channel, keep an enforcing Linux fence closed instead of letting Codex dial out.
+    """Without a channel, keep an enforcing fence closed instead of letting Codex dial out.
 
     Codex's managed proxy connects directly when it has no upstream, which would turn a
     chokepoint failure into unrecorded egress. Pointing it at a port nobody listens on makes
     every tunnel fail instead. Other tiers keep the old behavior (no overlay).
     """
-    if not _linux_proxy_fence(state):
+    from clio_agent.runtime.sandbox import no_way_around_proxy  # noqa: PLC0415
+
+    if not no_way_around_proxy(state):
         return {}
-    logger.warning("egress channel unavailable: the Linux fence keeps the child offline")
+    logger.warning("egress channel unavailable: the fence keeps the child offline")
     return _proxy_overlay(f"http://{_LOOPBACK_HOST}:{_CLOSED_PORT}")
 
 
@@ -214,6 +233,26 @@ def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
     return environment
 
 
+def with_channel_env(
+    command: str, args: Sequence[str], net_env: Mapping[str, str]
+) -> tuple[str, list[str]]:
+    """``(command, args)`` started on a Mac with the proxy variables naming its CLIO channel.
+
+    Codex gives the child its own proxy, which passes nothing on there
+    (``sandbox_codex_profile``), so they are set again inside the fence, as on Windows.
+    Unchanged without a channel: the child stays offline.
+    """
+
+    environment = container_proxy_env(net_env)
+    if not environment:
+        return command, list(args)
+    environment |= {key.lower(): value for key, value in environment.items()}
+    argv = [command, *args]
+    if "=" in command:  # env would take a path with one for another variable
+        argv = ["/bin/sh", "-c", 'exec "$@"', "sh", *argv]
+    return "/usr/bin/env", [*(f"{key}={value}" for key, value in environment.items()), *argv]
+
+
 def _proxy_overlay(proxy_url: str) -> dict[str, str]:
     overlay: dict[str, str] = {}
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
@@ -226,5 +265,6 @@ __all__ = [
     "container_proxy_env",
     "net_mechanism_label",
     "open_child_egress",
+    "with_channel_env",
     "wrap_udp_proxy",
 ]

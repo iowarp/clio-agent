@@ -36,7 +36,6 @@ APPROVED = {"title": "Add lab", "body": "It weighs.", "approved": True}
 def server(tmp_path: Path) -> TestClient:
     app = build_app(sessions_path=tmp_path / "sessions.json")
     app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-    app.state.peer_user_check = lambda _scope: True
     return TestClient(app, base_url="http://127.0.0.1:17800")
 
 

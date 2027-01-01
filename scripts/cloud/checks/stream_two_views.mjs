@@ -5,6 +5,7 @@
 // charts bound to it, then records every POST /v1/streams/<id>/watch the page sends: the
 // stream, whether it releases, and its lease_id. It captures the two charts, collapses the
 // first one's group so that view unmounts, and checks that the other keeps its lease.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

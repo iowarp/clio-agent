@@ -8,6 +8,7 @@
 # the connection "timeline", logging every call to .cloud-run/channel_app.log, then runs
 # scripts/cloud/checks/apps/a2ui_channel.mjs at WIDTH x HEIGHT (default 1440x900) and
 # prints the fixture's calls.
+. "$(dirname "${BASH_SOURCE[0]}")/../../access_key.sh"
 set -eu
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 AGENT="http://127.0.0.1:${AGENT_PORT:?}"

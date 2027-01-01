@@ -8,6 +8,7 @@
 // Runs `stack.sh restart` with the view open, opens the conversation again, waits, and
 // prints the message count and turn states before and after, the view's cut-off calls in
 // the task ledger, and the conversation's last message.
+import "../../access_key.mjs";
 import { execSync } from "node:child_process";
 import { AGENT, ROOT, api, appFrames, showLastApp } from "./_lib.mjs";
 

@@ -25,6 +25,9 @@ from pathlib import Path
 
 import psutil
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 OUT = Path(__file__).resolve().parents[1] / "src" / "clio_agent" / "runtime" / "server_imports.txt"
 
 _BOOT = r"""
