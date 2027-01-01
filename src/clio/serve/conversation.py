@@ -11,6 +11,7 @@ the :class:`Caller` where the script gave none, or gave :func:`ask_caller`.
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -29,7 +30,7 @@ from clio_agent.client.attended import (
     Deny,
 )
 from clio_agent.client.connection import print_connection
-from clio_agent.client.errors import ClioAPIError
+from clio_agent.client.errors import ClioAPIError, ClioSDKError
 from clio_agent.client.events import (
     MessagePartAdded,
     MessagePartCompleted,
@@ -48,6 +49,8 @@ if TYPE_CHECKING:
     from clio_agent.client.control import RunStream
     from clio_agent.client.types import Session
     from clio_agent.client.uploads import FileArg
+
+logger = logging.getLogger(__name__)
 
 #: The session metadata that says which agent serves it, how, and to whom.
 SERVED = "served"
@@ -309,13 +312,16 @@ class Service:
         return opened
 
     def close(self) -> None:
-        """Close every conversation, cancelling what still runs."""
+        """Close every conversation, cancelling what still runs, and wait until the server has
+        ended it: the program may end after this."""
 
         with self._lock:
             opened = list(self._open)
         # A caller's cancel that is being sent is let through first: closing a conversation
         # closes the connection that carries it, and the run would then go on at the server.
         with _CANCELLING:
+            for conversation in opened:  # each at once, and each is waited for below
+                conversation.stop()
             for conversation in opened:
                 conversation.close()
 
@@ -348,6 +354,17 @@ class Conversation:
         self._agent = agent
         self.chat = chat
         self.id = chat.id
+
+    def stop(self) -> None:
+        """Ask the server to stop the turn that is under way, if there is one."""
+
+        try:
+            self.chat._cancel_run()
+        except ClioSDKError as exc:
+            logger.warning(
+                "the run in session %s was not cancelled: %s reason=serve_stop_unsent",
+                *(self.id, exc),
+            )
 
     def close(self) -> None:
         with self._service._lock:

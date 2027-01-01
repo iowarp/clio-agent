@@ -1,7 +1,7 @@
 """Turns a restart interrupted: marked at startup from the records, closed per conversation.
 
 A user message is durable before its assistant turn starts, so a process that stops
-mid-turn leaves the conversation recorded ``running`` (or ``waiting_user``, where a
+mid-turn leaves the conversation recorded ``running`` (``stopping`` after a Stop, or ``waiting_user``, where a
 plugin's question held the turn) with no executor, and a transcript that ends in the
 user's message. Two things follow, at different costs:
 
@@ -104,8 +104,8 @@ __all__ = [
 ]
 
 
-def _mark(*, pending: bool) -> dict[str, dict[str, str]]:
-    info = {"reason": RESTART_INTERRUPTED_REASON, "previous_status": "running"}
+def _mark(*, pending: bool, previous: str = "running") -> dict[str, dict[str, str]]:
+    info = {"reason": RESTART_INTERRUPTED_REASON, "previous_status": previous}
     if pending:
         info["transcript"] = TRANSCRIPT_PENDING
     return {"restart_interruption": info}
@@ -121,8 +121,8 @@ def _held_by_question(session: "Session") -> bool:
 def mark_restart_interrupted(app: "FastAPI") -> None:
     """Startup: mark every conversation whose turn was running as interrupted.
 
-    Reads only the records the status index names (``running``; ``waiting_user``, where a
-    question held a turn that ran; and ``error`` for the conversations an earlier start marked
+    Reads only the records the status index names (``running``; ``stopping``, where a Stop had not
+    ended the turn yet; ``waiting_user``, where a question held a turn that ran; and ``error`` for the conversations an earlier start marked
     but never closed) -- no transcript. Installs
     the owner on ``app.state.restart_interruptions`` (oldest first).
     """
@@ -133,12 +133,15 @@ def mark_restart_interrupted(app: "FastAPI") -> None:
     sessions = getattr(app.state, "sessions", None)
     if sessions is None or not has_durable_transcript_store(app):
         return
-    query = PageQuery(archived=None, statuses=frozenset({"running", "waiting_user", "error"}))
+    held = frozenset({"running", "stopping", "waiting_user", "error"})
+    query = PageQuery(archived=None, statuses=held)
     pending: list[str] = []
     for session in reversed(sessions.select(query)):  # newest created first -> oldest first
         info = session.metadata.get("restart_interruption")
-        if session.status == "running" or _held_by_question(session):
-            sessions.update(session.id, status="error", metadata_patch=_mark(pending=True))
+        if session.status in ("running", "stopping") or _held_by_question(session):
+            previous = "stopping" if session.status == "stopping" else "running"
+            mark = _mark(pending=True, previous=previous)
+            sessions.update(session.id, status="error", metadata_patch=mark)
             trace.event("SESSION", "restart_interrupted session=%s transcript=pending", session.id)
         elif not (isinstance(info, dict) and info.get("transcript") == TRANSCRIPT_PENDING):
             continue
@@ -267,10 +270,19 @@ def _close_transcript(app: "FastAPI", session_id: str, messages: Optional[list["
             "SESSION", "restart_interrupted session=%s reason=%s", session_id, SETTLE_FAILED_REASON
         )
         return False
+    session = sessions.get(session_id)
+    mark = (session.metadata if session else {}).get("restart_interruption") or {}
+    previous = str(mark.get("previous_status") or "running")
+    # A Stop whose cancelled reply was recorded had ended the turn; only its status was not.
+    stopped = previous == "stopping" and last is not None and last.stop_reason == "cancelled"
     sessions.update(
         session_id,
+        status="cancelled" if stopped else None,
         message_count=conversation_count(durable),
-        metadata_patch=_mark(pending=False),
+        # A stopped turn was not interrupted: nothing of the restart is left to say.
+        metadata_patch={"restart_interruption": None}
+        if stopped
+        else _mark(pending=False, previous=previous),
     )
     trace.event(
         "SESSION",

@@ -29,6 +29,7 @@ from clio_agent.client.connection import ModelNotReachable, ServerSetupError
 from clio_agent.client.control import Context, RunHandle, RunStream
 from clio_agent.client.errors import (
     ClioAPIError,
+    ClioSDKError,
     ConflictError,
     NotFoundError,
     NothingRunning,
@@ -482,23 +483,49 @@ class RunSession:
     schedule = schedule
 
     def close(self) -> None:
-        """Let go of the session, cancelling a run that is still in flight."""
+        """Let go of the session, cancelling a run that is still in flight.
+
+        It returns once the server shows a run that was stopped as ended, for a moment at most:
+        a script that ends right after it leaves no run that reads ``stopping``.
+        """
 
         try:
             self._stop_run()
+            self._await_stopped()
         finally:
             if self._script_host is not None:
                 self._script_host.close()
 
-    def _stop_run(self) -> None:
+    def _cancel_run(self) -> bool:
+        """Ask the server to stop a run that is still in flight; whether there was one."""
+
         flight = self._engine.flight
         if flight is None or flight.settled:
-            return
+            return False
         if flight.over.is_set() and not self._still_running():
-            return  # its stream was left early, and the run has ended since
+            return False  # its stream was left early, and the run has ended since
         flight.cancel(reason="closed")
-        if self._handle is not None:
+        return True
+
+    def _stop_run(self) -> None:
+        if self._cancel_run() and self._handle is not None:
             self._handle._thread.join(_CLOSE_WAIT_S)
+
+    def _await_stopped(self) -> None:
+        """Wait until a run that was stopped has let go of the session at the server."""
+
+        flight = self._engine.flight
+        if flight is None or not flight.stopping or not flight.message_id:
+            return
+        try:
+            self._await_release(_CLOSE_WAIT_S)
+        except (ClioSDKError, RuntimeError) as exc:  # RuntimeError: the client was closed
+            logger.warning(
+                "whether the stopped run in session %s has ended was not read: %s "
+                "reason=stopped_run_unread",
+                self.id,
+                exc,
+            )
 
     def _settle(self) -> None:
         """Wait, a moment at most, for a turn that has answered to let go of the session:
@@ -509,10 +536,10 @@ class RunSession:
         if flight is None or flight.settled:  # else the server's refusal says it is running
             self._await_release()
 
-    def _await_release(self) -> None:
+    def _await_release(self, within: float = _SETTLE_WAIT_S) -> None:
         """Wait until the server shows no turn of the session running, a moment at most."""
 
-        deadline = time.monotonic() + _SETTLE_WAIT_S
+        deadline = time.monotonic() + within
         while self._still_running() and time.monotonic() < deadline:
             time.sleep(0.1)
 
