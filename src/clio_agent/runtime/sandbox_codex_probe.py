@@ -100,8 +100,7 @@ def codex_helper_folders() -> tuple[Path, ...]:
     ``--argv0``, the fence starts that link from inside, so a child whose read rules close the
     Codex home cannot start unless these folders stay open. They hold links and lock files
     only. A newer bubblewrap, and the one Codex brings for a computer without any, start Codex
-    from an open file and need no link; Codex makes none either when its home is in the
-    temporary folder. A machine like that does not show what Ubuntu 22.04 does.
+    from an open file and need no link. A machine like that does not show what Ubuntu 22.04 does.
     """
     return tuple(p.resolve() for p in codex_home_dir().glob("tmp/arg0*") if p.is_dir())
 

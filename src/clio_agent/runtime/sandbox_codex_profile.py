@@ -159,7 +159,7 @@ def _with_reads(
     On Linux bubblewrap mounts an empty folder over a denied one, and Codex reopens only a
     writable folder inside it. What is reopened for reading is therefore bound writable
     there, and Landlock, applied inside this fence, withholds the writes
-    (:func:`clio_agent.runtime.sandbox._linux_reads`).
+    (:func:`clio_agent.runtime.sandbox_linux_reads.codex_reads`).
     """
 
     def longest(path: str, covers: Sequence[str]) -> int:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import platform
 import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
@@ -127,9 +127,9 @@ def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadR
                     if spec.access == ACCESS_READ:
                         declared_reads.add(value)
         if not paths:
-            return {}
+            return unclosed_reads(name, args)
     policy = FileAccessPolicy.from_env()
-    folders: dict[str, read_rules.ReadRule | None] = {}
+    folders: dict[str, read_rules.ReadRule | None] = unclosed_reads(name, args)
     if name == "shell_bash" and not args.get("outside_sandbox"):
         folders |= _named_reads(str(args.get("command") or ""), args.get("cwd"))
     for raw, directory in paths:
@@ -194,6 +194,25 @@ def _requested(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadR
     return folders
 
 
+#: The tools that run what the agent writes, in the sandbox.
+_RUNS_CODE = frozenset({"shell_bash", "run_code", "run_python"})
+
+
+def unclosed_reads(name: str, args: Mapping[str, Any]) -> dict[str, read_rules.ReadRule | None]:
+    """What this call could read unseen, though the person is asked about it: what the sandbox
+    of this computer cannot close to a command (:func:`.sandbox_linux_reads.open_to_commands`).
+
+    So they are asked before the first one runs, and their yes is the rule that opens it.
+    """
+    from clio_agent.runtime.sandbox_linux_reads import open_to_commands  # noqa: PLC0415
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+
+    if name not in _RUNS_CODE or args.get("outside_sandbox"):
+        return {}
+    root = str(get_active_tool_workspace_root() or Path.cwd())
+    return {str(path): read_rules.read_decision(path).rule for path in open_to_commands(root)}
+
+
 def _asked_by_itself(path: Path, policy: FileAccessPolicy) -> bool:
     """Whether writing ``path`` is a question of its own, for one call and no folder
     (:mod:`clio_agent.gact.plugin_place_question`)."""
@@ -254,8 +273,16 @@ def _spoken(path: str) -> str:
         return path
 
 
-def read_reason(paths: list[str]) -> str:
-    """Why CLIO asks before ``paths`` are read, from the rule that says so."""
+def read_reason(paths: list[str], unclosed: Container[str] = ()) -> str:
+    """Why CLIO asks before ``paths`` are read, from the rule that says so; of those in
+    ``unclosed``, that the sandbox cannot close them."""
+    if any(path in unclosed for path in paths):
+        return (
+            "The sandbox on this computer cannot close a folder inside the ones a command may "
+            "change, and this workspace holds these. So any command or script the agent runs here "
+            "could read them, use your sign-ins as you and copy them. Without your yes none runs. "
+            "A conversation in a folder that does not hold them needs no such yes."
+        )
     rules = [read_rules.read_decision(path).rule for path in paths]
     shipped = (read_rules.CLIO_FOLDERS, read_rules.SIGN_INS)
     named = next((r for r in rules if r is not None and r.pattern not in shipped), None)
@@ -387,7 +414,7 @@ def _ask(
             if "path" in args
             else list(args.get("access_paths") or []),
             "cwd": str(args.get("cwd") or getattr(session, "workspace_root", "") or ""),
-            "reason": read_reason(folders)
+            "reason": read_reason(folders, unclosed=set(unclosed_reads(name, args)))
             if reading
             else str(args.get("access_reason") or _folder_reason(name, args)),
             "access": "read" if reading else "read_write",
@@ -434,7 +461,7 @@ def _ask(
     if reading:
         return GateDecision.deny(
             f"The person declined reading {', '.join(folders)}, so this did not run. "
-            f"{read_reason(folders)} It exists: do not report it as missing. Do not try another "
+            f"{row['access']['reason']} It exists: do not report it as missing. Do not try another "
             f"way to read it; continue without it or say what you need from it.{said}",
             answers=answers,
         )
