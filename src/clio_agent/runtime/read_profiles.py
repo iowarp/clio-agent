@@ -12,13 +12,21 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from clio_agent.runtime import read_rules
-from clio_agent.runtime.protected_folders import clio_folders, person_folders
+from clio_agent.runtime.protected_folders import clio_folders
 from clio_agent.runtime.read_rules import ReadProfile
+from clio_agent.runtime.sign_ins import person_folders, ssh_agent
 
 
 def protected_paths() -> tuple[Path, ...]:
-    """What no plugin reads: stored sign-ins, CLIO's own folders and the person's keys."""
-    found = (*read_rules.secret_roots(), *clio_folders(), *person_folders())
+    """What no plugin reads: stored sign-ins, CLIO's own folders, the person's keys and
+    the agent that signs in with them."""
+    agent = ssh_agent()
+    found = (
+        *read_rules.secret_roots(),
+        *clio_folders(),
+        *person_folders(),
+        *((agent,) if agent is not None else ()),
+    )
     return tuple(dict.fromkeys(found))
 
 

@@ -79,6 +79,7 @@ def confine_stdio_server(
         egress_root=cwd,
         handed=own,
         runs_from=[Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else (),
+        of_plugin=source.startswith("plugin:"),
     )
     confined, loopback_token = _publishing_outside(lineage, identity, confined, env, loopback_token)
     _label(loopback_token, confined, identity)

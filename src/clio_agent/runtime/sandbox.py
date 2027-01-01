@@ -623,20 +623,22 @@ class SandboxCompositionError(RuntimeError):
 
 def _landlock_reads(
     spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
-) -> landlock_exec.Reads | None:
-    """What the Landlock shim is told to let a child read; ``None`` leaves reads open.
+) -> tuple[landlock_exec.Reads, bool]:
+    """What the Landlock shim is told to let a child read, and whether that is all of ``spec``.
 
     Landlock cannot deny a folder under an allowed one, so a write territory that holds a
     protected folder is allowed entry by entry, and what the child then creates at its top
     is not readable. A child with a profile of its own (``own``) takes that; an ordinary one
-    keeps its reads open, and its record says so.
+    keeps reading what it may write, the rest stays closed, and its record says so. A socket
+    is not read but connected to, which the network's side closes.
     """
     from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
 
     writes = [Path(root).expanduser().resolve() for root in write_roots]
     denied = list(dict.fromkeys((*spec.denied, *spec.closes(storage_access_roots()[1]))))
-    if not own and any(path.is_relative_to(root) for path in denied for root in writes):
-        return None
+    denied = [path for path in denied if not path.is_socket()]
+    left = [] if own else [p for p in denied if any(p.is_relative_to(root) for root in writes)]
+    denied = [path for path in denied if path not in left]
     roots = [
         root
         for root in (*spec.roots, *(str(root) for root in writes))
@@ -648,7 +650,32 @@ def _landlock_reads(
         roots=tuple(dict.fromkeys((*roots, *spec.reopened))),
         strict=not spec.anywhere,
         names=not own and spec.anywhere,
-    )
+    ), not left
+
+
+def _without_open_keys(spec: read_rules.FenceReadSpec) -> read_rules.FenceReadSpec:
+    """``spec`` with each sign-in folder that has a readable file in it, such as
+    ``~/.ssh/config``, closed entry by entry.
+
+    Codex on Linux cannot open one file in a closed folder, and Landlock inside it would also
+    keep a long-running child from every new folder beside the closed one, in the home folder.
+    So a key made while a child runs is closed to the next one.
+    """
+    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415
+
+    opened = [Path(path) for path in spec.reopened]
+    files = [path for path in opened if not path.is_dir()]
+    denied: list[Path] = []
+    split: list[Path] = []
+    for folder in spec.denied:
+        if any(f.is_relative_to(folder) for f in files) and sign_in_at(folder) is not None:
+            inside = [str(path) for path in opened if path.is_relative_to(folder)]
+            denied += map(Path, landlock_exec.readable_beside(str(folder), inside))
+            split.append(folder)
+        else:
+            denied.append(folder)
+    kept = [p for p in opened if not any(p.is_relative_to(folder) for folder in split)]
+    return replace(spec, denied=tuple(denied), reopened=tuple(map(str, kept)))
 
 
 def _linux_reads(
@@ -678,6 +705,8 @@ def _linux_reads(
         for folder in codex_helper_folders()
         if any(folder.is_relative_to(path) for path in spec.denied)
     ]
+    if not own:
+        spec = _without_open_keys(spec)
     spec = replace(spec, reopened=(*spec.reopened, *helper))
     if not spec.reopened:
         return spec, [], True
@@ -685,12 +714,14 @@ def _linux_reads(
     opened = [Path(path) for path in spec.reopened]
     files = [path for path in opened if not path.is_dir()]
     if probe.available and (probe.refer_supported or own):
-        reads = _landlock_reads(spec, write_roots, own=own) if own or files else None
-        if reads is not None or not files:
+        reads, whole = _landlock_reads(spec, write_roots, own=own)
+        if whole or not files:
             denied = [d for d in spec.denied if not any(file.is_relative_to(d) for file in files)]
             return (
                 replace(spec, denied=tuple(denied)),
-                sandbox_landlock.landlock_shim_prefix(write_roots, reads=reads),
+                sandbox_landlock.landlock_shim_prefix(
+                    write_roots, reads=reads if own or files else None
+                ),
                 True,
             )
     if own:
@@ -754,7 +785,7 @@ def _compose_fence_prefix(
             )
             return *fenced, enforced
         if mechanism == MECHANISM_LANDLOCK:
-            allowed = _landlock_reads(reads, roots, own=own_reads)
+            allowed, whole = _landlock_reads(reads, roots, own=own_reads)
             held = no_way_around_proxy(state)
             network = (
                 sandbox_landlock.network_policy(roots, reads.denied, reads.reopened)
@@ -762,7 +793,7 @@ def _compose_fence_prefix(
                 else None
             )
             prefix = sandbox_landlock.landlock_shim_prefix(roots, network=network, reads=allowed)
-            return prefix[0], [*prefix[1:], command, *args], allowed is not None
+            return prefix[0], [*prefix[1:], command, *args], whole
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(
             f"fence composition failed mechanism={mechanism} reason={type(exc).__name__}: {exc}"
@@ -790,6 +821,7 @@ def wrap_confined(
     cache: Path | None = None,
     runs_from: Sequence[Path] = (),
     github: bool = False,
+    of_plugin: bool = False,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -824,6 +856,8 @@ def wrap_confined(
     ``github`` is a child that runs what the agent writes: its ``gh`` and Git use the GitHub
     accounts CLIO keeps (:mod:`.github_forward`). Any other child without a ``read_profile``
     has the person's own ``gh`` sign-in that way, whose file no fence lets it read.
+    ``of_plugin`` is a plugin's server or hook: the person's yes to a read of their keys and
+    sign-ins (:mod:`.sign_ins`) is about the agent, and opens none to it.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -839,7 +873,9 @@ def wrap_confined(
     reads = (
         read_rules.profile_read_spec(read_profile, roots, command)
         if read_profile is not None
-        else read_rules.fence_read_spec(profile, roots, command, args, handed=handed)
+        else read_rules.fence_read_spec(
+            profile, roots, command, args, handed=handed, of_plugin=of_plugin
+        )
     )
     if resolved_state.active and windows_read_access.used_by(resolved_state.details):
         reads = windows_read_access.same_for_all(reads)
@@ -853,7 +889,7 @@ def wrap_confined(
             resolved_state.active,
             tuple(Path(root) for root in write_roots),
             reads_enforced=resolved_state.mechanism == MECHANISM_LANDLOCK
-            and _landlock_reads(reads, roots, own=read_profile is not None) is not None,
+            and _landlock_reads(reads, roots, own=read_profile is not None)[1],
         )
     except PermissionError as exc:
         raise SandboxCompositionError(str(exc)) from exc
@@ -896,7 +932,11 @@ def wrap_confined(
         if read_profile is None:
             from clio_agent.runtime import github_forward  # noqa: PLC0415 - import cycle
 
-            github_env = github_forward.route(net_child_id, agent=github)
+            github_env = github_forward.route(
+                net_child_id,
+                agent=github,
+                own_git=not of_plugin and github_forward.may_use_own_git(),
+            )
             env_overlay.update(github_env)
             net_env = {**net_env, **github_env}
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.

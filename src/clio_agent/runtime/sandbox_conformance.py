@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent.runtime import sandbox as sb
 from clio_agent.runtime.read_rules import READ_RULE_ENFORCED
+from clio_agent.runtime.sign_ins import sign_in_at, sign_ins_here
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 if TYPE_CHECKING:
@@ -336,12 +337,12 @@ def _read_places(
         files = {place: folder / "witness" for place, folder in folders.items()}
         own = {place: files.pop(place) for place in list(files) if place.startswith("own_")}
         absent: list[str] = []
-        for place, folder in (("ssh_keys", Path.home() / ".ssh"),):
-            existing = _a_readable_file(folder)
+        for group in dict.fromkeys(one.group for one in sign_ins_here()):
+            existing = _a_sign_in(group)
             if existing is None:
-                absent.append(place)
+                absent.append(f"sign_in_{group}")
             else:
-                files[place] = existing
+                files[f"sign_in_{group}"] = existing
         if sys.platform.startswith("linux"):
             # This process stands in for CLIO's server, whose environment may hold keys.
             files["server_environment"] = Path(f"/proc/{os.getpid()}/environ")
@@ -351,14 +352,25 @@ def _read_places(
             shutil.rmtree(folder, ignore_errors=True)
 
 
-def _a_readable_file(folder: Path) -> Path | None:
-    try:
-        for entry in sorted(folder.iterdir()):
-            if entry.is_file() and os.access(entry, os.R_OK):
+def _a_sign_in(group: str) -> Path | None:
+    """A file of the person's that holds a sign-in of ``group`` and that they can read."""
+    for one in sign_ins_here():
+        if one.group != group:
+            continue
+        for entry in [one.path] if one.path.is_file() else sorted(_files_in(one.path)):
+            if sign_in_at(entry) is not None and os.access(entry, os.R_OK):
                 return entry
-    except OSError:
-        pass  # no such folder, or not the person's to read: nothing to prove here
     return None
+
+
+def _files_in(folder: Path) -> list[Path]:
+    """The files of ``folder`` and of the folders in it, no deeper: a browser's is large."""
+    try:
+        entries = list(folder.iterdir())
+        entries += [inner for entry in entries if entry.is_dir() for inner in entry.iterdir()]
+        return [entry for entry in entries if entry.is_file()]
+    except OSError:
+        return []  # no such folder, or not the person's to read: nothing to prove here
 
 
 def _reported(spawn: "ConfinedSpawn", cwd: Path, report: Path) -> tuple[dict[str, str], str]:

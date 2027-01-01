@@ -1,6 +1,6 @@
 """Read rules CLIO ships, seeded once as ordinary permission policies.
 
-Three ``fs_read`` rules for every workspace (``scope_id "*"``), seeded like the shipped network
+Four ``fs_read`` rules for every workspace (``scope_id "*"``), seeded like the shipped network
 rules (:mod:`.default_network_rules`: recorded under ``seeded_default_rules``, never seeded
 again once removed or edited, in the bottom priority band) and shown in Settings > Permissions:
 
@@ -8,7 +8,9 @@ again once removed or edited, in the bottom priority band) and shown in Settings
 * ``read-stored-secrets`` (Block ``:stored_secrets``): sign-in tokens and API keys are never
   read. Block wins over Allow (:mod:`clio_agent.runtime.read_rules`).
 * ``read-clio-folders`` (Ask ``:clio_folders``): the person is asked before a tool reads
-  CLIO's own settings, conversations or logs.
+  CLIO's own settings, conversations or logs;
+* ``read-sign-ins`` (Ask ``:sign_ins``): the person is asked before a tool reads a key or sign-in
+  of their own (:mod:`clio_agent.runtime.sign_ins`).
 """
 
 from __future__ import annotations

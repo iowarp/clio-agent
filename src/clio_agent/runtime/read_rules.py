@@ -1,7 +1,7 @@
 """What a tool may read: the person's read rules, one answer for every reader (owner module).
 
 Reads are governed by ordinary permission rules of kind ``fs_read`` in the same store
-Settings > Permissions shows (``permission_policies.json``). CLIO seeds three of them, which
+Settings > Permissions shows (``permission_policies.json``). CLIO seeds four of them, which
 the person may edit or remove like any other rule:
 
 * ``read-anywhere``: Allow, path ``*``. Tools read anywhere on the computer.
@@ -9,6 +9,8 @@ the person may edit or remove like any other rule:
   (CLIO's secret store ``storage-auth``, the Globus and Obsidian sign-ins, the person's own ``gh``) are never read.
 * ``read-clio-folders``: Ask, path :data:`CLIO_FOLDERS`. The person is asked before a tool
   reads CLIO's own settings, trust records, conversations or logs (:mod:`.protected_folders`).
+* ``read-sign-ins``: Ask, path :data:`SIGN_INS`. The person is asked before a tool reads a key or
+  sign-in of their own: SSH, Git, ``.netrc``, cloud, packages, browsers (:mod:`.sign_ins`).
 
 ``sandbox.strict_reads`` (an organization locks it in a managed policy) turns reading
 anywhere off whatever the rules say, so only what a caller is permitted is read.
@@ -62,6 +64,8 @@ KIND_FS_READ = "fs_read"
 STORED_SECRETS = ":stored_secrets"
 #: The read rule subject naming CLIO's own folders (:func:`.protected_folders.is_clio_private`).
 CLIO_FOLDERS = ":clio_folders"
+#: The read rule subject naming the person's own keys and sign-ins (:mod:`.sign_ins`).
+SIGN_INS = ":sign_ins"
 #: Typed reason for a read a Block rule refuses (file tools, fence diagnosis).
 REASON_READ_BLOCKED = "read_blocked"
 #: A spawn whose fence does not apply the read rules records this, never silently.
@@ -78,8 +82,10 @@ WORKSPACE_ROOT = "workspace_root"
 READ_ANYWHERE_ID = "read-anywhere"
 READ_SECRETS_ID = "read-stored-secrets"
 READ_CLIO_FOLDERS_ID = "read-clio-folders"
+READ_SIGN_INS_ID = "read-sign-ins"
 SECRETS_REASON = "sign-in tokens and API keys"
 CLIO_FOLDERS_REASON = "CLIO's own settings, conversations and logs"
+SIGN_INS_REASON = "your keys and sign-ins: SSH, Git, cloud, packages, browsers"
 
 ACTION_ALLOW = "allow"
 ACTION_BLOCK = "block"
@@ -158,6 +164,7 @@ DEFAULT_READ_RULES: tuple[ReadRule, ...] = (
     ReadRule(ACTION_ALLOW, "*", "tools read anywhere on this computer", READ_ANYWHERE_ID),
     ReadRule(ACTION_BLOCK, STORED_SECRETS, SECRETS_REASON, READ_SECRETS_ID),
     ReadRule(ACTION_ASK, CLIO_FOLDERS, CLIO_FOLDERS_REASON, READ_CLIO_FOLDERS_ID),
+    ReadRule(ACTION_ASK, SIGN_INS, SIGN_INS_REASON, READ_SIGN_INS_ID),
 )
 
 
@@ -369,6 +376,10 @@ def _pattern_matches(pattern: str, target: str) -> bool:
         from clio_agent.runtime.protected_folders import is_clio_private  # noqa: PLC0415
 
         return is_clio_private(target)
+    if pattern == SIGN_INS:
+        from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415
+
+        return sign_in_at(target) is not None
     if not any(ch in _WILDCARDS for ch in pattern):
         return _within(target, _key(_resolve(pattern)))
     return fnmatch.fnmatchcase(target, os.path.normcase(os.path.expanduser(pattern)))
@@ -459,12 +470,10 @@ def closed_paths(
     """
     rules = current_rules() if rules is None else rules
     shut = [r for r in rules if r.action != ACTION_ALLOW and r.pattern not in _ALL]
-    closed, _ = _expand(r for r in shut if r.pattern != CLIO_FOLDERS)
+    closed, _ = _expand(r for r in shut if r.pattern not in (CLIO_FOLDERS, SIGN_INS))
     opened: list[Path] = []
-    if any(r.pattern == CLIO_FOLDERS for r in shut):
-        from clio_agent.runtime.protected_folders import clio_closed  # noqa: PLC0415
-
-        own, readable = clio_closed()
+    for subject in {r.pattern for r in shut} & {CLIO_FOLDERS, SIGN_INS}:
+        own, readable = _named_folders(subject)
         closed += own
         opened += readable
     allowed, _ = _expand(r for r in rules if r.action == ACTION_ALLOW and r.pattern not in _ALL)
@@ -476,6 +485,17 @@ def closed_paths(
         tuple(p for p in dict.fromkeys(closed) if p.exists()),
         tuple(p for p in dict.fromkeys(_resolve(o) for o in opened) if p.exists()),
     )
+
+
+def _named_folders(subject: str) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    """``(closed, open)`` of :data:`CLIO_FOLDERS` or :data:`SIGN_INS`."""
+    if subject == SIGN_INS:
+        from clio_agent.runtime.sign_ins import sign_ins_closed  # noqa: PLC0415
+
+        return sign_ins_closed()
+    from clio_agent.runtime.protected_folders import clio_closed  # noqa: PLC0415
+
+    return clio_closed()
 
 
 def check_read(path: Path | str, permitted: Sequence[Path | str] = ()) -> ReadDecision:
@@ -531,12 +551,11 @@ def _expand(rules: Iterable[ReadRule]) -> tuple[list[Path], list[str]]:
         if rule.pattern == STORED_SECRETS:
             roots.extend(secret_roots())
             continue
-        if rule.pattern == CLIO_FOLDERS:
+        if rule.pattern in (CLIO_FOLDERS, SIGN_INS):
             # As entries, none of which holds a readable one.
             from clio_agent.runtime.landlock_exec import readable_beside  # noqa: PLC0415
-            from clio_agent.runtime.protected_folders import clio_closed  # noqa: PLC0415
 
-            closed, readable = clio_closed()
+            closed, readable = _named_folders(rule.pattern)
             inside = [str(path) for path in readable]
             roots.extend(Path(p) for top in closed for p in readable_beside(str(top), inside))
             continue
@@ -674,8 +693,10 @@ def caller_permitted(profile: str) -> tuple[Path, ...]:
 def _handed(rules: Sequence[ReadRule], handed: Sequence[Path | str]) -> tuple[Path, ...]:
     """The closed folders given to one child: ``handed`` and the sign-ins kept inside them, less
     what a rule of the person's blocks beside the stored secrets. A path that is in no stored
-    secret and in no :func:`.clear_secrets.program_folders` opens nothing."""
+    secret, in no :func:`.clear_secrets.program_folders` and no sign-in of the person's opens
+    nothing."""
     from clio_agent.runtime import clear_secrets  # noqa: PLC0415
+    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415
 
     kept = secret_roots()
     own = [_resolve(path) for path in handed]
@@ -685,8 +706,10 @@ def _handed(rules: Sequence[ReadRule], handed: Sequence[Path | str]) -> tuple[Pa
     return tuple(
         path
         for path in given
-        if path.is_dir()
-        and any(_within(_key(path), root) for root in secret)
+        if (
+            (path.is_dir() and any(_within(_key(path), root) for root in secret))
+            or sign_in_at(path) is not None
+        )
         and not any(
             _blocks(rule)
             and rule.pattern != STORED_SECRETS
@@ -703,12 +726,15 @@ def fence_read_spec(
     args: Sequence[str] = (),
     *,
     handed: Sequence[Path | str] = (),
+    of_plugin: bool = False,
 ) -> FenceReadSpec:
     """The read side of a fenced spawn, from the rules in force.
 
     ``handed`` are the closed folders this child may read and no other. A server reads no other
-    plugin's data and no service's, whatever the rules say: they are about the agent.
+    plugin's data and no service's, whatever the rules say: they are about the agent. For the
+    same reason a process ``of_plugin`` reads no sign-in of the person's but one handed to it.
     """
+    from clio_agent.runtime import sign_ins  # noqa: PLC0415
     from clio_agent.runtime.clear_secrets import program_folders  # noqa: PLC0415
 
     programs = tuple(_resolve(path) for path in program_folders() if path.is_dir())
@@ -725,7 +751,18 @@ def fence_read_spec(
             for path in opened
             if not any(_within(_key(path), _key(program)) for program in programs)
         )
+    if of_plugin:
+        listed, readable = sign_ins.sign_ins_closed()
+        denied = tuple(dict.fromkeys((*denied, *(path for path in listed if path.exists()))))
+        opened = tuple(path for path in opened if sign_ins.sign_in_at(path) is None)
+        opened += tuple(path for path in readable if path.exists())
     given = _handed(rules, handed)
+    agent, keys = sign_ins.ssh_agent(), sign_ins.ssh_keys()
+    if profile != "fleet" and agent is not None and agent.exists():
+        # It signs in with the keys, so a command has it once it may read them. A server has it
+        # only where it names it, which the plugin's card says.
+        if _asked(_key(keys), rules) is not None or (of_plugin and keys not in given):
+            denied += (agent,)
     denied = tuple(path for path in denied if path not in given)
     opened += tuple(
         path for path in given if any(_within(_key(path), _key(shut)) for shut in denied)
@@ -841,10 +878,13 @@ __all__ = [
     "READ_CLIO_FOLDERS_ID",
     "READ_RULE_ENFORCED",
     "READ_SECRETS_ID",
+    "READ_SIGN_INS_ID",
     "REASON_READ_BLOCKED",
     "REASON_READ_RULE_UNENFORCED",
     "REASON_READ_RULE_UNFENCED",
     "SECRETS_REASON",
+    "SIGN_INS",
+    "SIGN_INS_REASON",
     "STORED_SECRETS",
     "WORKSPACE_ROOT",
     "FenceReadSpec",

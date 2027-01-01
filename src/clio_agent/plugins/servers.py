@@ -32,7 +32,8 @@ each, with ``HostName``, ``User`` and ``Port``, and no secrets. Write it as
 ``${CLIO_SSH_AGENT:-}`` and ``${CLIO_KERBEROS_TICKET:-}`` let a server sign in to other
 machines as the person (:data:`IDENTITY_VARIABLES`): ``"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"``
 and ``"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"``. The plugin's card says so. Where the person
-has none, the variable is not set.
+has none, the variable is not set. A server that names the first also reads the keys in
+``~/.ssh``, which a person without an agent signs in with; no other plugin's server does.
 
 A saved connector connection (a ``clio-connection`` row whose connection has a
 ``connector``) is filled per conversation: ``connector_values`` is that
@@ -68,7 +69,7 @@ THEME_FILE_VAR = "CLIO_THEME_FILE"
 class Identity(StrEnum):
     """What of the person's a server can sign in as them with, on other machines."""
 
-    #: Their SSH agent, which holds their unlocked keys.
+    #: Their SSH keys: their agent, which holds the unlocked ones, and ``~/.ssh``.
     ssh_agent = "ssh_agent"
     #: Their Kerberos ticket.
     kerberos = "kerberos"
@@ -188,14 +189,17 @@ def _handed(
     supplied: Mapping[str, str],
 ) -> list[str]:
     """The closed folders one server reads: its plugin's ``data``, its plugin's accounts, which
-    must be there when it starts for its fence to open it, and the settings of the provenance
-    databases, for a server that is given CLIO's provenance configuration."""
+    must be there when it starts for its fence to open it, the settings of the provenance
+    databases, for a server that is given CLIO's provenance configuration, and the person's SSH
+    keys, for one that says it signs in with them."""
 
+    from clio_agent.plugins.server_variables import identities_of  # noqa: PLC0415 - cycle
     from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415
         plugin_folder,
         plugin_folders_root,
         private_folder,
     )
+    from clio_agent.runtime.sign_ins import ssh_keys  # noqa: PLC0415
 
     folders = [data]
     if accounts:
@@ -206,6 +210,8 @@ def _handed(
         store = document["provenance"]["agentic"].get("flowcept") or {}
         if settings := store.get("settings_path"):
             folders.append(str(Path(settings).parent))
+    if Identity.ssh_agent in identities_of(spec):
+        folders.append(str(ssh_keys()))
     return folders
 
 
