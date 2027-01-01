@@ -666,6 +666,8 @@ def _make_short_root(short: Path, target: Path, role: ShortRootRole) -> None:
         if _host_os() == "windows":
             import _winapi  # noqa: PLC0415 - CPython's junction call; needs no privilege
 
+            # With the system temp on another drive this is a folder of CLIO's that may be new.
+            _make_folder(short.parent, fenced=role.fenced)
             _winapi.CreateJunction(str(target), str(short))  # type: ignore[attr-defined]
         else:
             os.symlink(target, short)

@@ -14,6 +14,8 @@ import urllib.request
 from collections.abc import Callable
 from typing import Optional
 
+from clio_agent.runtime.net_targets import NETWORK_LOOPBACK, _address_network
+
 # The stdlib's ``no_proxy`` matcher; typeshed does not declare it, so bind its signature here.
 _bypass_environment: Callable[[str], bool] = vars(urllib.request)["proxy_bypass_environment"]
 
@@ -23,7 +25,12 @@ def _upstream_proxy(host: str, scheme: str) -> Optional[tuple[str, int]]:
 
     On networks without direct egress (e.g. HPC compute nodes) the chokepoint chains through
     the proxy the CLIO process was given, so a confined child reaches the same hosts CLIO can.
+    This computer itself is never behind it, whatever ``no_proxy`` says: a request to a service
+    here, and the token in it, would leave for a proxy that cannot reach it.
     """
+    name = host.strip("[]").lower()
+    if name == "localhost" or _address_network(name) == NETWORK_LOOPBACK:
+        return None
     proxies = urllib.request.getproxies_environment()
     url = proxies.get(scheme) or proxies.get("https" if scheme == "http" else "http")
     url = url or proxies.get("all")

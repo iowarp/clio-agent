@@ -22,6 +22,10 @@ NETWORK_LINK_LOCAL = "link-local"
 NETWORK_PRIVATE = "private"
 _NETWORK_RANK = {NETWORK_LOOPBACK: 3, NETWORK_LINK_LOCAL: 2, NETWORK_PRIVATE: 1, "": 0}
 
+#: The ports of what CLIO serves to an external agent in the fence: each answers only to the
+#: token of the conversation it was started for, and none of them is CLIO's API.
+SERVED_TO_AGENTS: set[int] = set()
+
 
 def _is_relay(target: tuple[str, int]) -> bool:
     """Whether a CONNECT target is the relay sentinel (see :mod:`net_connect`)."""
@@ -87,13 +91,16 @@ def _reaches_clio_listener(upstream: socket.socket) -> bool:
     """Whether ``upstream`` reached a port this CLIO process listens on, through loopback.
 
     A fenced child must never reach CLIO's own server or proxy, which could answer its own
-    permission requests. When the listening ports cannot be read, loopback counts as CLIO's.
+    permission requests. What it serves to external agents (:data:`SERVED_TO_AGENTS`) is not
+    that. When the listening ports cannot be read, loopback counts as CLIO's.
     """
     try:
         ip, port = upstream.getpeername()[:2]
     except OSError:
         return False
     if _address_network(str(ip)) != NETWORK_LOOPBACK:
+        return False
+    if int(port) in SERVED_TO_AGENTS:
         return False
     try:
         ports = clio_listening_ports()

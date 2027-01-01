@@ -942,7 +942,8 @@ child's secret, which is the password in the proxy URL the child is given
 (`http://clio:<secret>@127.0.0.1:<port>`); Codex's own proxy sends it on with `CONNECT`.
 Anything else is answered `407`. Codex leaves it off plain HTTP requests: those are taken
 without it only on Linux's Codex fence, where no fenced program reaches another's port. The chokepoint also refuses, with `403`, whatever would land on a port CLIO
-itself listens on.
+itself listens on, except the model proxy and the MCP bridge it runs for an external agent: each
+answers only to the token of that agent's conversation.
 
 **Landlock.** Landlock knows TCP ports and no addresses. On that rung a seccomp filter beside it
 (`runtime/landlock_net.py`) makes every `connect` wait for a helper outside the fence, which

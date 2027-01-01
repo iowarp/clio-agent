@@ -1,4 +1,8 @@
-"""Embedded loopback-only (127.0.0.1:0) uvicorn server helper."""
+"""What CLIO serves to an external agent on loopback (127.0.0.1:0), in its own process.
+
+A service asks each caller for a token of its own, so the agent's sandbox may reach it
+(:data:`clio_agent.runtime.net_targets.SERVED_TO_AGENTS`).
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,8 @@ from collections.abc import Iterator
 from typing import Any, Literal
 
 import uvicorn
+
+from clio_agent.runtime.net_targets import SERVED_TO_AGENTS
 
 
 class EmbeddedServer(uvicorn.Server):
@@ -41,6 +47,7 @@ class LoopbackService:
         sock.listen(64)
         sock.setblocking(False)
         self._socket, self.port = sock, int(sock.getsockname()[1])
+        SERVED_TO_AGENTS.add(self.port)
         # The managed HTTP forwarder rewrites only the first request target before
         # pumping bytes. Reconnect per request so every target reaches us in origin form.
         server = EmbeddedServer(
@@ -85,5 +92,6 @@ class LoopbackService:
         if self._socket is not None:
             with contextlib.suppress(OSError):
                 self._socket.close()
+        SERVED_TO_AGENTS.discard(self.port)
         self._server = self._serve_task = self._socket = None
         self.port = 0
