@@ -5,10 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.external_agents import script_peers
-from clio_agent.gact.external_agents.availability import id_taken
 from clio_agent.gact.external_agents.types import ExternalAgentError
+from clio_agent.plugins import peer_names
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE
 from clio_agent.plugins.resolve import Resolution
 
@@ -124,17 +123,26 @@ def peer_binding(
     alias: str = "",
     cwd: object = None,
 ) -> dict[str, Any]:
-    """Refuse changed ownership, missing plugins and unavailable transports before dispatch."""
+    """Refuse changed ownership, missing plugins and unavailable transports before dispatch.
+
+    Args:
+        app: The server.
+        resolution: The agent of the conversation, whose plugins bring the peer.
+        peer_id: The peer, by one of its :func:`clio_agent.plugins.peer_names.names`.
+        workspace_id: The workspace the conversation is in.
+        alias: The name it was started by (:func:`clio_agent.plugins.resolve.peer_targets`).
+        cwd: The folder it works in; the workspace's when it is not given.
+    """
 
     selected = [
         (plugin, peer)
         for plugin in resolution.plugins
         if plugin.get("marketplace") != SCRIPT_MARKETPLACE
         for peer in plugin.get("peers", ())
-        if peer["id"] == peer_id
+        if peer_id in peer_names.names(peer["id"], plugin["id"], plugin["marketplace"])
     ]
     if own := script_peers.find(resolution, peer_id):
-        if selected or (alias and alias != own[1]["subagent"]["id"]):
+        if selected or not _is_alias(alias, own[1]["subagent"]["id"], own[0]["id"]):
             raise ValueError(f"This conversation has two peers with the id {peer_id!r}")
         try:
             bound = script_peers.binding(app, own)
@@ -144,28 +152,21 @@ def peer_binding(
     manager = getattr(app.state, "external_agents", None)
     if manager is None:
         raise ValueError("External agents are unavailable on this server")
-    if len(selected) != 1:
+    if len(selected) > 1:
+        keys = [peer_names.key(peer["id"], row["id"], row["marketplace"]) for row, peer in selected]
+        raise ValueError(peer_names.ambiguous(peer_id, keys))
+    if not selected:
         raise ValueError(f"Peer {peer_id!r} needs one trusted plugin in this conversation")
     ((plugin, peer),) = selected
-    store = plugin_service(app).store
-    if owner := store.peer_owner(f"{plugin['marketplace']}/{plugin['id']}", peer_id):
-        taken = id_taken(peer_id, owner)
-        raise PeerUnavailable(peer_id, taken.reason, taken.message)
-    # A project's plugin has its peers in the conversations of that project alone.
-    of_project = (
-        {"origin": script_peers.PROJECT_ORIGIN, "marketplace": plugin["marketplace"]}
-        if store.project_of(plugin["marketplace"])
-        else {}
-    )
-    key = script_peers.binding_key("", {"id": peer_id, **of_project})
+    # A project's plugin is in the resolutions of that project's conversations alone.
+    key = peer_names.key(peer["id"], plugin["id"], plugin["marketplace"])
     decl = manager.get_declaration(key)
     if decl is None or not decl.trusted:
         raise ValueError(f"Peer {peer_id!r} needs one trusted plugin in this conversation")
     if (
-        (plugin["marketplace"], plugin["id"]) != (decl.marketplace, decl.plugin_id)
-        or plugin["root"] != decl.plugin_root
+        plugin["root"] != decl.plugin_root
         or peer["protocol"] != decl.protocol
-        or (alias and alias != decl.subagent_id)
+        or not _is_alias(alias, decl.subagent_id, decl.plugin_id)
     ):
         raise ValueError(f"The plugin that owns peer {peer_id!r} changed")
     available = manager.check_availability_sync(key)
@@ -174,12 +175,18 @@ def peer_binding(
     bound = {
         "id": decl.id,
         "plugin_id": decl.plugin_id,
+        "marketplace": decl.marketplace,
         "protocol": decl.protocol,
         "title": decl.title,
         "workspace_mode": decl.workspace_mode,
-        **of_project,
     }
     return _in_folder(app, bound, workspace_id, alias=alias, cwd=cwd)
+
+
+def _is_alias(alias: str, subagent_id: str, plugin_id: str) -> bool:
+    """Whether ``alias`` starts the peer with this subagent name; one without is the peer itself."""
+
+    return alias in ("", subagent_id, peer_names.key(subagent_id, plugin_id, ""))
 
 
 def _in_folder(

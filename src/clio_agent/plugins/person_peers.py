@@ -1,9 +1,10 @@
 """The peers a person adds in the app, and the address of any A2A peer the server knows.
 
-Both are under ``peers`` in the user's ``config.yaml``, by peer id::
+Both are under ``peers`` in the user's ``config.yaml``. A person's own peer is there by its id,
+and a plugin's by its id with the plugin it is of (:func:`setting_name`)::
 
     peers:
-      station:                        # of a plugin: where it is, and nothing else
+      station@weather@lab-market:     # of a plugin: where it is, and nothing else
         card: https://weather.example.org/.well-known/agent-card.json
         auth: {bearer_env: CLIO_PEER_STATION}
       publisher:                      # the person's own: it says what it is, by protocol
@@ -34,7 +35,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import yaml
@@ -42,6 +43,7 @@ import yaml
 from clio.external import PeerProtocol, PeerWorkspace, card_problem
 from clio.versions import valid_plugin_id
 from clio_agent import conf
+from clio_agent.plugins import peer_names
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
 from clio_agent.runtime.command_environment import check_name
 from clio_agent.user_config_document import (
@@ -50,6 +52,9 @@ from clio_agent.user_config_document import (
     user_config_path,
     write_document,
 )
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.store import PluginStore
 
 logger = logging.getLogger(__name__)
 
@@ -71,9 +76,9 @@ FIELDS: dict[str, tuple[str, ...]] = {
 }
 #: What a person's peer keeps of its agent's card, and asks to be read again with.
 _CARD, _REFRESH = "agent_card", "refresh_card"
-#: Reads an agent's card: the address, and the token when one is given with the request
-#: (``None``: the one saved). It raises :class:`PeerRefused` when it cannot.
-CardReader = Callable[[str, str | None], dict[str, Any]]
+#: Reads the card of a person's peer: its id, the address, and the token when one is given with
+#: the request (``None``: the one saved). It raises :class:`PeerRefused` when it cannot.
+CardReader = Callable[[str, str, str | None], dict[str, Any]]
 #: The most an agent that may delegate to a peer is told of it.
 _DELEGATION_TEXT = 8_000
 #: What may be said of an A2A peer a plugin declares.
@@ -95,7 +100,7 @@ class PeerRefused(ValueError):
 
 
 def entries() -> dict[str, Any]:
-    """``peers`` of the configuration, by peer id. A workspace's file has no say."""
+    """``peers`` of the configuration, by :func:`setting_name`. A workspace's file has no say."""
 
     return conf.resolve("peers", env="CLIO_PEERS", default={}, cast=conf.as_mapping, user_only=True)
 
@@ -104,6 +109,27 @@ def is_persons(entry: Any) -> bool:
     """Whether an entry defines a peer, and does not only say where a plugin's is."""
 
     return isinstance(entry, Mapping) and entry.get("protocol") in FIELDS
+
+
+def setting_name(record: PluginRecord, peer_id: str, by_id: frozenset[str]) -> str:
+    """The name of the entry that says what the person set for a peer of ``record``.
+
+    Args:
+        record: The plugin it is of.
+        peer_id: The peer.
+        by_id: The peers of ``record`` that an entry with their id alone is about
+            (:func:`.peer_names.by_id`). Such an entry holds until there is one that names
+            the plugin too.
+    """
+
+    if record.marketplace == PEER_MARKETPLACE:
+        return peer_id
+    full = peer_names.key(peer_id, record.id, record.marketplace)
+    if peer_id not in by_id:
+        return full
+    saved = entries()
+    alone = full not in saved and peer_id in saved and not is_persons(saved[peer_id])
+    return peer_id if alone else full
 
 
 def stored_card(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -176,14 +202,14 @@ def _record(peer_id: str, entry: Mapping[str, Any]) -> PluginRecord:
 
 
 def taken_by(peer_id: str, installed: Iterable[PluginRecord]) -> str:
-    """The installed plugin with ``peer_id`` as its own id or a peer's of it, or ``""``."""
+    """The installed plugin with ``peer_id`` as its id, which the plugin CLIO builds for a
+    person's peer would have too; or ``""``."""
 
     return next(
         (
             f"{record.marketplace}/{record.id}"
             for record in installed
-            if record.marketplace != SCRIPT_MARKETPLACE
-            and peer_id in (record.id, *(peer["id"] for peer in record.peers))
+            if record.marketplace != SCRIPT_MARKETPLACE and record.id == peer_id
         ),
         "",
     )
@@ -264,29 +290,29 @@ def with_marketplace(delta: Any, resolution: Any) -> Any:
 # --------------------------------------------------------------------------- #
 
 
-def _vault(peer_id: str) -> Any:
+def _vault(setting: str) -> Any:
     from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage  # noqa: PLC0415 - heavy
 
-    return VaultTokenStorage(_VAULT_KEY, connection_id=peer_id)
+    return VaultTokenStorage(_VAULT_KEY, connection_id=setting)
 
 
-def token(peer_id: str) -> str:
-    """The token saved in the vault for ``peer_id``, or ``""``.
+def token(setting: str) -> str:
+    """The token saved in the vault for the entry ``setting``, or ``""``.
 
     A vault that cannot be read (locked, or refused by a policy) is logged and gives ``""``:
     that peer is then unavailable for want of its token, and the others are not affected.
     """
 
     try:
-        return str(_vault(peer_id).secret_values().get("token") or "")
+        return str(_vault(setting).secret_values().get("token") or "")
     except (OSError, RuntimeError) as exc:
-        logger.warning("peer_token_unread reason=vault_unavailable peer=%s: %s", peer_id, exc)
+        logger.warning("peer_token_unread reason=vault_unavailable peer=%s: %s", setting, exc)
         return ""
 
 
-def _save_token(peer_id: str, value: str | None) -> None:
+def _save_token(setting: str, value: str | None) -> None:
     try:
-        _vault(peer_id).set_secret_values({"token": value})
+        _vault(setting).set_secret_values({"token": value})
     except (OSError, RuntimeError) as exc:
         raise PeerRefused(
             "peer_token_unsaved", f"CLIO's vault did not take the token: {exc}", field="token"
@@ -306,8 +332,8 @@ def locked_by() -> str:
     return source if source in _LOCKING else ""
 
 
-def _write(peer_id: str, entry: Mapping[str, Any] | None, *, saves: str | None) -> None:
-    """Store ``entry`` (``None``: remove it). ``saves`` is a token for the vault, or ``""``
+def _write(setting: str, entry: Mapping[str, Any] | None, *, saves: str | None) -> None:
+    """Store ``entry`` under the name ``setting`` (``None``: remove it). ``saves`` is a token for the vault, or ``""``
     to forget the one there; ``None`` leaves it."""
 
     if source := locked_by():
@@ -323,15 +349,15 @@ def _write(peer_id: str, entry: Mapping[str, Any] | None, *, saves: str | None) 
             document = read_document(path)
             section = dict(document.get(_KEY) or {})
             if entry is None:
-                section.pop(peer_id, None)
+                section.pop(setting, None)
             else:
-                section[peer_id] = dict(entry)
+                section[setting] = dict(entry)
             if section:
                 document[_KEY] = section
             else:
                 document.pop(_KEY, None)
             if saves:  # first, so that a file that names it always has one to read
-                _save_token(peer_id, saves)
+                _save_token(setting, saves)
             write_document(path, document)
         except PeerRefused:
             raise
@@ -340,7 +366,7 @@ def _write(peer_id: str, entry: Mapping[str, Any] | None, *, saves: str | None) 
                 "peers_unwritable", f"the user configuration could not be changed: {exc}"
             ) from exc
         if saves == "":
-            _save_token(peer_id, None)
+            _save_token(setting, None)
     # No conf.reload(): entries() reads the file each time, and a reload opens the vault
     # anew, which empties one kept in memory.
 
@@ -454,6 +480,7 @@ def _own(entry: dict[str, Any], given: Mapping[str, Any]) -> tuple[dict[str, Any
 
 
 def _with_card(
+    peer_id: str,
     entry: dict[str, Any],
     given: Mapping[str, Any],
     read: CardReader,
@@ -475,7 +502,7 @@ def _with_card(
     needed = refresh or (not entry.get("title") and (moved or "title" in given))
     token = _text(given, "token") if "token" in given else None
     try:
-        entry[_CARD] = read(str(entry["card"]), token)
+        entry[_CARD] = read(peer_id, str(entry["card"]), token)
     except PeerRefused as exc:
         if needed:
             raise
@@ -483,13 +510,13 @@ def _with_card(
     return entry
 
 
-def add(given: Mapping[str, Any], read: CardReader, installed: Iterable[PluginRecord]) -> str:
-    """Add a peer of the person's own; its id.
+def add(given: Mapping[str, Any], read: CardReader, store: PluginStore) -> str:
+    """Add a peer of the person's own; its :func:`.peer_names.key`.
 
     Args:
         given: ``id``, ``protocol`` and the :data:`FIELDS` of that protocol.
         read: Reads the card of an A2A peer.
-        installed: The installed plugins, whose ids are taken.
+        store: The installed plugins, whose ids are taken.
 
     Raises:
         PeerRefused: It cannot be added; nothing is stored.
@@ -504,59 +531,67 @@ def add(given: Mapping[str, Any], read: CardReader, installed: Iterable[PluginRe
             f"{peer_id!r} is not an id: use lowercase letters and digits, joined by hyphens",
             field="id",
         )
-    owner = "your own peers" if peer_id in entries() else taken_by(peer_id, installed)
+    owner = "your own peers" if peer_id in entries() else taken_by(peer_id, store.records())
     if owner:
         raise PeerRefused("peer_id_taken", f"{peer_id!r} is taken by {owner}", id=peer_id)
     rest = {key: value for key, value in given.items() if key not in ("id", "protocol")}
     entry, saves = _own({"protocol": protocol}, rest)
     if protocol == PeerProtocol.a2a:
-        entry = _with_card(entry, rest, read, moved=True)
+        entry = _with_card(peer_id, entry, rest, read, moved=True)
     _write(peer_id, entry, saves=saves)
-    return peer_id
+    return _key_of_own(peer_id)
 
 
-def change(
-    peer_id: str,
-    given: Mapping[str, Any],
-    read: CardReader,
-    installed: Iterable[PluginRecord],
-) -> None:
+def _key_of_own(peer_id: str) -> str:
+    return peer_names.key(peer_id, peer_id, PEER_MARKETPLACE)
+
+
+def change(name: str, given: Mapping[str, Any], read: CardReader, store: PluginStore) -> str:
     """Change what ``given`` names of a peer: all of a person's own, the address and token of
     an A2A peer a plugin declares. ``refresh_card`` takes what the agent's card says now.
 
+    Returns:
+        Its :func:`.peer_names.key`.
+
     Raises:
-        PeerRefused: There is no such peer, or it cannot be changed so; nothing is stored.
+        PeerRefused: There is no such peer, several have this name, or it cannot be changed
+            so; nothing is stored.
     """
 
-    entry = dict(entries().get(peer_id) or {})
-    if is_persons(entry):
+    declared, peer = _named(name, store)
+    if declared is None:
+        peer_id = str(peer["id"])
+        entry = dict(peer["entry"])
         before = entry.get("card")
         said = {key: value for key, value in given.items() if key != _REFRESH}
         a2a = entry["protocol"] == PeerProtocol.a2a
         entry, saves = _own(entry, said if a2a else given)
         if a2a:
             moved, refresh = entry["card"] != before, given.get(_REFRESH) is True
-            entry = _with_card(entry, said, read, moved=moved, refresh=refresh)
+            entry = _with_card(peer_id, entry, said, read, moved=moved, refresh=refresh)
         _write(peer_id, entry, saves=saves)
-        return
-    declared, peer = _plugins_peer(peer_id, installed)
+        return _key_of_own(peer_id)
+    setting = setting_name(declared, peer["id"], store.peers_by_id(declared))
+    entry = dict(entries().get(setting) or {})
     fields = PLUGIN_FIELDS if peer["protocol"] == PeerProtocol.a2a else ()
     _refuse_unknown(given, fields, f"a peer the plugin {declared.id} declares")
     if given.get("token") and "card" not in given and "card" not in entry and peer.get("card"):
         entry["card"] = peer["card"]  # a token for where the plugin says the peer is
     bound, saves = _with_address(entry, given, needed="token" in given and bool(given["token"]))
-    _write(peer_id, bound or None, saves=saves)
+    _write(setting, bound or None, saves=saves)
+    return peer_names.key(peer["id"], declared.id, declared.marketplace)
 
 
-def remove(peer_id: str, installed: Iterable[PluginRecord]) -> None:
+def remove(name: str, store: PluginStore) -> None:
     """Remove a person's own peer and its token.
 
     Raises:
-        PeerRefused: There is no such peer, or a plugin declares it.
+        PeerRefused: There is no such peer, several have this name, or a plugin declares it.
     """
 
-    if not is_persons(entries().get(peer_id)):
-        declared, _peer = _plugins_peer(peer_id, installed)
+    declared, peer = _named(name, store)
+    peer_id = str(peer["id"])
+    if declared is not None:
         raise PeerRefused(
             "peer_not_removable",
             f"the plugin {declared.id} declares {peer_id!r}: uninstall the plugin to remove it",
@@ -565,22 +600,31 @@ def remove(peer_id: str, installed: Iterable[PluginRecord]) -> None:
     _write(peer_id, None, saves="")
 
 
-def _plugins_peer(
-    peer_id: str, installed: Iterable[PluginRecord]
-) -> tuple[PluginRecord, Mapping[str, Any]]:
-    """The installed plugin that declares ``peer_id``, and what it says of it."""
+def _named(name: str, store: PluginStore) -> tuple[PluginRecord | None, Mapping[str, Any]]:
+    """The one peer called ``name``: a person's own (``None``, its ``id`` and ``entry``), or the
+    installed plugin that declares it with what the plugin says of it."""
 
-    for record in installed:
+    found: dict[str, tuple[PluginRecord | None, Mapping[str, Any]]] = {
+        _key_of_own(peer_id): (None, {"id": peer_id, "entry": entry})
+        for peer_id, entry in entries().items()
+        if is_persons(entry) and name in peer_names.names(peer_id, peer_id, PEER_MARKETPLACE)
+    }
+    for record in store.records():
         for peer in record.peers:
-            if peer["id"] == peer_id:
-                return record, peer
-    raise PeerRefused("external_agent_not_found", f"no peer is called {peer_id!r}", id=peer_id)
+            *_, key = called = peer_names.names(peer["id"], record.id, record.marketplace)
+            if name in called:
+                found[key] = (record, peer)
+    if len(found) > 1:
+        raise PeerRefused("peer_ambiguous", peer_names.ambiguous(name, found), peers=list(found))
+    if not found:
+        raise PeerRefused("external_agent_not_found", f"no peer is called {name!r}", id=name)
+    return next(iter(found.values()))
 
 
-def shown(peer_id: str) -> dict[str, Any]:
-    """What the list of peers says of the configuration of ``peer_id``; never a token."""
+def shown(setting: str) -> dict[str, Any]:
+    """What the list of peers says of the entry ``setting``; never a token."""
 
-    entry = entries().get(peer_id)
+    entry = entries().get(setting)
     found: Mapping[str, Any] = entry if isinstance(entry, Mapping) else {}
     return {
         "card": str(found.get("card") or ""),
@@ -614,6 +658,7 @@ __all__ = [
     "records",
     "remove",
     "revision",
+    "setting_name",
     "shown",
     "stored_card",
     "taken_by",

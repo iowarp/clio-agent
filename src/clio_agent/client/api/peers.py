@@ -34,7 +34,7 @@ from clio_agent.client.api._base import (
     given,
     segment,
 )
-from clio_agent.client.errors import NotFoundError
+from clio_agent.client.errors import ConflictError, NotFoundError
 from clio_agent.client.names import ServerWord, named
 from clio_agent.client.secret import Secret
 from clio_agent.client.types import ErrorInfo, Session
@@ -222,8 +222,10 @@ class PeerCard(StoredPeerCard):
 class Peer(Row):
     """An external agent the server has."""
 
-    #: What the other methods take, such as ``clio-coder``.
+    #: What the other methods take, such as ``clio-coder``, while no other peer has it.
     id: str
+    #: Its id with the plugin it is of, such as ``clio-coder@coding@clio``. No other peer has it.
+    key: str = ""
     title: str = ""
     description: str = ""
     #: ``acp`` or ``a2a``.
@@ -390,6 +392,8 @@ class Peers(Namespace):
     """The external agents of the server.
 
     ``peer`` is an id (``"clio-coder"``), a :class:`Peer`, or a peer class (``ClioCoder``).
+    Two plugins may have a peer with one id. That id alone is then refused
+    (``peer_ambiguous``): give the :class:`Peer`, or its ``key``.
     ``session_id`` is a conversation of a peer: ``chat.id`` of ``ClioCoder(...).session()``,
     or a subagent's session.
     """
@@ -406,14 +410,28 @@ class Peers(Namespace):
 
         Raises:
             NotFoundError: The server has none (``external_agent_not_found``).
+            ConflictError: Several plugins have a peer with this id (``peer_ambiguous``).
         """
 
         from clio.external import defined_by_script  # noqa: PLC0415 - it imports this package
 
         own = isinstance(peer, type) and defined_by_script(peer)
         rows = self.list()
-        named_so = [row for row in rows if row.id == _id(peer)]
+        name = _id(peer)
+        named_so = [row for row in rows if row.key == name] or [
+            row for row in rows if name in (row.id, row.key.rpartition("@")[0])
+        ]
         if found := [row for row in named_so if (row.source == PeerSource.script) is own]:
+            if len(found) > 1 and not own:
+                keys = ", ".join(row.key for row in found)
+                raise ConflictError(
+                    409,
+                    ErrorInfo(
+                        error="peer_ambiguous",
+                        message=f"several peers are called {name!r}. Name one with its plugin: "
+                        f"{keys}",
+                    ),
+                )
             return found[0]
         if named_so and not own:
             return named_so[0]
@@ -728,7 +746,13 @@ class Peers(Namespace):
 
 
 def _id(peer: Any) -> str:
-    return str(getattr(peer, "id", peer))
+    """The name the server is asked by: of a listed peer, the one no other has."""
+
+    if isinstance(peer, type):
+        from clio.peer import name_of  # noqa: PLC0415 - it imports this package
+
+        return name_of(peer)
+    return str(getattr(peer, "key", "") or getattr(peer, "id", peer))
 
 
 def _fields(**values: Any) -> dict[str, Any]:

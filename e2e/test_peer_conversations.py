@@ -15,11 +15,15 @@ from typing import Any
 
 import httpx
 import pytest
+import yaml
 from conftest import BUSY, Clio, scripted, tool_turn, wait_for
 
 from tests.fixtures.a2a_station import Station, serve
 
 pytestmark = pytest.mark.e2e
+
+#: What the other station answers to.
+TOKEN = "other-station-token"
 
 
 @pytest.fixture
@@ -41,6 +45,12 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 @pytest.fixture
 def station() -> Iterator[Station]:
     with serve(Station()) as served:
+        yield served
+
+
+@pytest.fixture
+def other() -> Iterator[Station]:
+    with serve(Station(token=TOKEN)) as served:
         yield served
 
 
@@ -226,10 +236,11 @@ class {name}(Plugin):
 """
 
 
-@pytest.mark.timeout(600)  # one real server, four turns and four peers
+@pytest.mark.timeout(600)  # one real server, six turns and five peers
 def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
     own_clio: Callable[..., Clio],
     station: Station,
+    other: Station,
     sent: list[dict[str, Any]],
     tmp_path: Path,
 ) -> None:
@@ -316,15 +327,18 @@ def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
     assert "- weather: Knows the forecast." in offered
     assert "- notebook: Keeps the notes." in offered
 
-    # A second plugin brings a peer with the id of one: both are listed, and it says why not.
+    # A second plugin brings a peer with the id of one, which a setting saved before peers were
+    # told apart names by the id alone: it goes on for the first, and each has its own.
+    settings = clio.home / "config" / "config.yaml"
+    config = yaml.safe_load(settings.read_text(encoding="utf-8")) or {}
+    config["peers"] = {"weather": {"card": f"{station.url}/.well-known/agent-card.json"}}
+    settings.write_text(yaml.safe_dump(config), encoding="utf-8")
     folder = tmp_path / "field"
     folder.mkdir()
-    (folder / "plugin.py").write_text(ONE.format(name="Field", card=station.url), encoding="utf-8")
-    second = clio.post("/v1/plugins/marketplaces", {"source": str(folder)})
-    owner, other = f"{market}/lab", f"{second['marketplace']}/field"
-    (said,) = [row for row in second["diagnostics"] if row["code"] == "peer_id_taken"]
-    assert owner in said["message"] and other in said["message"]
-    clio.post(f"/v1/plugins/marketplaces/{second['marketplace']}/trust")
+    text = ONE.format(name="Field", card=other.url)
+    (folder / "plugin.py").write_text(text, encoding="utf-8")
+    second = clio.post("/v1/plugins/marketplaces", {"source": str(folder)})["marketplace"]
+    clio.post(f"/v1/plugins/marketplaces/{second}/trust")
 
     def weathers() -> dict[str, Any]:
         rows = clio.get("/v1/external-agents")["agents"]
@@ -332,11 +346,32 @@ def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
 
     both = weathers()
     assert both["lab"]["available"] and not both["field"]["available"]
-    assert both["field"]["unavailable"]["reason"] == "peer_id_taken"
-    assert owner in both["field"]["unavailable"]["message"]
-    (field,) = [row for row in clio.get("/v1/plugins")["plugins"] if row["id"] == "field"]
-    assert [row["code"] for row in field["diagnostics"]] == ["peer_id_taken"]
-    assert field["unavailable"]["reason"] == "peer_id_taken"
+    assert both["lab"]["card"].endswith("agent-card.json")
+    assert both["field"]["card"] == other.url
+    path = f"/v1/external-agents/{both['field']['key']}"
+    assert _call(clio, "PATCH", path, {"token": TOKEN})["agent"]["available"]
+    assert {key: row["token_set"] for key, row in weathers().items()} == {
+        "lab": False,
+        "field": True,
+    }
+    unclear = httpx.patch(
+        f"{clio.url}/v1/external-agents/weather", headers=clio._headers(), json={"card": ""}
+    )
+    assert unclear.json()["error"]["error"] == "peer_ambiguous", unclear.text
+
+    # In one conversation each is offered by its plugin, and a task reaches the one it names.
+    sid = clio.post("/v1/sessions", {"title": "Both", "approval_mode": "bypass"})["id"]
+    _call(clio, "PATCH", f"/v1/sessions/{sid}/agent", {"add": [f"{market}/lab", f"{second}/field"]})
+    named = {row["id"] for row in clio.get(f"/v1/sessions/{sid}/summon-targets")["subagents"]}
+    assert {"weather@lab", "weather@field", "notebook"} <= named and "weather" not in named
+    for plugin_id, hears in (("field", other), ("lab", station)):
+        heard = len(hears.messages)
+        bound = ask(f"weather@{plugin_id}", "Oslo forecast")
+        assert (bound["id"], bound["plugin_id"]) == ("weather", plugin_id)
+        assert len(hears.messages) == heard + 1
+        report = hears.forecast
+        wait_for(lambda text=report: text in json.dumps(sent[-1]["messages"]), 120, "the report")
+        _settled(clio, sid)
 
     # A plugin file of the project brings one too: it is of that project's conversations alone.
     file = clio.workspace / ".clio-agent" / "shared" / "plugins" / "shore.py"
@@ -354,7 +389,7 @@ def test_each_peer_of_a_plugin_is_a_peer_of_its_own(
     assert ask("weather", "Oslo forecast")["plugin_id"] == "shore"
     assert len(station.messages) == heard + 1
 
-    # Without the plugin there is none of them, and the second one has the id.
+    # Without the plugin there is none of them, and the other one is as it was.
     _call(clio, "DELETE", f"/v1/plugins/marketplaces/{market}")
     assert of_the_lab() == {}
-    assert [(key, row["available"]) for key, row in weathers().items()] == [("field", True)]
+    assert [(key, row["token_set"]) for key, row in weathers().items()] == [("field", True)]

@@ -29,9 +29,8 @@ from clio_agent.gact.external_agents.types import (
     ExternalAgentDeclaration,
     ExternalAgentError,
 )
-from clio_agent.plugins import peer_owners, person_peers
-from clio_agent.plugins.findings import FindingCode
-from clio_agent.plugins.records import Diagnostic, PluginRecord
+from clio_agent.plugins import person_peers
+from clio_agent.plugins.records import PluginRecord
 
 logger = logging.getLogger(__name__)
 
@@ -53,23 +52,36 @@ def current_platform() -> str:
 
 
 def declarations_from_plugin(
-    record: PluginRecord, *, trusted: bool, project: str = ""
+    record: PluginRecord,
+    *,
+    trusted: bool,
+    by_id: frozenset[str] = frozenset(),
+    project: str = "",
 ) -> list[ExternalAgentDeclaration]:
     """An :class:`ExternalAgentDeclaration` for each peer the plugin brings; none of one that
-    is not trusted or not valid. ``project`` is the folder of the project it is a plugin of."""
+    is not trusted or not valid.
+
+    Args:
+        record: The plugin.
+        trusted: Whether it is trusted.
+        by_id: Its peers that a setting with their id alone is about
+            (:meth:`~clio_agent.plugins.store.PluginStore.peers_by_id`).
+        project: The folder of the project it is a plugin of.
+    """
 
     if not trusted or not record.valid:
         return []
-    return [_declaration(record, peer, project) for peer in record.peers]
+    return [_declaration(record, peer, by_id, project) for peer in record.peers]
 
 
 def _declaration(
-    record: PluginRecord, peer: Mapping[str, Any], project: str
+    record: PluginRecord, peer: Mapping[str, Any], by_id: frozenset[str], project: str
 ) -> ExternalAgentDeclaration:
     launcher: Mapping[str, Any] = peer.get("launcher") or {}
     subagent = dict(peer["subagent"]) if peer.get("subagent") else None
     agent_id, protocol = str(peer["id"]), PeerProtocol(peer["protocol"])
-    at = _address(peer, project) if protocol is PeerProtocol.a2a else address.Address()
+    setting = person_peers.setting_name(record, agent_id, by_id)
+    at = _address(peer, setting) if protocol is PeerProtocol.a2a else address.Address()
     return ExternalAgentDeclaration(
         id=agent_id,
         plugin_id=record.id,
@@ -101,20 +113,18 @@ def _declaration(
         subagent_description=str(subagent.get("description") or "").strip() if subagent else "",
         trusted=True,
         project=project,
+        setting=setting,
     )
 
 
-def _address(peer: Mapping[str, Any], project: str) -> address.Address:
+def _address(peer: Mapping[str, Any], setting: str) -> address.Address:
     """Where an A2A peer is: what the person set for it, else what its plugin says.
 
     A token the person set goes only to the address they set with it: a workspace's own
-    configuration is not read, so it cannot redirect a peer or receive its token. A peer of
-    the person's own is another one than a project's of the same id, and so is its address.
+    configuration is not read, so it cannot redirect a peer or receive its token.
     """
 
-    peer_id = str(peer["id"])
-    theirs = project and person_peers.is_persons(person_peers.entries().get(peer_id))
-    at = address.Address() if theirs else address.configured(peer_id)
+    at = address.configured(setting)
     if at.url or at.headers or at.problem or not peer.get("card"):
         return at
     problem = "It takes a token, and none is set. Give it in Settings" if peer.get("auth") else ""
@@ -129,8 +139,6 @@ class PluginPeers:
     refused: ExternalAgentAvailability | None = None
     #: Each peer, and whether it can be used; ``None``: its program has to be asked.
     peers: tuple[tuple[ExternalAgentDeclaration, ExternalAgentAvailability | None], ...] = ()
-    #: What the plugin's card says of them.
-    diagnostics: tuple[Diagnostic, ...] = ()
 
     def of(self, peer_id: str) -> dict[str, Any] | None:
         """``None`` when the peer can be used, else ``{"reason", "message", "fix"?}``."""
@@ -165,41 +173,21 @@ class PluginPeers:
 
 
 def evaluate_static_availability(
-    record: PluginRecord, *, trusted: bool, taken: Mapping[str, str]
+    record: PluginRecord, *, trusted: bool, by_id: frozenset[str]
 ) -> PluginPeers:
     """Apply the platform, trust, service-refusal and A2A rules, without starting anything.
 
-    Args:
-        record: The plugin.
-        trusted: Whether it is trusted.
-        taken: Its peers whose id another plugin has, and that plugin
-            (:meth:`~clio_agent.plugins.store.PluginStore.peers_of_others`).
+    The arguments are those of :func:`declarations_from_plugin`.
     """
 
-    found = _evaluate(record, trusted=trusted, taken=taken)
-    return replace(found, diagnostics=peer_owners.diagnostics(record, taken))
-
-
-def _evaluate(record: PluginRecord, *, trusted: bool, taken: Mapping[str, str]) -> PluginPeers:
     host_os = current_platform()
     if record.platforms and host_os not in record.platforms:
         supported = ", ".join(_PLATFORM_LABELS.get(p, p) for p in record.platforms)
         return PluginPeers(_refusal("platform_unsupported", f"Only available on {supported}"))
     if record.peers and not trusted:
         return PluginPeers(_refusal("plugin_not_trusted", "Trust this plugin to enable it"))
-    declared = declarations_from_plugin(record, trusted=trusted)
-    return PluginPeers(
-        peers=tuple(
-            (decl, id_taken(decl.id, taken[decl.id]) if decl.id in taken else _static(decl))
-            for decl in declared
-        )
-    )
-
-
-def id_taken(peer_id: str, owner: str) -> ExternalAgentAvailability:
-    """A peer whose id the plugin ``owner`` has."""
-
-    return _refusal(FindingCode.peer_id_taken.value, peer_owners.refusal(peer_id, owner))
+    declared = declarations_from_plugin(record, trusted=trusted, by_id=by_id)
+    return PluginPeers(peers=tuple((decl, _static(decl)) for decl in declared))
 
 
 def _refusal(reason: str, message: str) -> ExternalAgentAvailability:
@@ -216,7 +204,7 @@ def _static(decl: ExternalAgentDeclaration) -> ExternalAgentAvailability | None:
     if decl.binding_error:
         return _refusal("a2a_auth_unavailable", decl.binding_error)
     if not decl.url:
-        return _refusal("a2a_url_missing", address.unset(decl.id))
+        return _refusal("a2a_url_missing", address.unset(decl.setting))
     return ExternalAgentAvailability(available=True, route="remote", details={"url": decl.url})
 
 
@@ -283,11 +271,11 @@ async def settled(found: PluginPeers) -> PluginPeers:
 
 
 def check_plugin_peers_sync(
-    record: PluginRecord, *, trusted: bool, taken: Mapping[str, str]
+    record: PluginRecord, *, trusted: bool, by_id: frozenset[str]
 ) -> PluginPeers:
     """Which peers of a plugin can be used, for a caller that runs no event loop."""
 
-    found = evaluate_static_availability(record, trusted=trusted, taken=taken)
+    found = evaluate_static_availability(record, trusted=trusted, by_id=by_id)
     return replace(
         found,
         peers=tuple(

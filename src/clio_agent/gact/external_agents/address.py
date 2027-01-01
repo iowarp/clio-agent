@@ -1,7 +1,7 @@
 """Where an A2A peer is, and the header it is sent.
 
-The address and token of a peer the server knows are under ``peers.<id>`` in the user's
-configuration, written by hand or by the app (:mod:`clio_agent.plugins.person_peers`). A
+The address and token of a peer the server knows are under ``peers`` in the user's
+configuration, by :func:`clio_agent.plugins.person_peers.setting_name`, written by hand or by the app (:mod:`clio_agent.plugins.person_peers`). A
 script's own peer has its address in its declaration and its token in the session's inputs
 (:mod:`.script_peers`). Either way a token is sent only over HTTPS, or to this machine.
 """
@@ -40,10 +40,10 @@ def with_token(url: str, token: str, *, missing: str) -> Address:
     return Address(url, {"Authorization": f"Bearer {token}"})
 
 
-def configured(peer_id: str) -> Address:
-    """What the user's configuration says of ``peer_id``."""
+def configured(setting: str) -> Address:
+    """What the entry ``setting`` of ``peers`` in the user's configuration says."""
 
-    entry = person_peers.entries().get(peer_id)
+    entry = person_peers.entries().get(setting)
     if not isinstance(entry, Mapping):
         return Address()
     card = entry.get("card")
@@ -53,7 +53,7 @@ def configured(peer_id: str) -> Address:
     auth: Any = entry["auth"] if isinstance(entry["auth"], Mapping) else {}
     missing = "The configured peer credential is unavailable"
     if auth.get("bearer_vault") is True:
-        return with_token(url, person_peers.token(peer_id), missing=missing)
+        return with_token(url, person_peers.token(setting), missing=missing)
     key = auth.get("bearer_env")
     if not isinstance(key, str) or not key.startswith(_BEARER_ENV) or not key.isidentifier():
         return Address(
@@ -63,10 +63,10 @@ def configured(peer_id: str) -> Address:
     return with_token(url, os.environ.get(key, ""), missing=missing)
 
 
-def unset(peer_id: str) -> str:
+def unset(setting: str) -> str:
     """What to do about a peer without an address."""
 
-    return f"Set its address in Settings, or as peers.{peer_id}.card in the user config"
+    return f"Set its address in Settings, or as peers.{setting}.card in the user config"
 
 
 __all__ = ["Address", "configured", "unset", "with_token"]
