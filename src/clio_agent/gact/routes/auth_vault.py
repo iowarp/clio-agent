@@ -124,6 +124,19 @@ def register_auth_vault_routes(app: FastAPI) -> None:
         _refresh_telemetry()
         return vault.posture_dict()
 
+    @app.post("/v1/auth/vault/turn-off")
+    async def turn_off_vault() -> dict[str, Any]:
+        """Move what the encrypted vault holds to the default store and delete the vault."""
+        vault = get_vault()
+        try:
+            await asyncio.to_thread(vault.disable_encrypted_store)
+        except SecretVaultLockedError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
+        except (SecretVaultConflictError, SecretStoreBlockedError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        _refresh_telemetry()
+        return vault.posture_dict()
+
     @app.post("/v1/auth/vault/unlock")
     async def unlock_vault(body: _PassphraseVaultRequest) -> dict[str, Any]:
         vault = get_vault()
