@@ -2,7 +2,7 @@
 
 Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
 files, memory, the network and the time to start. Built so far: CLIO's own processes are closed to
-its commands, and a plugin's worker and its MCP servers run in containers. Hook commands and the
+its commands, and a plugin's worker, its MCP servers and its hook commands run in containers. The
 agent's commands still run in Codex's fence.
 
 ## What has to hold
@@ -82,7 +82,8 @@ An undocumented capability SID lifts the limit too; CLIO does not use it.
 **Named pipes.** A container may open a pipe outside it whose access list names it. It makes pipes
 only as [`\\.\pipe\LOCAL\`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew).
 Python's `asyncio` and `multiprocessing` use other names; libuv's current source uses `LOCAL` in a
-container, and Node 22 waits for ever for a child it gave pipes. Measured for CLIO's own pipe: it opens in 0.2 ms, turns in 63 us and echoes 709 MB/s; another container's is
+container, and Node 22 waits for ever for a child it gives pipes: its libuv takes the refusal for a
+name that is taken and tries the next. Where its try shows that, CLIO has Node say so at once. Measured for CLIO's own pipe: it opens in 0.2 ms, turns in 63 us and echoes 709 MB/s; another container's is
 refused.
 
 **The null device.** Its access list, `(A;;0x1201bf;;;WD)(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;RC)`,

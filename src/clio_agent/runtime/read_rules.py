@@ -145,8 +145,8 @@ class ReadProfile:
     contained: bool = False
     #: In a container: what it writes instead of the territory it has in a fence without one.
     writes: tuple[Path, ...] | None = None
-    #: In a container: the program to try there, where CLIO starts its own helper around it.
-    program: str = ""
+    #: In a container: the command line to try there, where CLIO starts its own helper around it.
+    line: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

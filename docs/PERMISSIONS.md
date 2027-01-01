@@ -217,8 +217,8 @@ The gate decides in this order:
    sweep has a command try it (`memory`). Programs the person starts themselves
    are not CLIO's to close; CLIO Desktop closes itself the same way.
 
-   **A plugin's worker, its MCP servers and the programs it starts with
-   `host.processes` run in Windows containers**, one for each
+   **A plugin's worker, its MCP servers, its hook commands and the programs it
+   starts with `host.processes` run in Windows containers**, one for each
    (`runtime/windows_containers.py`). Such a process reads the folders it is
    given: its plugin, its packages, its program, its data, its sign-in and its
    workspace. No other fenced process opens its memory, and its one way out is
@@ -226,7 +226,9 @@ The gate decides in this order:
    (`details["containers"]`) and each program before its first use: Python and
    Node work there, while Git and `uv` open `NUL`, which Windows does not let a
    container do. A program that does not work, or that CLIO has no way to try,
-   stays under the accounts, and its spawn's `container` says why.
+   stays under the accounts, and its spawn's `container` says why. Of a shell
+   CLIO tries what its line names. A hook whose script runs such a program fails
+   once, with the reason, and then runs under the accounts.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a

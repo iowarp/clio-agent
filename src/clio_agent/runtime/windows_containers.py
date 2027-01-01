@@ -283,42 +283,87 @@ def _entry(path: Path, sid: str, write: bool, run: Run) -> None:
         raise NotExpressible(Containers.not_given, f"{path}: {said.strip()[:200]}")
 
 
+_SITE = Path(launch.__file__).with_name("_container_site")
 #: How CLIO tries a program in a container: what it needs there beyond starting. Python loads the
-#: libraries every server uses, Node finds a script by its path.
+#: libraries every server uses, Node finds a script by its path and starts a child.
 _TRIES: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (re.compile(r"python[\d.]*w?"), ("-I", "-c", "import asyncio, ctypes, ssl, subprocess")),
-    (re.compile(r"node"), (str(Path(launch.__file__).with_name("_container_site") / "try.cjs"),)),
+    (re.compile(r"node"), (str(_SITE / "try.cjs"),)),
+    (re.compile(r"pwsh"), ("-NoProfile", "-Command", "Get-Date")),
+    (re.compile(r"cmd"), ("/d", "/c", "exit 0")),
 )
 #: Node looks at each folder above a script, which it may not where they are others'. So it takes
 #: a script's path as it is given.
 NODE_AS_GIVEN = "--preserve-symlinks --preserve-symlinks-main"
-_TRIED: dict[tuple[str, int, int], dict[str, str]] = {}
+#: Node 22 waits for ever for a child it gives pipes, since it may not make them where it does.
+#: This has it say so instead.
+NODE_NO_CHILDREN = f'--require "{(_SITE / "no_children.cjs").as_posix()}"'
+#: Programs whose arguments are a program of their own.
+_SHELLS = frozenset({"cmd", "pwsh", "powershell", "sh", "bash", "zsh"})
+_WORDS = re.compile(r"[^\s;|&()<>\"'`=,]+")
+#: What was found for a program: its variables, or why it does not work.
+_TRIED: dict[tuple[str, int, int], dict[str, str] | str] = {}
+#: The command lines whose program said, in a container, that it could not open the null device.
+_NEEDS_NULL: set[tuple[str, ...]] = set()
 
 
-def settings_for(program: str, capabilities: Sequence[str]) -> dict[str, str]:
-    """The variables ``program`` needs to work in a container, from having tried it there.
+def settings_for(argv: Sequence[str], capabilities: Sequence[str]) -> dict[str, str]:
+    """The variables the command line ``argv`` needs to work in a container, from having tried
+    its programs there: the first one, and for a shell those that its line names.
 
     Raises:
-        NotExpressible: It does not work there, or CLIO has no way to try it.
+        NotExpressible: One does not work there, or CLIO has no way to try it.
     """
+    if tuple(argv) in _NEEDS_NULL:
+        raise NotExpressible(Containers.program_fails, f"{argv[0]} runs a program that opens NUL")
+    found = _settings(argv[0], capabilities)
+    if Path(argv[0]).stem.lower() in _SHELLS:
+        for word in _WORDS.findall(" ".join(argv[1:])):
+            if shutil.which(word) or (Path(word).suffix and Path(word).is_file()):
+                found = found | _settings(word, capabilities)
+    return found
+
+
+def needs_null_device(argv: Sequence[str], said: str) -> str:
+    """:func:`null_device_note` on what a failed ``argv`` said. It is then not run in a container
+    again while CLIO runs: what a script starts is known only by running it."""
+    if note := null_device_note(said):
+        logger.warning("sandbox container left reason=%s: %s", Containers.program_fails, argv[0])
+        _NEEDS_NULL.add(tuple(argv))
+    return note
+
+
+def _settings(program: str, capabilities: Sequence[str]) -> dict[str, str]:
     found = Path(shutil.which(program) or program)
     name = found.stem.lower()
     arguments = next((rest for known, rest in _TRIES if known.fullmatch(name)), None)
-    if arguments is None or not found.is_file():
+    if arguments is None or not found.is_file() or found.suffix.lower() in (".cmd", ".bat"):
         raise NotExpressible(Containers.program_untried, f"{program} was not tried in a container")
     stat = found.stat()
     key = (os.path.normcase(found), stat.st_size, stat.st_mtime_ns)
     if key not in _TRIED:
-        choices = [{}, {"NODE_OPTIONS": NODE_AS_GIVEN}] if name == "node" else [{}]
-        said = ""
-        for more in choices:
-            said = _fails([str(found), *arguments], capabilities, more)
-            if not said:
-                _TRIED[key] = more
-                break
-        else:
-            raise NotExpressible(Containers.program_fails, f"{program}: {said}")
-    return _TRIED[key]
+        _TRIED[key] = _try(found, arguments, capabilities)
+    known = _TRIED[key]
+    if isinstance(known, str):
+        raise NotExpressible(Containers.program_fails, f"{program}: {known}")
+    return known
+
+
+def _try(
+    program: Path, arguments: Sequence[str], capabilities: Sequence[str]
+) -> dict[str, str] | str:
+    """What ``program`` needs in a container, or why it does not work there."""
+    argv = [str(program), *arguments]
+    said = _fails(argv, capabilities, {})
+    if program.stem.lower() != "node":
+        return said or {}
+    options = NODE_AS_GIVEN if said else ""
+    if said and (said := _fails(argv, capabilities, {"NODE_OPTIONS": options})):
+        return said
+    child = [str(program), str(_SITE / "try_child.cjs")]
+    if _fails(child, capabilities, {"NODE_OPTIONS": options}, timeout=8):
+        options = f"{options} {NODE_NO_CHILDREN}".strip()
+    return {"NODE_OPTIONS": options} if options else {}
 
 
 def works(program: str) -> str:
@@ -331,14 +376,23 @@ def works(program: str) -> str:
     try:
         wanted = plan(FenceReadSpec(False, roots=tuple(map(str, roots))), ())
         give(wanted)
-        more = settings_for(program, wanted.capabilities)
+        more = settings_for((program,), wanted.capabilities)
     except NotExpressible as exc:
         return f"{exc.reason}: {exc}"
     return f"works {' '.join(f'{key}={value}' for key, value in more.items())}".strip()
 
 
-def _fails(argv: Sequence[str], capabilities: Sequence[str], more: Mapping[str, str]) -> str:
-    """Why ``argv`` does not work in a container; ``""`` when it does."""
+def _fails(
+    argv: Sequence[str],
+    capabilities: Sequence[str],
+    more: Mapping[str, str],
+    *,
+    timeout: float = _CHECK_S,
+) -> str:
+    """Why ``argv`` does not work in a container; ``""`` when it does. The program may be a
+    plugin's own, so it sees what a command of the agent does of CLIO's variables."""
+    from clio_agent.runtime.command_environment import command_environ  # noqa: PLC0415
+
     program, args = command(capabilities, argv)
     try:
         done = subprocess.run(  # noqa: S603 - a program the person declared, with fixed arguments
@@ -347,9 +401,9 @@ def _fails(argv: Sequence[str], capabilities: Sequence[str], more: Mapping[str, 
             capture_output=True,
             text=True,
             errors="replace",
-            timeout=_CHECK_S,
+            timeout=timeout,
             check=False,
-            env={**os.environ, **more},
+            env={**command_environ(()), **more},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -439,6 +493,7 @@ __all__ = [
     "command",
     "give",
     "kit_folders",
+    "needs_null_device",
     "null_device_note",
     "plan",
     "restored",

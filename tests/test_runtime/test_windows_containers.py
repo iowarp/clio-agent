@@ -156,8 +156,38 @@ def test_what_is_closed_inside_a_folder_takes_no_entry_from_it(places: dict[str,
 
 def test_a_program_clio_cannot_try_stays_in_the_other_fence(places: dict[str, Path]) -> None:
     with pytest.raises(windows_containers.NotExpressible) as refused:
-        windows_containers.settings_for("git", ())
+        windows_containers.settings_for(("git", "status"), ())
     assert refused.value.reason is windows_containers.Containers.program_untried
+
+
+def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
+    places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of a shell that is what its line names. One that fails on the null device is not put in
+    a container again: only running it shows what a script starts."""
+    work = places["work"]
+    for name in ("cmd", "node", "git"):
+        (work / name).write_text("#!/bin/sh\n", encoding="utf-8")
+        (work / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(work))
+    monkeypatch.setattr(windows_containers, "_TRIED", {})
+    monkeypatch.setattr(windows_containers, "_NEEDS_NULL", set())
+    tried = []
+
+    def fails(argv: list[str], *_rest: object, **_more: object) -> str:
+        tried.append(Path(argv[0]).name)
+        return ""
+
+    monkeypatch.setattr(windows_containers, "_fails", fails)
+    line = ("cmd", "/c", "echo start && node index.js")
+    assert windows_containers.settings_for(line, ()) == {} and set(tried) == {"cmd", "node"}
+    with pytest.raises(windows_containers.NotExpressible):
+        windows_containers.settings_for(("cmd", "/c", "node index.js && git push"), ())
+    assert not windows_containers.needs_null_device(line, "it broke")
+    assert windows_containers.needs_null_device(line, "/dev/null: Permission denied")
+    with pytest.raises(windows_containers.NotExpressible) as refused:
+        windows_containers.settings_for(line, ())
+    assert refused.value.reason is windows_containers.Containers.program_fails
 
 
 def test_a_sign_in_clio_renews_stays_its_servers(places: dict[str, Path]) -> None:

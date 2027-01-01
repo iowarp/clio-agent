@@ -240,6 +240,9 @@ class ReadProof:
     leaked: tuple[str, ...]  # protected places the child opened
     lost: tuple[str, ...]  # places of its own it could not open
     absent: tuple[str, ...]  # places this computer does not have, so nothing was tried
+    #: Places a container is kept from whose access list its start changed. None may: a denial
+    #: made for a plugin would also keep the agent's commands, and its SSH, from the keys there.
+    changed: tuple[str, ...] = ()
     outcomes: dict[str, str] = field(default_factory=dict)
     failure: str = ""  # why the child reported nothing
 
@@ -250,6 +253,7 @@ class ReadProof:
             self.read_rule == READ_RULE_ENFORCED
             and not self.leaked
             and not self.lost
+            and not self.changed
             and not self.failure
         )
 
@@ -262,6 +266,7 @@ class ReadProof:
             "leaked": list(self.leaked),
             "lost": list(self.lost),
             "absent": list(self.absent),
+            "changed": list(self.changed),
             "outcomes": self.outcomes,
             "failure": self.failure,
         }
@@ -409,6 +414,12 @@ def _reported(spawn: "ConfinedSpawn", cwd: Path, report: Path) -> tuple[dict[str
     return outcomes, failure
 
 
+def _access_lists(places: dict[str, Path]) -> dict[str, str]:
+    from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - Windows only
+
+    return {place: _run_icacls(["icacls", str(path.parent)])[1] for place, path in places.items()}
+
+
 def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     """Start a ``child`` under ``state`` and see what it opens.
 
@@ -444,6 +455,7 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             }
         tried = {place: str(path) for place, path in {**protected, **own}.items()}
         report = data_root / "outcome.json"
+        lists = _access_lists(protected) if contained else {}
         spawn = sb.wrap_confined(
             sys.executable,
             ["-I", "-S", "-c", _READ_WITNESS, json.dumps(tried), str(report)],
@@ -456,11 +468,12 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
             read_profile=profile if child == CHILD_WORKER else None,
             handed=[data_root],
             of_plugin=child == CHILD_PLUGIN_SERVER,
-            container=replace(profile, writes=(data_root,), program=sys.executable)
+            container=replace(profile, writes=(data_root,), line=(sys.executable,))
             if child == CHILD_PLUGIN_SERVER
             else None,
         )
         outcomes, failure = _reported(spawn, data_root, report)
+        after = _access_lists(protected) if contained else {}
     return ReadProof(
         mechanism=state.mechanism,
         child=child,
@@ -468,6 +481,7 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
         leaked=tuple(place for place in protected if outcomes.get(place) == "read"),
         lost=tuple(place for place in own if outcomes.get(place) != "read"),
         absent=tuple(absent),
+        changed=tuple(place for place in lists if lists[place] != after.get(place)),
         outcomes=outcomes,
         failure=failure,
     )
