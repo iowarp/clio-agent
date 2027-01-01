@@ -222,7 +222,7 @@ def _run(
         shutil.rmtree(cache, ignore_errors=True)
     if done.stderr.strip():
         logger.info("document helper source=%s said=%s", request.source.name, done.stderr[-2000:])
-    return HelperRun(read_answer(done.stdout, done.returncode), held)
+    return HelperRun(read_answer(done.stdout, done.returncode, done.stderr), held)
 
 
 def _font_folders(fonts: tuple[HelperFont, ...]) -> tuple[Path, ...]:

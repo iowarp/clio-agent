@@ -43,7 +43,7 @@ import re
 import shutil
 import stat
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
@@ -66,6 +66,7 @@ from .sandbox_codex_profile import (
     CodexProfileError,
     _render_layer_toml,  # noqa: F401 - re-exported for callers and tests
     codex_layer_name,
+    macos_links,
     synthesize_codex_profile,
     validate_codex_profile,
 )
@@ -565,6 +566,9 @@ def compose_codex_spawn(
             raise CodexSpawnError("MXC qualification changed; run protected execution setup again")
         if windows_sandbox == "elevated":
             mxc = False
+    if platform == "darwin" and read_spec is not None and not read_spec.anywhere:
+        passed = macos_links((*read_spec.roots, command, *args))
+        read_spec = replace(read_spec, roots=(*read_spec.roots, *passed))
     profile = synthesize_codex_profile(
         roots,
         platform=platform,

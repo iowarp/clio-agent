@@ -327,6 +327,40 @@ def macos_socket_folders(
     return list(dict.fromkeys(found))
 
 
+def macos_links(paths: Sequence[str]) -> list[str]:
+    """The links on the way to ``paths``, each where the link itself is.
+
+    Seatbelt asks for every link a path leads through, and refuses the whole path when one is
+    not readable: naming what is beyond it opens nothing. Homebrew's Python is behind
+    ``/opt/homebrew/opt/python@3.14``, a link no folder of that Python holds. Codex keeps the
+    place of such a link as it is written, so its entry opens the link and not the folder it
+    leads to. A link directly under ``/`` (``/tmp``, ``/var``) is left out: Codex follows those
+    and would open the folder, and its own rules already let a child pass them.
+    """
+    found: dict[str, None] = {}
+    for path in paths:
+        if not path.startswith("/"):
+            continue
+        ahead = list(reversed(Path(path).parts[1:]))
+        here = Path("/")
+        followed = 0
+        while ahead and followed < 40:  # as many as the system follows before it gives up
+            part = ahead.pop()
+            here = here.parent if part == ".." else here / part
+            try:
+                target = here.readlink() if here.is_symlink() else None
+            except OSError:
+                break
+            if target is None:
+                continue
+            followed += 1
+            if here.parent != Path("/"):
+                found[str(here)] = None
+            ahead.extend(reversed([name for name in target.parts if name != "/"]))
+            here = Path("/") if target.is_absolute() else here.parent
+    return list(found)
+
+
 def _resolved(path: str) -> Path:
     return Path(path).expanduser().resolve()
 
@@ -615,6 +649,7 @@ __all__ = [
     "REASON_CODEX_PROFILE_REJECTED",
     "CodexProfileError",
     "codex_layer_name",
+    "macos_links",
     "synthesize_codex_profile",
     "validate_codex_profile",
 ]

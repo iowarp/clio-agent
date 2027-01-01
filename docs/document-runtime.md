@@ -203,8 +203,8 @@ proxy, so a script reaches nothing. Scripts run in HTML files and not in Markdow
 | `external_links` | A workbook that takes values from other workbooks is not calculated again |
 | `timed_out` | It took longer than its limit |
 | `helper_missing` | This source checkout has not built the helper (the message says what to run), or its Node.js is not on this computer |
-| `helper_not_started` | Its sandbox could not be set up, or the system did not start it |
-| `helper_stopped`, `helper_failed` | The helper ended without an answer, or failed on the file |
+| `helper_not_started` | Its sandbox could not be set up, or the system did not start it; the message has the sandbox's or the system's own words for which file it refused |
+| `helper_stopped`, `helper_failed` | The helper ended without an answer (the message has what it said last), or failed on the file |
 | `browser_runtime_*`, `browser_sandbox_unavailable`, `html_render_launch_failed`, `print_failed` | The browser, for Markdown and HTML |
 
 ## Working on it
