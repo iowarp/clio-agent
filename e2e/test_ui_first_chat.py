@@ -55,12 +55,22 @@ def test_web_first_chat(own_clio: Callable[..., Clio]) -> None:
     )
     clio.start()
 
+    # A person gets in by the link CLIO prints; it works once.
+    link = subprocess.run(  # noqa: S603 - fixed argv
+        [sys.executable, "-m", "clio_agent.ui.cli", "web-link", "--port", str(clio.port)],
+        env=clio.env(),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    ).stdout.strip()
+    assert link.startswith(f"{clio.url}/#sign-in="), link
     browser = subprocess.run(  # noqa: S603 - fixed argv
         [
             node,
             "scripts/cloud/ui_check.mjs",
             "--ui",
-            f"{clio.url}/",
+            link,
             "--agent",
             clio.url,
             "--label",
@@ -73,15 +83,7 @@ def test_web_first_chat(own_clio: Callable[..., Clio]) -> None:
             "scripts/e2e/ui_first_chat.mjs",
         ],
         cwd=REPO,
-        # The browser shows this server its access key. The record a server publishes for
-        # callers on this computer is in the journey's own state folder, where the script
-        # does not look, so the key is named.
-        env={
-            **os.environ,
-            "E2E_TOKEN": token,
-            "CLAUDE_PROJECT_DIR": str(REPO),
-            "CLIO_GACT_BEARER_TOKEN": clio.token,
-        },
+        env={**os.environ, "E2E_TOKEN": token, "CLAUDE_PROJECT_DIR": str(REPO)},
         capture_output=True,
         text=True,
         timeout=600,
