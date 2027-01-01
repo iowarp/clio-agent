@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import Field
 
-from clio.host import IN_CONVERSATION
+from clio.host import WAITS_FOR_CONVERSATION
 from clio_agent.gact.views.contract import (
     FileSource,
     PageTabRow,
@@ -87,7 +87,7 @@ def plugin_title(record: PluginRecord) -> str:
 def needs_conversation(record: PluginRecord) -> bool:
     """Whether a plugin's tabs open in a conversation alone (:class:`clio.views.Tab`)."""
 
-    return not IN_CONVERSATION.isdisjoint(record.capabilities)
+    return not WAITS_FOR_CONVERSATION.isdisjoint(record.capabilities)
 
 
 def _views(record: PluginRecord) -> ManifestParts:

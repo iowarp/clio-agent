@@ -43,9 +43,10 @@ class Tab:
     It shows a ``page`` of the plugin, or a ``resource`` of one of its MCP servers.
 
     A page opens in a new conversation before its first message too, where it reads what the
-    plugin kept in the workspace and calls no tools. When the class lists a capability of
-    :data:`clio.host.IN_CONVERSATION`, such as ``answer``, the tab says that it starts with the
-    first message.
+    plugin kept in the workspace and calls no tools. There it can already follow the answer,
+    which has nothing to say yet, and have CLIO listen: what the person says becomes the first
+    message. When the class lists a capability of :data:`clio.host.WAITS_FOR_CONVERSATION`,
+    such as ``calls``, the tab says that it starts with the first message.
 
     Attributes:
         id: Its name in the plugin: lowercase letters, digits and ``-``, at most 32.

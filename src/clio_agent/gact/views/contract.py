@@ -75,6 +75,9 @@ __all__ = [
 
 #: Requests that act on a conversation or speak to its agent.
 _AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft", "clio/answer", "clio/listen")
+#: Of those, what a tab of a new conversation has before its first message: there is no answer to
+#: follow yet, and what the person says to the tab becomes that message.
+_BEFORE_FIRST_MESSAGE = ("clio/answer", "clio/listen")
 #: Requests about the file a viewer was opened on.
 _FILE_REQUESTS = ("clio/file/propose", "clio/unsupported")
 #: What needs CLIO, its agent or the person there: an exported conversation has none of them.
@@ -622,7 +625,9 @@ def requests_off(
     Without a conversation there is nobody to tell and no permissions to act under, so what
     speaks to the agent is off, and so are the plugin's tools and A2UI actions unless the
     page has a context session of its own. Reading data and files, controls, memory, links
-    and opening things in CLIO stay, and so does Save: the person presses it.
+    and opening things in CLIO stay, and so does Save: the person presses it. A tab of a new
+    conversation keeps two more before its first message: following the answer, and having
+    CLIO listen, which makes that message of what the person says.
 
     Args:
         scope: Whose records and permissions the opening acts under.
@@ -646,7 +651,12 @@ def requests_off(
     if unowned is not None:
         off.append(("tools/call", unowned))
     if scope is not ViewScope.conversation:
-        off += [(request, ViewOffReason.no_conversation) for request in _AGENT_REQUESTS]
+        begins = scope is ViewScope.workspace and placement is ViewPlacement.tab
+        off += [
+            (request, ViewOffReason.no_conversation)
+            for request in _AGENT_REQUESTS
+            if not (begins and request in _BEFORE_FIRST_MESSAGE)
+        ]
     if unowned is not None:
         off.append(("clio/a2ui/action", unowned))
     if placement is not ViewPlacement.viewer:

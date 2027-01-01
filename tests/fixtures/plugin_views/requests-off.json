@@ -64,6 +64,22 @@
       ]
     },
     {
+      "why": "a tab of a new conversation follows the answer and listens before its first message",
+      "scope": "workspace",
+      "placement": "tab",
+      "edits": false,
+      "file_writable": false,
+      "off": [
+        ["tools/call", "no_conversation"],
+        ["clio/state", "no_conversation"],
+        ["clio/selection", "no_conversation"],
+        ["clio/draft", "no_conversation"],
+        ["clio/a2ui/action", "no_conversation"],
+        ["clio/file/propose", "no_file"],
+        ["clio/unsupported", "no_file"]
+      ]
+    },
+    {
       "why": "a left-bar page calls its tools in its own context session",
       "scope": "page",
       "placement": "page",

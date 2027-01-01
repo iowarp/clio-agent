@@ -442,6 +442,7 @@ class HostQuestions:
             "host": host,
             "place": place.value,
             "plugin": question.view.source.plugin[1],
+            "plugin_title": title,
             "view": opening.title,
             "needs_https": question.needs_https,
         }

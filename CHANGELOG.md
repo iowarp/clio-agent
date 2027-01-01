@@ -8,6 +8,13 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- A plugin's tab whose page follows the answer or has CLIO listen opens in a new conversation before
+  its first message: `needs_conversation` is `false` for it in `GET /v1/plugin-tabs`, and its opening
+  keeps `clio/answer` and `clio/listen` on, so what the person says to it is sent as the first
+  message. Only a plugin whose code reads the conversation itself (`session`, `calls`, `tasks`) makes
+  its tabs wait: `clio.host.WAITS_FOR_CONVERSATION` replaces `IN_CONVERSATION`.
+- The permission requests `plugin_view_host` and `plugin_own_access` have `plugin_title` in their
+  input, the name the plugin's card has.
 - The Science log is the `science-log` plugin of CLIO's marketplace, on the public plugin API.
   Studies people already have are read as before; nothing is rewritten. Removed:
   `GET /v1/sessions/{sid}/science-log`, `POST .../science-log/report`,

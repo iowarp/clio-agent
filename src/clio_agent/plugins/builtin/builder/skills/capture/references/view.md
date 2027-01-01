@@ -12,10 +12,12 @@ First choose where it shows:
 | Another system's own screen, served by that system | An MCP App (`references/app.md`) |
 
 A viewer opens files with or without a conversation. A tab belongs to a conversation, and opens in
-a new one before its first message too, where it reads what the plugin kept in the workspace. When
-the class lists `session`, `calls`, `tasks`, `answer`, `thinking` or `send_messages`, it says that
-it starts with that message, so list those only when the plugin uses them. When the thing to see is
-a file, make a viewer, not a tab with a file picker.
+a new one before its first message too, where it reads what the plugin kept in the workspace. There
+it can already follow the answer, of which there is none yet, and have CLIO listen: what the person
+says becomes the first message. When the class lists `session`, `calls` or `tasks`, it says instead
+that it starts with that message, so list those only when the plugin uses them. That first message
+makes the conversation, and the page is loaded again in it: what it held open before ends there.
+When the thing to see is a file, make a viewer, not a tab with a file picker.
 
 A viewer you made opens its files once the person accepted the card, in the place of plain text, and
 the card says so: "Opens your .scan files, in place of plain text." Name the types themselves in
@@ -323,6 +325,11 @@ await view.enlarge(true);                      // over the conversation; false g
 - To talk with CLIO, use `talkButton` or `view.listen()`, not the microphone: CLIO shows that it listens,
   and the page never has the words. They come back as the agent's answer.
 - The voice waits for whole sentences of `added`, and stops when the person talks.
+- Nobody starts a tab: it is there to read the answers and to be talked to, so it works when it is
+  open. A service that counts the time connected is opened by the page when there is something to
+  say (an answer is being written, or the person talks) and let go after a silence; the next answer
+  opens it again. A button the person has to press before anything happens stands between them and
+  what they asked for. Keep buttons for what a browser demands (sound, above) and for turning it off.
 - An answer that was `ended` when the page opened is an old one: show it, do not read it aloud.
 - A key of the service stays in the vault: a `SignIn` on the class, and a `@view_data` function that
   makes the short session token with `host.web`. It sends `GET`; a `POST` is asked about. CLIO asks
