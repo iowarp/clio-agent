@@ -15,12 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 from clio.settings import UnattendedTrust
 from clio_agent.gact import unattended, unattended_trust
+from clio_agent.gact.gate_decision import GateDecision
 from clio_agent.runtime import read_rules, workspace_limits
 
 if TYPE_CHECKING:
     from clio_agent.runtime.workspace_limits import Limits
 
-__all__ = ["TOOL", "ask", "refused_reason"]
+__all__ = ["TOOL", "ask", "refused"]
 
 #: The permission row's tool name, and the scope of its consent.
 TOOL = "workspace_beside_sign_ins"
@@ -45,7 +46,7 @@ def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> 
     session = app.state.sessions.get(session_id) if app is not None and session_id else None
     workspace = _root_of(app, session)
     if not workspace or workspace_limits.unanswered(workspace) is None:
-        return not workspace_limits.refusal(workspace) if workspace else True
+        return workspace_limits.refusal(workspace) is None if workspace else True
     if workspace_limits.refusal(workspace):
         return False
     with _LOCK:  # two turns in one workspace: the second has the answer of the first
@@ -62,18 +63,26 @@ def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> 
         return answer is True
 
 
-def refused_reason(app: Any, session_id: str) -> str:
-    """What the agent reads of a command that did not run."""
+def refused(app: Any, session_id: str) -> GateDecision:
+    """The refusal of a command that did not run: what the agent reads, and for the person the
+    facts of it, as the sandbox's other results carry theirs (``boundary``)."""
     workspace = _root_of(app, app.state.sessions.get(session_id))
-    if why := workspace_limits.refusal(workspace):
-        return f"{why} Tell the person; do not look for another way to run it."
-    found = workspace_limits.unanswered(workspace)
-    return (
+    why = workspace_limits.refusal(workspace)
+    if why is not None:
+        said = f"{why} Tell the person; do not look for another way to run it."
+        return _denied(said, why.reason, why.facts, "CLIO's own secrets would be open to it")
+    found = workspace_limits.unanswered(workspace) or workspace_limits.Limits()
+    said = (
         "The person did not allow programs to run in this workspace, so this did not. "
-        f"{' '.join(found.told()) if found is not None else ''} Do not look for another way to "
-        "run it. Go on with the file tools, or say what would need a command. "
-        f"reason={workspace_limits.REASON_NOT_ANSWERED}"
+        f"{' '.join(found.told())} Do not look for another way to run it. Go on with the file "
+        f"tools, or say what would need a command. reason={workspace_limits.REASON_NOT_ANSWERED}"
     )
+    return _denied(said, workspace_limits.REASON_NOT_ANSWERED, found.facts())
+
+
+def _denied(message: str, reason: str, facts: dict[str, Any], by: str = "") -> GateDecision:
+    boundary = {"kind": reason, "confidence": "confirmed", "message": message, "facts": facts}
+    return GateDecision.deny(message, by, reason=reason, boundary=boundary)
 
 
 def _root_of(app: Any, session: Any) -> str:
@@ -111,14 +120,7 @@ def _answer(
         "permission_title": _TITLE,
         "summary": words,
         "answers": ["allow", "deny"],
-        "consent": {
-            **{"scope": TOOL, "lasting": True, "limits": found.told()},
-            # The same as facts, for an app that says it in the person's language.
-            "open": [str(path) for path in found.open_now],
-            "tickets": [str(path) for path in found.tickets],
-            **{"tickets_open": found.tickets_open, "made_later": found.made_later},
-            "old_kernel": found.old_kernel,
-        },
+        "consent": {"scope": TOOL, "lasting": True, **found.facts()},
         "trust_question": True,
     }
     answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person

@@ -7,23 +7,28 @@ an empty one. HTTP from loopback does not need the token, but the Desktop SSH
 transport WebSocket does, so every remote deploy through such a server failed
 with a bare "rejected".
 
-A foreground server therefore publishes ``<runtime state dir>/gact-servers/
-<port>.json`` for as long as it serves, readable only by its user (mode 0600 on
+A foreground server therefore publishes ``<folder>/gact-servers/<port>.json``
+for as long as it serves, readable only by its user (mode 0600 on
 POSIX; on Windows the file lives under the user's profile, whose ACL already
-excludes other users). The runtime state dir is the per-machine directory both
-the Python runtime and the Desktop resolve identically
-(:func:`clio_agent.arc.clio_core_config.runtime_state_dir`,
-``clio_core_registry.rs::runtime_state_dir``). The record names the port, the
+excludes other users). On Linux the folder is :func:`protected_folder`, outside the home folder:
+a fence there cannot close a folder inside one that programs write, and a person may have
+their home folder as the workspace. Elsewhere, and where that folder cannot be had, it is the
+runtime state dir, the per-machine directory both the Python runtime and the Desktop resolve
+identically (:func:`clio_agent.arc.clio_core_config.runtime_state_dir`,
+``clio_core_registry.rs::runtime_state_dir``). Servers of earlier releases are found there
+too (:func:`credential_record_paths`). The record names the port, the
 serving process id, and the bearer token (``null`` when the server enforces
 none), so the Desktop can present exactly what the server checks.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import socket
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,14 +39,22 @@ import psutil
 from clio_agent.arc.clio_core_config import runtime_state_dir
 from clio_agent.arc.home_runtime import host_runtime_dir, pinned_state_dir
 from clio_agent.platform_paths import atomic_replace
+from clio_agent.runtime.clear_secrets import plugin_folders_root, protected_folder
 
 logger = logging.getLogger(__name__)
 
 RECORD_DIR_NAME = "gact-servers"
 RECORD_SCHEMA = 1
+_TOUCH_EVERY_S = 86_400.0
 
 
 def _records_root() -> Path:
+    if (own := protected_folder()) is not None:
+        return own
+    return _older_root()
+
+
+def _older_root() -> Path:
     # Desktop finds servers in the machine's host dir, whichever daemon a home uses. Looking
     # makes no folder; publishing does.
     if pinned_state_dir() is not None:
@@ -62,6 +75,26 @@ def credential_record_path(port: int, *, state_dir: Path | None = None) -> Path:
 
     root = state_dir if state_dir is not None else _records_root()
     return root / RECORD_DIR_NAME / f"{int(port)}.json"
+
+
+def credential_record_paths(port: int) -> tuple[Path, ...]:
+    """Where the record of the server on ``port`` may be: a server of an earlier release, which
+    a newer launcher still meets, has it in the runtime state dir."""
+
+    roots = dict.fromkeys((_records_root(), _older_root()))
+    return tuple(credential_record_path(port, state_dir=root) for root in roots)
+
+
+def keep_record(port: int, over: threading.Event) -> None:
+    """Keep the record of a server that runs for long, and what it hands to plugins, from the
+    daily cleaning of ``/var/tmp``, which removes what nobody touched for a month, until ``over``
+    is set."""
+
+    while not over.wait(_TOUCH_EVERY_S):
+        path, plugins = credential_record_path(port), plugin_folders_root()
+        for kept in (path, path.parent, path.parent.parent, plugins, *plugins.rglob("*")):
+            with contextlib.suppress(OSError):  # gone: its server ends, or it is renewed
+                os.utime(kept)
 
 
 def publish_server_credentials(
@@ -164,12 +197,14 @@ def prune_stale_server_credentials(
         The records removed.
     """
 
-    root = (state_dir if state_dir is not None else _records_root()) / RECORD_DIR_NAME
-    try:
-        candidates = sorted(root.glob("*.json"))
-    except OSError as exc:
-        logger.warning("gact_credential_records_unlistable dir=%s error=%r", root, exc)
-        return []
+    roots = [state_dir] if state_dir is not None else [_records_root(), _older_root()]
+    candidates: list[Path] = []
+    for folder in dict.fromkeys(roots):
+        root = folder / RECORD_DIR_NAME
+        try:
+            candidates += sorted(root.glob("*.json"))
+        except OSError as exc:
+            logger.warning("gact_credential_records_unlistable dir=%s error=%r", root, exc)
     pruned: list[PrunedRecord] = []
     for path in candidates:
         port = int(path.stem) if path.stem.isdigit() else None

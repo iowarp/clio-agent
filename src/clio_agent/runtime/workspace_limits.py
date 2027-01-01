@@ -22,6 +22,7 @@ import sys
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +45,29 @@ _LOCK = threading.Lock()
 _FOR_NOW: set[tuple[str, str]] = set()
 
 
+class Stronger(StrEnum):
+    """What gives this computer CLIO's stronger sandbox, where it has only the weaker."""
+
+    #: It is not installed.
+    install = "install"
+    #: The system lets no program make the user namespaces it needs.
+    user_namespaces = "user_namespaces"
+    #: It is installed and does not work here, for a reason of its own.
+    unknown = "unknown"
+
+
+_STRONGER = {
+    Stronger.install: (
+        "install CLIO's stronger sandbox (`npm install -g @openai/codex`) and restart CLIO"
+    ),
+    Stronger.user_namespaces: (
+        "let programs make user namespaces on this computer, which CLIO's stronger sandbox "
+        "needs (`sysctl kernel.unprivileged_userns_clone=1`, on Ubuntu 23.10 and newer "
+        "`sysctl kernel.apparmor_restrict_unprivileged_userns=0`), and restart CLIO"
+    ),
+}
+
+
 @dataclass(frozen=True)
 class Limits:
     """What a program in one workspace could read that the person is otherwise asked about."""
@@ -59,17 +83,23 @@ class Limits:
     #: their home folder, or since the kernel is too old to close a place where nothing is yet.
     made_later: bool = False
     old_kernel: bool = False
-    #: What gives this computer the stronger fence, where it has only the weaker.
-    stronger: str = ""
+    stronger: Stronger | None = None
 
     @property
     def subjects(self) -> tuple[str, ...]:
         """What a yes has to cover."""
         return (
-            *map(str, self.open_now),
+            *map(str, self._named()),
             *((TICKET_RENEWED,) if self.tickets else ()),
             *((MADE_LATER,) if self.made_later else ()),
         )
+
+    def _named(self) -> list[Path]:
+        """``open_now`` as it is told: sign-ins first, and a folder without what is in it."""
+        from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415 - import cycle
+
+        whole = [one for one in self.open_now if not _inside(one.parent, self.open_now)]
+        return sorted(whole, key=lambda one: sign_in_at(one) is None)
 
     def told(self) -> list[str]:
         """Each limit in plain words, with what the person can do instead."""
@@ -78,11 +108,15 @@ class Limits:
         lines: list[str] = []
         elsewhere = "a conversation whose workspace is a folder inside your home folder"
         if self.open_now:
-            named = ", ".join(spoken(path) or str(path) for path in self.open_now)
+            named = ", ".join(spoken(path) or _place(path)["path"] for path in self._named())
             lines.append(
                 f"They could read and copy {named}: the sandbox of this computer cannot close a "
                 f"folder inside the workspace. To keep these closed, start {elsewhere}"
-                + (f", or {self.stronger}." if self.stronger else ".")
+                + (
+                    f", or {how}."
+                    if self.stronger and (how := _STRONGER.get(self.stronger))
+                    else "."
+                )
             )
         if self.tickets:
             named = ", ".join(map(str, self.tickets))
@@ -104,6 +138,35 @@ class Limits:
             )
         return lines
 
+    def facts(self) -> dict[str, Any]:
+        """The same as facts, for an app that says them in the person's language."""
+        return {
+            "open": [_place(path) for path in self._named()],
+            "tickets": [str(path) for path in self.tickets],
+            "tickets_open": self.tickets_open,
+            "ticket_folder": str(folder / "krb5cc") if (folder := _runtime_folder()) else "",
+            "made_later": self.made_later,
+            "old_kernel": self.old_kernel,
+            "stronger": self.stronger.value if self.stronger else "",
+        }
+
+
+def _place(path: Path) -> dict[str, str]:
+    """``path`` as a person writes it, and what it is: the group of a sign-in, or ``clio``."""
+    from clio_agent.runtime.sign_ins import homes, sign_in_at  # noqa: PLC0415 - import cycle
+
+    found = sign_in_at(path)
+    home = next((one.resolve() for one in homes() if path.is_relative_to(one.resolve())), None)
+    return {
+        "path": str(path if home is None else Path("~") / path.relative_to(home)),
+        "what": found.group if found is not None else "clio",
+    }
+
+
+def _runtime_folder() -> Path | None:
+    folder = Path(f"/run/user/{os.getuid()}")
+    return folder if os.access(folder, os.W_OK) else None
+
 
 def _could(now: bool) -> str:
     return (
@@ -113,10 +176,10 @@ def _could(now: bool) -> str:
 
 def _ticket_elsewhere() -> str:
     """Where a ticket is closed to every program, on this computer."""
-    runtime = Path(f"/run/user/{os.getuid()}")
+    runtime = _runtime_folder()
     own = (
         f"run `export KRB5CCNAME=DIR:{runtime}/krb5cc` before `kinit`, "
-        if os.access(runtime, os.W_OK)
+        if runtime is not None
         else "set KRB5CCNAME to DIR: and a folder of yours that no workspace holds before `kinit`, "
     )
     return (
@@ -130,11 +193,54 @@ class WorkspaceNotAnsweredError(PermissionError):
 
     reason = REASON_NOT_ANSWERED
 
+    def __init__(self, found: Limits) -> None:
+        super().__init__(
+            "No command, script, server, hook or plugin runs in this workspace until the person "
+            "allows it. CLIO asks them with the next message there, and asks again in a new "
+            f"conversation after a no. {' '.join(found.told())} reason={REASON_NOT_ANSWERED}"
+        )
+        self.facts = found.facts()
+
 
 class StoredSecretsOpenError(PermissionError):
     """A program did not start: nothing here would keep CLIO's stored secrets from it."""
 
     reason = REASON_SECRETS_OPEN
+
+    def __init__(self, secrets: Sequence[Secret], stronger: Stronger | None) -> None:
+        # What encrypting helps is the vault alone.
+        alone = list(secrets) == [Secret.vault]
+        remedies = ["open a folder inside your home folder as the workspace instead"]
+        if stronger and (how := _STRONGER.get(stronger)):
+            remedies.append(how)
+        if alone:
+            remedies.append("encrypt the vault (Settings, Accounts), or give CLIO a system keyring")
+        super().__init__(
+            "No command, script, server, hook or plugin runs in this workspace: it holds "
+            f"{' and '.join(_SECRETS[one] for one in secrets)}, and the sandbox of this computer "
+            f"cannot close a folder inside the workspace. To work here, {'; or '.join(remedies)}. "
+            f"reason={REASON_SECRETS_OPEN}"
+        )
+        self.facts = {
+            "secrets": [one.value for one in secrets],
+            "stronger": stronger.value if stronger else "",
+            "encrypt": alone,
+        }
+
+
+class Secret(StrEnum):
+    """What CLIO keeps that would be open."""
+
+    vault = "vault"
+    kept = "kept"
+    access_key = "access_key"
+
+
+_SECRETS = {
+    Secret.vault: "the secrets in CLIO's vault, which are in files here",
+    Secret.kept: "the sign-ins CLIO keeps for plugins and services",
+    Secret.access_key: "the access key of this CLIO server",
+}
 
 
 def _inside(path: Path, folders: Iterable[Path]) -> bool:
@@ -190,7 +296,7 @@ def limits(workspace: Path | str) -> Limits:
         tickets_open=alone,
         made_later=bool(places) or old,
         old_kernel=old and not places,
-        stronger=_stronger(state.details) if alone else "",
+        stronger=_stronger(state.details) if alone else None,
     )
 
 
@@ -201,23 +307,16 @@ def _named_ticket() -> tuple[Path, ...]:
     return () if value.startswith("DIR:") else kerberos_tickets()
 
 
-def _stronger(details: Mapping[str, Any]) -> str:
+def _stronger(details: Mapping[str, Any]) -> Stronger:
     """What to do for Codex's fence, by why this computer has it not."""
     from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415 - heavy
         REASON_CODEX_LINUX_FENCE_UNAVAILABLE,
     )
 
     if details.get("codex_skip_reason") == REASON_CODEX_LINUX_FENCE_UNAVAILABLE:
-        return (
-            "let programs make user namespaces on this computer, which CLIO's stronger sandbox "
-            "needs (`sysctl kernel.unprivileged_userns_clone=1`, on Ubuntu 23.10 and newer "
-            "`sysctl kernel.apparmor_restrict_unprivileged_userns=0`), and restart CLIO"
-        )
-    return (
-        "install CLIO's stronger sandbox (`npm install -g @openai/codex`) and restart CLIO"
-        if not (details.get("codex") or {}).get("installed")
-        else ""
-    )
+        return Stronger.user_namespaces
+    installed = (details.get("codex") or {}).get("installed")
+    return Stronger.unknown if installed else Stronger.install
 
 
 # --------------------------------------------------------------------------- #
@@ -249,40 +348,42 @@ def check(workspace: Path | str) -> None:
         StoredSecretsOpenError: CLIO's own secrets would be open to it, which no yes changes.
         WorkspaceNotAnsweredError: The person has not allowed it there.
     """
-    if why := refusal(workspace):
-        raise StoredSecretsOpenError(why)
+    if (refused := refusal(workspace)) is not None:
+        raise refused
     if (found := unanswered(workspace)) is not None:
-        raise WorkspaceNotAnsweredError(
-            "No command, script, server, hook or plugin runs in this workspace until the person "
-            "allows it. CLIO asks them with the next message there, and asks again in a new "
-            f"conversation after a no. {' '.join(found.told())} reason={REASON_NOT_ANSWERED}"
-        )
+        raise WorkspaceNotAnsweredError(found)
 
 
 # --------------------------------------------------------------------------- #
 # What CLIO keeps.                                                             #
 # --------------------------------------------------------------------------- #
 
-#: In a folder of stored secrets, what holds none: lists without values, and the encrypted vault.
-_NO_SECRET = frozenset({"index.json", "store_preference.json", "vault.json", "vault.v2.enc"})
+#: In a folder of stored secrets, what holds none: lists without values, what was moved into the
+#: vault and when, and the encrypted vault.
+_NO_SECRET = frozenset(
+    {
+        *("approved_sites.json", "index.json", "store_preference.json", "vault.json"),
+        *("vault_migration_receipt.json", "vault.v2.enc"),
+    }
+)
 
 
-def refusal(workspace: Path | str) -> str:
-    """Why no program may start in ``workspace`` whatever the person says; ``""``: one may."""
+def refusal(workspace: Path | str) -> StoredSecretsOpenError | None:
+    """Why no program may start in ``workspace`` whatever the person says; ``None``: one may."""
     from clio_agent.runtime.sandbox import MECHANISM_LANDLOCK  # noqa: PLC0415 - import cycle
     from clio_agent.tools.file_policy import workspace_allowed_roots  # noqa: PLC0415
 
     state = _state()
     if state is None or state.mechanism != MECHANISM_LANDLOCK:
-        return ""
+        return None
     writes = [root.resolve() for root in workspace_allowed_roots(str(workspace))]
     try:
         require_stored_secrets_closed(
             [path for path in read_rules.closed_paths()[0] if _inside(path, writes)]
         )
     except StoredSecretsOpenError as exc:
-        return str(exc)
-    return ""
+        return exc
+    return None
 
 
 def require_stored_secrets_closed(left: Sequence[Path]) -> None:
@@ -309,21 +410,11 @@ def require_stored_secrets_closed(left: Sequence[Path]) -> None:
         return
     from clio_agent.runtime.sandbox import current_state  # noqa: PLC0415 - import cycle
 
-    what = [
-        *(["the secrets in CLIO's vault, which are in files here"] if vault else []),
-        *(["the sign-ins CLIO keeps for plugins and services"] if other else []),
-        *(["the access key of this CLIO server"] if token else []),
-    ]
     state = current_state()
-    remedies = ["open a folder inside your home folder as the workspace instead"]
-    if stronger := _stronger(state.details if state is not None else {}):
-        remedies.append(stronger)
-    if vault and not (token or other):
-        remedies.append("encrypt the vault (Settings, Accounts), or give CLIO a system keyring")
+    found = ((vault, Secret.vault), (other, Secret.kept), (token, Secret.access_key))
     raise StoredSecretsOpenError(
-        "No command, script, server, hook or plugin runs in this workspace: it holds "
-        f"{' and '.join(what)}, and the sandbox of this computer cannot close a folder inside the "
-        f"workspace. To work here, {'; or '.join(remedies)}. reason={REASON_SECRETS_OPEN}"
+        [which for there, which in found if there],
+        _stronger(state.details if state is not None else {}),
     )
 
 
@@ -381,6 +472,8 @@ __all__ = [
     "MADE_LATER",
     "REASON_NOT_ANSWERED",
     "REASON_SECRETS_OPEN",
+    "Secret",
+    "Stronger",
     "TICKET_RENEWED",
     "Limits",
     "StoredSecretsOpenError",

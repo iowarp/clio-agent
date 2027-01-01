@@ -176,10 +176,12 @@ def _readable(
     handed: Sequence[Path] = (),
     *,
     of_plugin: bool = False,
+    in_home: bool = False,
 ) -> set[Path]:
+    """Which of ``files`` a child reads. ``in_home``: one fence says that it leaves some open."""
     argv = [sys.executable, "-I", "-S", "-c", _OPEN, json.dumps([str(file) for file in files])]
     spawn = _confine(state, argv, writes, profile, handed, of_plugin)
-    assert spawn.reads_enforced, spawn.result.details["read_rule"]
+    assert in_home or spawn.reads_enforced, spawn.result.details["read_rule"]
     done = _run(spawn, writes[0])
     assert done.returncode == 0, done.stderr
     return {Path(path) for path, text in json.loads(done.stdout).items() if text}
@@ -343,15 +345,21 @@ def test_a_yes_opens_what_it_was_given_for_and_no_more(
 
 
 def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
-    fence: sandbox.SandboxResult, home: Home, request: pytest.FixtureRequest
+    fence: sandbox.SandboxResult,
+    home: Home,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A plugin's server and a database read theirs from a plain file, which no tool of the
     agent's and no other child does. Nobody is given the person's ``gh`` sign-in, nor the key
-    with which CLIO answers for GitHub."""
+    with which CLIO answers for GitHub. On Linux what CLIO hands out and its access key are
+    where a fence closes them in a workspace that is the home folder too."""
+    monkeypatch.delenv("CLIO_RUNTIME_STATE_DIR", raising=False)  # as a person's CLIO runs
     token = [{"access_token": "a-token"}]
     grant = write_grant("mine", "ndp", token)
     others = write_grant("other", "ndp", token)
     assert grant is not None and others is not None
+    request.addfinalizer(lambda: shutil.rmtree(grant.parent.parent, ignore_errors=True))
     kept = home.data.parent / "config" / "credentials.json"
     another = plugin_store_root() / "data" / "other" / "config" / "credentials.json"
     service = paths.user_data_dir() / "services" / "host" / "flowcept" / "credentials.json"
@@ -374,6 +382,17 @@ def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
     # Each in turn, as its server and a shell are started.
     assert not _readable(fence, files, writes, None)
     assert _readable(fence, files, [*writes, data], None, [data, grant.parent]) == {grant, kept}
+    if sys.platform.startswith("linux"):
+        for file in (
+            home.vault,
+            kept,
+            another,
+            service,
+            authority,
+        ):  # open there, so nothing would run
+            file.unlink()
+        given = [grant, others, server]
+        assert _readable(fence, given, [home.root], None, [grant.parent], in_home=True) == {grant}
 
 
 def test_what_a_command_reads_in_clio_folders_it_cannot_change(

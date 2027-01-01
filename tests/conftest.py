@@ -695,7 +695,7 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
 
     monkeypatch.setattr(workspace_limits, "unanswered", lambda _workspace: None)
     # And CLIO's own home with them, whose secrets a plugin's worker is kept from anyway.
-    monkeypatch.setattr(workspace_limits, "refusal", lambda _workspace: "")
+    monkeypatch.setattr(workspace_limits, "refusal", lambda _workspace: None)
     # CLIO_USER_DIR is the only override platformdirs honors on EVERY OS —
     # XDG alone is a no-op on Windows, which let route-level writes (the
     # plugin store) land in the real %LOCALAPPDATA% (~100 dead pytest fixture

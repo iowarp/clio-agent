@@ -162,14 +162,22 @@ The gate decides in this order:
 
    | What | Where | Who reads it |
    | --- | --- | --- |
-   | An account a plugin declares (`accounts`): the access token, renewed while the server runs | `storage-auth/plugins/<plugin>/<provider>.json` | That plugin's own MCP servers |
-   | A copy of the person's Kerberos ticket, for a plugin that says it signs in with it | `storage-auth/plugins/<plugin>/kerberos/` | That plugin's own MCP servers that name it |
-   | The credentials relay takes to a site, deleted on delivery | `storage-auth/plugins/clio-relay/` | Relay's server |
-   | The key of the certificate CLIO shows the agent's Git for GitHub (below) | `storage-auth/github-tls` | CLIO alone |
+   | An account a plugin declares (`accounts`): the access token, renewed while the server runs | `plugins/<plugin>/<provider>.json` in the handed folder (below) | That plugin's own MCP servers |
+   | A copy of the person's Kerberos ticket, for a plugin that says it signs in with it | `plugins/<plugin>/kerberos/` there | That plugin's own MCP servers that name it |
+   | The credentials relay takes to a site, deleted on delivery | `plugins/clio-relay/` there | Relay's server |
    | The person's own `gh` sign-in | The `gh` configuration folder | CLIO, and the person's `gh` outside it |
    | Passwords of the monitoring databases CLIO set up | `services/<host>/<name>/credentials.json` | The service, and a server given `${CLIO_PROVENANCE_CONFIG}` |
    | Sign-ins a plugin keeps itself, such as relay with no keyring | A `credentials.json` in the plugin's data folder, or in a folder in it | That plugin's servers, worker and hooks |
-   | The access token of a running CLIO server | `gact-servers/` in the machine's state folder | The desktop app and `clio` |
+   | The access token of a running CLIO server | `gact-servers/` in the handed folder on Linux, else in the machine's state folder | The desktop app and `clio` |
+
+   **The handed folder** is the secret store (`storage-auth`) on Windows and macOS. On Linux
+   it is `/var/tmp/clio-agent-<uid>`, with a folder for each home
+   (`clear_secrets.protected_folder`): Landlock, where it is the only sandbox, cannot close a
+   folder inside a workspace, and a workspace may hold the home folder. CLIO uses it only
+   when it is the account's alone, and says so in its log otherwise
+   (`protected_folder_not_own`); it then keeps these files where the other systems do, as
+   where `CLIO_RUNTIME_STATE_DIR` names a folder. What is in it can be made again, and
+   `uninstall.sh --purge` removes the plugins' part.
 
    **What plugins and services keep** is closed by folder, whatever is in it when
    a child starts, so a sign-in written later is closed to the shells, kernels
@@ -315,8 +323,9 @@ The gate decides in this order:
      `github.com` ends in CLIO, which answers with a certificate of its own.
      That Git alone trusts it, for GitHub's addresses alone
      (`http.https://github.com/.proxy` and `.sslCAInfo`, set in its
-     environment). The key is made on this computer and kept in
-     `storage-auth/github-tls`, closed like the vault.
+     environment). The key is made for each run of CLIO and kept in its memory.
+     (To show a certificate CLIO writes it for a moment to a file in memory, or
+     in `storage-auth/github-tls` on Windows and macOS, closed like the vault.)
    - Both reach CLIO through the child's own proxy, in a tunnel to
      `[2001:db8::c112]:443`, on every system the same way
      (`runtime/net_github.py`). A connection has to show a key that only this
@@ -424,8 +433,9 @@ The gate decides in this order:
 
    **No yes opens what CLIO keeps.** With Landlock alone and a workspace that
    holds CLIO's folders, no program starts there while one could read a stored
-   secret: a vault kept in plain files, a sign-in kept for a plugin or a service,
-   or the access token of this server. The reason is
+   secret: a vault kept in plain files (a server with no system keyring and no
+   passphrase), a `credentials.json` of a plugin or a service, or, where the handed
+   folder cannot be used, what would be in it. The reason is
    `stored_secrets_unprotected`, and the message says what helps: a folder inside
    the home folder as the workspace, the stronger sandbox, or for the vault alone
    a passphrase or a system keyring.
@@ -1063,7 +1073,7 @@ tier can't provide.
 access key, one on this computer too, because a fenced child shares the computer's loopback on
 some systems and could otherwise answer its own permission requests. The key is the configured
 `gact.auth.bearer_token`, else one CLIO makes for its home and keeps in the vault. The running
-server publishes it in `gact-servers/<port>.json`, readable by its account and closed to every
+server publishes it in `gact-servers/<port>.json` (on Linux in `/var/tmp/clio-agent-<uid>`), readable by its account and closed to every
 fence like the other stored secrets (`runtime/clear_secrets.py`). The desktop app, the `clio`
 launcher, the SDK and the CLI read it there. A browser gets it from a one-use link
 (`clio web`, `clio-agent web-link`): the link carries a code for five minutes, not the key, since
@@ -1396,9 +1406,12 @@ same, so a relaunched server keeps its host addresses.
 Fenced `shell_bash` commands use the same loopback publisher scoped to their workspace
 (`runtime/fence_loopback_resolve.py`), with both stdout and stderr inspected for local
 addresses. Active workspace listeners are also resolved to their published `127.0.0.1` host
-port by the shared browser (`browser_open` / `browser_navigate`), subsequent fenced shell
-commands in the same workspace, and `run_python` scripts, even when the caller passes the
-original inner port directly.
+port by the shared browser (`browser_open` / `browser_navigate`) and, on Windows, by subsequent
+fenced shell commands in the same workspace and `run_python` scripts, even when the caller
+passes the original inner port directly. On Linux a command or script has a loopback of its
+own: a port there is its own listener or its proxy, and is never rewritten. The proxies the
+fence serves a child on its loopback are not listeners of the child and are never published
+(`fence_service.is_fence_proxy`).
 
 Known limits:
 
