@@ -15,7 +15,7 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY pyproject.toml README.md uv.lock ./
+COPY pyproject.toml README.md uv.lock hatch_build.py ./
 COPY src ./src
 # pyproject force-includes the connector catalog into the wheel; the editable
 # install reads it from /app/catalogs/connectors (connectors.entries.shipped_dir).
