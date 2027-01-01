@@ -1,6 +1,6 @@
 # Storyboards
 
-One for each film the site needs. 1 to 4 are also modules that `run.mjs` runs; they were tried against the app with a scripted model, so the buttons they press are there, and what a real model answers was not. 5 to 8 are to be filmed the same way and have no module yet. The times are a guide: choose the speed so that no wait is longer than the seconds given, and write the factor you used into the caption.
+One for each film the site needs, as a module that `run.mjs` runs. The head of each module has its command, what the model must answer, and what to look for in the contact sheet. All eight were rehearsed against the app with a scripted model: every control they press is there. What a real model answers was not tried. A take ends with a sentence where something the film needs does not come.
 
 How a film is made, and the standard, are in [the README above](../README.md).
 
@@ -120,7 +120,7 @@ If CLIO opens the report itself ("Opened … for you"), do not click the card: p
 
 > In co2_measurements.pdf, how much of a year's data is thrown out as not background air, and which rule removes the most? Show me where it says so.
 
-**True answer:** in 2014, 3323 of 8760 hours (37.9 %) kept no flag. The flag U, hours likely affected by plants lower on the island (11 am to 7 pm), is the largest: 2680 hours (30.6 %). Table 1, page 4. The question has a catch: page 5 says "No data are thrown away": the hours are flagged and not used for the background values, and a good answer says so.
+**True answer:** in 2014, 3323 of 8760 hours (37.9 %) kept no flag, so 62.1 % are not used. The flag U, hours likely affected by plants lower on the island (11 am to 7 pm), is the largest: 2680 hours (30.6 %). Table 1, page 4. The question has a catch: page 5 says "No data are thrown away": the hours are flagged and not used for the background values, and a good answer says so.
 
 | Film | On screen | Done |
 |---|---|---|
@@ -141,50 +141,15 @@ If CLIO opens the report itself ("Opened … for you"), do not click the card: p
 
 # Films to make again: the page shows the old interface
 
-## 5. `clio-select-reference` on `widgets/interaction` (25 to 30 s)
+| Film | Module | Where it is shown | What is true |
+|---|---|---|---|
+| 5. `clio-select-reference` | `select-reference.mjs` | `docs/widgets/interaction` | 160 kt at 16:40 and 18:00 UTC on 1 September 2019 |
+| 6. `clio-region-figure` | `region-figure.mjs` | the same page, second tab | 16:40 UTC at 26.5 N 77.0 W, 18:00 UTC at 26.5 N 77.1 W |
+| 7. `docs-dashboard-html` | `dashboard-html.mjs` | `docs/dashboards` | Fernhill first empty at 8:15; changes from 6 to 9 am: Fernhill -21, Orchard -16, Park 0, Market Square +16, Canal Street +21 |
+| 8. `docs-session-export` | `session-export.mjs` | the live examples of `docs/widgets/video` and `docs/widgets/carousel`, from gact-tui | the same conversation in the saved page |
 
-Input `atlantic-hurricanes-noaa.csv`. Before filming, in the same conversation: "Map Hurricane Dorian near the Bahamas from 29 August to 4 September 2019, coloured by wind speed." Start with the map in the conversation, workbench closed.
+Films 5 and 6 ask for the map before the film starts, and find the Bahamas on it wherever the model's map puts them (`dorian.mjs`). Film 6 needs a model that reads images. The marked picture is on the message as a label that does not open, so the film does not open it.
 
-1. Point at **Box select map points**, click, drag a box over the Bahamas (normal speed, about 2 s).
-2. Point at **Reference this**, click. The selection is on the composer.
-3. Type "When were the winds strongest here?", **Send**. `waiting(4)`, at most 6 s.
-4. Rest 4 s on the answer. True: 160 kt at 16:40 and 18:00 UTC on 1 September 2019.
-
-Captions: Select observations on the map. / Reference this puts them on your next question. / CLIO answers from the selected records: 160 kt, twice on 1 September.
-
-## 6. `clio-region-figure` on `widgets/interaction` (40 to 45 s)
-
-Same conversation and map, a new take. The old clip needed a second request to correct its coastline; film the first answer and use it only if the geography is right.
-
-1. **Capture labelled regions**, drag a box over the northern Bahamas. In the box S1 type "A close-up of this, with the coastline and the times of both peaks", **Done**, then **Add 1 mark to message**.
-2. Type "Make this as a PNG for a slide.", **Send**. `waiting(8)`, at most 12 s.
-3. The figure is in the answer. **Full screen**, rest 4 s, close.
-
-Captions: Draw a box over the part you mean and say what you want. / The marked picture goes with your message. / CLIO draws the figure. Waiting is played 8 times faster. / The close-up, with both peak times.
-
-The page already names the present buttons (**Capture labelled regions**, **Add 1 mark to message**).
-
-## 7. `docs-dashboard-html` on `dashboards` (20 to 25 s)
-
-Input `bike-stations.csv`, with the request the page gives under "Build a report from a file". Start with the finished dashboard open beside the conversation.
-
-1. **Download options**, the arrow beside **Download**, then the row for **HTML dashboard (all tabs and data)**. The file is saved.
-2. Turn the network off, open the saved file in a browser tab, rest 2 s.
-3. Click Fernhill on the map: the charts and the table follow. Rest 3 s.
-
-Captions: Export the dashboard as one HTML file. / Open it anywhere, here without a network. / Selecting Fernhill still reaches the charts and the table.
-
-The place of the HTML choice is read from the app's code (`file-viewer-take.tsx`, `dashboard-view.tsx`); nobody opened a dashboard for this storyboard. Look before filming.
-
-## 8. `docs-session-export.mp4` of the app's widget gallery (15 to 20 s)
-
-Not in `site/`: gact-tui `web/tests/fixtures/docs-media/docs-session-export.mp4`, which `web/src/lib/gallery-repository.ts` serves to the live Video and Carousel examples on `docs/widgets/video` and `docs/widgets/carousel`. It shows the old interface.
-
-1. In the finished conversation of film 1: **Conversation menu**, **Export session**, the readable HTML.
-2. Open the saved file, scroll to the report.
-
-Captions: Export the conversation from its menu. / One file a colleague can read without CLIO.
-
-Replace the file under the same name, set `size_bytes` beside it, and move the gact-tui pin in `.github/workflows/pages.yml`, or the site keeps the old one.
+Film 8 replaces a file of gact-tui: the head of its module says which, what to change beside it, and which pin of this repository to move.
 
 The home page's `cap-*` and `one-composable-agent` clips are drawn animations, not films of the app, and the page says so.

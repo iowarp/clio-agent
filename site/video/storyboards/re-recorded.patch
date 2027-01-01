@@ -1,0 +1,35 @@
+diff --git a/site/src/content/docs/docs/dashboards.mdx b/site/src/content/docs/docs/dashboards.mdx
+index 75d271e8d..d5ed66293 100644
+--- a/site/src/content/docs/docs/dashboards.mdx
++++ b/site/src/content/docs/docs/dashboards.mdx
+@@ -110,7 +110,7 @@ Fernhill updates the saved charts and tables, including when you are offline.
+ <WidgetRecording name="docs-dashboard-html"
+   title="Download the report. Explore the saved HTML."
+   caption="All five stations and their counts remain available offline, and selection reaches both charts. External map tiles are not bundled: the map reports that its background is unavailable while its station markers remain usable."
+-  timingNote="Continuous recording; normal-speed actions."
++  timingNote="One take. Waiting for the file is played 4 times faster, and the clock shows the real time."
+   pointerGuide />
+ 
+ [Open the saved example HTML](/examples/bike-dashboard.html) ·
+diff --git a/site/src/content/docs/docs/widgets/interaction.mdx b/site/src/content/docs/docs/widgets/interaction.mdx
+index 1d743115c..8f2b8e5fb 100644
+--- a/site/src/content/docs/docs/widgets/interaction.mdx
++++ b/site/src/content/docs/docs/widgets/interaction.mdx
+@@ -20,7 +20,7 @@ See [Answering questions](/docs/commands/#answering-questions-from-the-agent) fo
+ 
+ Select an observation with a click, drag a box around several, or Ctrl-click to select a trajectory. Shift-click adds or removes observations. **Reference this** attaches the selected records and current filters to your next question.
+ 
+-<WidgetRecording name="clio-select-reference" title="Select observations. Ask when winds peaked." caption="A box selection near the Bahamas carries thirteen observations into the next question. Watch the question being typed and the real answer identifying both 160 kt peaks." timingNote="Recorded continuously at normal speed." pointerGuide />
++<WidgetRecording name="clio-select-reference" title="Select observations. Ask when winds peaked." caption="A box drawn near the Bahamas puts its observations on the next question. The answer names both 160 kt peaks." timingNote="One take. Waiting for the model is played 4 times faster, and the clock shows the real time." formatLabel="One take, real model" pointerGuide />
+ 
+ ### Why use selection
+ 
+@@ -32,7 +32,7 @@ Ask about a specific change or an unusual observation without describing where i
+ Choose **Capture labelled regions**, draw a box, and add a comment. **Add 1 mark to message** carries the image and marked area into your request.
+ 
+ 
+-<WidgetRecording name="clio-region-figure" title="Mark a region. Turn it into a figure." caption="Draw a box, add a comment, and open the attached image before asking for a PNG. The figure appears directly in the answer. Review it, ask for more detailed coastlines, then open the complete close-up with both peak UTC labels." timingNote="Actual agent work plays at 8× speed and typing at 2–3×; gestures and image opening play at normal speed." pointerGuide />
++<WidgetRecording name="clio-region-figure" title="Mark a region. Turn it into a figure." caption="Draw a box on the map, say what you want, and ask for a PNG. The close-up appears in the answer and opens large, with both peak times." timingNote="One take. Waiting for the model is played 8 times faster, and the clock shows the real time." formatLabel="One take, real model" pointerGuide />
+ 
+ [Download the hurricane observations used in these recordings](/datasets/atlantic-hurricanes-noaa.csv)
+ 

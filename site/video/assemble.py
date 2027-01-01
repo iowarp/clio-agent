@@ -3,8 +3,10 @@
     python assemble.py FRAMES_DIR OUT.mp4
 
 Reads FRAMES_DIR/frames.json: `stamps` (file, time in seconds), `fast` (from, to, speed),
-`captions` (at, text), `sounds` (file, at, name) and `poster` (a time). Writes OUT.mp4, OUT.vtt and
-OUT.jpg. A still screen is held for at most 1.2 s, or 0.3 s where waiting is played fast, unless a
+`captions` (at, text), `sounds` (file, at, name) and `poster` (a time). Writes OUT.mp4, OUT.vtt
+and OUT.jpg, and OUT-sheet.jpg, a contact sheet of the film to read before it is published.
+
+A still screen is held for at most 1.2 s, or 0.3 s where waiting is played fast, unless a
 storyboard rests on it on purpose (the clock's ticks keep those frames coming). A sound is placed
 where it started; one that starts in a fast stretch is refused, because a voice is never sped up.
 """
@@ -12,11 +14,13 @@ where it started; one that starts in a fast stretch is refused, because a voice 
 from __future__ import annotations
 
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
 
 HOLD, HOLD_FAST, LAST = 1.2, 0.3, 2.0
+SHEET_EVERY = 3  # seconds of film between two pictures of the contact sheet
 
 
 def stamp(seconds: float) -> str:
@@ -73,10 +77,10 @@ def main(frames: Path, out: Path) -> None:
     subprocess.run([*command, "-filter_complex", ";".join(graph), *maps, *encode], check=True)
 
     captions = [(on_film(caption["at"]), caption["text"]) for caption in record["captions"]]
-    ends = [start for start, _ in captions[1:]] + [clock]
+    ends = [*[start for start, _ in captions[1:]], clock]
     cues = [
         f"{stamp(start)} --> {stamp(end)}\n{text}\n"
-        for (start, text), end in zip(captions, ends, strict=True)
+        for (start, text), end in zip(captions, ends, strict=False)
     ]
     out.with_suffix(".vtt").write_text("WEBVTT\n\n" + "\n".join(cues), encoding="utf-8")
 
@@ -84,6 +88,12 @@ def main(frames: Path, out: Path) -> None:
     shown = [name for name, at in stamps if at <= poster] or [stamps[0][0]]
     still = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(frames / shown[-1]), "-q:v", "2"]
     subprocess.run([*still, str(out.with_suffix(".jpg"))], check=True)
+
+    rows = math.ceil(clock / SHEET_EVERY / 3)
+    sheet = ["-vf", f"fps=1/{SHEET_EVERY},scale=720:-2,tile=3x{rows}", "-frames:v", "1"]
+    sheet_file = out.with_name(f"{out.stem}-sheet.jpg")
+    look = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(out), *sheet, "-q:v", "3"]
+    subprocess.run([*look, str(sheet_file)], check=True)
 
     real = stamps[-1][1] - stamps[0][1]
     speeds = ", ".join(sorted({f"{times:g}" for _, _, times in fast})) or "none"

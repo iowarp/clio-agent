@@ -1,10 +1,26 @@
-/** Needs --conversation (of the Word report) and --set sentence="words of one line of page 1". */
+/**
+ * Film 3, `docs-comment-revision`, on docs/comments.
+ *
+ * Run, from site/video:
+ *   CLIO_WEB_LINK="$(clio-agent web-link --port N)" \
+ *     node run.mjs storyboards/comment-revision.mjs OUT --conversation /workspaces/…/sessions/… \
+ *       --set sentence="words of one line of page 1" --set chart=left,top,right,bottom
+ *
+ * The model must answer
+ *   with a new version of the Word file of film 1, in a card below the first.
+ *
+ * Publish it only if the contact sheet shows
+ *   - both marks where they belong, S1 on the sentence and S2 around the chart;
+ *   - the changed sentence and the mark at December 2022 in the new version, the rest unchanged;
+ *   - an answer under each of the two threads.
+ */
 export default {
   name: 'docs-comment-revision',
   workspace: 'Mauna Loa',
   files: [],
   async film({ page, film, button, given, answered, openCard }) {
-    if (!given.sentence) throw new Error('Give --set sentence="…", words of one line of page 1.');
+    if (!given.sentence || !given.chart)
+      throw new Error('Give --set sentence="…" and --set chart=…: see the top of this file.');
     await openCard('.docx');
     await film.rest(3);
     film.caption('Comment on the part you mean. Select a sentence and say what to change.');

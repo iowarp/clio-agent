@@ -4,10 +4,10 @@ Every film on the site shows the real app answering a plain request with a real 
 
 | File | What it does |
 |---|---|
-| `storyboards/` | What each film shows: the request, the steps, the captions, the facts to check the result against. Four run as they are |
+| `storyboards/` | The films as modules: the request, the steps, the captions, and the facts to check the result against |
 | `run.mjs` | Prepares a workspace and a conversation, runs a storyboard and films it |
 | `film.mjs` | Films a page: frames, the pointer, the clock, captions, sound |
-| `assemble.py` | Makes the mp4, the captions file and the poster from the frames |
+| `assemble.py` | Makes the mp4, the captions file, the poster and a contact sheet from the frames |
 | `cut.py`, `edits/` | Cuts a short silent clip from a published film. The home page's plugins clip is `edits/plugins-loop.json` |
 
 ## The standard
@@ -43,18 +43,22 @@ You need FFmpeg, Python, and the site's packages (`pnpm install` in `site/`, and
 
    The link signs in once, so ask for a new one for each take. Use a new folder for each take; an old one is not overwritten. Where CLIO asks first whether programs may run in a new workspace, add `--approve-workspace`: it says yes before the film starts. `--watch` shows the browser.
 
-3. Make the film and watch it to the end:
+Then follow the list.
 
-   ```sh
-   python assemble.py ~/films/word-report-1/frames ~/films/word-report-1/docs-word-report.mp4
-   ```
+## After recording
 
-4. Check the result against the facts in [the storyboards](storyboards/README.md). Then copy the `.mp4`, `.vtt` and `.jpg` to `site/public/media/` and name the film on its page with `<WidgetRecording>`. A test fails when a page names a film that is not there, and when a film is on no page.
+1. Assemble: `python assemble.py OUT/frames OUT/NAME.mp4`. `run.mjs` prints the line.
+2. Read the contact sheet, `OUT/NAME-sheet.jpg`, against the head of the storyboard's module, and watch the film to the end. Check every number against [the facts](storyboards/README.md#what-is-true-to-check-the-results). If one is wrong, report it and do not publish the take.
+3. Copy `NAME.mp4`, `NAME.vtt` and `NAME.jpg` to `site/public/media/`. The contact sheet stays out.
+4. Apply the page patch, from the repository root. `git apply site/video/storyboards/pages.patch` puts films 1 to 4 on their pages: it applies once the media of all four exist, because a page must not name a film that is not there. `git apply site/video/storyboards/re-recorded.patch` gives films 5 to 7 the captions of the new takes. Write the speed-up you used if it is another one, and delete the patch once it is applied.
+5. Export the docs: `node site/scripts/export-docs-markdown.mjs`.
+6. Record the plugin baseline again, since the guide plugin holds the exported docs: `uv run python scripts/plugin_baseline.py --write`.
+7. In `site/`: `pnpm test`, `pnpm build`, `pnpm test:browser`. A test fails when a page names a film that is not there, and when a film is on no page.
 
 Read the run as well as the film: `python scripts/turn_timeline.py SESSION --url URL` prints what each step cost. A right answer that took repeated work is a defect to report.
 
 ## Write a storyboard
 
-A module whose default export has the film's `name`, its `workspace`'s title, its input `files` (under `storyboards/inputs/`) and `film(scene)`. `run.mjs` lists what a scene has: `say`, `answered(speed)`, `openFile`, `openCard`, and `film` itself, with `point`, `drag`, `type`, `scroll`, `rest`, `caption` and `poster`. For a page that speaks, `film.hear(frame)` records its sound and `assemble.py` lays it under the picture.
+A module whose default export has the film's `name`, its `workspace`'s title, its input `files` (from `storyboards/inputs/`), where needed a request to ask `before` the film starts, and `film(scene)`. `run.mjs` lists what a scene has: `say`, `answered(speed)`, `see(thing, missing)`, `openFile`, `openCard`, `download`, and `film` itself, with `point`, `drag`, `type`, `scroll`, `rest`, `goto`, `caption` and `poster`. Wait with `answered` and `see`, not for a time: what the model makes comes when it comes. For a page that speaks, `film.hear(frame)` records its sound and `assemble.py` lays it under the picture.
 
 `pnpm test:video` in `site/` films a small page and checks the film.

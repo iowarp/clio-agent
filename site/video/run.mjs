@@ -5,9 +5,10 @@
  *     [--workspace DIR] [--conversation PATH] [--set name=value]... [--approve-workspace] [--watch]
  *
  * It makes a workspace on DIR (default OUT_DIR/workspace) with the storyboard's input files and a
- * conversation in it, puts the app in the state every film starts from, runs the storyboard and
- * writes OUT_DIR/frames. Then `python assemble.py OUT_DIR/frames OUT_DIR/NAME.mp4` makes the film.
- * --conversation films in one that is there, by its address path ("/workspaces/…/sessions/…").
+ * conversation in it, lets the storyboard prepare what is there before the film, puts the app in the
+ * state every film starts from, runs the storyboard and writes OUT_DIR/frames. Then `python assemble.py OUT_DIR/frames OUT_DIR/NAME.mp4` makes the film.
+ * --conversation films in one that is there, by its address path ("/workspaces/…/sessions/…"), and
+ * prepares nothing.
  * --approve-workspace says yes, before the film and in a conversation of its own, where CLIO asks
  * whether programs may run in the new workspace. --watch shows the browser.
  */
@@ -84,13 +85,26 @@ try {
     }
   };
 
+  /** Off camera: send a request in `conversation` and wait until it is answered. */
+  const ask = async (conversation, text, asked) => {
+    await page.goto(`${origin}${conversation}`);
+    await composer.click({ timeout: 120_000 });
+    await page.keyboard.type(text);
+    await button('Send').click();
+    await settled(conversation, asked);
+  };
+  const unexpected = () => {
+    throw new Error('CLIO asks something the storyboard does not expect. Answer it off camera.');
+  };
+
   let path = values.conversation;
   if (!path) {
     const folder = resolve(values.workspace ?? join(out, 'workspace'));
     mkdirSync(folder, { recursive: true });
     if (readdirSync(folder).length) throw new Error(`${folder} is not empty: give a new folder.`);
     const inputs = join(dirname(fileURLToPath(import.meta.url)), 'storyboards', 'inputs');
-    for (const file of storyboard.files) copyFileSync(join(inputs, file), join(folder, basename(file)));
+    for (const file of storyboard.files)
+      copyFileSync(resolve(inputs, file), join(folder, basename(file)));
     const workspace = await api('POST', '/v1/workspaces', {
       name: storyboard.workspace,
       root_path: folder,
@@ -103,13 +117,10 @@ try {
     };
     if (values['approve-workspace']) {
       const first = await conversation();
-      await page.goto(`${origin}${first}`);
-      await composer.click({ timeout: 120_000 });
-      await page.keyboard.type('Reply with the word ready.');
-      await button('Send').click();
-      await settled(first, () => button('Approve').click());
+      await ask(first, 'Reply with the word ready.', () => button('Approve').click());
     }
     path = await conversation();
+    if (storyboard.before) await ask(path, storyboard.before, unexpected);
   }
   await page.goto(`${origin}${path}`);
   await composer.waitFor({ timeout: 120_000 });
@@ -137,11 +148,25 @@ try {
     },
     /** Wait for the agent, played `speed` times as fast. */
     async answered(speed) {
-      await film.waiting(speed, () =>
-        settled(path, () => {
-          throw new Error('CLIO asks something the storyboard does not expect. Answer it off camera.');
-        }),
-      );
+      await film.waiting(speed, () => settled(path, unexpected));
+    },
+    /** Wait until a thing is on screen, or end the take with what is missing. */
+    async see(locator, missing, seconds = 20) {
+      try {
+        await locator.first().waitFor({ timeout: seconds * 1000 });
+      } catch {
+        throw new Error(`${missing} This take cannot be used.`);
+      }
+      return locator;
+    },
+    /** Press what makes a file, wait for it, and give the saved file's path. */
+    async download(locator) {
+      const coming = page.waitForEvent('download', { timeout: 180_000 });
+      await film.point(locator);
+      const saved = await film.waiting(4, () => coming, 'the file');
+      const file = join(out, saved.suggestedFilename());
+      await saved.saveAs(file);
+      return file;
     },
     /** Show a file of the workspace beside the conversation. */
     async openFile(name) {
@@ -164,7 +189,7 @@ try {
   };
   await storyboard.film(scene);
   await film.stop();
-  console.log(`conversation: ${new URL(page.url()).pathname}`);
+  console.log(`conversation: ${path}`);
   console.log(`python assemble.py ${frames} ${join(out, `${storyboard.name}.mp4`)}`);
 } finally {
   await browser.close();
