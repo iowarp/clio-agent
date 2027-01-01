@@ -8,7 +8,7 @@ name: Pages
 #
 # The site reads the release version from pyproject.toml at build time, so a
 # version bump redeploys it. Product captures live in site/src/assets/captures;
-# refresh them per docs/CLIO_INSTALL_PAGE_IMAGE_MANIFEST.md.
+# refresh them per site/README.md.
 # One-time setup: repo Settings → Pages → Source = "GitHub Actions".
 
 on:

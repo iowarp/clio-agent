@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import sharp from 'sharp';
 
-const pages = readdirSync('src/content/docs/docs', { recursive: true })
+const docs = readdirSync('src/content/docs/docs', { recursive: true })
   .filter((name) => name.endsWith('.mdx'))
-  .map((name) => readFileSync(`src/content/docs/docs/${name}`, 'utf8'));
+  .map((name) => `src/content/docs/docs/${name}`);
+const pages = docs.map((name) => readFileSync(name, 'utf8'));
 const home = ['src/pages/index.astro', 'src/components/home/CapabilityTabs.tsx']
   .map((name) => readFileSync(name, 'utf8'))
   .join('\n');
@@ -37,6 +39,22 @@ describe('published recordings', () => {
     expect(clips.filter((name) => !shown(name))).toEqual([]);
     for (const name of clips) {
       expect(existsSync(`public/media/home/${name.replace('.mp4', '.webp')}`), name).toBe(true);
+    }
+  });
+});
+
+describe('product captures', () => {
+  it('are each on a page', () => {
+    const shown = new Set(
+      docs.flatMap((name, index) =>
+        [...pages[index].matchAll(/['"(]([^'"()\s]+\.(?:png|jpe?g|webp))['")]/g)].map((match) =>
+          resolve(dirname(name), match[1]),
+        ),
+      ),
+    );
+    for (const folder of ['src/assets/captures', 'src/assets/tutorials']) {
+      const files = readdirSync(folder, { recursive: true }).filter((name) => /\.(png|jpe?g|webp)$/.test(name));
+      expect(files.filter((name) => !shown.has(resolve(folder, name)))).toEqual([]);
     }
   });
 });
