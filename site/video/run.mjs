@@ -130,6 +130,16 @@ try {
   if (await notice.count()) await notice.first().click();
   await page.locator('button[data-sidebar="trigger"]').first().click();
   await page.waitForTimeout(1500);
+  // Notifications of earlier work (a memory made from the last conversation) arrive in the first
+  // seconds and would lie over the film: wait for them and close each.
+  const notification = page.getByRole('button', { name: 'Close notification' });
+  for (let quiet = 0; quiet < 6; ) {
+    if (await notification.count()) {
+      await notification.first().click().catch(() => {});
+      quiet = 0;
+    } else quiet += 1;
+    await page.waitForTimeout(500);
+  }
 
   const film = await startFilm(page, frames);
   /** The toolbar of the file that is open beside the conversation. */
