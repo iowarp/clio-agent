@@ -20,6 +20,7 @@ import asyncio
 import concurrent.futures
 import contextvars
 import faulthandler
+import importlib.util
 import inspect
 import json
 import linecache
@@ -39,6 +40,13 @@ _SERVER = "clio_agent"
 #: The name ``clio`` had before (:mod:`clio_agent.sdk`).
 _EARLIER = f"{_SERVER}.sdk"
 _HERE = Path(__file__).resolve().parents[1]
+
+
+if os.environ.get("CLIO_CONTAINER"):  # before anything here makes a pipe or a folder
+    _place = _HERE / "runtime" / "_container_site" / "sitecustomize.py"
+    _found = importlib.util.spec_from_file_location("_clio_container", _place)
+    assert _found is not None and _found.loader is not None
+    _found.loader.exec_module(importlib.util.module_from_spec(_found))
 
 
 class NotForPluginsError(ImportError):

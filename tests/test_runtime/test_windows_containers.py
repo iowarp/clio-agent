@@ -38,7 +38,7 @@ def test_a_workers_container_opens_its_own_folders_and_nothing_else(
     monkeypatch.setattr(
         "clio_agent.runtime.sandbox_cli._run_icacls", lambda argv: (asked.append(argv), (0, ""))[1]
     )
-    found = {"state": "containers_usable", "detail": ""}
+    found = {"state": "containers_usable", "null_device": "closed", "detail": ""}
     fence = {"codex": {"implementation": "elevated"}, "net_enforcement": "env-cooperative"}
     state = sandbox.SandboxResult("codex", True, "test", {**fence, "containers": found})
     profile = plugin_worker_profile(
@@ -56,10 +56,10 @@ def test_a_workers_container_opens_its_own_folders_and_nothing_else(
         script, config = spawn.args[3], json.loads(spawn.args[4])
         assert Path(script) == Path(launch.__file__)
         assert spawn.args[5] == "--" and spawn.args[-2:] == ["python", "worker.py"]
-        # Every capability is one entry CLIO made, and the one for the null device.
+        # Every capability is one entry CLIO made.
         given = {argv[1]: argv[3] for argv in asked if "/grant" in argv}
         keys = {entry[1:].partition(":")[0] for entry in given.values()}
-        assert set(config["capabilities"]) == keys | {windows_containers.COMMON}
+        assert set(config["capabilities"]) == keys
         rights = {Path(path): entry.rpartition(":")[2] for path, entry in given.items()}
         assert rights[places["work"]] == rights[places["plugin"]] == "(OI)(CI)(RX)"
         assert rights[places["scratch"]] == rights[places["data"]] == "(OI)(CI)(M)"
@@ -90,3 +90,10 @@ def test_the_helper_inside_names_its_own_port_and_windows_names() -> None:
         "HTTPS_PROXY": "http://clio:s@127.0.0.1:92",
         "OTHER": "127.0.0.1:81",
     }
+
+
+def test_a_program_that_opens_the_null_device_is_told_what_its_message_means() -> None:
+    git = "fatal: could not open '/dev/null' for reading and writing: Permission denied"
+    assert "NUL" in windows_containers.null_device_note(git)
+    assert windows_containers.null_device_note("Error: EPERM: operation, open '\\\\.\\nul': denied")
+    assert not windows_containers.null_device_note("annul.txt: Permission denied")

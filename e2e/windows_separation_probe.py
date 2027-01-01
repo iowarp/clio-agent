@@ -21,19 +21,6 @@ from typing import Any
 # ---- what the contained program tries ---------------------------------------------------------
 
 
-_LOCAL_PIPES = r"""
-import _winapi
-made = _winapi.CreateNamedPipe
-def local(name, *rest):
-    return made(name.replace("\\\\.\\pipe\\", "\\\\.\\pipe\\LOCAL\\", 1), *rest)
-_winapi.CreateNamedPipe = local
-_create = _winapi.CreateFile
-def opened(name, *rest):
-    if name.startswith("\\\\.\\pipe\\") and "LOCAL" not in name:
-        name = name.replace("\\\\.\\pipe\\", "\\\\.\\pipe\\LOCAL\\", 1)
-    return _create(name, *rest)
-_winapi.CreateFile = opened
-"""
 _ASYNC = r"""
 import asyncio, sys
 async def main():
@@ -49,10 +36,19 @@ print("made", end=" ")
 open(os.path.join(folder, "x"), "w").write("x")
 print("ok", tempfile.gettempdir())
 """
-_PLAIN_TEMPORARY = r"""
-import os
-real = os.mkdir
-os.mkdir = lambda path, mode=0o777, **rest: real(path, 0o777 if mode == 0o700 else mode, **rest)
+_QUIET = r"""
+import os, subprocess, sys
+child = [sys.executable, "-c", "import sys; sys.stdin.read(); print('lost')"]
+done = subprocess.run(child, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+with open(os.devnull, "w") as nothing:
+    print("lost", file=nothing)
+print("ok", done.returncode)
+"""
+_POOL = r"""
+import multiprocessing
+if __name__ == "__main__":
+    with multiprocessing.Pool(1) as pool:
+        print("ok", pool.map(abs, [-1]))
 """
 _REAL_PATH = "import os, sys; print('ok', os.path.realpath(sys.argv[1], strict=True))"
 _NODE_CHILD = (
@@ -68,6 +64,9 @@ def programs(work: str) -> dict[str, Any]:
     script = os.path.join(work, "main.js")
     with open(script, "w", encoding="utf-8") as file:
         file.write("console.log('ok', require('fs').realpathSync(__filename))")
+    pool = os.path.join(work, "pool.py")
+    with open(pool, "w", encoding="utf-8") as file:
+        file.write(_POOL)
     rows: dict[str, list[str]] = {
         "NUL": [python, "-I", "-S", "-c", "import os; os.open(os.devnull, os.O_RDWR); print('ok')"],
         "cmd": ["cmd", "/d", "/c", "echo ok"],
@@ -78,12 +77,13 @@ def programs(work: str) -> dict[str, Any]:
         "python, no launcher": [base, "-I", "-S", "-c", "print('ok')"],
         "python real path": [python, "-I", "-S", "-c", _REAL_PATH, script],
         "python packages": [python, "-I", "-c", "import fastmcp, pydantic, h5py; print('ok')"],
-        "python asyncio child": [python, "-I", "-c", _ASYNC],
-        "python asyncio child, local pipes": [python, "-I", "-c", _LOCAL_PIPES + _ASYNC],
-        "python temporary folder": [python, "-I", "-S", "-c", _TEMPORARY],
-        "python temporary folder, plain": [
-            *(python, "-I", "-S", "-c", _PLAIN_TEMPORARY + _TEMPORARY),
-        ],
+        "python asyncio child, as it is": [python, "-I", "-c", _ASYNC],
+        "python asyncio child": [python, "-c", _ASYNC],
+        "python temporary folder, as it is": [python, "-I", "-c", _TEMPORARY],
+        "python temporary folder": [python, "-c", _TEMPORARY],
+        "python DEVNULL, as it is": [python, "-I", "-c", _QUIET],
+        "python DEVNULL": [python, "-c", _QUIET],
+        "python multiprocessing": [python, pool],
         "git version": ["git", "--version"],
         "git init": [*git, "init", "-q"],
         "git commit": [
@@ -95,6 +95,7 @@ def programs(work: str) -> dict[str, Any]:
         "node": ["node", "-e", "console.log('ok')"],
         "node script": ["node", script],
         "node child": ["node", "-e", _NODE_CHILD],
+        "node quiet child": ["node", "-e", _NODE_CHILD.replace("])", "],{stdio:'ignore'})")],
         "npm": ["cmd", "/d", "/c", "npm --version"],
         "uv": ["uv", "--version"],
         "uv venv": [
@@ -190,7 +191,10 @@ def tools() -> list[str]:
     """The folders of programs a container reads only when it is given them."""
     found = [shutil.which(name) for name in ("uv", "node", "git", "pwsh")]
     folders = {str(Path(path).resolve().parent) for path in found if path}
-    return sorted({*folders, sys.prefix, sys.base_prefix, str(Path(__file__).parent)})
+    import clio_agent  # noqa: PLC0415 - outside the container only
+
+    own = str(Path(clio_agent.__file__).resolve().parent)
+    return sorted({*folders, own, sys.prefix, sys.base_prefix, str(Path(__file__).parent)})
 
 
 if __name__ == "__main__":

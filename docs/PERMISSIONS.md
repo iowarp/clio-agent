@@ -221,12 +221,14 @@ The gate decides in this order:
    sweep has a command try it (`memory`). Programs the person starts themselves,
    are not CLIO's to close; CLIO Desktop closes itself the same way.
 
-   A plugin's worker gets a Windows container of its own where Windows lets
-   CLIO's containers open the null device (`runtime/windows_containers.py`).
-   There it reads the folders it is given and nothing else, no other process
-   opens its memory, and its one way out is its channel of CLIO's proxy. CLIO
-   tries this at each start: `details["containers"]` has the answer, and a
-   spawn's `container` says why one was not used.
+   A plugin's worker, and a program it starts with `host.processes`, get a
+   Windows container of their own (`runtime/windows_containers.py`). There it reads the folders it is given and nothing else, no other process
+   opens its memory, and its one way out is its channel of CLIO's proxy. A
+   program there cannot open `NUL`, so Git does not run; CLIO adds to its
+   message what it means. CLIO tries a container at each start:
+   `details["containers"]` has the answer, and a spawn's `container` says why
+   one was not used, for example for a worker that may write a project with
+   plugins of its own.
 
    **GitHub: `gh` and Git work without having the token.** The agent's `gh` and
    Git use a GitHub account that stays in CLIO's process. They send a

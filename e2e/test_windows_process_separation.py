@@ -1,9 +1,8 @@
 """What is still open about containers for plugin processes on Windows without MXC: facts, printed.
 
 Temporary, beside ``docs/design/sdk/plugin-platform/windows-fence.md``. Windows keeps a container
-from its null device. This runs real programs in CLIO's own container with the device closed and
-opened, looks for a program of Windows' that can open it at a start of the computer, and then has
-a plugin's process try what the sweep tries.
+from its null device, and CLIO hands each program pipes instead. This runs the programs plugins
+use in CLIO's own container, and has a plugin's process try what the sweep tries.
 """
 
 from __future__ import annotations
@@ -30,8 +29,6 @@ pytestmark = [
     pytest.mark.timeout(1200),
     pytest.mark.skipif(os.name != "nt", reason="it is about Windows' own separation"),
 ]
-#: The ways a program of Windows' own might name the null device.
-DEVICE = (r"\\.\NUL", "NUL", r"\\?\GLOBALROOT\Device\Null")
 
 
 def test_which_separation_holds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -49,7 +46,7 @@ def test_which_separation_holds(tmp_path: Path, capsys: pytest.CaptureFixture[st
     state = sandbox.install_sandbox()
     assert state.active and state.details["codex"]["implementation"] == "elevated", state
     facts["CLIO's own memory"] = state.details["own_memory"]
-    facts["containers at first"] = state.details[windows_containers.KEY]
+    facts["containers"] = state.details[windows_containers.KEY]
     memory = step("a command and CLIO's memory", lambda: prove_memory(state).to_dict())  # type: ignore[union-attr]
 
     sids = {
@@ -91,10 +88,7 @@ def test_which_separation_holds(tmp_path: Path, capsys: pytest.CaptureFixture[st
         work = tmp_path / tag
         work.mkdir()
         probe.grant(str(work), sids["program"], "(OI)(CI)(M)")
-        given = [
-            windows_containers.COMMON,
-            *(sids[n] for n in ("program", "own", "sign-in", *names)),
-        ]
+        given = [sids[n] for n in ("program", "own", "sign-in", *names)]
         argv = [sys.executable, "-I", "-B", probe.__file__, str(work), json.dumps(paths)]
         program, args = windows_containers.command(given, argv)
         begun = time.perf_counter()
@@ -114,21 +108,8 @@ def test_which_separation_holds(tmp_path: Path, capsys: pytest.CaptureFixture[st
         except (ValueError, IndexError):
             return {"s": took, "exit": done.returncode, "output": text[-1500:], "errors": errors}
 
-    step("programs, NUL closed", lambda: run("closed", "way"))
-    for name in DEVICE:
-        line = ["icacls", name, "/grant", f"*{windows_containers.COMMON}:(R,W)"]
-        found = subprocess.run(line, capture_output=True, text=True, check=False)
-        facts[f"icacls {name}"] = [found.returncode, (found.stdout + found.stderr)[-300:]]
-        facts[f"containers after icacls {name}"] = windows_containers.check()
-    step(
-        "NUL by its handle",
-        lambda: probe.grant_here(DEVICE[0], windows_containers.COMMON, "0x12019f"),
-    )
-    step("programs, NUL opened", lambda: run("opened", "way"))
-    step("programs, NUL opened, nothing on the way", lambda: run("no-way"))
-
-    state = sandbox.install_sandbox()
-    facts["containers at last"] = state.details[windows_containers.KEY]
+    step("programs", lambda: run("way", "way"))
+    step("programs, nothing on the way", lambda: run("no-way"))
     reads = step("a plugin's process reads", lambda: prove_reads(state, CHILD_WORKER).to_dict())
     network = step("and goes online", lambda: prove_network(state, CHILD_WORKER).to_dict())
     with capsys.disabled():
