@@ -23,6 +23,10 @@ jobs:
   document-helper:
     if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/document-helper.yml
+    with:
+      # A full run started by hand also tests the helper and its fidelity on every system:
+      # no other run on a branch does, since the packaging workflows only build it.
+      build_only: ${{ inputs.journeys != '' }}
 
   coder-package:
     if: github.event_name == 'workflow_dispatch'
