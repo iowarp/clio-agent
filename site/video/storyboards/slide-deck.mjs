@@ -40,6 +40,9 @@ export default {
     }
     film.caption('What the record leaves out has a slide of its own.');
     await film.point(button('Maximize canvas'));
-    await film.rest(3);
+    // The larger slides move the page back: go on to the last one again.
+    await overDocument();
+    await film.scroll(3000, { step: 120 });
+    await film.rest(4);
   },
 };

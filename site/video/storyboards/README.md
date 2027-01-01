@@ -1,6 +1,6 @@
 # Storyboards
 
-One for each film the site needs, as a module that `run.mjs` runs. The head of each module has its command, what the model must answer, and what to look for in the contact sheet. All eight were rehearsed against the app with a scripted model: every control they press is there. What a real model answers was not tried. A take ends with a sentence where something the film needs does not come.
+One for each film the site needs, as a module that `run.mjs` runs. The head of each module has its command, what the model must answer, and what to look for in the contact sheet. All eight were rehearsed against the app with a scripted model: every control they press is there. What a real model answers was not tried. A take ends with a sentence where something the film needs does not come, followed by what was on screen: the buttons of the open file's toolbar, an open menu's rows and the page's buttons. The picture of that moment is `OUT/ended.png`.
 
 How a film is made, and the standard, are in [the README above](../README.md).
 
@@ -41,7 +41,7 @@ Traps a good answer meets: `-9.99` and `-0.99` mean "no value"; 1958 and 2026 ar
 | Film | On screen | Done |
 |---|---|---|
 | 0 to 9 s | The composer alone, "What should we investigate?" | Point at the composer, type, rest 0.7 s, **Send** |
-| 9 to 14 s | The request on top, the first rows of work | **Show the workbench**, **Files**, click `co2_mm_mlo.csv`, **Source**. The table view shows one column, since the file starts with lines of text. Scroll to the header and the first numbers, rest 2 s |
+| 9 to 14 s | The request on top, the first rows of work | **Show the workbench**, **Files**, click `co2_mm_mlo.csv`, **Source**. It shows the file as it is, with NOAA's notes above the data. Scroll to the header and the first numbers, rest 2 s |
 | 14 to 27 s | Left: the rows as CLIO reads the file, computes and writes. Right: the file | Nothing. `waiting(8)` or more, at most 13 s |
 | 27 to 31 s | The answer, with the file's card under it | Point at the card, rest, click **Open …docx** |
 | 31 to 41 s | The report beside the conversation, page 1: title, chart, first finding. **Read document** is on | Rest 3 s, scroll slowly to the table and page 2 |
@@ -74,7 +74,7 @@ If CLIO opens the report itself ("Opened … for you"), do not click the card: p
 | 9 to 22 s | The work | `waiting(8)` or more, at most 13 s. Open **Files** once, so that the new file is seen to appear |
 | 22 to 26 s | The answer and the card of the `.pptx` | Open it from the card |
 | 26 to 44 s | The slides one below the other, `1 / 5` in the toolbar | Scroll one slide at a time, 3 s each. Rest 4 s on the chart |
-| 44 to 50 s | The last slide | **Maximize canvas**, rest 2 s, and back |
+| 44 to 50 s | The last slide | **Maximize canvas**, scroll to the last slide again, rest 4 s |
 
 **Captions**
 1. The same data, another reader: five slides for students.

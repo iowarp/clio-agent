@@ -32,7 +32,7 @@ You need FFmpeg, Python, and the site's packages (`pnpm install` in `site/`, and
    CLIO_AGENT_HOME=/path/to/a/new/folder clio-agent serve --port 17900
    ```
 
-   Connect the model before you film.
+   Connect the model before you film. The app must be a complete build, which an installed CLIO has: films 7 and 8 save an HTML export, and an app built with `vite build` alone cannot make one. `scripts/cloud/stack.sh` builds both parts.
 
 2. Film a storyboard, from `site/video`:
 
@@ -59,6 +59,6 @@ Read the run as well as the film: `python scripts/turn_timeline.py SESSION --url
 
 ## Write a storyboard
 
-A module whose default export has the film's `name`, its `workspace`'s title, its input `files` (from `storyboards/inputs/`), where needed a request to ask `before` the film starts, and `film(scene)`. `run.mjs` lists what a scene has: `say`, `answered(speed)`, `see(thing, missing)`, `openFile`, `openCard`, `download`, and `film` itself, with `point`, `drag`, `type`, `scroll`, `rest`, `goto`, `caption` and `poster`. Wait with `answered` and `see`, not for a time: what the model makes comes when it comes. For a page that speaks, `film.hear(frame)` records its sound and `assemble.py` lays it under the picture.
+A module whose default export has the film's `name`, its `workspace`'s title, its input `files` (from `storyboards/inputs/`), where needed a request to ask `before` the film starts, and `film(scene)`. `run.mjs` lists what a scene has: `say`, `answered(speed)`, `see(thing, missing)`, `openFile`, `openCard`, `control(name)` for a button of the open file, in its toolbar or folded into **File actions**, `download`, and `film` itself, with `point`, `drag`, `type`, `scroll`, `rest`, `goto`, `caption` and `poster`. Wait with `answered` and `see`, not for a time: what the model makes comes when it comes. For a page that speaks, `film.hear(frame)` records its sound and `assemble.py` lays it under the picture.
 
 `pnpm test:video` in `site/` films a small page and checks the film.

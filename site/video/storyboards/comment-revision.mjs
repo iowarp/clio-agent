@@ -18,13 +18,13 @@ export default {
   name: 'docs-comment-revision',
   workspace: 'Mauna Loa',
   files: [],
-  async film({ page, film, button, given, answered, openCard }) {
+  async film({ page, film, button, given, answered, openCard, control }) {
     if (!given.sentence || !given.chart)
       throw new Error('Give --set sentence="…" and --set chart=…: see the top of this file.');
     await openCard('.docx');
     await film.rest(3);
     film.caption('Comment on the part you mean. Select a sentence and say what to change.');
-    await film.point(button('Comments'));
+    await control('Comments');
     await film.rest(1);
     const words = await page.getByText(given.sentence).last().boundingBox();
     if (!words) throw new Error('The sentence is not on screen.');
@@ -50,7 +50,7 @@ export default {
     await openCard('.docx');
     await film.rest(5);
     film.caption('Each comment keeps its answer and the version it made.');
-    await film.point(button('Comments'));
+    await control('Comments');
     await film.point(button('Earlier threads'));
     await film.rest(4);
   },
