@@ -47,6 +47,10 @@ def test_clios_processes_and_what_they_start_are_the_persons_alone(
         assert PERSON in sddl and "SY" in sddl and SESSION not in sddl
     assert not own.is_open({own.KEY: found.to_dict()})
 
+    signed_in = own.open_as_signed_in(windows)
+    assert signed_in.state is own.OwnMemory.open
+    assert windows.kept[os.getpid()] == BEFORE.replace("D:", "D:P")
+
     refused = own.close_own_memory(Asked(refuses=41))
     assert refused.state is own.OwnMemory.open and "41" in refused.detail
     assert own.is_open({own.KEY: refused.to_dict()})

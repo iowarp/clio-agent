@@ -71,6 +71,7 @@ def plugin_worker_profile(
         denied=protected_paths(),
         roots=(*own, *folders),
         strict=strict_for_plugin(plugin_id),
+        contained=True,
     )
 
 

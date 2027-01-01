@@ -1,9 +1,10 @@
 """Whether a fenced program can open CLIO's own process on Windows: tried, not read from a list.
 
 The sweep of :mod:`.sandbox_conformance` runs this where the fence has accounts of its own. It
-starts two ordinary programs of the person's, one of which closes itself as CLIO does
-(:mod:`.windows_own_memory`), and has a command in the fence try to open both. The other one has
-to open: a command that can open nothing at all would prove nothing.
+starts two programs with the access list Windows gives a person's programs when they sign in. What
+CLIO starts itself is closed already, since it inherits CLIO's. One of the two then closes itself
+as CLIO does (:mod:`.windows_own_memory`), and a command in the fence tries to open both. The
+other one has to open: a command that can open nothing at all would prove nothing.
 """
 
 from __future__ import annotations
@@ -42,9 +43,9 @@ if sys.argv[1] == "first":
         sys.exit(f"the integrity level stays: {ct.get_last_error()}")
     program = [sys.executable, "-c", sys.orig_argv[2], sys.argv[2]]
     sys.exit(subprocess.run(program).returncode)
-told = {"processes": [os.getpid()]}
+from clio_agent.runtime.windows_own_memory import close_own_memory, open_as_signed_in
+told = open_as_signed_in().to_dict()
 if sys.argv[1] == "closed":
-    from clio_agent.runtime.windows_own_memory import close_own_memory
     told = close_own_memory().to_dict()
 print(json.dumps(told), flush=True)
 sys.stdin.read()
@@ -74,6 +75,7 @@ class MemoryProof:
 
     opened: tuple[str, ...] = ()
     outcomes: dict[str, str] = field(default_factory=dict)
+    lists: dict[str, list[str]] = field(default_factory=dict)  # their access lists
     failure: str = ""
 
     @property
@@ -86,6 +88,7 @@ class MemoryProof:
             "ok": self.ok,
             "opened": list(self.opened),
             "outcomes": self.outcomes,
+            "lists": self.lists,
             "failure": self.failure,
         }
 
@@ -141,6 +144,7 @@ def prove_memory(state: SandboxResult) -> MemoryProof | None:
                 cwd=folder,
             )
             outcomes, failure = _reported(spawn, folder, report)
+            lists = {"open": other["lists"], "closed": clio["lists"]}
     except OSError as error:
         return MemoryProof(failure=f"the check could not run: {error}")
     finally:
@@ -155,6 +159,7 @@ def prove_memory(state: SandboxResult) -> MemoryProof | None:
             if name.startswith("closed ") and said != "refused"
         ),
         outcomes=outcomes,
+        lists=lists,
         failure=failure,
     )
 

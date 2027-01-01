@@ -2,7 +2,9 @@
 
 Status: the choice was measured on Windows Server 2025 (build 26100) on 2027-01-01 and holds for
 memory, the network and the time to start. Whether real programs run is open: Windows keeps
-a container from its null device. Built so far: CLIO's own memory is closed to its commands.
+a container from its null device. Built so far: CLIO's own memory is closed to its commands, and
+a plugin's worker runs in a container where `NUL` opens there. Nothing opens it yet, so no computer
+does; the worker then stays in Codex's fence, and the sandbox's record says why (`containers`).
 
 ## What has to hold
 
@@ -89,7 +91,12 @@ refused.
 does not say so; the first run and [others](https://github.com/bound-agents/bound/issues/331)
 measured it). Git opens it before anything else, Python for `subprocess.DEVNULL`. An
 administrator can add an entry for a capability of CLIO's; Windows forgets it when it restarts.
-**To measure:** what runs with the entry.
+**To measure:** what runs with the entry, and what runs without it when CLIO hands a program pipes
+for its three streams. The entry is made for one capability that only CLIO's containers have. To
+keep it over a restart, `clio sandbox setup` may add a start-up task whose action is a program of
+Windows with the whole command in the task's own definition, so no file of CLIO's or the person's
+runs with the system's rights. **To measure:** whether `icacls` can name the device. CLIO tries
+the device in a container at each start and uses containers only where it opens.
 
 **Folders on the way.** A program that looks at each folder above its own is refused there. An entry
 on the folder alone opens it, for its attributes only. `icacls` walks through all that is below to
@@ -138,8 +145,13 @@ pipes or loopback, those of one plugin included.
   that container. CLIO's helper, already around each such program, listens on loopback inside the
   container and passes each connection to the pipe. There is no port of CLIO's to find and no
   secret to guess, and other local servers are reached through the proxy's rules only.
-- **The launcher** is a module of CLIO's, standard library only, that takes the place of
-  `codex sandbox` in the argument list. `wrap_confined` and its callers stay as they are.
+- **The launcher** (`runtime/windows_container_launch.py`) is standard library only and takes the
+  place of `codex sandbox` in the argument list. `runtime/windows_containers.py` says what a launch
+  is given; `wrap_confined` and its callers stay as they are.
+- **A closed folder inside an open one** cannot be expressed: an entry passes on to all below. Such
+  a launch stays in Codex's fence and says so (`container_folder_closed_inside`), for example a
+  worker that may write a project with plugins of its own. **To measure:** whether a denial holds
+  for a capability.
 - **Removal.** The entries on CLIO's folders go with the folders. Entries on a person's folders
   name SIDs nothing else uses; the uninstaller removes them from a list in the setup receipt.
   Profiles, if they are needed at all, are deleted when the launch ends.
@@ -182,5 +194,10 @@ commands beside them, and had each try the others.
 | 7: start | held: cmd in 0.02 s, Python in 0.04 s |
 | 8: no service, no more than setup | open: how the null device stays open after a restart |
 
-The second run of the temporary journey `e2e/test_windows_process_separation.py` runs the
-programs with the null device as Windows has it and with an entry, and without the entries on the way.
+The sweep's first run said that a command could open no ordinary program either. Its control had
+inherited CLIO's own closed list, which shows that what CLIO starts is closed too; the control now
+has the list a sign-in gives, and the sweep prints both.
+
+The next run of the temporary journey `e2e/test_windows_process_separation.py` runs the programs in
+CLIO's own container with the null device as Windows has it and with an entry, and without the
+entries on the way.
