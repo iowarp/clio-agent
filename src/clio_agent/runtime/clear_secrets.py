@@ -65,7 +65,7 @@ def plugin_folder(plugin: str) -> Path:
 
 def ticket_folder(plugin: str) -> Path:
     """Where the copy of the person's Kerberos ticket is that the servers of ``plugin`` read
-    (:mod:`clio_agent.plugins.ticket_copies`; it may not exist)."""
+    (:mod:`.kept_copies`; it may not exist)."""
 
     return plugin_folder(plugin) / "kerberos"
 

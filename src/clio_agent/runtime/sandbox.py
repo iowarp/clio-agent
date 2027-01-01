@@ -32,6 +32,7 @@ from typing import Any, Literal, Optional
 
 from clio_agent import paths
 from clio_agent.runtime import (
+    kept_copies,
     read_rules,
     sandbox_landlock,
     sandbox_linux_reads,
@@ -920,6 +921,7 @@ def wrap_confined(
         proxy_port: Optional[int] = None
         from clio_agent.runtime import sandbox_net  # noqa: PLC0415 - B4 egress-wiring sibling
 
+        env_overlay.update(kept_copies.certificates())
         net_child_id, proxy_port, net_env = sandbox_net.open_child_egress(
             resolved_state, write_roots, workspace_root=egress_root
         )

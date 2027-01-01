@@ -366,7 +366,9 @@ The gate decides in this order:
 
    Certificates are no secret: what `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
    `GIT_SSL_CAINFO` and the like name, and the system's bundles, stay open in a
-   closed folder too, and under strict reads.
+   closed folder too, and under strict reads. Of a file that lies beside sign-ins,
+   such as one at the top of the home folder, a program on Linux is given a copy
+   CLIO keeps current, so that it can read the one a network renews.
 
    **Where the sandbox cannot close them, the person is asked first**
    (`runtime/workspace_limits.py`). Once for the workspace, before the first
@@ -402,7 +404,7 @@ The gate decides in this order:
    service by its socket. A plugin's server that names `${CLIO_KERBEROS_TICKET}`
    reads a copy of a ticket kept in a file, which CLIO writes again within a
    second of each renewal and removes with the ticket
-   (`plugins/ticket_copies.py`).
+   (`runtime/kept_copies.py`).
 
    Releases up to 0.9.7.9 kept the first two in `plugins/grants` and
    `plugins/handoff`, and the GitHub link in the cache or in `storage-auth/gh`.

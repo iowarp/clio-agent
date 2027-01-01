@@ -14,6 +14,7 @@ place and never what the file holds.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sys
@@ -416,14 +417,22 @@ def certificate_places() -> tuple[Path, ...]:
     ones a variable names, then the system's. They are no secret, and a network that inspects
     HTTPS works for no program without them, so every fence keeps them open, in a folder of
     sign-ins too."""
-    from clio_tls import LINUX_CA_BUNDLES, SETTINGS  # noqa: PLC0415
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_tls import LINUX_CA_BUNDLES  # noqa: PLC0415
 
-    named = (
-        part.strip()
-        for variable in (*SETTINGS, *_CERTIFICATE_VARIABLES)
-        for part in os.environ.get(variable, "").split(os.pathsep)
-    )
-    return tuple(dict.fromkeys(map(Path, (*filter(None, named), *LINUX_CA_BUNDLES))))
+    named = (part.strip() for v in certificate_variables().values() for part in v.split(os.pathsep))
+    copies: tuple[Path, ...] = ()
+    with contextlib.suppress(paths.HomeDirectoryUnavailable, ValueError):
+        copies = (paths.user_data_dir() / "certificates",)  # :mod:`.kept_copies`
+    return tuple(dict.fromkeys((*map(Path, (*filter(None, named), *LINUX_CA_BUNDLES)), *copies)))
+
+
+def certificate_variables() -> dict[str, str]:
+    """The variables that are set here in which a program is told its certificates."""
+    from clio_tls import SETTINGS  # noqa: PLC0415
+
+    values = {name: os.environ.get(name, "") for name in (*SETTINGS, *_CERTIFICATE_VARIABLES)}
+    return {name: value for name, value in values.items() if value}
 
 
 def _worked_out() -> tuple[tuple[SignIn, ...], tuple[Path, ...]]:
@@ -695,6 +704,7 @@ __all__ = [
     "OWN_GIT_ASKS",
     "SignIn",
     "certificate_places",
+    "certificate_variables",
     "coding_agents",
     "git_sign_ins",
     "homes",

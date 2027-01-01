@@ -26,11 +26,11 @@ import pytest
 
 from clio_agent import paths
 from clio_agent.gact.server_credentials import credential_record_path, publish_server_credentials
-from clio_agent.plugins import ticket_copies
 from clio_agent.plugins.account_grants import write_grant
 from clio_agent.plugins.service import plugin_store_root
 from clio_agent.runtime import (
     github_cli_account,
+    kept_copies,
     landlock_exec,
     read_rules,
     sandbox,
@@ -427,7 +427,7 @@ def test_a_file_written_while_a_child_runs_stays_closed(
         *(home.root / ".aws" / "credentials", home.root / "tickets" / "krb5cc"),
     ]
     own = data / "credentials.json"
-    ticket = ticket_copies.copy_for("mine")  # of the person's, which is not there yet
+    ticket = kept_copies.copy_for("mine")  # of the person's, which is not there yet
     assert ticket is not None
     started = home.data.parent / "started"
     go = home.data.parent / "go"
@@ -469,7 +469,7 @@ def test_a_file_written_while_a_child_runs_stays_closed(
             new = file.with_name("new")
             new.write_text("written")
             os.replace(new, file)
-        ticket_copies.refresh()
+        kept_copies.refresh()
         go.write_text("")
         said = process.communicate(timeout=30)[0].splitlines()
         known = "closed" if child == "worker" else "from before"

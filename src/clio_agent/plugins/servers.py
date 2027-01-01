@@ -196,12 +196,12 @@ def _handed(
     keys or Kerberos ticket, for one that says it signs in with them."""
 
     from clio_agent.plugins.server_variables import identities_of  # noqa: PLC0415 - cycle
-    from clio_agent.plugins.ticket_copies import copy_for  # noqa: PLC0415
     from clio_agent.runtime.clear_secrets import (  # noqa: PLC0415
         plugin_folder,
         plugin_folders_root,
         private_folder,
     )
+    from clio_agent.runtime.kept_copies import copy_for  # noqa: PLC0415
     from clio_agent.runtime.sign_ins import kerberos_tickets, ssh_sign_ins  # noqa: PLC0415
 
     folders = [data]
@@ -223,9 +223,9 @@ def _handed(
 
 def _with_ticket_copy(plugin: str, env: dict[str, str]) -> dict[str, str]:
     """``env`` with the copy of the person's ticket where it names theirs, for a server that
-    reads one (:mod:`.ticket_copies`)."""
+    reads one (:mod:`clio_agent.runtime.kept_copies`)."""
 
-    from clio_agent.plugins.ticket_copies import copy_for  # noqa: PLC0415 - cycle
+    from clio_agent.runtime.kept_copies import copy_for  # noqa: PLC0415 - cycle
 
     if not any(_TICKET.search(value) for value in env.values()):
         return env
