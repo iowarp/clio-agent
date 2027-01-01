@@ -11,10 +11,12 @@ from __future__ import annotations
 import io
 import os
 import shutil
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from conftest import Clio, part_text, tool_parts, wait_for
 from pypdf import PdfReader
@@ -47,10 +49,28 @@ def _call(tool_count: int, name: str, arguments: dict[str, Any]) -> dict[str, An
     reason="The documents helper was not built: see tools/document-helper/ci.md.",
 )
 @pytest.mark.timeout(600)  # boots a server of its own
-def test_a_word_file_the_agent_made_opens_as_pages(own_clio: Callable[..., Clio]) -> None:
+@pytest.mark.parametrize("plain_vault", [False, True], ids=["as-it-is", "second-fence-plain-vault"])
+def test_a_word_file_the_agent_made_opens_as_pages(
+    plain_vault: bool, own_clio: Callable[..., Clio]
+) -> None:
+    """Also on a computer whose vault is plain files and whose one fence cannot close a folder
+    inside another: the workspace is an ordinary folder, and what CLIO starts for it is no
+    program of the folder CLIO itself was started in, where that vault is."""
+    if plain_vault and not sys.platform.startswith("linux"):
+        pytest.skip("Linux alone has that fence")
+    plain = {
+        "CODEX_HOME": "/dev/null/codex",
+        "CLIO_SECRET_STORE": "file",
+        "CLIO_ALLOW_SYSTEM_TEMP": "false",  # these folders are in it
+    }
     clio = own_clio(
-        extra_env={"CLIO_DOCUMENT_HELPER": str(_HELPER), "CLIO_DOCUMENT_HELPER_NODE": str(_NODE)}
+        extra_env={
+            "CLIO_DOCUMENT_HELPER": str(_HELPER),
+            "CLIO_DOCUMENT_HELPER_NODE": str(_NODE),
+            **(plain if plain_vault else {}),
+        }
     )
+    clio.started_in = clio.root  # which holds the folder of CLIO's settings
     clio.start()
     (clio.workspace / "make.py").write_text(_SCRIPT, encoding="utf-8")
     python = '& "$env:CLIO_PYTHON"' if os.name == "nt" else '"$CLIO_PYTHON"'
@@ -97,3 +117,45 @@ def test_a_word_file_the_agent_made_opens_as_pages(own_clio: Callable[..., Clio]
         )
         assert preview["converter"].startswith("document-helper ")
         assert (preview["omitted"], preview["missing_characters"]) == ([], [])
+
+        # Two places of the page are marked and sent: the agent gets a picture of each.
+        marks = [
+            {
+                "label": f"S{number}",
+                "anchor": {
+                    "profile": "region",
+                    "page_index": 0,
+                    "rect": [0.1, 0.1 * number, 0.3, 0.05],
+                    "natural_width": 612,
+                    "natural_height": 792,
+                },
+                "comment": f"Remark {number}",
+            }
+            for number in (1, 2)
+        ]
+        before = len(client.messages.list(session.id))
+        try:
+            sent = clio.post(
+                f"/v1/sessions/{session.id}/comment-sessions",
+                {
+                    "artifact_id": report["artifact_id"],
+                    "expected_version": report["version"],
+                    "expected_sha256": report["sha256"],
+                    "marks": marks,
+                    "idempotency_key": "two-remarks",
+                },
+                timeout=120,
+            )
+        except httpx.HTTPStatusError as exc:
+            pytest.fail(f"{exc.response.text}{clio.explain()}")
+        assert [row["status"] for row in sent["threads"]] == ["dispatched", "dispatched"], sent
+        wait_for(
+            lambda: (
+                len(client.messages.list(session.id)) >= before + 2
+                and client.sessions.get(session.id).status == "idle"
+            ),
+            120,
+            "the turn of the comments",
+        )
+        asked = str(clio.model.requests())
+        assert "Image 1 is page 1 with S1 and S2 drawn on it" in asked, clio.explain()

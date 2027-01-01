@@ -71,6 +71,25 @@ def _default_allowed_roots() -> tuple[Path, ...]:
     return (Path.cwd(), *system_temp_roots())
 
 
+def base_allowed_roots() -> tuple[Path, ...]:
+    """The roots every workspace has beside its own: the configured ones, or the temp folders."""
+    from clio_agent import conf  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
+
+    configured: tuple[Path, ...] = conf.resolve(
+        "tools.file_policy.allowed_roots",
+        env="CLIO_ALLOWED_ROOTS",
+        default=(),
+        cast=_parse_roots,
+    )
+    return tuple(_resolve_root(root) for root in configured or system_temp_roots())
+
+
+def bound_workspace() -> bool:
+    """Whether a workspace is bound here: a conversation's tool, and nothing of CLIO's own."""
+    return _active_workspace_root() is not None
+
+
 def workspace_allowed_roots(workspace_root: str) -> tuple[Path, ...]:
     """The roots a tool working in ``workspace_root`` has, read from that workspace alone.
 
@@ -79,16 +98,9 @@ def workspace_allowed_roots(workspace_root: str) -> tuple[Path, ...]:
     roots or the temp folders), but from no ambient context: neither the process cwd nor
     whichever session happens to be bound. One workspace always yields one territory.
     """
-    from clio_agent import conf, paths  # noqa: PLC0415 - avoid import cycle at module load
-    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     workspace = _resolve_root(Path(workspace_root).expanduser())
-    configured: tuple[Path, ...] = conf.resolve(
-        "tools.file_policy.allowed_roots",
-        env="CLIO_ALLOWED_ROOTS",
-        default=(),
-        cast=_parse_roots,
-    )
     roots: list[Path] = [
         workspace,
         paths.workspace_state_dir(workspace).resolve(),
@@ -96,7 +108,7 @@ def workspace_allowed_roots(workspace_root: str) -> tuple[Path, ...]:
     ]
     for root in (
         *_granted_roots_for(workspace),
-        *(_resolve_root(root) for root in configured or system_temp_roots()),
+        *base_allowed_roots(),
     ):
         if root not in roots:
             roots.append(root)

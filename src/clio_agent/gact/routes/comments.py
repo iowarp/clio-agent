@@ -135,7 +135,6 @@ def register_comment_routes(app: FastAPI, deps: "GactDeps") -> None:
         except CommentSessionError as exc:
             raise _error(exc.status, exc.code, str(exc), **exc.details) from exc
         queued = [row for row in sent.threads if row.send_to_agent]
-        failed = any(row.status == "failed" for row in queued)
         body = {
             "session_key": sent.session_key,
             "message_id": sent.message_id,
@@ -144,7 +143,7 @@ def register_comment_routes(app: FastAPI, deps: "GactDeps") -> None:
         return Response(
             content=json.dumps(body),
             media_type="application/json",
-            status_code=503 if failed else 202 if queued else 200,
+            status_code=202 if queued else 200,
         )
 
     @app.get("/v1/document-threads/{thread_id}/crop")

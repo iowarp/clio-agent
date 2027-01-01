@@ -284,17 +284,26 @@ def effective_write_roots(
     takes its base from that workspace alone
     (:func:`clio_agent.tools.file_policy.workspace_allowed_roots`), so a workspace's fleet
     has the same territory whichever session, or none, is bound when a server spawns.
+    With no workspace bound and no ``policy`` or ``env``, the folder CLIO was started in is left
+    out of the base.
     """
+    from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
     from clio_agent.runtime.session_scratch import (  # noqa: PLC0415 - avoid cycle
         active_scratch_dir,
         system_temp_roots,
     )
     from clio_agent.tools.file_policy import (  # noqa: PLC0415 - avoid cycle
         FileAccessPolicy,
+        base_allowed_roots,
+        bound_workspace,
         workspace_allowed_roots,
     )
-    from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
+    from clio_agent.tools.write_scope import (  # noqa: PLC0415
+        active_tool_read_only,
+        active_tool_write_root,
+    )
 
+    node = active_tool_write_root()
     if profile == PROFILE_SHELL and active_tool_read_only():
         # A read-only session's shell (an explore child): reads anything, writes only
         # its scratch and temp, as a plan-mode run_code kernel.
@@ -305,6 +314,14 @@ def effective_write_roots(
         # that workspace alone, never from the process cwd or the session bound at spawn:
         # one workspace gives one fence, and so one launch its servers can share.
         roots: list[Path] = list(workspace_allowed_roots(workspace_root))
+    elif policy is None and env is None and not bound_workspace() and node is None:
+        # Nobody's workspace: CLIO starts this itself, to convert a document, draw a comment or
+        # install a plugin's server. The folder CLIO was started in is no part of that; it is
+        # often the home folder, with CLIO's own secrets in it.
+        roots = list(
+            workspace_allowed_roots(workspace_root) if workspace_root else base_allowed_roots()
+        )
+        roots += [root for root in (scratch, *write_folders()) if root and root not in roots]
     else:
         if policy is None:
             policy = (
@@ -317,8 +334,6 @@ def effective_write_roots(
         # The fleet is shared by every session of the workspace: one session's own scratch
         # folder (TD56) and its run's own folders (``sandbox.write``), which the advisory
         # policy carries for that session, stay out unless the workspace has them too.
-        from clio_agent.gact.run_sandbox import write_folders  # noqa: PLC0415
-
         own = {scratch, *write_folders()} - set(granted_write_roots(workspace_root))
         roots = [root for root in roots if root not in own]
 
