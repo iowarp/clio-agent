@@ -510,7 +510,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_LINGER_S` | unmigrated | `src/clio_agent/gact/attached_clients.py` |
 | `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/gact/routes/providers.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
 | `CLIO_LOG` | unmigrated | `src/clio_agent/client/server_log.py`, `src/clio_agent/runtime/log_sources.py` |
-| `CLIO_MANAGED_POLICY_PATH` | unmigrated | `src/clio_agent/policy/loader.py` |
+| `CLIO_MANAGED_POLICY_PATH` | unmigrated | `src/clio_agent/policy/sources.py` |
 | `CLIO_MCP_APP_MAX_KEPT_FRAMES` | unmigrated | `src/clio_agent/gact/mcp_app_closed_views.py` |
 | `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |

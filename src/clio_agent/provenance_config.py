@@ -92,8 +92,9 @@ _DUAL_STORE_WARNED = False
 
 
 def _is_managed_policy_active() -> bool:
-    checker = getattr(conf.store(), "managed_policy_active", None)
-    return bool(checker()) if callable(checker) else bool(checker)
+    from clio_agent.policy.loader import active_managed_policy  # noqa: PLC0415
+
+    return active_managed_policy() is not None
 
 
 def configured_agentic_store() -> AgenticStore:

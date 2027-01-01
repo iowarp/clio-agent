@@ -257,6 +257,24 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             "CLIO can check the certificates of websites and services.",
             "CLIO can't open secure connections, because a certificate setting is wrong.",
         ),
+        "managed_policy": _row(
+            "Your organization's policy applies on this computer.",
+            "The managed policy of this computer needs attention.",
+            reasons={
+                "policy_not_loaded": "A policy could not be read, so nothing in it applies.",
+                "variable_ignored": (
+                    "CLIO_MANAGED_POLICY_PATH was ignored, because this computer has a managed "
+                    "policy."
+                ),
+                "policy_changeable": (
+                    "The person who runs CLIO can change the managed policy, so it does not hold "
+                    "them to anything."
+                ),
+                "policy_ignored": (
+                    "A second policy was ignored, because another one on this computer applies."
+                ),
+            },
+        ),
         "ripgrep": _row(
             "Fast file search is available.",
             "Fast file search isn't available, so searching files is slower.",

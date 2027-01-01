@@ -1,17 +1,10 @@
-"""OS-managed policy loader (MDM and system files).
+"""The managed policy in force on this computer.
 
-Resolves the highest-precedence policy envelope in deterministic order:
-1. ``CLIO_MANAGED_POLICY_PATH`` (explicit path for isolated/QA runs)
-2. Windows: ``HKLM\\SOFTWARE\\Policies\\IOWarp\\CLIO`` then
-   ``%ProgramData%\\IOWarp\\CLIO\\policy.{yaml,yml,json}``
-   macOS: ``/Library/Managed Preferences/ai.iowarp.clio.plist`` then
-   ``/Library/Application Support/IOWarp/CLIO/policy.{yaml,yml,json}``
-   Linux: ``/etc/clio-agent/policy.{yaml,yml,json}``
+The places a policy can come from, and their order, are :mod:`clio_agent.policy.sources`.
 
 Integrity: when ``sha256`` is supplied in the envelope, it is checked against
 the JSON of ``{profile, locked, defaults}`` as deployed, before any retired key
-is dropped; envelopes that do not match are rejected with a structured warning
-instead of silently accepted. The digest has no key: it finds an accidental change,
+is dropped; an envelope that does not match is not used, and a notice says so. The digest has no key: it finds an accidental change,
 and the operating system's permissions on the policy decide who can write it.
 """
 
@@ -20,15 +13,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
-import plistlib
-import sys
 import threading
 from collections.abc import Mapping
-from pathlib import Path
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import yaml
+from clio_agent.policy.sources import PolicyNotice, PolicyNoticeReason, policy_sources
 
 if TYPE_CHECKING:
     from clio_schemas.policy_profile import PolicyDeliverySource, PolicyEnvelope, PolicyProfile
@@ -36,9 +26,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _CACHE_LOCK = threading.Lock()
-_CACHED_LOADED = False
-_CACHED_ENVELOPE: PolicyEnvelope | None = None
-_CACHED_SOURCE_PATH: str = ""
+_CACHED: LoadedPolicy | None = None
 
 
 #: ``rollout`` is no longer part of a profile, but the digest of ``clio.policy_profile.v1``
@@ -165,12 +153,7 @@ def _parse_policy_document(
         raw.setdefault("source", source)
         envelope = PolicyEnvelope.model_validate(raw)
         if envelope.sha256 and not _digest_matches(data, envelope):
-            logger.warning(
-                "managed_policy_rejected reason=sha256_mismatch source=%s got=%s",
-                source,
-                envelope.sha256,
-            )
-            return None
+            raise ValueError(f"its sha256 does not match its content: {envelope.sha256}")
         return envelope
 
     # Allow raw PolicyProfile YAML/JSON (compile via PolicyFactory).
@@ -214,145 +197,100 @@ def _parse_policy_document(
     return None
 
 
-def _read_yaml_or_json(path: Path) -> Mapping[str, Any] | None:
-    if not path.is_file():
-        return None
-    try:
-        text = path.read_text(encoding="utf-8")
-        if path.suffix.lower() == ".json":
-            parsed = json.loads(text)
-        else:
-            parsed = yaml.safe_load(text)
-    except (OSError, ValueError, yaml.YAMLError) as exc:
-        logger.warning("managed_policy_read_failed path=%s error=%r", path, exc)
-        return None
-    return parsed if isinstance(parsed, Mapping) else None
+@dataclass(frozen=True)
+class LoadedPolicy:
+    """The managed policy of this computer.
+
+    Attributes:
+        envelope: The policy in force, or None.
+        source_path: The file it came from, or ``os_mdm``.
+        notices: What a person should know: a place that was passed over, could not be
+            read, or can be changed by the person running CLIO.
+    """
+
+    envelope: PolicyEnvelope | None = None
+    source_path: str = ""
+    notices: tuple[PolicyNotice, ...] = ()
 
 
-def _read_windows_registry() -> Mapping[str, Any] | None:
-    if sys.platform != "win32":
-        return None
-    try:
-        import winreg  # noqa: PLC0415
-
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\IOWarp\CLIO") as key:
-            locked: dict[str, Any] = {}
-            idx = 0
-            while True:
-                try:
-                    name, value, _kind = winreg.EnumValue(key, idx)
-                    idx += 1
-                except OSError:
-                    break
-                if name == "PolicyJson" and isinstance(value, str):
-                    parsed = json.loads(value)
-                    if isinstance(parsed, Mapping):
-                        return parsed
-                elif name == "PolicyPath" and isinstance(value, str):
-                    doc = _read_yaml_or_json(Path(value))
-                    if doc is not None:
-                        return doc
-                else:
-                    locked[str(name)] = value
-            if locked:
-                return {"locked": locked}
-    except OSError:
-        return None
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("managed_policy_winreg_failed error=%r", exc)
-    return None
-
-
-def _read_macos_mdm_plist() -> Mapping[str, Any] | None:
-    if sys.platform != "darwin":
-        return None
-    plist_path = Path("/Library/Managed Preferences/ai.iowarp.clio.plist")
-    if not plist_path.is_file():
-        return None
-    try:
-        with plist_path.open("rb") as fh:
-            parsed = plistlib.load(fh)
-        # The profile the policy wizard writes carries the policy as one JSON text.
-        if isinstance(parsed, Mapping) and isinstance(parsed.get("PolicyJson"), str):
-            parsed = json.loads(parsed["PolicyJson"])
-        return parsed if isinstance(parsed, Mapping) else None
-    except (OSError, ValueError) as exc:
-        logger.warning("managed_policy_plist_failed path=%s error=%r", plist_path, exc)
-        return None
-
-
-def _system_file_candidates() -> list[Path]:
-    if sys.platform == "win32":
-        prog = os.environ.get("ProgramData") or r"C:\ProgramData"
-        base = Path(prog) / "IOWarp" / "CLIO"
-        return [base / "policy.yaml", base / "policy.yml", base / "policy.json"]
-    if sys.platform == "darwin":
-        base = Path("/Library/Application Support/IOWarp/CLIO")
-        return [base / "policy.yaml", base / "policy.yml", base / "policy.json"]
-    base = Path("/etc/clio-agent")
-    return [base / "policy.yaml", base / "policy.yml", base / "policy.json"]
-
-
-def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
-    """Discover and validate the active managed policy envelope and its source path."""
-    explicit = (os.environ.get("CLIO_MANAGED_POLICY_PATH") or "").strip()
-    if explicit:
-        path = Path(explicit)
-        doc = _read_yaml_or_json(path)
-        if doc is not None:
+def load_managed_policy() -> LoadedPolicy:
+    """Read the managed policy from the first place that holds one (:mod:`.sources`)."""
+    found, notices = policy_sources()
+    envelope, winner = None, None
+    for source in found:
+        if envelope is not None and winner is not None:
+            message = (
+                f"The policy in {source.where} was ignored, because the one in "
+                f"{winner.where} applies."
+            )
+            notices.append(PolicyNotice(PolicyNoticeReason.policy_ignored, message, source.label))
+            continue
+        error = source.error
+        if source.document is not None:
             try:
-                env = _parse_policy_document(doc, source="system_file")
-                if env is not None:
-                    return env, str(path)
+                envelope = _parse_policy_document(source.document, source=source.delivery)
+                error = "" if envelope is not None else "it names no policy"
             except ImportError:
                 raise
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("managed_policy_invalid path=%s error=%r", path, exc)
-        return None, ""
+            except Exception as exc:  # noqa: BLE001 - any bad policy is reported, never raised
+                error = repr(exc)
+        if envelope is None:
+            message = (
+                f"The policy in {source.where} could not be read, so nothing in it applies. "
+                "CLIO's log says why."
+            )
+            notices.append(
+                PolicyNotice(PolicyNoticeReason.policy_not_loaded, message, source.label, error)
+            )
+            continue
+        winner = source
+        if source.changeable:
+            message = (
+                f"The policy in {source.where} can be changed by the person running CLIO, so it "
+                "does not hold them to anything. Let only an administrator write the file and "
+                "its folder."
+            )
+            notices.append(
+                PolicyNotice(PolicyNoticeReason.policy_changeable, message, source.label)
+            )
+    return LoadedPolicy(envelope, winner.label if winner else "", tuple(notices))
 
-    # OS MDM layer
-    mdm_doc = _read_windows_registry() if sys.platform == "win32" else _read_macos_mdm_plist()
-    if mdm_doc is not None:
-        try:
-            env = _parse_policy_document(mdm_doc, source="os_mdm")
-            if env is not None:
-                return env, "os_mdm"
-        except ImportError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("managed_policy_mdm_invalid error=%r", exc)
 
-    # System file layer
-    for candidate in _system_file_candidates():
-        doc = _read_yaml_or_json(candidate)
-        if doc is not None:
-            try:
-                env = _parse_policy_document(doc, source="system_file")
-                if env is not None:
-                    return env, str(candidate)
-            except ImportError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("managed_policy_invalid path=%s error=%r", candidate, exc)
+def _read_again() -> LoadedPolicy:
+    """Read the policy into the cache, and log each notice when it is new."""
+    global _CACHED  # noqa: PLW0603
+    known = set(_CACHED.notices) if _CACHED is not None else set()
+    _CACHED = load_managed_policy()
+    for notice in _CACHED.notices:
+        if notice not in known:
+            logger.warning(
+                "managed_policy_%s path=%s %s %s",
+                notice.reason.value,
+                notice.path,
+                notice.message,
+                notice.detail,
+            )
+    return _CACHED
 
-    return None, ""
+
+def _active() -> LoadedPolicy:
+    with _CACHE_LOCK:
+        return _CACHED if _CACHED is not None else _read_again()
 
 
 def active_managed_policy() -> PolicyEnvelope | None:
     """Return the cached active managed policy envelope (or None)."""
-    global _CACHED_LOADED, _CACHED_ENVELOPE, _CACHED_SOURCE_PATH  # noqa: PLW0603
-    with _CACHE_LOCK:
-        if not _CACHED_LOADED:
-            _CACHED_ENVELOPE, _CACHED_SOURCE_PATH = load_managed_policy()
-            _CACHED_LOADED = True
-        return _CACHED_ENVELOPE
+    return _active().envelope
 
 
 def active_managed_policy_source_path() -> str:
     """Return the file/registry source path for the active managed policy."""
-    active_managed_policy()
-    with _CACHE_LOCK:
-        return _CACHED_SOURCE_PATH
+    return _active().source_path
+
+
+def managed_policy_notices() -> tuple[PolicyNotice, ...]:
+    """Return what a person should know about this computer's managed policy."""
+    return _active().notices
 
 
 def _terms(envelope: PolicyEnvelope | None) -> tuple[Any, ...] | None:
@@ -367,12 +305,9 @@ def reload_managed_policy() -> PolicyEnvelope | None:
     Every read of the settings comes through here, and the open vault holds what no file has:
     the secrets of a server that keeps them in memory, and the key of an unlocked one.
     """
-    global _CACHED_LOADED, _CACHED_ENVELOPE, _CACHED_SOURCE_PATH  # noqa: PLW0603
     with _CACHE_LOCK:
-        before = _terms(_CACHED_ENVELOPE)
-        _CACHED_ENVELOPE, _CACHED_SOURCE_PATH = load_managed_policy()
-        _CACHED_LOADED = True
-        env = _CACHED_ENVELOPE
+        before = _terms(_CACHED.envelope if _CACHED is not None else None)
+        env = _read_again().envelope
     if _terms(env) == before:
         return env
     try:
@@ -566,6 +501,7 @@ def recent_policy_violations() -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "LoadedPolicy",
     "active_managed_policy",
     "active_managed_policy_source_path",
     "active_secret_storage_policy",
@@ -575,6 +511,7 @@ __all__ = [
     "lock_reason",
     "locked_keys",
     "managed_defaults",
+    "managed_policy_notices",
     "recent_policy_violations",
     "record_policy_violation",
     "reload_managed_policy",

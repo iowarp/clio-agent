@@ -125,7 +125,11 @@ An administrator can fix some settings for every person on a computer, with a ma
 
 CLIO reads it when it starts. `GET /v1/policy/effective?reload=true` reads it again, and answers what is in force.
 
-The operating system's permissions protect the policy. Make sure that only an administrator can write the file and its folder: CLIO does not check who wrote it. A policy file that CLIO compiled carries a digest of its content, and CLIO ignores the file, with a warning in its log, when the two do not match. The digest finds a damaged or half-edited file. It does not stop a person who can write the file, because that person can also write a new digest. A CLIO started with `CLIO_MANAGED_POLICY_PATH` reads the file that variable names instead.
+CLIO reads device management first, then the file. The permissions of the operating system protect the policy, so let only an administrator write the file and its folder. On Windows, a folder made inside `ProgramData` lets everybody add files until you change its permissions: change them, or use device management. When the person who runs CLIO can change the policy, CLIO still applies it and says that it does not hold that person to anything. A policy that CLIO compiled carries a digest of its content, which finds a damaged or half-edited file. It does not stop a person who can write the file, because that person can also write a new digest.
+
+`CLIO_MANAGED_POLICY_PATH` names a policy file on a computer that has none of these, for example to try one. Where the computer has a managed policy, CLIO ignores the variable.
+
+`clio doctor` and `GET /v1/policy/effective` say when the variable was ignored, when a policy could not be read (nothing in it applies then), when there is more than one policy, and when the person who runs CLIO can change it. A policy sets what CLIO does. It does not stop a person who can install programs from running another one.
 
 ### Allowed model providers
 
