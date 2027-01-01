@@ -17,6 +17,8 @@ pnpm test         # unit tests (download resolver, release version)
 pnpm check        # type check
 pnpm build        # production build; fails on any broken internal link
 pnpm preview      # serve the production build
+pnpm test:browser # what a visitor does, on the production build
+pnpm test:video   # the tools in video/ that film the app
 ```
 
 The build reads the CLIO version from `../pyproject.toml`, so run it from inside the repository.

@@ -3,7 +3,6 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import sharp from 'sharp';
 import { widgets } from '../src/data/widget-library.mjs';
 import { createThermalSpecimen } from './thermal-specimen.mjs';
 
@@ -44,25 +43,6 @@ describe('native widget docs', () => {
       expect(JSON.parse(staged['test.clio-workspace/v1'].content)).toEqual({ properties: { value: { type: 'number', description: 'Exact source description.' } } });
       expect(staged['test.basic'].content).toBe(staged['test.clio-workspace/v1'].content);
     } finally { rmSync(directory, { recursive: true, force: true }); }
-  });
-  it('encodes a cropped recording with a visible pointer guide and matching poster', async () => {
-    const directory = mkdtempSync(resolve(tmpdir(), 'clio-recording-'));
-    try {
-      await sharp({ create: { width: 80, height: 60, channels: 3, background: '#f4f9fa' } }).jpeg().toFile(resolve(directory, 'frame-00000.jpg'));
-      await sharp({ create: { width: 80, height: 60, channels: 3, background: '#f4f9fa' } }).png().toFile(resolve(directory, 'frame-00001.jpg'));
-      writeFileSync(resolve(directory, 'edit.json'), JSON.stringify({ width: 64, height: 48, crop: { x: 0, y: 0, width: 64, height: 48 }, poster: 1, posterCrop: { x: 16, y: 12, width: 64, height: 48 }, stages: [{ frames: [0], seconds: 0.5, caption: 'Recorded action', pointer: [[5, 5], [15, 10]] }, { frames: [1], seconds: 2, caption: 'Actual answer', crop: { x: 16, y: 12, width: 64, height: 48 } }] }));
-      const result = spawnSync(process.execPath, ['scripts/encode-widget-recording.mjs', directory, resolve(directory, 'edit.json'), resolve(directory, 'output')], { encoding: 'utf8' });
-      expect(result.status, result.stderr).toBe(0);
-      expect(readFileSync(resolve(directory, 'output.mp4')).length).toBeGreaterThan(0);
-      const poster = await sharp(resolve(directory, 'output.jpg')).metadata();
-      expect([poster.width, poster.height]).toEqual([64, 48]);
-      expect(readFileSync(resolve(directory, 'output.vtt'), 'utf8')).toContain('00:00:00.000 --> 00:00:00.500');
-      const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', resolve(directory, 'output.mp4')], { encoding: 'utf8' });
-      expect(probe.status, probe.stderr).toBe(0);
-      expect(Number(JSON.parse(probe.stdout).format.duration)).toBeCloseTo(2.5, 1);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
   });
   it('gives every catalog component a unique page, including both sliders', () => {
     expect(new Set(widgets.map((widget) => widget.slug)).size).toBe(widgets.length);

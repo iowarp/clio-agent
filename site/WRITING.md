@@ -41,3 +41,7 @@ Import them from `@astrojs/starlight/components` in `.mdx` files:
 - A tutorial is a real workflow a reader can repeat end to end. It needs real captures, recorded from a real CLIO session.
 - An unfinished tutorial carries `draft: true` in its frontmatter. `pnpm dev` builds drafts, and production builds leave them out. Each draft also lists the captures it still needs, in a `:::note[Captures needed]` block, so whoever records them knows what to take.
 - Put tutorial images in `src/assets/tutorials/<slug>/` and reference them with relative Markdown image syntax, so Astro can optimize them.
+
+## Films
+
+A film is made and placed as [video/README.md](video/README.md) says, from a storyboard in `video/storyboards/`. Describe in its caption what the viewer sees, the model, and what is played faster.
