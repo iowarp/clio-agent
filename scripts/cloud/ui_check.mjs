@@ -20,6 +20,9 @@
 // with its file reader and check the run for errors. --touch gives the page a touch
 // screen and mobile emulation (`hasTouch`, `isMobile`) so steps can use `locator.tap()`.
 //
+// CLIO answers only with its access key. The script finds the key of a CLIO this account runs;
+// for another one, give --ui the link `clio-agent web-link` prints, as a person would open it.
+//
 // The browser starts with --agent already remembered as the UI's service, so the UI never
 // tries the product default address first, and with software WebGL (SwiftShader) for
 // views such as Mol* and trame; checks/apps/webgl.mjs reports what it can draw.
@@ -28,7 +31,7 @@ import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { signInPages } from "./access_key.mjs"; // signs the steps' own fetch calls too
+import { accessKey, keyOfPage, signInPages } from "./access_key.mjs"; // signs the steps' own fetch calls too
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 // CLIO_UI_DIR names another gact-tui checkout, as it does for stack.sh.
@@ -58,6 +61,18 @@ const touch = args.includes("--touch");
 // --theme light|dark: the UI's stored theme choice before the first load, as its own
 // switch saves it (theme/preference.ts), so the app and its views start in that theme.
 const theme = opt("theme", null);
+
+const linked = new URL(uiUrl).hash.startsWith("#sign-in=");
+if (!linked && !accessKey(agentUrl)) {
+  const answer = await fetch(`${agentUrl}/v1/sessions?limit=1`).catch(() => null);
+  if (answer?.status === 401) {
+    console.error(
+      `ui_check: the CLIO at ${agentUrl} answers only with its access key, and this account has no ` +
+        "record of it. Pass --ui with the link `clio-agent web-link` prints there, or set CLIO_GACT_BEARER_TOKEN.",
+    );
+    process.exit(1);
+  }
+}
 
 function chromiumPath() {
   if (process.env.CLIO_CHROMIUM_EXECUTABLE && existsSync(process.env.CLIO_CHROMIUM_EXECUTABLE)) {
@@ -201,6 +216,7 @@ try {
     });
   }
   await expect(composer).toBeEditable({ timeout: 60000 });
+  if (linked) await keyOfPage(page, agentUrl);
   await shot("connected");
 
   if (send) {
