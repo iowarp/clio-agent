@@ -93,8 +93,8 @@ and `a2a-sdk` (module `a2a`).
 
 ## What to run
 
-CI's `e2e (windows-latest)` job runs every journey except the coder's, so start from its
-result on the commit you test. The coder is not in CI on Windows; that is yours:
+CI's two `e2e (windows-latest, … half)` jobs together run every journey except the coder's,
+so start from their results on the commit you test. The coder is not in CI on Windows; that is yours:
 
     uv sync --extra dev --extra claude-code --extra optimizers
     uv run python -B scripts/run_tests.py tests/test_gact/test_acp_sdk_agent.py tests/test_serve tests/test_client/test_a2a_peer.py tests/test_gact/test_browser_prepare.py -q

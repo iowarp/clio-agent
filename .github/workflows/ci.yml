@@ -250,15 +250,20 @@ jobs:
     # servers, real files and the real OS fence, with a scripted model
     # (scripts/scripted_model_server.py). Each asserts what the person would see, on
     # disk and over HTTP/SSE, never internals.
-    name: e2e (${{ matrix.os }})
+    name: e2e (${{ matrix.os }}${{ matrix.half && format(', {0} half', matrix.half) || '' }})
     runs-on: ${{ matrix.os }}
-    # The same journeys take a slow Windows runner 1.4 times as long as a fast one: 33 to 46
-    # minutes for the job. A cancelled job tells nothing, so Windows has 60.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
+    # Windows takes twice as long as Linux for the same journeys, 54 minutes on a slow runner,
+    # and a cancelled job tells nothing. So two Windows jobs run half of the files each.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+            half: first
+          - os: windows-latest
+            half: second
     env:
       CLIO_E2E_OLD_VERSION: "0.9.7.5"
     defaults:
@@ -343,15 +348,29 @@ jobs:
           pnpm --filter @clio/workspace build
           (cd web && pnpm exec playwright install --with-deps chromium)
           echo "CLIO_E2E_WEB_DIR=$PWD/web/dist" >> "$GITHUB_ENV"
-      - run: uv run --no-sync python -m pytest e2e -p no:cacheprovider -rs --durations=0
+      - name: Run the journeys
+        run: |
+          set -euo pipefail
+          case "$HALF" in
+            first) files=$(ls e2e/test_*.py | LC_ALL=C sort | awk 'NR % 2 == 1') ;;
+            second) files=$(ls e2e/test_*.py | LC_ALL=C sort | awk 'NR % 2 == 0') ;;
+            *) files=e2e ;;
+          esac
+          code=0
+          uv run --no-sync python -m pytest $files -p no:cacheprovider -rs --durations=0 || code=$?
+          # Journeys named by hand may all be in the other half: then pytest selects none (5).
+          if [ "$code" -eq 5 ] && [ -n "$JOURNEYS" ] && [ -n "$HALF" ]; then code=0; fi
+          exit "$code"
         env:
+          HALF: ${{ matrix.half }}
+          JOURNEYS: ${{ inputs.journeys }}
           # A run started by hand may name a few journeys, to read one system's failure in
           # minutes instead of an hour. pytest reads this itself, so no shell quotes it.
           PYTEST_ADDOPTS: ${{ inputs.journeys && format('-k "{0}"', inputs.journeys) || '' }}
       - if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-${{ matrix.os }}
+          name: e2e-${{ matrix.os }}${{ matrix.half && format('-{0}', matrix.half) || '' }}
           path: .cloud-run/shots
           if-no-files-found: ignore
           retention-days: 7
