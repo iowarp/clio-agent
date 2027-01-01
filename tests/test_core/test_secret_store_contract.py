@@ -57,6 +57,7 @@ from clio_agent.vault import (
     migrate_to_vault,
     reset_vault,
 )
+from clio_agent.vault.plain_file import PLAIN_FILE_RECEIPT, bring_in, left_behind
 from clio_agent.vault.store.chunking import (
     delete_chunked,
     parse_chunked_manifest,
@@ -328,6 +329,34 @@ def test_a_site_told_not_to_ask_asks_again_once_the_person_takes_that_back(
         assert client.delete("/v1/auth/approved-sites/ares/login").status_code == 404
     finally:
         reset_vault()
+
+
+def test_plain_files_move_into_the_store_the_policy_allows(tmp_path: Path) -> None:
+    home = tmp_path / "vault"
+    before = Vault.open(home, store_override=EntryFileStore(home))
+    before.put(_api_key_cred("openai", "sk-earlier"))
+    before.set_secret("plugin/token", "named-earlier")
+    plain = EntryFileStore(home)
+    kept = {path: path.read_bytes() for path in plain.files()}
+    assert len(kept) == 2
+
+    rules = VaultSettings(policy=SecretStoragePolicy(mode="encrypted_or_os"), policy_locked=True)
+    vault = Vault.open(home, settings=rules, store_override=EncryptedFileStore(home))
+    bring_in(vault)
+    assert left_behind(vault) == "earlier_sign_ins_need_unlock"
+    assert {path: path.read_bytes() for path in plain.files()} == kept
+
+    vault.unlock("correct horse")
+    assert left_behind(vault) is None and plain.files() == []
+    assert vault.secret("plugin/token") == "named-earlier"
+    moved = vault.store.get_entry_raw(_api_key_cred("openai", "x").id)
+    assert moved is not None and "sk-earlier" in moved
+    receipt = (home / PLAIN_FILE_RECEIPT).read_text(encoding="utf-8")
+    assert "earlier" not in receipt.replace("plain_file_receipt", "")
+
+    (home / PLAIN_FILE_RECEIPT).unlink()
+    bring_in(vault)
+    assert not (home / PLAIN_FILE_RECEIPT).exists(), "there was nothing to move"
 
 
 def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path: Path) -> None:

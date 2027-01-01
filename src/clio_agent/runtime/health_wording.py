@@ -273,6 +273,18 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
                     "CLIO_MANAGED_POLICY_PATH was ignored, because this computer has a managed "
                     "policy."
                 ),
+                "earlier_sign_ins_need_store": (
+                    "Your earlier sign-ins are in files the rules for secrets do not let CLIO use, "
+                    "and this computer has no credential store to move them to."
+                ),
+                "earlier_sign_ins_need_unlock": (
+                    "Your earlier sign-ins are in files the rules for secrets do not let CLIO use. "
+                    "Unlock the encrypted vault to move them into it."
+                ),
+                "earlier_sign_ins_not_moved": (
+                    "Your earlier sign-ins are in files the rules for secrets do not let CLIO use, "
+                    "and could not be moved. Sign in again."
+                ),
                 "policy_changeable": (
                     "The person who runs CLIO can change the managed policy, so it does not hold "
                     "them to anything."

@@ -148,7 +148,6 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "telemetry",
     "provenance.agentic.store",
     "provenance.agentic.max_remote_tier",
-    "provenance.agentic.allow_dev_factory",
     "provenance.artifacts.provider",
     "provenance.artifacts.max_remote_tier",
     "security",

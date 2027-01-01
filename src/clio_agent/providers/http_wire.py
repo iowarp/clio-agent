@@ -302,7 +302,7 @@ def wire_route(
         headers = {"Authorization": f"Bearer {token}"}
         return WireRoute(codex.OPENAI_API_BASE, protocol, headers, _codex_body, "subscription")
     cfg = _provider_config(provider_id, model_id, api_base, provider_options or {})
-    if credential_ref:
+    if credential_ref or not cfg.api_key:  # a vault that is locked says so here
         cfg.api_key = _credentials.resolve(cfg.server_id or cfg.provider_id, credential_ref)
     preset = get_provider(str(cfg.provider_id))
     billing = preset.billing if preset is not None else "metered"

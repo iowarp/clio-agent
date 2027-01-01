@@ -47,6 +47,12 @@ class PolicyNoticeReason(StrEnum):
     policy_changeable = "policy_changeable"
     #: A person's own setting names something only the administrator names, and was not used.
     setting_ignored = "setting_ignored"
+    #: Earlier sign-ins are in plain files, and this computer has no store the rules allow.
+    earlier_sign_ins_need_store = "earlier_sign_ins_need_store"
+    #: The same, and the encrypted vault they go to is locked.
+    earlier_sign_ins_need_unlock = "earlier_sign_ins_need_unlock"
+    #: The same, and moving them failed.
+    earlier_sign_ins_not_moved = "earlier_sign_ins_not_moved"
 
 
 @dataclass(frozen=True)

@@ -343,6 +343,12 @@ class EncryptedFileStore:
                 self._index.clear()
             return existed
 
+    def _readable_entries(self) -> dict[str, str]:
+        """The entries for a read: none before a passphrase was ever given to this vault."""
+        if self.is_locked and not self._path.exists():
+            return {}
+        return self._require_unlocked_entries()
+
     def _require_unlocked_entries(self) -> dict[str, str]:
         if self._key is None:
             raise SecretVaultLockedError(
@@ -376,7 +382,7 @@ class EncryptedFileStore:
 
     def get_entry_raw(self, entry_id: str) -> str | None:
         with self._thread_lock, self._file_lock():
-            return self._require_unlocked_entries().get(f"cred/{entry_id}")
+            return self._readable_entries().get(f"cred/{entry_id}")
 
     def put_entry_raw(
         self,
@@ -402,7 +408,7 @@ class EncryptedFileStore:
 
     def list_entry_raws(self) -> list[str]:
         with self._thread_lock, self._file_lock():
-            entries = self._require_unlocked_entries()
+            entries = self._readable_entries()
             return [entries[k] for k in sorted(entries) if k.startswith("cred/")]
 
     def list_indexed_infos(self) -> dict[str, dict[str, Any]] | None:
@@ -410,8 +416,12 @@ class EncryptedFileStore:
         return entries
 
     def get_named(self, name: str) -> str | None:
+        if self.is_locked:
+            infos, names = self._index.read()
+            if (infos or names) and name not in names:
+                return None  # the index says so; what it lists needs the passphrase
         with self._thread_lock, self._file_lock():
-            return self._require_unlocked_entries().get(f"named/{name}")
+            return self._readable_entries().get(f"named/{name}")
 
     def put_named(self, name: str, value: str) -> None:
         if not name:

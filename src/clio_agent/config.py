@@ -299,7 +299,7 @@ class LMProviderConfig:
             # A saved server's key is its own (its stored key / deployment key),
             # never the preset's or another provider's env var.
             self.api_key = (
-                _credentials.resolve(self.server_id or self.provider_id or self.provider, "")
+                _credentials.key_when_open(self.server_id or self.provider_id or self.provider)
                 or defaults["api_key"]
             )
         # Zero means no client output cap (#1323).

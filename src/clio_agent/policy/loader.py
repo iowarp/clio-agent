@@ -42,14 +42,38 @@ _CACHE_LOCK = threading.Lock()
 _CACHED: LoadedPolicy | None = None
 
 
-#: ``rollout`` is no longer part of a profile, but the digest of ``clio.policy_profile.v1``
-#: covers it: every CLIO that reads this schema fills these values in before it checks.
-_DIGEST_ROLLOUT: dict[str, Any] = {
-    "ring_required": None,
-    "canary_percent": 5,
-    "pilot_percent": 25,
-    "cohort_overrides": {},
+#: Settings a profile no longer has, by path, with the value each had by default. The digest of
+#: ``clio.policy_profile.v1`` covers them: every CLIO that reads this schema fills them in.
+_DIGEST_REMOVED: dict[str, Any] = {
+    "rollout.ring_required": None,
+    "rollout.canary_percent": 5,
+    "rollout.pilot_percent": 25,
+    "rollout.cohort_overrides": {},
+    "workspace.require_data_classification": False,
+    "workspace.default_classification": "public",
+    "workspace.allowed_classifications": ["public", "restricted_research", "confidential"],
+    "academic.disclosure_footer": False,
+    "models.by_classification": {},
+    "telemetry.max_tier": "metadata",
+    "telemetry.product_metrics": True,
+    "telemetry.domain_metrics": True,
+    "provenance.agentic.allow_dev_factory": False,
+    "provenance.agentic.native.path": "",
+    "provenance.agentic.flowcept.privacy_tier": "metadata",
+    "provenance.agentic.flowcept.settings_path": "",
+    "provenance.artifacts.cmf.privacy_tier": "redacted",
+    "provenance.artifacts.cmf.server_url": "",
+    "provenance.artifacts.cmf.pipeline_name": "clio-agent",
 }
+
+
+def _at(document: Any, path: str, default: Any) -> Any:
+    """The value of ``document`` at a dotted ``path``, or ``default``."""
+    for key in path.split("."):
+        if not isinstance(document, Mapping) or key not in document:
+            return default
+        document = document[key]
+    return document
 
 
 def _payload_sha256(profile: Any, locked: Any, defaults: Any) -> str:
@@ -64,7 +88,7 @@ def canonical_policy_sha256(
     locked: Mapping[str, Any],
     defaults: Mapping[str, Any],
     *,
-    rollout: Mapping[str, Any] | None = None,
+    deployed: Mapping[str, Any] | None = None,
 ) -> str:
     """Compute the canonical SHA-256 hex digest over profile + compiled locks/defaults.
 
@@ -72,13 +96,18 @@ def canonical_policy_sha256(
         profile: The profile, with every default filled in.
         locked: The compiled locked keys.
         defaults: The compiled default keys.
-        rollout: The ``rollout`` values of a document deployed by an earlier CLIO.
+        deployed: The profile as an earlier CLIO wrote it, for the settings it no longer has.
 
     Returns:
         The digest, the same in every CLIO that reads ``clio.policy_profile.v1``.
     """
     full = profile.model_dump(mode="json")
-    full["rollout"] = {**_DIGEST_ROLLOUT, **(rollout or {})}
+    for path, default in _DIGEST_REMOVED.items():
+        *above, last = path.split(".")
+        inner = full
+        for key in above:
+            inner = inner.setdefault(key, {})
+        inner[last] = _at(deployed, path, default)
     return _payload_sha256(full, dict(locked), dict(defaults))
 
 
@@ -90,12 +119,8 @@ def _digest_matches(data: Mapping[str, Any], envelope: PolicyEnvelope) -> bool:
     """
     profile = data["profile"]
     deployed = _payload_sha256(profile, data.get("locked") or {}, data.get("defaults") or {})
-    rollout = profile.get("rollout")
     canonical = canonical_policy_sha256(
-        envelope.profile,
-        envelope.locked,
-        envelope.defaults,
-        rollout=rollout if isinstance(rollout, Mapping) else None,
+        envelope.profile, envelope.locked, envelope.defaults, deployed=profile
     )
     return envelope.sha256.lower() in (deployed, canonical)
 
@@ -325,8 +350,9 @@ def active_managed_policy_source_path() -> str:
 def managed_policy_notices() -> tuple[PolicyNotice, ...]:
     """Return what a person should know about this computer's managed policy."""
     from clio_agent.policy.administrators_hooks import administrators_hooks  # noqa: PLC0415
+    from clio_agent.policy.earlier_sign_ins import earlier_sign_ins_notices  # noqa: PLC0415
 
-    return (*active_policy().notices, *administrators_hooks()[1])
+    return (*active_policy().notices, *administrators_hooks()[1], *earlier_sign_ins_notices())
 
 
 def _terms(envelope: PolicyEnvelope | None) -> tuple[Any, ...] | None:
