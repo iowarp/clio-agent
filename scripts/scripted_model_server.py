@@ -447,8 +447,27 @@ def _typed(text: str, reply: dict[str, Any], calls: int) -> Iterator[str]:
         time.sleep(beat)
 
 
+#: Content blocks that carry a file, and what one counts for: a model sees a picture, not
+#: the base64 text it travels as.
+_MEDIA_TYPES = frozenset({"image_url", "image", "input_audio", "file", "document"})
+_MEDIA_TOKENS = 1_500
+
+
 def _tokens(value: Any) -> int:
-    return max(1, len(json.dumps(value, ensure_ascii=False)) // 4)
+    """About what a provider counts: four characters a token, a flat share for each file."""
+    media = 0
+
+    def without_media(item: Any) -> Any:
+        nonlocal media
+        if isinstance(item, dict):
+            if item.get("type") in _MEDIA_TYPES:
+                media += 1
+                return {}
+            return {key: without_media(held) for key, held in item.items()}
+        return [without_media(held) for held in item] if isinstance(item, list) else item
+
+    text = json.dumps(without_media(value), ensure_ascii=False)
+    return max(1, len(text) // 4 + media * _MEDIA_TOKENS)
 
 
 class Handler(BaseHTTPRequestHandler):

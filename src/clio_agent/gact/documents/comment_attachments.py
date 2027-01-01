@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import re
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -28,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from clio_agent.gact.documents.anchor_text import TextMap, quote_lines
-from clio_agent.gact.documents.anchors import ResolvedMark, mark_mode
+from clio_agent.gact.documents.anchors import ResolvedMark, anchor_words, mark_mode
 from clio_agent.gact.documents.models import DocumentAnchor
 from clio_agent.gact.documents.review_render import entry_block
 from clio_agent.gact.parts import Part
@@ -43,6 +42,7 @@ __all__ = [
     "CommentAttachmentError",
     "RenderedAttachment",
     "attachment_images",
+    "comment_lines",
     "expand_comment_sessions",
     "register_surface",
 ]
@@ -286,7 +286,7 @@ def render_attachment(
 
 
 _KIND_WORDS = {
-    "agent-answer": "your earlier answer",
+    "agent-answer": "an earlier answer",
     "a2ui-surface": "a view",
     "browser-page": "a page",
     "mcp-app": "an app view",
@@ -294,43 +294,38 @@ _KIND_WORDS = {
 }
 
 
+def comment_lines(attachment: CommentAttachment) -> tuple[str, list[str]]:
+    """What the person attached, as their message shows it: a heading ("1 selection on
+    Trend"), and for each mark what it points at, with the comment when they wrote one.
+
+    The agent reads the rendered entries instead (``internal_model_text``). A mark's label
+    shows only where something else is told apart by it: another mark, or a picture.
+    """
+    marks = attachment.marks
+    commented = sum(bool(mark.comment.strip()) for mark in marks)
+    counts = [
+        f"{count} {noun if count == 1 else f'{noun}s'}"
+        for count, noun in ((commented, "comment"), (len(marks) - commented, "selection"))
+        if count
+    ]
+    # An answer's title is its message id, which says nothing to a person.
+    title = "" if attachment.kind == "agent-answer" else attachment.title
+    heading = f"{' and '.join(counts)} on {title or _KIND_WORDS[attachment.kind]}"
+    lines = []
+    for mark in marks:
+        words = anchor_words(mark.anchor)
+        if len(marks) > 1 or mark_mode(mark.anchor) == "region" or not words:
+            words = f"{mark.label} {words}".rstrip()
+        comment = mark.comment.strip()
+        lines.append(f"{words}: {comment}" if comment else words)
+    return heading, lines
+
+
 def _transcript_summary(attachment: CommentAttachment) -> str:
-    """The person's marks as their transcript shows them: what each points at, and the
-    comment. The agent reads the rendered entries instead (``internal_model_text``)."""
+    """The person's marks as plain text, for what reads a conversation without its blocks."""
 
-    title = attachment.title or _KIND_WORDS[attachment.kind]
-    lines = [f"Comments on {title}:"]
-    for mark in attachment.marks:
-        lines.append(f"{_mark_chip(mark)}: {mark.comment.strip() or '(no comment)'}")
-    return "\n".join(lines)
-
-
-_ALT = re.compile(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
-
-
-def _short(text: str, limit: int = 60) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= limit else f"{text[: limit - 1].rstrip()}…"
-
-
-def _mark_chip(mark: AttachmentMark) -> str:
-    """What a mark's picture shows in the transcript: its label, its kind and its anchor."""
-
-    anchor = mark.anchor
-    mode = mark_mode(anchor)
-    if mode == "element":
-        if anchor.tag.lower() == "img":
-            alt = _ALT.search(anchor.html_excerpt)
-            name = (alt.group(1) or alt.group(2)) if alt else ""
-            name = name or anchor.text_excerpt or anchor.selector
-            return f"{mark.label} image “{_short(name)}”" if name else f"{mark.label} image"
-        target = f"<{anchor.tag}>" if anchor.tag else "element"
-        if anchor.text_excerpt:
-            return f"{mark.label} {target} “{_short(anchor.text_excerpt)}”"
-        return f"{mark.label} {target} {anchor.selector}".rstrip()
-    if mode == "region":
-        return f"{mark.label} region"
-    return f"{mark.label} text “{_short(anchor.exact)}”" if anchor.exact else mark.label
+    heading, lines = comment_lines(attachment)
+    return "\n".join([f"{heading}:", *lines])
 
 
 def _image_chip(caption: str, marks: dict[str, AttachmentMark]) -> str:
@@ -338,7 +333,7 @@ def _image_chip(caption: str, marks: dict[str, AttachmentMark]) -> str:
 
     label = caption.split(" ", 1)[0]
     if label in marks and caption.startswith(f"{label} at "):
-        return _mark_chip(marks[label])
+        return f"{label} {anchor_words(marks[label].anchor)}".rstrip()
     return caption[:1].upper() + caption[1:]
 
 

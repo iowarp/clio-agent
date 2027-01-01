@@ -1,6 +1,7 @@
 """What a browser comment session shows in the transcript (v3 projection).
 
-The session part reads "N comments on <title>". Each of its pictures is named by its
+The session part reads "N comments on <title>", with a line for each mark: what it points
+at, and the comment when there is one. Each of its pictures is named by its
 mark and anchor (``comment_attachments._image_chip`` stores it as ``label``), or else
 by its caption.
 
@@ -20,20 +21,33 @@ REVIEW_THREADS = "comment_threads"
 REVIEW_LABELS = "comment_labels"
 
 
-def comment_chip_label(part_type: str, metadata: Mapping[str, Any]) -> str | None:
-    """The chip label of a comment session part or picture; ``None`` for any other part."""
+def is_comment_summary(part: Mapping[str, Any]) -> bool:
+    """Whether a part is the plain text of an attached comment session (``comment_attachments``)."""
+    metadata = part.get("metadata")
+    return isinstance(metadata, Mapping) and metadata.get("comment_summary") is True
+
+
+def comment_chip(part_type: str, metadata: Mapping[str, Any]) -> dict[str, str] | None:
+    """The label of a comment session part or picture, and as the session's detail what the
+    person attached, a line for each mark; ``None`` for any other part."""
     if part_type == "image" and "comment_session" in metadata:
         name = str(metadata.get("label") or metadata.get("caption") or "Image")
-        return name[:1].upper() + name[1:]
+        return {"label": name[:1].upper() + name[1:]}
     if part_type != "comment_session":
         return None
-    session = metadata.get("comment_session")
-    session = session if isinstance(session, Mapping) else {}
-    marks = session.get("marks")
-    count = len(marks) if isinstance(marks, list) else 0
-    title = str(session.get("title") or "")
-    noun = "comment" if count == 1 else "comments"
-    return f"{count} {noun} on {title}" if title else f"{count} {noun}"
+    from pydantic import ValidationError  # noqa: PLC0415
+
+    from clio_agent.gact.documents.comment_attachments import (  # noqa: PLC0415
+        CommentAttachment,
+        comment_lines,
+    )
+
+    try:
+        session = CommentAttachment.model_validate(metadata.get("comment_session"))
+    except ValidationError:  # a record of another release: named, its marks unread
+        return {"label": "Comments", "detail": "What was attached cannot be shown."}
+    heading, lines = comment_lines(session)
+    return {"label": heading, "detail": "\n".join(lines)}
 
 
 def artifact_review_reference(
