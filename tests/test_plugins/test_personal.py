@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from clio_agent.plugins import personal, run_holds
+from clio_agent.plugins import personal, run_holds, seen_cards
 from clio_agent.plugins.applies_to import AppliesTo
 from clio_agent.plugins.environment_gc import collect_unused_environments
 from clio_agent.plugins.environments import PluginEnvironments
@@ -110,7 +110,17 @@ def test_a_file_runs_once_the_person_accepts_it(store: PluginStore, mine: Person
     waiting = only(mine)
     assert waiting.card is not None and waiting.difference is None
     assert "adds" in {line.kind.value for line in waiting.card.lines}
+    # A conversation that accepts everything was first. The person's yes is no error then: it
+    # says that somebody has seen the card.
+    mine.accept(OWN, waiting.version, seen=False)
+    assert not seen_cards.was_seen(store.view(), "private-local", "notes")
     mine.accept(OWN, waiting.version)
+    assert seen_cards.was_seen(store.view(), "private-local", "notes")
+    mine.accept(OWN, waiting.version, seen=False)
+    assert seen_cards.was_seen(store.view(), "private-local", "notes")
+    with pytest.raises(StoreError) as other:
+        mine.accept(OWN, "another")
+    assert other.value.code == "trust_content_changed"
     assert (running(store), mine.applied()) == ({OWN: waiting.version}, (OWN,))
     (row,) = mine.listed()
     assert (row.path, row.waiting, row.diagnostics) == (store.my_plugins / "notes.py", None, ())
