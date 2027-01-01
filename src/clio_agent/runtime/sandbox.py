@@ -847,6 +847,7 @@ def _contained(
     profile: read_rules.ReadProfile,
     roots: Sequence[str],
     command: str,
+    args: Sequence[str],
     handed: Sequence[Path],
     reads: read_rules.FenceReadSpec,
 ) -> tuple[SandboxResult, windows_containers.Plan | None, read_rules.FenceReadSpec]:
@@ -870,7 +871,8 @@ def _contained(
     try:
         wanted = windows_containers.plan(listed, roots)
         windows_containers.give(wanted, tuple(dict.fromkeys((*listed.handed, *handed))))
-        settings = windows_containers.settings_for(profile.program or command, wanted.capabilities)
+        line = profile.line or (command, *args)
+        settings = windows_containers.settings_for(line, wanted.capabilities)
     except windows_containers.NotExpressible as exc:
         logger.warning("plugin process not in a container reason=%s: %s", exc.reason, exc)
         kept = {**state.details, "container": str(exc.reason), "container_detail": str(exc)}
@@ -968,7 +970,7 @@ def wrap_confined(
         inside = read_profile if read_profile and read_profile.contained else container
         if inside is not None:
             resolved_state, contained, reads = _contained(
-                resolved_state, inside, roots, command, handed, reads
+                resolved_state, inside, roots, command, args, handed, reads
             )
         if contained is None:
             reads = windows_read_access.same_for_all(reads)

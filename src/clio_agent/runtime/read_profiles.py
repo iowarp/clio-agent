@@ -75,6 +75,30 @@ def plugin_worker_profile(
     )
 
 
+def plugin_program_profile(
+    plugin_root: Path | None, command: str, args: Sequence[str], writes: Sequence[Path]
+) -> ReadProfile:
+    """What a program a plugin brings has in a Windows container (:mod:`.windows_containers`):
+    it reads its plugin, itself and what its command line names, and writes ``writes``, which
+    leaves out CLIO's shared cache and the temporary folders of the computer."""
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
+
+    named = [Path(part) for part in args if Path(part).is_absolute() and Path(part).exists()]
+    shared = {paths.user_cache_dir(), *system_temp_roots()}
+    return ReadProfile(
+        denied=protected_paths(),
+        roots=(
+            *((plugin_root,) if plugin_root else ()),
+            *read_rules.command_read_roots(command, args, path_folders=False),
+            *named,
+        ),
+        contained=True,
+        writes=tuple(dict.fromkeys(root for root in writes if root not in shared)),
+        line=(command, *args),
+    )
+
+
 def plugin_server_profile(
     plugin_root: Path | None,
     command: str,
@@ -83,30 +107,19 @@ def plugin_server_profile(
     workspace: str,
     own: Sequence[Path],
 ) -> ReadProfile:
-    """What a plugin's MCP server has in a Windows container (:mod:`.windows_containers`).
+    """What a plugin's MCP server has in a Windows container: :func:`plugin_program_profile`.
 
-    It reads its plugin, its program and what its command line names, and writes its workspace
-    with the folders granted there, and ``own``: its data. A server of ``clio-kit``'s runs from
+    It writes its workspace with the folders granted there, and ``own``: its data. A server of ``clio-kit``'s runs from
     that package's folders, which hold what its servers keep, so it writes those too. The shared
     caches, other plugins and the temporary folders of the computer are not among them.
     """
-    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
-    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
     from clio_agent.runtime.windows_containers import kit_folders  # noqa: PLC0415
     from clio_agent.tools.file_policy import workspace_allowed_roots  # noqa: PLC0415
 
-    named = [Path(part) for part in args if Path(part).is_absolute() and Path(part).exists()]
     programs = read_rules.command_read_roots(command, args, path_folders=False)
-    shared = {paths.user_cache_dir(), *system_temp_roots()}
     kit = [path for path in kit_folders() if any(p.is_relative_to(path) for p in programs)]
-    territory = [root for root in workspace_allowed_roots(workspace) if root not in shared]
-    return ReadProfile(
-        denied=protected_paths(),
-        roots=(*((plugin_root,) if plugin_root else ()), *programs, *named),
-        contained=True,
-        writes=tuple(dict.fromkeys((*territory, *own, *kit))),
-        program=command,
-    )
+    writes = (*workspace_allowed_roots(workspace), *own, *kit)
+    return plugin_program_profile(plugin_root, command, args, writes)
 
 
 def documents_helper_profile(
@@ -123,6 +136,7 @@ def documents_helper_profile(
 
 __all__ = [
     "documents_helper_profile",
+    "plugin_program_profile",
     "plugin_server_profile",
     "plugin_worker_profile",
     "protected_paths",

@@ -18,9 +18,9 @@ import os
 import re
 import threading
 import weakref
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -58,6 +58,8 @@ class HookSpawn:
     confined: ConfinedSpawn
     env: dict[str, str]
     cwd: Path
+    #: The hook's own command line, without the sandbox's launcher.
+    line: tuple[str, ...] = ()
 
     @property
     def argv(self) -> list[str]:
@@ -175,19 +177,21 @@ def confine(
     try:
         own = (plugin_data_dir(hook.plugin),) if hook.plugin else ()
         with _conversation(event):
+            writes = (
+                *sandbox.effective_write_roots(sandbox.PROFILE_SHELL, workspace_root=str(root)),
+                *(() if active_tool_read_only() else own),
+            )
             confined = sandbox.wrap_confined(
                 argv[0],
                 argv[1:],
-                write_roots=(
-                    *sandbox.effective_write_roots(sandbox.PROFILE_SHELL, workspace_root=str(root)),
-                    *(() if active_tool_read_only() else own),
-                ),
+                write_roots=writes,
                 net_policy=sandbox.NET_ALLOW_RECORD,
                 profile=sandbox.PROFILE_SHELL,
                 cwd=cwd,
                 egress_root=root,
                 handed=own,  # of what plugins keep, only its own
                 of_plugin=bool(hook.plugin),
+                container=_container(hook, argv, root, writes),
             )
     except (sandbox.SandboxCompositionError, OSError) as exc:
         raise HookFailed(
@@ -197,7 +201,27 @@ def confine(
         egress_origin.serves(net_child, shell_identity(root))
     if not confined.result.active:
         _record_unfenced(hook, event, confined.result.reason)
-    return HookSpawn(confined=confined, env=confined.launch_env(env), cwd=cwd)
+    return HookSpawn(confined=confined, env=confined.launch_env(env), cwd=cwd, line=tuple(argv))
+
+
+def _container(hook: Hook, argv: list[str], root: Path, writes: Sequence[Path]) -> Any:
+    """What a plugin's hook has in a Windows container of its own; None for a hook of the
+    person's, which is theirs, and where there are no containers. A hook that runs Git, or a
+    shell that does not start in one, stays in the fence of the shell commands."""
+
+    from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415 - import cycle
+
+    state = sandbox.current_state()
+    if not hook.plugin or state is None or not windows_containers.usable(state.details):
+        return None
+    from clio_agent.runtime.read_profiles import plugin_program_profile  # noqa: PLC0415
+
+    source = Path(hook.source) if hook.source else None
+    profile = plugin_program_profile(
+        source if source is not None and source.exists() else None, argv[0], argv[1:], writes
+    )
+    # It reads the project it is about, also where it may not write there.
+    return replace(profile, roots=(*profile.roots, root))
 
 
 def _record_unfenced(hook: Hook, event: HookEvent, why: str) -> None:
@@ -259,11 +283,18 @@ def explain_failure(spawn: HookSpawn, hook: Hook, stderr: str) -> tuple[str, str
     Both are ``""`` when nothing says so; the hook then simply crashed.
     """
 
+    from clio_agent.runtime import windows_containers  # noqa: PLC0415 - import cycle
+    from clio_agent.runtime.windows_containers import Containers  # noqa: PLC0415
+
     said: list[str] = []
     reason = ""
     if blocked := boundary(spawn, hook, stderr):
         reason = HOOK_SANDBOX_DENIED
         said.append(blocked)
+    if spawn.confined.result.details.get("container") == Containers.usable:
+        if note := windows_containers.needs_null_device(spawn.line, stderr):
+            reason = reason or HOOK_SANDBOX_DENIED
+            said.append(f"{note} From now on CLIO runs this hook in its other fence")
     text = " ".join([hook.run.command, *hook.run.args, stderr])
     if names := _withheld(hook, spawn.env, text):
         reason = reason or HOOK_ENV_WITHHELD
