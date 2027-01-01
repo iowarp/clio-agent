@@ -45,7 +45,9 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -55,6 +57,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from clio_agent.runtime import sandbox as sb
 from clio_agent.runtime import windows_containers
 from clio_agent.runtime.read_rules import READ_RULE_ENFORCED
+from clio_agent.runtime.sandbox_codex_probe import codex_reads_settled
 from clio_agent.runtime.sandbox_memory_proof import prove_memory
 from clio_agent.runtime.sign_ins import sign_in_at, sign_ins_here
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
@@ -240,7 +243,8 @@ class ReadProof:
     leaked: tuple[str, ...]  # protected places the child opened
     lost: tuple[str, ...]  # places of its own it could not open
     absent: tuple[str, ...]  # places this computer does not have, so nothing was tried
-    #: Places a container is kept from whose access list its start changed. None may: a denial
+    #: Places a container is kept from whose access list its start changed, each with the entries
+    #: that came (+) and went (-). None may: a denial
     #: made for a plugin would also keep the agent's commands, and its SSH, from the keys there.
     changed: tuple[str, ...] = ()
     outcomes: dict[str, str] = field(default_factory=dict)
@@ -420,6 +424,64 @@ def _access_lists(places: dict[str, Path]) -> dict[str, str]:
     return {place: _run_icacls(["icacls", str(path.parent)])[1] for place, path in places.items()}
 
 
+def _differences(before: str, after: str) -> str:
+    """The entries of two ``icacls`` listings of one folder that are in one of them only."""
+    was, now = ([line.split("  ")[-1].strip() for line in s.splitlines()] for s in (before, after))
+    found = [f"+ {line}" for line in now if line not in was]
+    return "; ".join([*found, *(f"- {line}" for line in was if line not in now)])
+
+
+#: A server on the library most plugins use. It answers and ends when its input does.
+_MCP_SERVER = "from fastmcp import FastMCP; FastMCP('proof').run(show_banner=False)"
+_MCP_HELLO = (
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",'
+    '"capabilities":{},"clientInfo":{"name":"clio","version":"1"}}}\n'
+)
+
+
+def _mcp_server_answers(state: "SandboxResult") -> str:
+    """How a plugin's server on FastMCP starts in a container: in a new workspace, without a
+    folder of its own, as one whose plugin keeps nothing."""
+    from clio_agent import paths  # noqa: PLC0415 - import cycle
+    from clio_agent.runtime.read_profiles import plugin_server_profile  # noqa: PLC0415
+
+    program = ("-c", _MCP_SERVER)
+    paths.user_data_dir().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".mcp-proof-", dir=paths.user_data_dir()) as folder:
+        profile = plugin_server_profile(None, sys.executable, program, workspace=folder, own=())
+        spawn = sb.wrap_confined(
+            *(sys.executable, program),
+            write_roots=[folder],
+            profile=sb.PROFILE_FLEET,
+            state=state,
+            cwd=folder,
+            of_plugin=True,
+            container=profile,
+        )
+        started = time.perf_counter()
+        try:
+            done = subprocess.run(  # noqa: S603 - the composed fence argv
+                [spawn.command, *spawn.args],
+                cwd=folder,
+                env=spawn.launch_env(os.environ),
+                input=_MCP_HELLO,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=_READ_PROOF_TIMEOUT_S,
+                check=False,
+                **spawn.popen_kwargs,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return f"does not work: {error}"
+        finally:
+            spawn.release()
+            shutil.rmtree(paths.workspace_cache_dir(folder), ignore_errors=True)
+    if '"serverInfo"' in done.stdout:
+        return f"works, {time.perf_counter() - started:.1f} s"
+    return f"does not work: exit {done.returncode}: {done.stderr.strip()[-1500:]}"
+
+
 def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
     """Start a ``child`` under ``state`` and see what it opens.
 
@@ -481,7 +543,11 @@ def prove_reads(state: "SandboxResult", child: str = CHILD_WORKER) -> ReadProof:
         leaked=tuple(place for place in protected if outcomes.get(place) == "read"),
         lost=tuple(place for place in own if outcomes.get(place) != "read"),
         absent=tuple(absent),
-        changed=tuple(place for place in lists if lists[place] != after.get(place)),
+        changed=tuple(
+            f"{place}: {_differences(lists[place], after[place])}"
+            for place in lists
+            if lists[place] != after[place]
+        ),
         outcomes=outcomes,
         failure=failure,
     )
@@ -840,6 +906,9 @@ def main() -> int:
     """Print the proofs of every fence on this computer; 0 when each one holds."""
     states = available_states()
     children = (CHILD_WORKER, CHILD_SERVER, CHILD_COMMAND)
+    # What a start changes is told from the lists before and after, so a setup that has just
+    # ended must have ended in full.
+    settled = codex_reads_settled()
     proofs = [prove_reads(state, c) for state in states for c in children]
     writes = [prove_writes(state, c) for state in states for c in (CHILD_COMMAND, CHILD_SERVER)]
     network = [prove_network(state) for state in states]
@@ -847,8 +916,10 @@ def main() -> int:
     contained = [state for state in states if windows_containers.usable(state.details)]
     proofs += [prove_reads(state, CHILD_PLUGIN_SERVER) for state in contained]
     network += [prove_network(state, CHILD_WORKER) for state in contained]
-    # What a plugin's server may run in a container. CLIO's own Python has to; Node may be absent.
-    programs = {p: windows_containers.works(p) for p in (sys.executable, "node") if contained}
+    # What a plugin's server may run in a container. CLIO's own Python ran there above.
+    programs = {p: windows_containers.works(p) for p in ("node",) if contained}
+    if contained:
+        programs["mcp_server"] = _mcp_server_answers(contained[0])
     memory = [proof for proof in map(prove_memory, states) if proof is not None]
     confines = any(map(sb.no_way_around_proxy, states))
     summary: dict[str, Any] = {
@@ -858,8 +929,8 @@ def main() -> int:
         and all(p.ok for p in proofs)
         and all(w.ok for w in writes)
         and all(n.ok for n in network)
-        and all(m.ok for m in memory)
-        and all(programs[p].startswith("works") for p in programs if p == sys.executable),
+        and all(m.ok for m in memory),
+        "setup_settled": settled,
         "fences": [proof.to_dict() for proof in proofs],
         "writes": [proof.to_dict() for proof in writes],
         "network": [proof.to_dict() for proof in network],

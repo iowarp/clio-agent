@@ -182,5 +182,7 @@ def test_a_tool_that_passes_its_own_limit_fails_and_the_run_goes_on(
     assert "no closed tickets" in quick.text, clio.explain()
     # The model reads why, and whether it may simply call again.
     assert "tool_timeout" in slow.text and "calling it again is safe" in slow.text, slow.text
-    assert "tool_timeout" in server.text and "check before you call" in server.text, server.text
+    assert "tool_timeout" in server.text and "check before you call" in server.text, (
+        f"{server.text}{clio.explain()}"
+    )
     assert slow.duration_s < 20 and server.duration_s < 60  # neither was waited out

@@ -152,6 +152,9 @@ of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then lo
 `.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped. It is for the sandbox's accounts alone; your own
 `ssh` must work as before.
 
+The sweep waits until Codex's setup has opened the person's folders to its accounts, which goes on after the setup
+ended (`setup_settled`). `programs.mcp_server` says whether a server on FastMCP starts in a container.
+
 Setup writes each access entry CLIO makes outside its own folders under `entries` in
 `config\sandbox\codex-windows-provisioned.json`. Keep that list for W12: after an uninstall `icacls` of those folders
 must show neither `CodexSandbox*` nor an `S-1-15-3-1024-` entry of CLIO's.

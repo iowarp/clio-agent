@@ -21,6 +21,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -318,6 +319,38 @@ def codex_firewalled() -> bool:
     except (OSError, ValueError):
         return False
     return isinstance(said, dict) and said.get("allow_local_binding") is True
+
+
+#: Held by Codex's own helper while it opens the person's folders to the accounts.
+_READS_MUTEX = "Local\\CodexSandboxReadAcl"
+
+
+def codex_reads_settled(timeout: float = 120.0) -> bool:
+    """Wait until Codex has given its accounts their reads; ``False`` if it still does after
+    ``timeout`` seconds.
+
+    Its setup leaves that to a program of its own and ends before it does, so the access lists of
+    the person's folders go on changing for a while."""
+    if sys.platform != "win32":
+        return True
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenMutexW.restype, kernel.OpenMutexW.argtypes = (
+        ctypes.c_void_p,
+        [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p],
+    )
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    deadline = time.monotonic() + timeout
+    while True:
+        handle = kernel.OpenMutexW(0x00100000, 0, _READS_MUTEX)  # SYNCHRONIZE
+        if not handle and ctypes.get_last_error() == 2:  # no such mutex
+            return True
+        if handle:
+            kernel.CloseHandle(handle)
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.2)
 
 
 def probe_codex_windows_net(binary: str) -> tuple[bool, str]:

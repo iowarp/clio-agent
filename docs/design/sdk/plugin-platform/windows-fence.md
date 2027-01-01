@@ -162,6 +162,12 @@ pipes or loopback, those of one plugin included.
   and loses those of CLIO's that came from there. An entry passes on to all below, and a denial
   does not hold for a capability (measured). One that may be read but not written, such as the
   plugins of a project, gets an entry of its own for reading.
+- **A program is tried once** for each version of it while CLIO runs, and a Python environment by
+  the Python it was made from. CLIO's own Python is not tried: it is what starts in every
+  container. CLIO's log says what a trial took (`sandbox container tried`).
+- **Its temporary and profile folders** are made before its entries, since only a folder that is
+  there can be opened. Windows names the profile folders of the container to a program that asks
+  for them, so the launcher also sets the variables `platformdirs` reads first.
 - **A program that does not work in a container** stays in Codex's fence. Its launch's record has
   the reason (`container`, `container_detail`).
 - **Removal.** The entries on CLIO's folders go with the folders. Entries on a person's folders

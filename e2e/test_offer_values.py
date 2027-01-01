@@ -143,7 +143,10 @@ def test_a_value_reaches_the_server_it_starts_with(own_clio: Callable[..., Clio]
     assert tool_parts(messages, "offer_plugin"), f"the agent never offered{clio.explain()}"
     started = tool_parts(messages, "fixture_started")
     assert started, f"the connector's tool was not called{clio.explain()}"
-    report = _report(started)
+    try:
+        report = _report(started)
+    except AssertionError as exc:
+        pytest.fail(f"{exc}{clio.explain()}")
     assert Path(report["program"]).resolve() == Path(program).resolve()
     recorded = starts_file.read_text(encoding="utf-8").splitlines()
     ran_under = [Path(line.split(" ", 1)[1]).resolve() for line in recorded]
