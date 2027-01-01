@@ -48,26 +48,19 @@ def launcher_interpreter(resolved_command: str) -> str | None:
     return str(tool) if tool is not None else None
 
 
-def uvx_warm_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str, ...] | None:
-    """The argv that builds a ``uvx`` / ``uv tool run`` server's environment without starting it.
-
-    The declared options are kept and the server command is replaced by the environment's
-    ``python -c pass``. uv keys the ephemeral environment on the requirements, not on the
-    command, so the server's later start reuses it. That start then only verifies a pinned
-    git source with ``git rev-parse``, instead of cloning it through Git for Windows' MSYS
-    ``sh``, which cannot start inside the Windows fence. ``None`` when ``command`` is
-    neither launcher, or when an option this module does not model makes the server
-    command impossible to locate safely.
-    """
+def _uvx_parts(command: str, args: Sequence[str]) -> tuple[list[str], list[str], list[str]] | None:
+    """``(launcher's words, its options, the server's command line)`` of a ``uvx`` / ``uv tool
+    run`` declaration, the options with ``--from``. ``None`` for another launcher, or when an
+    option this module does not model makes the server's command impossible to locate safely."""
 
     from clio_agent.tools.launcher_cache_lock import _launcher_name  # noqa: PLC0415
     from clio_agent.tools.uv_launcher import _BOOL_FLAGS, _VALUE_FLAGS, _is_uv  # noqa: PLC0415
 
     tokens = [str(arg) for arg in args]
     if _launcher_name(command) == "uvx":
-        prefix: list[str] = [resolved]
+        prefix: list[str] = []
     elif _is_uv(command) and tokens[:2] == ["tool", "run"]:
-        prefix, tokens = [resolved, "tool", "run"], tokens[2:]
+        prefix, tokens = ["tool", "run"], tokens[2:]
     else:
         return None
     options: list[str] = []
@@ -95,16 +88,35 @@ def uvx_warm_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str
         return None
     if not has_source:
         options.extend(["--from", tokens[index]])
-    return (*prefix, *options, "python", "-c", "pass")
+    return prefix, options, tokens[index:]
 
 
-def uv_script_sync_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str, ...] | None:
-    """The argv that builds the environment of ``uv run --script server.py``, and no more.
+def uvx_warm_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str, ...] | None:
+    """The argv that builds a ``uvx`` / ``uv tool run`` server's environment without starting it.
 
-    ``uv sync --script`` makes the environment ``uv run`` then finds: uv keys it on the
-    script's path. ``None`` when ``command`` is not that launcher, or has an option before the
-    script that ``uv sync`` is not known to take alike.
+    The declared options are kept and the server command is replaced by the environment's
+    Python, which prints where it is (:data:`.prepared_launch.WARM`). uv keys the ephemeral
+    environment on the requirements, not on the command, so this is the server's. ``None``
+    where :func:`_uvx_parts` is.
     """
+    from clio_agent.tools.prepared_launch import WARM  # noqa: PLC0415 - it imports this module
+
+    if (parts := _uvx_parts(command, args)) is None:
+        return None
+    prefix, options, _ = parts
+    return (resolved, *prefix, *options, "python", "-c", WARM)
+
+
+def uvx_server(command: str, args: Sequence[str]) -> list[str] | None:
+    """The server's own command line in a ``uvx`` declaration; ``None`` for anything else."""
+    parts = _uvx_parts(command, args)
+    return parts[2] if parts is not None else None
+
+
+def _script_parts(command: str, args: Sequence[str]) -> tuple[list[str], list[str]] | None:
+    """``(options, the script with its arguments)`` of ``uv run --script server.py``. ``None``
+    when ``command`` is not that launcher, or has an option before the script that ``uv sync``
+    is not known to take alike."""
 
     from clio_agent.tools.mcp_prepare import (  # noqa: PLC0415 - it imports this module
         _SYNC_BOOL_FLAGS,
@@ -129,4 +141,22 @@ def uv_script_sync_argv(command: str, args: Sequence[str], resolved: str) -> tup
         index += width
     if not is_script or index >= len(tokens):
         return None
-    return (resolved, "sync", *options, "--script", tokens[index])
+    return options, tokens[index:]
+
+
+def uv_script_sync_argv(command: str, args: Sequence[str], resolved: str) -> tuple[str, ...] | None:
+    """The argv that builds the environment of ``uv run --script server.py``, and no more.
+
+    ``uv sync --script`` makes the environment ``uv run`` then finds: uv keys it on the
+    script's path. ``None`` where :func:`_script_parts` is.
+    """
+    if (parts := _script_parts(command, args)) is None:
+        return None
+    options, script = parts
+    return (resolved, "sync", *options, "--script", script[0])
+
+
+def script_of(command: str, args: Sequence[str]) -> list[str] | None:
+    """The script with its arguments in a ``uv run --script`` declaration, else ``None``."""
+    parts = _script_parts(command, args)
+    return parts[1] if parts is not None else None

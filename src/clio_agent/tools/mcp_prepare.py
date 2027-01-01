@@ -26,7 +26,7 @@ second spawn when the session later connected. This module splits that work:
     environment when the server starts, as before; the provision step then records the
     typed reason :data:`PROVISION_UNSUPPORTED_LAUNCHER` and moves on.
   - Where builds run outside the fence, a ``uvx`` / ``uv tool run`` launcher is prepared
-    by the same command with the server replaced by ``python -c pass``
+    by the same command with the server replaced by a ``python -c`` that names it
     (:func:`uvx_warm_argv`): it builds the ephemeral environment, a git source's clone
     included, into the cache the server's start then reuses.
   - So is a script that names its own packages (``uv run --script server.py``), by
@@ -60,7 +60,7 @@ import threading
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +69,13 @@ from clio_agent.tools.mcp_kit_build_shim import (
     _ENVIRONMENT_REPAIR_FAILED,
     _KIT_BUILD_SHIM,
     _KIT_SHIM_UNSUPPORTED,
+)
+from clio_agent.tools.prepared_launch import (
+    KIT_LAUNCH,
+    WARM,
+    is_prepared,
+    remember,
+    remember_joined,
 )
 from clio_agent.tools.uv_tool_launch import (
     launcher_interpreter,
@@ -278,6 +285,11 @@ class ProvisionPlan:
     unsupported_exit: int = 0
     #: ``clio-kit mcp-server --prepare``: one result line on stdout, typed exit codes.
     kit_prepare: bool = False
+    #: What then says which environment that was (:mod:`.prepared_launch`): a command of its
+    #: own, or ``()`` where ``argv`` already printed it. ``None``: nothing is asked.
+    asks: tuple[str, ...] | None = None
+    #: It is such a command: its answer is on stdout, and what went wrong on stderr.
+    question: bool = False
 
 
 def _sync_argv(command: str, args: Sequence[str]) -> list[str]:
@@ -374,11 +386,21 @@ def _clio_kit_plan(
 
     if launcher_supports_prepare(prefix if len(prefix) > 1 else prefix[0]):
         return ProvisionPlan(
-            argv=(*prefix, "mcp-server", "--prepare", args[1]), env=dict(env), kit_prepare=True
+            argv=(*prefix, "mcp-server", "--prepare", args[1]),
+            env=dict(env),
+            kit_prepare=True,
+            asks=(interpreter, "-c", KIT_LAUNCH, *args[1:])
+            if builds_outside_fence() and interpreter
+            else None,
         )
     if builds_outside_fence() and interpreter:
         return _kit_build_plan(interpreter, args, env)
     return PROVISION_UNSUPPORTED_LAUNCHER
+
+
+#: A plugin's server reads its environment and does not write there, so Python could not keep what
+#: it compiles and would do it again at every start.
+_COMPILED = {"UV_COMPILE_BYTECODE": "1"}
 
 
 def provision_plan(spec: Any, resolved_command: str) -> ProvisionPlan | str:
@@ -388,10 +410,11 @@ def provision_plan(spec: Any, resolved_command: str) -> ProvisionPlan | str:
 
     command, args = str(spec.command), [str(arg) for arg in spec.args]
     if builds_outside_fence():
-        warm = uvx_warm_argv(command, args, resolved_command)
-        warm = warm or uv_script_sync_argv(command, args, resolved_command)
-        if warm is not None:
-            return ProvisionPlan(argv=warm)
+        if (warm := uvx_warm_argv(command, args, resolved_command)) is not None:
+            return ProvisionPlan(argv=warm, env=dict(_COMPILED), asks=())
+        if (sync := uv_script_sync_argv(command, args, resolved_command)) is not None:
+            where = (resolved_command, "python", "find", *sync[-2:])
+            return ProvisionPlan(argv=sync, env=dict(_COMPILED), asks=where)
     launcher = _uv_run(command, args)
     if launcher is not None:
         if launcher.sync_disabled:
@@ -401,7 +424,7 @@ def provision_plan(spec: Any, resolved_command: str) -> ProvisionPlan | str:
         environment = redirect.get(_ENV_VAR) or str(spec.env.get(_ENV_VAR, ""))
         return ProvisionPlan(
             argv=tuple(argv),
-            env=redirect,
+            env={**redirect, **(_COMPILED if builds_outside_fence() else {})},
             marker_dir=environment,
             fingerprint=_project_fingerprint(launcher.project_dir, argv),
             project_dir=launcher.project_dir,
@@ -485,11 +508,13 @@ def _write_marker(plan: ProvisionPlan) -> None:
 def _plan_label(plan: ProvisionPlan) -> str:
     """A short name for ``plan``'s command in failures (never the build shim's source)."""
 
+    if plan.question:
+        return f"{Path(plan.argv[0]).stem} (which environment)"
     if plan.unsupported_exit:
         return f"clio-kit mcp-server {' '.join(plan.argv[3:])} (build only)"
     if plan.kit_prepare:
         return f"clio-kit mcp-server --prepare {plan.argv[-1]}"
-    if plan.argv[-3:] == ("python", "-c", "pass"):
+    if plan.argv[-3:] == ("python", "-c", WARM):
         return f"{Path(plan.argv[0]).stem} {' '.join(plan.argv[1:-3])} (environment only)"
     return " ".join(plan.argv[:2])
 
@@ -666,7 +691,7 @@ def _run_provision_process(
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             # ``--prepare`` keeps stdout for its one result line; uv's output is on stderr.
-            stderr=subprocess.PIPE if plan.kit_prepare else subprocess.STDOUT,
+            stderr=subprocess.PIPE if plan.kit_prepare or plan.question else subprocess.STDOUT,
             **confined.popen_kwargs,
         )
     except OSError as exc:
@@ -718,9 +743,10 @@ def _run_provision_process(
 
 
 def _run_provision(
-    namespace: str, plan: ProvisionPlan, env: dict[str, str], cwd: str
+    namespace: str, plan: ProvisionPlan, env: dict[str, str], cwd: str, spec: Any
 ) -> dict[str, Any] | None:
-    """Run ``plan`` and return the kit prepare result, or raise a typed failure."""
+    """Run ``plan``, keep what it says about its environment (:mod:`.prepared_launch`), and
+    return the kit prepare result, or raise a typed failure."""
 
     started = time.monotonic()
     deadline = started + provision_max_wait_s()
@@ -729,7 +755,7 @@ def _run_provision(
     if (
         os.name == "nt"
         and code == 2
-        and plan.argv[-3:] == ("python", "-c", "pass")
+        and plan.argv[-3:] == ("python", "-c", WARM)
         and "failed to rename file" in stdout
         and "(os error 32)" in stdout
         and time.monotonic() + 0.5 < deadline
@@ -743,6 +769,14 @@ def _run_provision(
         time.sleep(0.5)
         code, stdout, stderr = _run_provision_process(namespace, plan, env, cwd, deadline)
     label = _plan_label(plan)
+    if code == 0 and plan.asks is not None:
+        said = stdout
+        if plan.asks:
+            ask = replace(plan, argv=plan.asks, asks=None, question=True)
+            asked, said, why = _run_provision_process(namespace, ask, env, cwd, deadline)
+            if asked != 0:
+                said = why[-200:]  # the server starts through its launcher then
+        remember(spec, plan.argv, said)
     if plan.kit_prepare:
         result = kit_prepare_result(stdout)
         if code == 0:
@@ -884,7 +918,7 @@ def provision(namespace: str, spec: Any, *, cwd: str | None = None) -> str:
         if plan == PROVISION_UNSUPPORTED_LAUNCHER:
             trace.event("TOOLS", "%s namespace=%s launcher=%s", plan, namespace, spec.command)
         return plan
-    if _marker_matches(plan):
+    if _marker_matches(plan) or is_prepared(spec):
         return PROVISION_CACHED
     key = _flight_key(plan)
     with _FLIGHTS_LOCK:
@@ -903,7 +937,9 @@ def provision(namespace: str, spec: Any, *, cwd: str | None = None) -> str:
             daemon=True,
         ).start()
         return _lead_outcome(plan, flight)
-    return _join_flight(namespace, plan, flight)
+    outcome = _join_flight(namespace, plan, flight)
+    remember_joined(spec, plan.argv)
+    return outcome
 
 
 def _lead_flight(
@@ -1003,8 +1039,6 @@ def _provision_plan(
 ) -> tuple[str, dict[str, Any] | None]:
     """Run ``plan`` once (this process's only build of it) and return its outcome."""
 
-    from dataclasses import replace  # noqa: PLC0415
-
     from clio_agent.tools.launcher_cache_lock import (  # noqa: PLC0415
         acquire_launcher_cache_lock,
         uses_shared_launcher_cache,
@@ -1048,9 +1082,9 @@ def _provision_plan(
                         exec_env = {**env, "UV_NO_MANAGED_PYTHON": "1"}
                     if uses_shared_launcher_cache(spec):
                         with acquire_launcher_cache_lock(namespace, spec=spec):
-                            result = _run_provision(namespace, exec_plan, exec_env, work_dir)
+                            result = _run_provision(namespace, exec_plan, exec_env, work_dir, spec)
                     else:
-                        result = _run_provision(namespace, exec_plan, exec_env, work_dir)
+                        result = _run_provision(namespace, exec_plan, exec_env, work_dir, spec)
     except _UnsupportedLauncher as exc:
         trace.event(
             "TOOLS",

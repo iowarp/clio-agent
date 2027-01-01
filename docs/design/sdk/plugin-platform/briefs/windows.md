@@ -145,9 +145,10 @@ stay under `$W\home`.
 **Look also:** run `icacls` on `$W\tmp\<a project>\.clio-agent\shared\plugins` before and after a command
 of the agent ran there. You must still be able to change that folder yourself.
 
-**With `elevated`, look at one more thing.** A plugin's worker and its Python and Node servers run in containers of
-their own: `containers`, `programs` and the rows `plugin_worker` and `plugin_server` of the sweep say so. Everything
-else runs under two accounts, where what is opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
+**With `elevated`, look at one more thing.** A plugin's worker, servers and hook commands run in containers of their
+own: `containers`, `programs` and the rows `plugin_worker`, `plugin_server` and `plugin_hook` of the sweep say so. The
+agent's commands, and what a plugin starts with Git, `npx` or Windows PowerShell, run under two accounts, where what is
+opened to one can be read by another that runs at that time. After two plugins ran, write down what `icacls` says
 of their folders in `$W\home\data\pe` and `$W\home\config\plugins\data`. Then look at `icacls` of the person's
 `.ssh` for a `(DENY)` entry: say whether it stays after CLIO stopped. It is for the sandbox's accounts alone; your own
 `ssh` must work as before.
@@ -166,14 +167,14 @@ must show neither `CodexSandbox*` nor an `S-1-15-3-1024-` entry of CLIO's.
 ```
 
 **Pass:** all pass. The plugin's server is Python, so with `elevated` it runs in a container and no command of the
-agent reads its sign-in. `clio-agent sandbox status --json` has `sign_in_readable_by_commands` in `details` only while
-a server runs whose program does not work in one (`uv`, for example), and never with `mxc`. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
+agent reads its sign-in. A server with a sign-in whose program does not work in one (`npx`, for example) does not start
+there: its failure says `sign_in_needs_container`. With `mxc` it starts. Then read the table "Sign-ins in plain files" in `docs/PERMISSIONS.md` and check that
 its rows and this test agree on three things: a plugin's server reads and writes its own folder in
 `plugins\data` and no other plugin's; a `credentials.json` that appears there, or in `services`, **after** a
 process started is closed to that process; and no command of the agent can read the GitHub token, while `gh` works.
 
 `icacls $W\home\config\storage-auth` must name only you, the system and administrators. With `elevated` a folder in its
-`plugins` also names `CodexSandboxOffline` and `CodexSandboxOnline` while CLIO runs, and must not after it stopped.
+`plugins` also names an `S-1-15-3-1024-` entry, the key of that server's container, and never `CodexSandbox*`.
 
 **W2b. GitHub without the token (K3).** The journey above has the agent use GitHub with the token CLIO was started
 with: a stand-in GitHub on this computer, the real `gh` and `git`, and nothing of yours. Four things only Windows shows.
@@ -205,7 +206,7 @@ on your own files without printing one. Do this with `mxc` and with `elevated`, 
 3. With `elevated`, after the yes of 1 ended with its conversation: `icacls` of `_netrc` must not keep an entry that
    opens it to `CodexSandboxOffline` or `CodexSandboxOnline`. Only this computer shows that.
 4. While a server that names `${CLIO_SSH_AGENT}` runs (relay), say whether a command of the agent can read the key of
-   `.ssh`: with `mxc` it must not; with `elevated` all have the same accounts.
+   `.ssh`: it must not, with `mxc` or with `elevated`, where the server is in a container.
 5. `Microsoft\Crypto`, `Protect` and `SystemCertificates` in `%APPDATA%` are on the list. With `mxc` the child is your
    own account, so check that `Invoke-WebRequest https://example.org`, `curl.exe`, Git with `schannel` and Python still
    verify certificates with them closed. If one fails, say which folder it needs.
@@ -219,7 +220,11 @@ on your own files without printing one. Do this with `mxc` and with `elevated`, 
 & $PY scripts/measure_plugin_worker.py | Tee-Object $W\out\W3-times.json
 ```
 
-A plugin's card must not say that it runs with your own access, with `mxc` or `elevated`.
+A plugin's card must not say that it runs with your own access, with `mxc` or `elevated`. With `elevated`, the card of a
+plugin whose server starts with `npx` says that this part runs in the same sandbox as the agent's commands.
+
+With `elevated`, convert a Word file, a workbook and a deck (open each in the app). The documents helper runs in a
+container there, and no check in CI does this on Windows: if one fails, send the log line with `document helper`.
 
 **The process tree, by hand.** Start `& $PY -m pytest e2e/test_plugin_security.py -p no:cacheprovider -q` and
 meanwhile, in another window:

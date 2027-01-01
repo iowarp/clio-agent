@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sys
 from collections.abc import Iterator
@@ -17,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import psutil
 import pytest
 from conftest import Clio, part_text, tool_parts, tool_turn, wait_for
 
@@ -96,6 +96,18 @@ def _plugin(clio: Clio) -> Path:
     return folder
 
 
+def _in_a_container(clio: Clio, name: str) -> bool:
+    """Whether a running program of ``name`` was started by the launcher of CLIO's containers."""
+    assert clio.process is not None
+    found = []
+    for process in psutil.Process(clio.process.pid).children(recursive=True):
+        try:
+            found.append(" ".join(process.cmdline()))
+        except psutil.Error:
+            continue
+    return any("windows_container_launch.py" in line and name in line for line in found)
+
+
 @pytest.fixture
 def compression(clio: Clio) -> Iterator[None]:
     """The person uses ``clio-kit``'s compression server, which is off until they say so."""
@@ -157,10 +169,8 @@ def test_each_program_a_plugin_brings_works_on_the_persons_file(
     path = {"file_path": str(readings)}
     pressed = asked("compress the readings", "press_compress_file_tool", path)
     assert (clio.workspace / "readings.txt.gz").is_file(), pressed + clio.explain()
-    if windows:
-        # Its launcher starts uv, which no container lets run. CLIO says that it is in the fence.
-        log = clio.log_path().read_text(encoding="utf-8", errors="replace")
-        assert re.search("not in a container reason=container_program_untried: .*clio-kit", log)
+    # Its launcher starts uv, which no container lets run: CLIO starts it from its environment.
+    assert _in_a_container(clio, "compression") is windows, clio.explain()
 
     said = notes.read_text(encoding="utf-8").splitlines()
     assert said and all(line.startswith("PreToolUse") for line in said), said

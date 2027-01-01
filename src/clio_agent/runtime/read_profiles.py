@@ -168,7 +168,10 @@ def documents_helper_profile(
     Always strict: a document is somebody else's input, and converting it needs nothing more.
     """
     return ReadProfile(
-        denied=protected_paths(), roots=(*program, *fonts, input_file, output_dir), strict=True
+        denied=protected_paths(),
+        roots=(*program, *fonts, input_file, output_dir),
+        strict=True,
+        contained=True,
     )
 
 

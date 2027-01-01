@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from clio_agent.runtime import sandbox as sb
-from clio_agent.runtime import windows_own_memory, windows_read_access
+from clio_agent.runtime import windows_own_memory
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 logger = logging.getLogger(__name__)
@@ -112,9 +112,6 @@ def probe_sandbox(
             if isinstance(resolved.details, dict)
             else ""
         )
-        shared = windows_read_access.shared_now()
-        if shared:
-            details[windows_read_access.REASON_READ_SHARED] = windows_read_access.SHARED_NOTE
         exposed = windows_own_memory.is_open(resolved.details)
         return IntegrationStatus(
             name="sandbox",
@@ -122,7 +119,6 @@ def probe_sandbox(
             summary=(
                 f"OS write-confinement active (mechanism={resolved.mechanism}"
                 f"{f', network={net}' if net else ''})."
-                f"{f' {windows_read_access.SHARED_NOTE}' if shared else ''}"
                 f"{f' {windows_own_memory.OPEN_NOTE}' if exposed else ''}"
             ),
             config_source="runtime:sandbox",

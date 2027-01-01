@@ -939,10 +939,15 @@ def _note(files: dict[str, dict[str, Any]], folder: _Folder, look: _Look) -> dic
 def _setting(folder: _Folder) -> CardSetting:
     """What the card of a plugin file depends on beside the file."""
 
+    from clio_agent.plugins.own_access import outside_containers  # noqa: PLC0415 - heavy
+
     confined = can_confine(folder.market)
     sizes = {RuntimeId(name.value): size for name, size in download_bytes().items()}
     return CardSetting(
-        can_confine=confined, project=folder.place is Place.project, download_bytes=sizes
+        can_confine=confined,
+        outside_containers=outside_containers,
+        project=folder.place is Place.project,
+        download_bytes=sizes,
     )
 
 

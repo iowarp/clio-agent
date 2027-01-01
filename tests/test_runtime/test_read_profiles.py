@@ -518,20 +518,6 @@ def test_on_windows_what_a_child_reads_in_a_closed_folder_is_opened_to_its_accou
     assert {str(home.plugin.parent), str(store / "snapshots")} <= set(listed)
     assert "(OI)" not in listed[str(store)] and str(store / "data") not in listed
 
-    # A sign-in is for one child, and the account is every child's: the server gets it while it
-    # runs, a renewed one too, and the spawn says who else can read it.
-    grant = write_grant("mine", "ndp", [{"access_token": "a-token"}])
-    assert grant is not None
-    spec = read_rules.fence_read_spec(sandbox.PROFILE_FLEET, _writes(home), handed=[grant.parent])
-    server = opened(spec)
-    assert server.shared == (str(grant.parent),) and not server.failed
-    assert {str(grant), str(grant.parent)} <= set(listed)
-    del listed[str(grant)]
-    windows_read_access.restored(grant, run=icacls)
-    assert str(grant) in listed
-    server.release()
-    assert not {str(grant), str(grant.parent)} & set(listed)
-
 
 def test_without_a_fence_the_caller_is_told(home: Home) -> None:
     floor = sandbox.SandboxResult(sandbox.MECHANISM_NONE, False, "codex_not_installed")

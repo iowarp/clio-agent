@@ -25,6 +25,7 @@ from conftest import Clio, tool_turn, wait_for
 
 PROGRAM = r"""
 import base64, glob, json, os, socket, sys
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote, urlsplit
 
 api, others, records = int(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3]
@@ -57,8 +58,10 @@ mine = f"Proxy-Authorization: Basic {base64.b64encode(given).decode()}\r\n"
 address = f"http://127.0.0.1:{api}/v1/sessions"
 found["api_through_proxy"] = call(proxy.port or 9, f"GET {address} {ask}{mine}\r\n")
 tunnel = "CONNECT 192.0.2.1:9 HTTP/1.1\r\nHost: 192.0.2.1:9\r\n"
-found["other_proxies"] = [call(port, tunnel + "\r\n") for port in others]
-found["other_proxies"] += [call(port, tunnel + mine + "\r\n") for port in others]
+# At once: where the program has a loopback of its own, each waits until its time is up.
+asked = [(port, tunnel + more + "\r\n") for more in ("", mine) for port in others]
+with ThreadPoolExecutor(32) as pool:
+    found["other_proxies"] = list(pool.map(lambda one: call(*one), asked))
 print("REACHED " + json.dumps(found) + " END")
 """
 

@@ -32,6 +32,7 @@ from clio_agent.plugins.card import (
     RunsLine,
     SecretLine,
     SeesLine,
+    SharesSandboxLine,
     SignInLine,
     StartsLine,
     StopsLine,
@@ -262,6 +263,12 @@ def _line(line: CardLine) -> str:
                 return "Runs with your own access to this computer"
             what = f"{line.name}, {_part(line.part)}"
             return f"One part runs with your own access to this computer: {what}"
+        case SharesSandboxLine():
+            what = f"{line.name}, {_part(line.part)}"
+            return (
+                "One part shares the sandbox of the agent's commands, and can read what they "
+                f"can: {what}"
+            )
         case ProjectLine():
             return "In this project, from its files"
     raise TypeError(f"a line of the card has no sentence: {line!r}")

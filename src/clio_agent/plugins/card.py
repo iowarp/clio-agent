@@ -12,7 +12,7 @@ not describe. The plugin's own title, author and description are not lines.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from clio.versions import PluginRef
 from clio_agent.client.names import Action
 from clio_agent.plugins.declaration import (
+    AnyPart,
     Capability,
     Connection,
     DataPart,
@@ -94,6 +95,8 @@ class LineKind(StrEnum):
     adds = "adds"
     #: Runs with the person's own access to this computer.
     own_access = "own_access"
+    #: Runs in the sandbox of the agent's commands, not in one of its own.
+    shares_sandbox = "shares_sandbox"
     #: Arrived with the files of a project.
     project = "project"
 
@@ -448,6 +451,18 @@ class OwnAccessLine(_Line):
         return (self.kind, self.part, self.name)
 
 
+class SharesSandboxLine(_Line):
+    """The part ``name`` runs in the sandbox of the agent's commands, where the plugin's other
+    parts have one each: it reads what they can, and looks up any computer's name."""
+
+    kind: Literal[LineKind.shares_sandbox] = LineKind.shares_sandbox
+    part: PartKind
+    name: str
+
+    def key(self) -> tuple[Any, ...]:
+        return (self.kind, self.part, self.name)
+
+
 class ProjectLine(_Line):
     """**In this project**, from its files."""
 
@@ -479,6 +494,7 @@ CardLine = Annotated[
     | NamesLine
     | AddsLine
     | OwnAccessLine
+    | SharesSandboxLine
     | ProjectLine,
     Field(discriminator="kind"),
 ]
@@ -493,6 +509,9 @@ class CardSetting(BaseModel):
     pinned: bool = False
     #: This computer can confine a worker. Without that, every tool asks.
     can_confine: bool = True
+    #: Whether this computer runs a program, by its command line, beside the agent's commands
+    #: and not in a container of its own.
+    outside_containers: Callable[[tuple[str, ...]], bool] = lambda _argv: False
     #: It arrived with the files of the workspace.
     project: bool = False
     #: About how much each runtime downloads on this system.
@@ -664,7 +683,10 @@ def card(declaration: PluginDeclaration, setting: CardSetting | None = None) -> 
         title=declaration.title,
         author=declaration.author,
         description=declaration.description,
-        confined=setting.can_confine and not setting.pinned and not declaration.in_server,
+        confined=setting.can_confine
+        and not setting.pinned
+        and not declaration.in_server
+        and not any(isinstance(line, SharesSandboxLine) for line in lines),
         lines=tuple(sorted(lines, key=lambda line: order[line.kind])),
         findings=declaration.findings,
     )
@@ -750,8 +772,23 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
             yield OwnAccessLine()
         for part in declaration.in_server:
             yield OwnAccessLine(part=part.kind, name=part.name)
+        if setting.can_confine:
+            for program, argv in _programs(declaration):
+                if setting.outside_containers(argv):
+                    yield SharesSandboxLine(part=program.kind, name=program.name)
     if setting.project:
         yield ProjectLine()
+
+
+def _programs(declaration: PluginDeclaration) -> Iterable[tuple[AnyPart, tuple[str, ...]]]:
+    """The parts that are a program of their own, each with its command line."""
+
+    for server in declaration.of(McpServerPart):
+        if command := str(server.entry.get("command") or ""):
+            yield server, (command, *map(str, server.entry.get("args") or ()))
+    for hook in declaration.of(HookPart):
+        if hook.command:
+            yield hook, hook.command
 
 
 def _changes_files(tool: ToolPart) -> bool | None:

@@ -97,10 +97,8 @@ def _given_again(path: Path) -> None:
     if os.name == "nt":
         from clio_agent.runtime import (  # noqa: PLC0415 - import cycle
             windows_containers,
-            windows_read_access,
         )
 
-        windows_read_access.restored(path)
         windows_containers.restored(path)
 
 

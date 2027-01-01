@@ -647,6 +647,14 @@ class SandboxCompositionError(RuntimeError):
     """A fence prefix could not be composed at spawn time — typed, loud (no silent hole)."""
 
 
+class SignInNotAloneError(SandboxCompositionError):
+    """A plugin's program reads a sign-in, and here others could read it with it."""
+
+    def __init__(self, message: str, state: SandboxResult) -> None:
+        super().__init__(message)
+        self.state = state
+
+
 def _landlock_reads(
     spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
 ) -> tuple[landlock_exec.Reads, bool]:
@@ -841,6 +849,49 @@ def _compose_fence_prefix(
     raise SandboxCompositionError(f"unknown active mechanism for composition: {mechanism}")
 
 
+#: Why a plugin's program that needs a sign-in was not started.
+REASON_SIGN_IN_NEEDS_CONTAINER = "sign_in_needs_container"
+
+
+def _keep_sign_ins_apart(
+    state: SandboxResult,
+    command: str,
+    handed: Sequence[Path],
+    profile: read_rules.ReadProfile | None,
+) -> None:
+    """Refuse to start a plugin's program with a sign-in under Windows' sandbox accounts.
+
+    What is opened to one program there is open to every other of them, the agent's commands
+    among them. Only a container reads alone, and this program does not run in one.
+    """
+    from clio_agent.runtime.clear_secrets import plugin_data_root  # noqa: PLC0415 - cycle
+    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415 - import cycle
+
+    data = plugin_data_root().resolve()
+    given = [Path(path).resolve() for path in handed]
+    for root in profile.roots if profile else ():  # a worker is given its data as a root
+        if (path := Path(root).resolve()).is_relative_to(data):
+            given.append(path)
+    secrets = [Path(root).resolve() for root in read_rules.secret_roots()]
+    held = [
+        path
+        for path in given
+        if path.exists()
+        and (
+            sign_in_at(path) is not None
+            or any(path.is_relative_to(s) or s.is_relative_to(path) for s in secrets if s.exists())
+        )
+    ]
+    if held:
+        why = str(state.details.get("container_detail") or state.details.get("container") or "")
+        raise SignInNotAloneError(
+            f"{Path(command).name} was not started: it reads a sign-in, which on this computer "
+            "only a program in a Windows container of its own may, and it does not run in one "
+            f"({why}). reason={REASON_SIGN_IN_NEEDS_CONTAINER}",
+            state,
+        )
+
+
 def _contained(
     state: SandboxResult,
     profile: read_rules.ReadProfile,
@@ -981,6 +1032,8 @@ def wrap_confined(
                 cache or paths.workspace_cache_dir(roots[0]),
             )
         if contained is None:
+            if of_plugin or inside is not None:
+                _keep_sign_ins_apart(resolved_state, command, handed, inside)
             reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
@@ -1119,11 +1172,6 @@ def wrap_confined(
             **(
                 {windows_read_access.REASON_READ_NOT_OPENED: list(opened.failed)}
                 if opened is not None and opened.failed
-                else {}
-            ),
-            **(
-                {windows_read_access.REASON_READ_SHARED: list(opened.shared)}
-                if opened is not None and opened.shared
                 else {}
             ),
         },
@@ -1289,6 +1337,7 @@ __all__ = [
     "SandboxResult",
     "ConfinedSpawn",
     "SandboxCompositionError",
+    "SignInNotAloneError",
     "confinement_for_kind",
     "effective_write_roots",
     "wrap_confined",

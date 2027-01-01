@@ -1,0 +1,48 @@
+{
+  "id": "bench",
+  "version": "",
+  "kind": "plugin",
+  "title": "Bench",
+  "author": "",
+  "description": "",
+  "confined": false,
+  "lines": [
+    {
+      "kind": "starts",
+      "part": "mcp_server",
+      "name": "runs",
+      "command": [
+        "npx",
+        "-y",
+        "runs"
+      ]
+    },
+    {
+      "kind": "starts",
+      "part": "mcp_server",
+      "name": "desk",
+      "command": [
+        "python",
+        "desk.py"
+      ]
+    },
+    {
+      "kind": "adds",
+      "part": "mcp_server",
+      "name": "runs",
+      "title": ""
+    },
+    {
+      "kind": "adds",
+      "part": "mcp_server",
+      "name": "desk",
+      "title": ""
+    },
+    {
+      "kind": "shares_sandbox",
+      "part": "mcp_server",
+      "name": "runs"
+    }
+  ],
+  "findings": []
+}
