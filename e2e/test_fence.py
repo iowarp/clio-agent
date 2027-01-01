@@ -268,16 +268,15 @@ def test_nothing_the_agent_runs_changes_a_plugin_without_the_person(
 @pytest.mark.timeout(900)
 @pytest.mark.parametrize("second_fence", [False, True], ids=["this-computers", "landlock"])
 def test_a_command_uses_neither_clios_api_nor_anothers_proxy(
-    second_fence: bool, own_clio: Callable[..., Clio], request: pytest.FixtureRequest
+    second_fence: bool, own_clio: Callable[..., Clio]
 ) -> None:
-    if second_fence:
-        if not sys.platform.startswith("linux"):
-            pytest.skip("Linux alone has a second fence")
-        # Codex cannot keep its files there, so CLIO falls back to Landlock.
-        clio = own_clio("landlock", extra_env={"CODEX_HOME": "/dev/null/codex"})
-        clio.start()
-    else:
-        clio = request.getfixturevalue("clio")
+    if second_fence and not sys.platform.startswith("linux"):
+        pytest.skip("Linux alone has a second fence")
+    # Codex cannot keep its files there, so CLIO falls back to Landlock.
+    landlock = {"CODEX_HOME": "/dev/null/codex"} if second_fence else {}
+    # A server that has just started still has the fenced programs it starts with.
+    clio = own_clio("landlock" if second_fence else "fence", extra_env=landlock)
+    clio.start()
     fence = clio.get("/v1/system/sandbox")
     assert (fence["active"], fence["mechanism"] == "landlock") == (True, second_fence), fence
     given = wait_for(lambda: reaching.arguments(clio), 60, "another fenced program")

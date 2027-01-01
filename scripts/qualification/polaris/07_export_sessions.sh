@@ -1,12 +1,15 @@
 #!/bin/bash
 # Step 07: export this job's showcase sessions (OPAL chains, broad, the smoke turns) and each
 # one's SPOTTER watcher session through CLIO's export API, into $EVIDENCE/sessions/<job>/.
-. "$(dirname "${BASH_SOURCE[0]}")/../../cloud/access_key.sh"
 set -uo pipefail
 # shellcheck source=common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 out="$EVIDENCE/sessions/$JOB_TAG"; run mkdir -p "$out"
 api="$("${KIT_PY[@]}" endpoint)"
+# CLIO answers only with its access key, which it publishes for its own account.
+key="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["bearer_token"])' \
+  "$CLIO_RUNTIME_STATE_DIR/gact-servers/${api##*:}.json")"
+curl() { command curl -H "Authorization: Bearer $key" "$@"; }
 sids="$(python3 - "$EVIDENCE/opal/opal-sessions.json" "$JOB_EVIDENCE" <<'PY'
 import glob, json, os, sys
 ids = []

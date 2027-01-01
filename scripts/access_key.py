@@ -2,7 +2,8 @@
 
 CLIO answers every caller only with its key. ``CLIO_GACT_BEARER_TOKEN`` names it, else it is read
 from the record the server on that port publishes for this account. It is added to requests for
-``/v1`` on loopback, made with ``urllib`` or ``requests``, that carry no ``Authorization`` yet.
+``/v1`` on loopback, made with ``urllib``, ``requests`` or
+``httpx``, that carry no ``Authorization`` yet.
 """
 
 from __future__ import annotations
@@ -56,3 +57,17 @@ else:
         return _request(self, method, url, headers=given, **options)
 
     requests.Session.request = _signed  # type: ignore[method-assign]
+
+try:
+    import httpx
+except ImportError:
+    pass
+else:
+    _send = httpx.Client.send
+
+    def _sent(self: Any, request: Any, **options: Any) -> Any:
+        if "authorization" not in request.headers:
+            request.headers.update(header(str(request.url)))
+        return _send(self, request, **options)
+
+    httpx.Client.send = _sent  # type: ignore[method-assign]
