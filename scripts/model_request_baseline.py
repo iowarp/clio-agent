@@ -3,7 +3,8 @@
 
 An acceptance tool for the ``plugin-platform`` branch (acceptance 4 of the test cases in
 ``docs/design/sdk/plugin-platform/hooks-plan.md``: a conversation with no hooks sends the
-same requests as a build without the layer), not a test::
+same requests as a build without the layer), not a test. CI runs
+``--check``, so what a change adds to every conversation is seen with the change::
 
     python scripts/model_request_baseline.py --write   # record tests/fixtures/model_request_baseline/
     python scripts/model_request_baseline.py --check   # compare; exit 1 and say what differs
@@ -14,8 +15,9 @@ It starts a real ``clio-agent serve`` on an empty home with the scripted model o
 journeys (``e2e/conftest.py``), holds one conversation (a plain answer, a tool call, two
 calls in one answer of which one fails, a picture, a subagent that calls a tool, a
 compaction and an answer after it) and keeps every request body whole, in the order the
-model received them. No model account is used and none is reachable. The network is needed:
-the default marketplace pins one plugin on GitHub, and the server names it to the model.
+model received them. No model account is used and none is reachable, and no network is used:
+the plugin that the default marketplace pins on GitHub, which the server counts for the
+model once it is there, is never fetched.
 
 A recorded body keeps the order of its keys. Only what differs between two runs of the same
 code is replaced: ids by their kind and the order they first appear in, digests that cover
@@ -168,7 +170,10 @@ def record(*, with_hook: bool = False) -> list[tuple[str, dict[str, Any]]]:
     model = Model()
     model.play(_rules())
     root = scratch() / "clio"
-    clio = Clio(root, model, workspace=root / "workspace")
+    # Nothing beyond this computer answers: with or without a network, the same plugins.
+    nowhere = "http://127.0.0.1:9"
+    offline = {"http_proxy": nowhere, "https_proxy": nowhere, "no_proxy": "127.0.0.1,localhost"}
+    clio = Clio(root, model, workspace=root / "workspace", extra_env=offline)
     if with_hook:
         _give_back(clio)
     try:
@@ -210,11 +215,25 @@ def _say(
         client.messages.post(session, text, parts=list(parts))
 
         def answered() -> bool:
+            _allow_programs(clio, session)
             newest = client.messages.list(session)[:1]
             texts = [part.text or "" for message in newest for part in message.parts]
             return expected in texts and clio.get(f"/v1/sessions/{session}")["status"] not in BUSY
 
         wait_for(answered, TURN_S, f"the answer to {text!r}")
+
+
+def _allow_programs(clio: Clio, session: str) -> None:
+    """Answer, as the person would, whether programs may run beside their sign-ins.
+
+    The run's home is a temporary folder, which commands may write, so a service that cannot
+    close what is made there later asks before its first program. The model is not told.
+    """
+
+    rows = clio.get(f"/v1/permissions?session_id={session}&status=pending")["permissions"]
+    for row in rows:
+        if (row.get("consent") or {}).get("scope") == "workspace_beside_sign_ins":
+            clio.post(f"/v1/permissions/{row['id']}", {"action": "allow"})
 
 
 def _compact(clio: Clio, session: str) -> None:
