@@ -132,6 +132,26 @@ try {
   await page.waitForTimeout(1500);
 
   const film = await startFilm(page, frames);
+  /** The toolbar of the file that is open beside the conversation. */
+  const viewer = page.locator('[data-slot="frame-bar"]').filter({ visible: true }).last();
+  /** What a person could press when a take ended: the file's toolbar, an open menu, the page. */
+  const onScreen = async () => {
+    const names = (within, roles) =>
+      within
+        .locator(roles.map((role) => `${role}:visible`).join(','))
+        .evaluateAll((found) =>
+          found.map((one) => (one.getAttribute('aria-label') ?? one.textContent).trim()),
+        );
+    const lists = [
+      ["the open file's toolbar", await names(page.locator('[data-slot="frame-bar"]'), ['button'])],
+      ['the open menu', await names(page, ['[role="menuitem"]', '[role="menuitemradio"]'])],
+      ['the page', await names(page, ['button'])],
+    ];
+    return lists
+      .filter(([, found]) => found.some(Boolean))
+      .map(([where, found]) => `  In ${where}: ${found.filter(Boolean).join(' | ')}`)
+      .join('\n');
+  };
   const scene = {
     page,
     film,
@@ -155,15 +175,22 @@ try {
       try {
         await locator.first().waitFor({ timeout: seconds * 1000 });
       } catch {
-        throw new Error(`${missing} This take cannot be used.`);
+        throw new Error(missing);
       }
       return locator;
     },
     /** Press what makes a file, wait for it, and give the saved file's path. */
-    async download(locator) {
+    async download(press) {
       const coming = page.waitForEvent('download', { timeout: 180_000 });
-      await film.point(locator);
-      const saved = await film.waiting(4, () => coming, 'the file');
+      const refused = page.locator('[data-sonner-toast][data-type="error"]').first();
+      const told = refused.waitFor({ timeout: 180_000 }).then(async () => {
+        throw new Error(`CLIO made no file. It says: ${await refused.innerText()}`);
+      });
+      // Of the two, one never comes, and a press that fails ends the take before either.
+      coming.catch(() => {});
+      told.catch(() => {});
+      await press();
+      const saved = await film.waiting(4, () => Promise.race([coming, told]), 'the file');
       const file = join(out, saved.suggestedFilename());
       await saved.saveAs(file);
       return file;
@@ -181,13 +208,43 @@ try {
       const name = new RegExp(`^Open .*${ending.replaceAll('.', '\\.')}$`);
       await film.point(button(name).last());
     },
+    /**
+     * Press a control of the open file, as a person finds it: in the file's toolbar or, where a
+     * long title or a narrow panel folded it away, in **File actions** (the three dots). `row` is
+     * its name in that menu, and `menu` the button of the toolbar whose menu has it otherwise.
+     */
+    async control(name, { row = name, menu } = {}) {
+      // A folded control stays in the page, hidden.
+      const shown = viewer
+        .locator(`button[aria-label="${menu ?? name}"]`)
+        .filter({ visible: true });
+      const actions = viewer.getByRole('button', { name: 'File actions', exact: true });
+      await scene.see(shown.or(actions), `The open file has no "${menu ?? name}".`);
+      const inBar = await shown.isVisible();
+      await film.point(inBar ? shown : actions);
+      if (inBar && !menu) return;
+      const item = page
+        .getByRole('menuitem', { name: row })
+        .or(page.getByRole('menuitemradio', { name: row }));
+      await scene.see(item, `The open file's menu has no "${row}".`);
+      await film.rest(1);
+      await film.point(item);
+    },
     /** The open file's pages: where to point to scroll them. */
     async overDocument() {
       const size = page.viewportSize();
       await film.glide({ x: size.width * 0.73, y: size.height * 0.6 });
     },
   };
-  await storyboard.film(scene);
+  try {
+    await storyboard.film(scene);
+  } catch (error) {
+    await page.screenshot({ path: join(out, 'ended.png') });
+    throw new Error(
+      `${error.message}\nThis take cannot be used. What was on screen (${join(out, 'ended.png')}):\n${await onScreen()}`,
+      { cause: error },
+    );
+  }
   await film.stop();
   console.log(`conversation: ${path}`);
   console.log(`python assemble.py ${frames} ${join(out, `${storyboard.name}.mp4`)}`);
