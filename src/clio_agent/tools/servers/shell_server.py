@@ -297,10 +297,13 @@ def _windows_shell_backend() -> str:
 def _shell_argv(command: str, *, cwd: Path, prepared_environment: dict[str, str]) -> list[str]:
     """Prepare the shell invocation and any bindings its preamble needs."""
 
+    from clio_agent.runtime.execution_environment import posix_command
+
     resolved = resolve_shell_backend()
     if os.name == "nt":
         if resolved.kind == "bash":
-            return [resolved.executable, "-lc", _translate_windows_paths_for_bash(command)]
+            command = _translate_windows_paths_for_bash(command)
+            return [resolved.executable, "-lc", posix_command(command, {})]
         if resolved.kind == "powershell":
             # A fenced PowerShell can start its own location at the system drive root
             # despite CreateProcess's cwd. Pass the validated path as data, never script.
@@ -319,11 +322,7 @@ def _shell_argv(command: str, *, cwd: Path, prepared_environment: dict[str, str]
                 + command,
             ]
         return [resolved.executable, "/d", "/s", "/c", command]
-    if prepared_environment:
-        from clio_agent.runtime.execution_environment import posix_command
-
-        command = posix_command(command, prepared_environment)
-    return [resolved.executable, "-lc", command]
+    return [resolved.executable, "-lc", posix_command(command, prepared_environment)]
 
 
 @dataclass(frozen=True)

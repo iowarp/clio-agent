@@ -326,6 +326,11 @@ The gate decides in this order:
      environment). The key is made for each run of CLIO and kept in its memory.
      (To show a certificate CLIO writes it for a moment to a file in memory, or
      in `storage-auth/github-tls` on Windows and macOS, closed like the vault.)
+   - Each of the agent's commands is a login shell, and a site's profile may
+     export its own proxy, `GH_CONFIG_DIR` or `GIT_SSL_CAINFO`. The command has
+     the fence's settings back once the profile has run
+     (`net_udp_client.after_profile`); the site's certificates stay Git's for
+     every other host.
    - Both reach CLIO through the child's own proxy, in a tunnel to
      `[2001:db8::c112]:443`, on every system the same way
      (`runtime/net_github.py`). A connection has to show a key that only this

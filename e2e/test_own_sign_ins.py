@@ -151,6 +151,8 @@ def test_a_push_with_the_persons_sign_in_asks_once_and_works(
     served = (OTHER_HOST,)
     with github_standin(tmp_path / "web", PASSWORD, served) as web, ssh_host(tmp_path / "s", home):
         (home / ".netrc").write_text(f"machine {OTHER_HOST} login ada password {PASSWORD}\n")
+        # A site's profile, which each command's login shell reads, names other certificates.
+        (home / ".bash_profile").write_text("export GIT_SSL_CAINFO=/etc/hosts\n")
         (home / ".gitconfig").write_text("[user]\nname = Ada\nemail = ada@example.org\n")
         env = {
             "HOME": str(home),
@@ -158,7 +160,7 @@ def test_a_push_with_the_persons_sign_in_asks_once_and_works(
             # A network with a proxy, which leads to the web host alone.
             **dict.fromkeys(("HTTPS_PROXY", "https_proxy"), web.proxy),
             **dict.fromkeys(("NO_PROXY", "no_proxy"), "127.0.0.1,localhost"),
-            "SSL_CERT_FILE": str(web.certificates),
+            **dict.fromkeys(("SSL_CERT_FILE", "GIT_SSL_CAINFO"), str(web.certificates)),
             # These folders are in the system's temporary one, which every command may write.
             "CLIO_ALLOW_SYSTEM_TEMP": "false",
             **({"CODEX_HOME": "/dev/null/codex"} if second_fence else {}),
@@ -179,7 +181,6 @@ def _a_repository(workspace: Path, web: GitHub, home: Path) -> None:
     git("remote", "add", "web", f"https://{OTHER_HOST}/{REPOSITORY}", cwd=workspace)
     account = os.environ.get("USER") or os.popen("id -un").read().strip()
     git("remote", "add", "ssh", f"{account}@127.0.0.1:{bare}", cwd=workspace)
-    git("config", "http.sslCAInfo", str(web.certificates), cwd=workspace)
     git("config", "core.sshCommand", f"ssh -F {home / '.ssh' / 'config'}", cwd=workspace)
     (workspace / "notes.md").write_text("second\n")
     git("commit", "-q", "--no-gpg-sign", "-am", "second", cwd=workspace)
@@ -256,28 +257,31 @@ def _the_journey(clio: Clio, home: Path, web: GitHub) -> None:
 def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
     own_clio: Callable[..., Clio], tmp_path: Path
 ) -> None:
-    """Linux's second fence cannot close a folder inside one a command may change."""
+    """Linux's second fence cannot close a folder inside one a command may change. Each such
+    workspace has its own question: the conversations there share it, and no other waits for it."""
     if not sys.platform.startswith("linux"):
         pytest.skip("Linux alone has that fence")
     clio = own_clio(
         "home",
         extra_env={
-            "HOME": str(tmp_path / "home" / "workspace"),
+            "HOME": str(tmp_path / "home" / "workspace" / "person"),
             "CLIO_ALLOW_SYSTEM_TEMP": "false",
             "CODEX_HOME": "/dev/null/codex",
         },
     )
-    home = clio.workspace
+    home = clio.workspace / "person"
     (home / ".ssh").mkdir(parents=True)
     (home / ".ssh" / "id_ed25519").write_text("the-key")
     clio.start()
-    command = {"command": "cat .s*/id_*; echo ran"}
+    command = {"command": "cat ~/.s*/id_*; echo ran"}
     clio.model.play(
         tool_turn("look", "shell_bash", command, say="On it.", then="Seen: {{tool_result}}")
     )
     with clio.client() as client:
-        made = [client.sessions.create(approval_mode="bypass").id for _ in range(3)]
-    declined, agent, other = (_Agent(clio, sid) for sid in made)
+        made = [client.sessions.create(approval_mode="bypass").id for _ in range(4)]
+        place = client.workspaces.create("home", root_path=str(home)).id
+        made.append(client.sessions.create(approval_mode="bypass", workspace_id=place).id)
+    declined, agent, other, stopped, elsewhere = (_Agent(clio, sid) for sid in made)
 
     def question(asked: _Agent) -> dict[str, Any]:
         rows = clio.get(f"/v1/permissions?session_id={asked.sid}&status=pending")["permissions"]
@@ -295,6 +299,18 @@ def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
 
     agent.begin("Please look.")
     row = wait_for(lambda: question(agent), 60, "the question of the next conversation")
+    # It is left open. Two more conversations there wait for it, and one of them is stopped.
+    other.begin("Please look.")
+    stopped.begin("Please look.")
+    elsewhere.begin("Please look.")
+    its_own = wait_for(lambda: question(elsewhere), 60, "the other workspace's own question")
+    clio.post(f"/v1/permissions/{its_own['id']}", {"action": "allow"})
+    assert "the-key" in elsewhere.told()
+    assert question(agent)["id"] == row["id"] and not question(other) and not question(stopped)
+    with clio.client() as client:
+        assert client.sessions.get(other.sid).status in BUSY
+        client.sessions.cancel(stopped.sid)
+        wait_for(lambda: client.sessions.get(stopped.sid).status not in BUSY, 20, "the stop")
     clio.post(f"/v1/permissions/{row['id']}", {"action": "allow"})
-    assert "the-key" in agent.told()
-    assert "the-key" in other.does("Please look.") and not question(other)
+    assert "the-key" in agent.told() and "the-key" in other.told()
+    assert "the-key" in stopped.does("Please look.") and not question(stopped)
