@@ -41,11 +41,13 @@ from pydantic import BaseModel, ConfigDict
 from clio_agent.runtime.sandbox_diagnosis import (
     KIND_WRITE_DENIED,
     BoundaryDiagnosis,
+    diagnose_server_sign_in,
     diagnose_write_targets,
     hedged,
     nearest_existing_parent,
     publish_call_boundary,
     result_boundary,
+    result_text,
     within_roots,
     write_denied_message,
 )
@@ -271,18 +273,26 @@ def _served_call_boundary(
     if not (isinstance(result, dict) and (result.get("isError") or result.get("is_error"))):
         return None
     diagnosis = _diagnose_served(
-        app, call_id=call_id, targets=targets, workspace_id=workspace_id, mechanism=mechanism
+        app,
+        call_id=call_id,
+        targets=targets,
+        workspace_id=workspace_id,
+        mechanism=mechanism,
+        error=result_text(result),
     )
     if diagnosis is not None:
         publish_call_boundary(call_id, diagnosis)
     return diagnosis
 
 
-def raised_call_boundary(tool_name: str, args: Mapping[str, Any]) -> Optional[BoundaryDiagnosis]:
+def raised_call_boundary(
+    tool_name: str, args: Mapping[str, Any], error: str = ""
+) -> Optional[BoundaryDiagnosis]:
     """The diagnosis for the running call when it RAISED (FastMCP raises a server's error
     result, so the observer never sees it); the execution boundary notes its message on the
     error. ``None`` off a turn, on the floor, for a call no confined child served, or one
-    whose arguments name no local write outside the territory.
+    whose arguments name no local write outside the territory and whose ``error`` names no
+    closed sign-in of the person's.
 
     Never raises: it runs on the failing call's own error path, whose error must stand.
     """
@@ -308,6 +318,7 @@ def raised_call_boundary(tool_name: str, args: Mapping[str, Any]) -> Optional[Bo
             ),
             workspace_id=workspace_id,
             mechanism=str(state.mechanism),
+            error=error,
         )
     except (OSError, RuntimeError, ValueError, LookupError, AttributeError, TypeError) as exc:
         logger.warning(
@@ -329,17 +340,26 @@ def _diagnose_served(
     targets: dict[str, str],
     workspace_id: str,
     mechanism: str,
+    error: str = "",
 ) -> Optional[BoundaryDiagnosis]:
     """A confined stdio MCP server's failed call, diagnosed at ``possible`` confidence.
 
-    Both signals are structural: a confined child served the call
-    (``resolve_serving_child_id``), and its arguments name local write ``targets`` outside
-    the recomputed fleet territory (:func:`_effective_roots`, the roots its spawn was given,
-    plus grants since). ``None`` otherwise, whatever the error says.
+    A confined child served the call (``resolve_serving_child_id``), and either its
+    ``error`` names a key or sign-in of the person's that is closed to it
+    (:func:`.sandbox_diagnosis.diagnose_server_sign_in`), or its arguments name local write
+    ``targets`` outside the recomputed fleet territory (:func:`_effective_roots`, the roots its
+    spawn was given, plus grants since). ``None`` otherwise, whatever else the error says.
     """
     from clio_agent.gact.artifacts.ingest_edges import resolve_serving_child_id  # noqa: PLC0415
+    from clio_agent.runtime.egress_origin import server_of  # noqa: PLC0415
 
-    if not targets or not resolve_serving_child_id(app, call_id):
+    child = resolve_serving_child_id(app, call_id)
+    if not child:
+        return None
+    of_plugin = server_of(child).startswith("plugin:")
+    if found := diagnose_server_sign_in(error, mechanism=mechanism, of_plugin=of_plugin):
+        return found
+    if not targets:
         return None
     diagnosis = diagnose_write_targets(
         tuple(targets.values()),

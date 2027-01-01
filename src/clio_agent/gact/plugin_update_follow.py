@@ -35,7 +35,8 @@ accepts joins every open conversation it applies to (all of them, a project's, o
 added to: :mod:`clio_agent.gact.plugin_scope`), one they change moves on, and one whose
 file is gone leaves. The files are looked at before each message, and every
 :data:`FOLLOW_INTERVAL_S` while a conversation is open, which is also when the person is asked
-about those that wait (:mod:`clio_agent.gact.plugin_questions`). A plugin that only joins
+about those that wait (:mod:`clio_agent.gact.plugin_questions`) and told of those with a mistake
+(:mod:`clio_agent.gact.plugin_mistakes`). A plugin that only joins
 reaches the model as a note, so the cached prompt stays; a changed one rebuilds it.
 """
 
@@ -280,9 +281,17 @@ def _restart_fleet(
     return RESTART_NO_RESIDENT
 
 
-def _publish_session(
-    app: Any, session_id: str, plugins: list[str], files: list[dict[str, Any]]
+def publish_session(
+    app: Any,
+    session_id: str,
+    plugins: list[str],
+    files: list[dict[str, Any]],
+    *,
+    mistakes: list[dict[str, Any]] | None = None,
 ) -> None:
+    """Tell the app of a conversation's plugins: which changed, what became of the plugin files
+    among them, and with ``mistakes`` every file that has one now (:mod:`.plugin_mistakes`)."""
+
     from clio_agent.gact.events import Event  # noqa: PLC0415
     from clio_agent.gact.types import Session  # noqa: PLC0415
 
@@ -295,7 +304,13 @@ def _publish_session(
         Event(
             type="session.updated",
             session_id=session_id,
-            payload={**payload, "reason": PLUGIN_UPDATED, "plugins": plugins, "files": files},
+            payload={
+                **payload,
+                "reason": PLUGIN_UPDATED,
+                "plugins": plugins,
+                "files": files,
+                **({} if mistakes is None else {"mistakes": mistakes}),
+            },
         )
     )
 
@@ -325,10 +340,10 @@ def announce(
         moved = _moved(pinned_resolution(app, previous), resolution)
     except SessionAgentUnavailable:  # what it had is not kept: the app reads everything again
         moved = _moved(resolution, resolution)
-        _publish_session(app, session_id, [], moved.rows(app, session_id))
+        publish_session(app, session_id, [], moved.rows(app, session_id))
         return
     if moved.refs:
-        _publish_session(app, session_id, moved.ids, moved.rows(app, session_id, accepted))
+        publish_session(app, session_id, moved.ids, moved.rows(app, session_id, accepted))
 
 
 def follow_session(
@@ -421,7 +436,7 @@ def follow_session(
         restarted_now = _restart_fleet(app, session_id, store.every_installed_record(), restarted)
     session_warmup.start_session_warmup(app, session_id, trigger=PLUGIN_UPDATED)
     plugin_tabs.session_agent_changed(app, session_id)
-    _publish_session(app, session_id, updated, moved.rows(app, session_id))
+    publish_session(app, session_id, updated, moved.rows(app, session_id))
     trace.event(
         "PLUGINS",
         "plugin_update_followed session=%s plugins=%s from=%s to=%s fleet=%s",
@@ -531,7 +546,7 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
     conversations are looked at every time, which is one walk over their sizes and times.
     """
 
-    from clio_agent.gact import plugin_questions  # noqa: PLC0415
+    from clio_agent.gact import plugin_mistakes, plugin_questions  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.connector_follow import open_session_ids  # noqa: PLC0415
     from clio_agent.gact.project_plugins import session_project  # noqa: PLC0415
@@ -541,6 +556,7 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
     sessions = open_session_ids(app)
     for project in {session_project(app, sid) for sid in sessions}:
         plugin_questions.notice(app, project)
+    plugin_mistakes.tell(app, sessions, store.revision())
     busy = tuple(sid for sid in sessions if turn_running(app, sid))
     key = (store.revision(), tuple(sessions), busy, person_peers.revision())
     if key == last:
@@ -601,5 +617,6 @@ __all__ = [
     "follow_before_turn",
     "follow_open_sessions",
     "follow_session",
+    "publish_session",
     "start",
 ]

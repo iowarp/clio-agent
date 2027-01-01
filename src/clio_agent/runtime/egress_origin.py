@@ -113,6 +113,14 @@ def serves(child_id: str, identity: str) -> None:
             _SERVERS[identity] = child_id
 
 
+def server_of(child_id: str) -> str:
+    """The identity of the server ``child_id`` is a launch of, or ``""``."""
+
+    with _LOCK:
+        entry = _CHANNELS.get(child_id)
+        return entry.server if entry is not None else ""
+
+
 def launcher(child_id: str) -> tuple[Origin | None, str]:
     """``(origin, "")`` for the conversation that launched ``child_id``'s program, else
     ``(None, reason)``."""
@@ -197,5 +205,6 @@ __all__ = [
     "flow_opened",
     "launcher",
     "opened",
+    "server_of",
     "serves",
 ]

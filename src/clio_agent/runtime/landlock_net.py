@@ -44,6 +44,15 @@ import threading
 from collections.abc import Callable
 from typing import NamedTuple, TextIO
 
+
+def _ioctl(descriptor: int, request: int, argument: object, mutate: bool) -> None:
+    """``fcntl.ioctl``, imported here: the module is read on every system, used on Linux."""
+
+    import fcntl  # noqa: PLC0415 - POSIX only
+
+    fcntl.ioctl(descriptor, request, argument, mutate)  # type: ignore[call-overload]
+
+
 #: The launcher's option, first in its argv: a :class:`Policy` as JSON.
 OPTION = "--hold-network="
 
@@ -235,11 +244,9 @@ class _Helper:
 
     def answer(self) -> None:
         """Take one waiting ``connect`` and settle it."""
-        import fcntl  # noqa: PLC0415 - Unix only, and CLIO imports this module on Windows too
-
         request = array.array("B", bytes(_NOTIF_SIZE))
         try:
-            fcntl.ioctl(self._listener, _IOCTL_RECV, request, True)
+            _ioctl(self._listener, _IOCTL_RECV, request, True)
         except OSError:
             return  # the caller was interrupted, or is gone
         token, task = struct.unpack_from("=QI", request)
@@ -369,11 +376,9 @@ class _Helper:
         return found[1:]
 
     def _settle(self, token: int, number: int) -> None:
-        import fcntl  # noqa: PLC0415 - Unix only, and CLIO imports this module on Windows too
-
         response = array.array("B", struct.pack("=QqiI", token, 0, -number, 0))
         try:
-            fcntl.ioctl(self._listener, _IOCTL_SEND, response, False)
+            _ioctl(self._listener, _IOCTL_SEND, response, False)
         except OSError:
             pass  # the caller was interrupted, or is gone
 

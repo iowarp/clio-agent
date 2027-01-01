@@ -199,7 +199,7 @@ def _line(line: CardLine) -> str:
             return f"Uses your {line.name}{where}"
         case IdentityLine():
             what = {
-                Identity.ssh_agent: "your SSH keys, through your SSH agent",
+                Identity.ssh_agent: "your SSH keys, from your SSH agent or ~/.ssh",
                 Identity.kerberos: "your Kerberos ticket",
             }[line.identity]
             return f"Signs in to other machines as you with {what}: its server {line.holder}"

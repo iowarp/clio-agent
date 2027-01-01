@@ -31,6 +31,8 @@ class HookFailure(StrEnum):
     hook_power_not_declared = "hook_power_not_declared"
     #: The changed arguments, result or view do not validate.
     hook_change_invalid = "hook_change_invalid"
+    #: Hooks kept changing what the others had checked, so there was no final form to go on with.
+    hook_changes_unsettled = "hook_changes_unsettled"
     #: This call cannot be changed.
     hook_change_unsupported = "hook_change_unsupported"
     #: The model is not connected or not known.

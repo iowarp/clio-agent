@@ -26,6 +26,7 @@ from clio_agent.gact.external_agents.lifetime import split_cleanup_exceptions
 from clio_agent.gact.external_agents.types import ExternalAgentError
 from clio_agent.runtime import sandbox, trace
 from clio_agent.runtime.command_environment import command_environ
+from clio_agent.runtime.sign_ins import coding_agents
 from clio_agent.runtime.task_process_tree import TaskProcessTree
 
 logger = logging.getLogger(__name__)
@@ -225,6 +226,7 @@ class PeerProcess:
                     pdeathsig=True,
                     cwd=cwd,
                     egress_root=egress_root,
+                    handed=coding_agents(),  # it signs in with its own, as outside CLIO
                 )
             except sandbox.SandboxCompositionError as exc:
                 raise ExternalAgentError(

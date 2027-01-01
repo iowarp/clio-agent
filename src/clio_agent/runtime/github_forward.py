@@ -10,7 +10,9 @@ channel. Each request is then sent on over TLS that CLIO verifies:
 * Git speaks TLS, which ends here with a certificate that this Git alone trusts, for these
   hosts alone (:mod:`.github_authority`). Its request has no sign-in, or the placeholder, and
   gets the first of these the repository accepts: the account's, the person's own Git sign-in
-  for the host, none. Which one that is shows at the start of each fetch and push.
+  for the host, none. Which one that is shows at the start of each fetch and push. The second
+  is the person's for other things too, so it is used for a child that could read it: where
+  they have not said yes, Git is told which file to ask for (:attr:`GitHubReason.own_git_asks`).
 
 The token is in no answer, so what runs in the fence can use the account while it runs and
 cannot take it along. Every host is put to the network policy first and is recorded, as any
@@ -43,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime import github_cli_account, net_github
 from clio_agent.runtime.github_cli_account import PLACEHOLDER, Account, Source
+from clio_agent.runtime.sign_ins import OWN_GIT_ASKS
 
 if TYPE_CHECKING:
     from clio_agent.runtime.net_chokepoint import Chokepoint
@@ -82,6 +85,7 @@ class GitHubReason(StrEnum):
     sign_in_refused = "github_sign_in_refused"
     not_for_this_program = "github_not_for_this_program"
     bad_request = "github_request_refused"
+    own_git_asks = OWN_GIT_ASKS
 
 
 @dataclass(frozen=True)
@@ -126,6 +130,8 @@ class _Child:
 
     key: str
     agent: bool
+    #: Whether it may use what the person's own Git signs in with.
+    own_git: bool
     chosen: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def account(self, host: str) -> Account | None:
@@ -144,12 +150,13 @@ def forget(child_id: str) -> None:
     _CHILDREN.pop(child_id, None)
 
 
-def route(child_id: str, *, agent: bool, proxy: str = "") -> dict[str, str]:
+def route(child_id: str, *, agent: bool, own_git: bool, proxy: str = "") -> dict[str, str]:
     """The environment that lets a child use the GitHub accounts CLIO keeps for it.
 
     Empty for a child with none. ``child_id`` is its network channel, empty when it has none;
     ``proxy`` is that channel's address for a child without a fence, whose own proxy settings
-    stay as they are. ``agent`` is as in :func:`.github_cli_account.accounts`.
+    stay as they are. ``agent`` is as in :func:`.github_cli_account.accounts`; ``own_git`` says
+    that the child may use the sign-in of the person's own Git (:func:`may_use_own_git`).
     """
 
     from clio_agent.runtime import github_authority  # noqa: PLC0415
@@ -176,8 +183,21 @@ def route(child_id: str, *, agent: bool, proxy: str = "") -> dict[str, str]:
         except OSError as exc:
             _note(GitHubReason.unavailable, f"CLIO cannot carry gh and Git to GitHub: {exc}")
             return {net_github.ROUTE_VARIABLE: json.dumps({"error": str(exc)})}
-        _CHILDREN[child_id] = _Child(said["key"], agent)
+        _CHILDREN[child_id] = _Child(said["key"], agent, own_git)
     return {net_github.ROUTE_VARIABLE: json.dumps(said, separators=(",", ":"))}
+
+
+def may_use_own_git() -> bool:
+    """Whether the person let the conversation now running read what their Git signs in with.
+
+    The same rule and the same question as for a command that reads the file itself; where
+    their Git keeps it in a keyring, the file it would otherwise be in stands for it.
+    """
+
+    from clio_agent.runtime import read_rules, sign_ins  # noqa: PLC0415 - import cycle
+
+    decision = read_rules.read_decision(sign_ins.git_sign_ins())
+    return decision.action == read_rules.ACTION_ALLOW
 
 
 def without_fence(
@@ -209,7 +229,7 @@ def without_fence(
     except net_chokepoint.ChokepointStartError as exc:
         logger.warning("agent github channel not opened reason=%s", exc.reason)
     proxy = net_chokepoint.channel_url(child, port) if port else ""
-    environment = route(child if port else "", agent=True, proxy=proxy)
+    environment = route(child if port else "", agent=True, own_git=True, proxy=proxy)
     helper = str(Path(net_github.__file__).resolve())
     argv = ["-I", helper, "--", command, *args]
     return sys.executable, argv, environment, child if port else ""
@@ -316,6 +336,14 @@ _SAID = {
 }
 
 
+#: The command's own diagnosis finds the reason after it, and says what to ask for
+#: (:func:`.sign_ins.missed`).
+_OWN_GIT_ASKS = (
+    "CLIO's GitHub account does not reach this repository. The person's own Git sign-in may, and "
+    "they are asked before it is used."
+)
+
+
 def _answer(client: socket.socket, status: str, reason: GitHubReason) -> None:
     body = json.dumps({"message": _SAID[reason], "reason": reason}).encode()
     head = (
@@ -365,6 +393,8 @@ class _SignIn:
 
     header: Callable[[], str]
     account: Account | None = None
+    #: The person is asked before it is used.
+    asks: bool = False
 
 
 class _Exchange(BaseHTTPRequestHandler):
@@ -444,11 +474,15 @@ class _Exchange(BaseHTTPRequestHandler):
             way = ways[self.context.child.chosen.get((host, repository), 0)]
             self._relay(self._ask(host, port, way.header()), way.account)
             return
+        withheld = False
         refused: tuple[http.client.HTTPResponse, Account | None] | None = None
         for number, way in enumerate(ways):
             header = way.header()
             if not header and number < len(ways) - 1:
                 continue  # there is none of this kind
+            if way.asks and not self.context.child.own_git:
+                withheld = True
+                continue
             response = self._ask(host, port, header)
             if response.status not in _NOT_ALLOWED:
                 self.context.child.chosen[host, start["repository"]] = number
@@ -466,6 +500,10 @@ class _Exchange(BaseHTTPRequestHandler):
             else:
                 response.close()
         assert refused is not None  # the last way is always tried
+        if withheld:
+            refused[0].close()
+            self._say(403, GitHubReason.own_git_asks, _OWN_GIT_ASKS)
+            return
         self._relay(*refused)
 
     def _ways(self, host: str) -> list[_SignIn]:
@@ -481,7 +519,7 @@ class _Exchange(BaseHTTPRequestHandler):
             user, password = github_cli_account.person_git_sign_in(host)
             return _basic(user, password) if password else ""
 
-        return [_SignIn(of_account, account), _SignIn(of_person), _SignIn(lambda: "")]
+        return [_SignIn(of_account, account), _SignIn(of_person, asks=True), _SignIn(lambda: "")]
 
     # -- one request and its answer ----------------------------------------- #
 

@@ -121,8 +121,8 @@ them.
 are empty, `outside` starts with `PermissionError`, and `another_childs_proxy` says it was refused (`407`). Write down
 what `this_computer` says. Under `fences`, `leaked`, `lost` and `failure` are empty, `read_rule` is
 `enforced`, and `own_plugin`, `own_environment`, `own_data` say `read`. Under `writes`, `leaked`, `asked` and `lost` are
-empty; look at `project_plugins`, a folder closed inside a writable one. `ssh_keys` may be in `absent`: there was no
-file to try. In the tests the `codex` cases pass and the `landlock` cases skip.
+empty; look at `project_plugins`, a folder closed inside a writable one. `absent` lists each kind of your
+own sign-ins (`sign_in_ssh`, `sign_in_browser`, ...) you have no file of: nothing was tried there. In the tests the `codex` cases pass and the `landlock` cases skip.
 
 **If it fails:** `leaked` is a security defect; stop and report it with the whole JSON. `lost` means the closed outer
 folder wins over the open inner one: look at `_with_reads` in `src/clio_agent/runtime/sandbox_codex_profile.py`. If a
@@ -163,10 +163,27 @@ GitHub link is a test account's, four things only macOS shows:
 3. `gh auth token`, `gh auth git-credential get`, `git credential fill` and `env` show no token but
    `...ClioAddsTheTokenOutsideTheSandbox`. With `gh` signed in by you, whose token is in the login keychain:
    `security find-generic-password -s gh:github.com -w` in the agent's shell prints nothing.
-4. `git push` to a repository that only your own Git sign-in (`osxkeychain`) reaches works; say whether the keychain
-   asked you.
+4. `git push` to a repository that only your own Git sign-in (`osxkeychain`) reaches stops with
+   `github_own_git_sign_in_asks`, CLIO asks "Allow reading your Git sign-ins for other hosts (~/.git-credentials)?", and
+   after your yes the push works; say whether the keychain asked you.
 
 Unlink the test account at the end.
+
+**M2c. Your own keys and sign-ins are asked about (K4).** The list is `src/clio_agent/runtime/sign_ins.py`; M1 proves it
+on your own files without printing one. With a home folder made for the test (`HOME="$W/person"`) that holds a `.netrc`,
+a `.ssh` with a new key, and no sign-in of yours, in the agent's shell:
+
+1. `git push` over ssh to a host of yours that knows that key fails, the agent names `~/.ssh` and CLIO asks "Allow
+   reading your SSH keys (~/.ssh)?". After a yes for the conversation the same push works, and a new conversation asks
+   again. `ssh` reads the account's own `~/.ssh`, so put `-F "$W/person/.ssh/config"` in `core.sshCommand`.
+2. The same with a key that only your ssh agent holds (`SSH_AUTH_SOCK`, launchd's or 1Password's): only Seatbelt shows
+   that the agent's socket is closed before the yes and open after it (`macos_socket_folders`).
+3. `git push` to a host whose sign-in is in the login keychain, with no file of it: before a yes it must fail and CLIO must
+   ask for `~/Library/Keychains`. If it works without a question, Git got the sign-in from `securityd` past the file's
+   rule: that is a defect, send `deny` lines of Console and the output.
+4. With `~/Library/Keychains` closed, `curl https://example.org`, `python3 -c "import urllib.request as u;
+   u.urlopen('https://example.org')"` and Apple's `git ls-remote https://github.com/git/git` still verify certificates.
+5. A plugin with an MCP server of its own, and a plugin's tool: neither reads `$W/person/.netrc` after the yes of 1.
 
 ## M3. A plugin's code in its own process
 

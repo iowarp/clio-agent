@@ -1507,6 +1507,11 @@ plugin files of its pin differ, or when one of them changed. One that only joins
 A marketplace's plugin is among them when the person added it here. It is published whenever a conversation's plugins change: a plugin taken up,
 `offer_plugin`, `PATCH /v1/sessions/{sid}/agent`, a mode or a connector
 (`plugin_update_follow.announce`). It is what "Lab Safety changed", **See what changed** and **Undo** are shown from.
+The same event, sent for that alone, tells each conversation that is open which plugin files it would
+use have a mistake: `mistakes: [{ref, title, file, line, code, message, fix, more, runs}]`, all of them
+each time, `[]` once there are none, and absent when the event says nothing of them
+(`gact/plugin_mistakes.py`). `more` counts the file's other mistakes, and `runs` says that the version
+accepted before goes on.
 `resolve_for_session` names the project of the session; for one not created yet pass
 `workspace_id` (`prepare_session_agent` takes it too). A session whose metadata has `from_script`,
 or that is unattended, has no plugin files.

@@ -15,11 +15,14 @@ import datetime
 import json
 import os
 import re
+import shutil
+import socket
 import socketserver
 import ssl
 import subprocess
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
@@ -33,6 +36,8 @@ from cryptography.x509.oid import NameOID
 
 HOSTS = ("github.com", "api.github.com", "uploads.github.com")
 REPOSITORY = "ada/notes"
+#: A Git host of the person's that is not GitHub, which CLIO has no account for.
+OTHER_HOST = "example.org"
 
 
 @dataclass
@@ -79,8 +84,8 @@ def git(*args: str, cwd: Path) -> str:
 _ADA = {"NAME": "Ada", "EMAIL": "ada@example.org"}
 
 
-def _certificate(folder: Path) -> tuple[Path, Path]:
-    """The authority's certificate, and the key and certificate of the GitHub hosts."""
+def _certificate(folder: Path, served: Sequence[str]) -> tuple[Path, Path]:
+    """The authority's certificate, and the key and certificate of the hosts ``served``."""
 
     now = datetime.datetime.now(datetime.UTC)
     top, own = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
@@ -106,14 +111,14 @@ def _certificate(folder: Path) -> tuple[Path, Path]:
     authority.write_bytes(
         made("test authority", top, x509.BasicConstraints(ca=True, path_length=0))
     )
-    names = x509.SubjectAlternativeName([x509.DNSName(host) for host in HOSTS])
+    names = x509.SubjectAlternativeName([x509.DNSName(host) for host in served])
     hosts.write_bytes(
         own.private_bytes(
             serialization.Encoding.PEM,
             serialization.PrivateFormat.PKCS8,
             serialization.NoEncryption(),
         )
-        + made(HOSTS[0], own, names)
+        + made(served[0], own, names)
     )
     return authority, hosts
 
@@ -125,10 +130,11 @@ class _Site(BaseHTTPRequestHandler):
     github: GitHub
     tls: ssl.SSLContext
     host = ""
+    served: Sequence[str] = HOSTS
 
     def do_CONNECT(self) -> None:
         host = self.path.partition(":")[0]
-        if self.path not in {f"{name}:443" for name in HOSTS}:
+        if self.path not in {f"{name}:443" for name in self.served}:
             self.send_error(403)
             return
         self.send_response_only(200)
@@ -168,7 +174,7 @@ class _Site(BaseHTTPRequestHandler):
         elif self.host == HOSTS[2]:
             github.uploaded = body
             self._say(201, {"name": "field.bin", "state": "uploaded", "size": len(body)})
-        elif self.host == HOSTS[0]:
+        elif self.host in (HOSTS[0], OTHER_HOST):
             self._git(body)
         elif self.path == "/graphql":
             self._graphql(json.loads(body))
@@ -284,22 +290,84 @@ class _Site(BaseHTTPRequestHandler):
         return
 
 
-@contextmanager
-def github_standin(folder: Path, token: str) -> Iterator[GitHub]:
-    """Serve ``ada/notes`` from ``folder``, for ``token`` alone."""
-
-    folder.mkdir(parents=True)
-    authority, hosts = _certificate(folder)
-    github = GitHub(token, folder, certificates=authority)
-    start = folder / "start"
+def _repository(github: GitHub) -> None:
+    start = github.folder / "start"
     start.mkdir()
     git("init", "-q", "-b", "main", cwd=start)
     (start / "notes.md").write_text("first\n", encoding="utf-8")
     git("add", ".", cwd=start)
     git("commit", "-q", "--no-gpg-sign", "-m", "first", cwd=start)
-    git("clone", "-q", "--bare", str(start), str(github.repository), cwd=folder)
+    git("clone", "-q", "--bare", str(start), str(github.repository), cwd=github.folder)
+
+
+@contextmanager
+def github_standin(folder: Path, token: str, served: Sequence[str] = HOSTS) -> Iterator[GitHub]:
+    """Serve ``ada/notes`` from ``folder``, for ``token`` alone, as the hosts ``served``."""
+
+    folder.mkdir(parents=True)
+    authority, hosts = _certificate(folder, served)
+    github = GitHub(token, folder, certificates=authority)
+    _repository(github)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(hosts)
+    with _serving(type("Site", (_Site,), {"github": github, "tls": tls, "served": served})) as port:
+        github.proxy = f"http://127.0.0.1:{port}"
+        yield github
+
+
+@contextmanager
+def ssh_host(folder: Path, home: Path) -> Iterator[int]:
+    """A real sshd on this computer that lets this account in with the key it puts in the
+    ``.ssh`` of ``home``; its port. OpenSSH takes the account's own home folder for ``~``, so
+    the ``config`` there names every file, and nothing of the account's own is read."""
+
+    folder.mkdir(parents=True)
+    keys = home / ".ssh"
+    keys.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for key in (folder / "host", keys / "id_ed25519"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    (folder / "allowed").write_text((keys / "id_ed25519.pub").read_text())
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    settings = {
+        "ListenAddress": f"127.0.0.1:{port}",
+        "HostKey": folder / "host",
+        "AuthorizedKeysFile": folder / "allowed",
+        "PidFile": "none",
+        "StrictModes": "no",
+        "UsePAM": "no",
+        "PasswordAuthentication": "no",
+        "KbdInteractiveAuthentication": "no",
+    }
+    (folder / "sshd_config").write_text("".join(f"{k} {v}\n" for k, v in settings.items()))
+    name, _, public = (folder / "host.pub").read_text().partition(" ")
+    (keys / "known_hosts").write_text(f"[127.0.0.1]:{port} {name} {public}")
+    (keys / "config").write_text(
+        f"Host *\n  Port {port}\n  IdentityFile {keys / 'id_ed25519'}\n  IdentitiesOnly yes\n"
+        f"  UserKnownHostsFile {keys / 'known_hosts'}\n  BatchMode yes\n"
+    )
+    program = shutil.which("sshd", path=f"{os.environ['PATH']}:/usr/sbin")
+    assert program, "this computer has no sshd"
+    with (folder / "log").open("wb") as log:
+        server = subprocess.Popen(  # noqa: S603
+            [program, "-D", "-e", "-f", str(folder / "sshd_config")], stderr=log
+        )
+    try:
+        for _ in range(100):
+            with contextlib.suppress(OSError):
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            assert server.poll() is None, (folder / "log").read_text()
+            time.sleep(0.05)
+        yield port
+    finally:
+        server.terminate()
+        server.wait()
+
+
+@contextmanager
+def _serving(handler: type[BaseHTTPRequestHandler]) -> Iterator[int]:
+    """Serve ``handler`` on a port of this computer."""
 
     class Server(socketserver.ThreadingTCPServer):
         daemon_threads = True
@@ -308,13 +376,11 @@ def github_standin(folder: Path, token: str) -> Iterator[GitHub]:
         def handle_error(self, request: Any, client_address: Any) -> None:
             return
 
-    handler = type("Site", (_Site,), {"github": github, "tls": tls})
     server = Server(("127.0.0.1", 0), handler)
-    github.proxy = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     try:
-        yield github
+        yield server.server_address[1]
     finally:
         server.shutdown()
         thread.join()

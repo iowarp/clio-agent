@@ -293,22 +293,23 @@ def merge_egress_refusals(observation: Any) -> Any:
     return with_call_notice(observation)
 
 
-def boundary_error_note(tool_name: str, args: Mapping[str, Any]) -> str:
+def boundary_error_note(tool_name: str, args: Mapping[str, Any], error: str = "") -> str:
     """The sandbox-boundary message for a call that RAISED, as a note on its error (#1905).
 
     FastMCP raises a server's error result, so a confined stdio MCP server's refusal never
     reaches :func:`assemble_model_observation`: the boundary adds this message to the
     exception, which every engine renders with its notes. Empty unless a confined child
     served the call and the call was asked to write a local path outside the fence's
-    territory (:func:`clio_agent.gact.artifacts.violations.raised_call_boundary`). The
-    error's text is never read: a server's "Permission denied" may come from anywhere,
-    such as a remote host it reached.
+    territory (:func:`clio_agent.gact.artifacts.violations.raised_call_boundary`), or its
+    ``error`` names one of the person's own sign-in files that is closed to it. Nothing else is
+    read from the text: a server's "Permission denied" may come from anywhere, such as a
+    remote host it reached.
     """
 
     from clio_agent.gact.artifacts.violations import raised_call_boundary  # noqa: PLC0415
     from clio_agent.runtime.net_refusals import call_notice  # noqa: PLC0415
 
-    diagnosis = raised_call_boundary(tool_name, args)
+    diagnosis = raised_call_boundary(tool_name, args, error)
     notes = (diagnosis.message if diagnosis is not None else "", call_notice())
     return "\n\n".join(note for note in notes if note)
 

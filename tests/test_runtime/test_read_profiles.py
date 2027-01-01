@@ -10,8 +10,11 @@ from __future__ import annotations
 import functools
 import json
 import os
+import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import textwrap
 import time
 from collections.abc import Sequence
@@ -35,6 +38,7 @@ from clio_agent.runtime import (
 from clio_agent.runtime.clear_secrets import github_authority_folder
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
+from clio_agent.runtime.sign_ins import MOVED_BY, coding_agents, sign_ins_here
 
 pytestmark = pytest.mark.linux_fence
 
@@ -92,6 +96,8 @@ def home(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Home:
     for name in ("HOME", "USERPROFILE"):  # Windows reads the second
         monkeypatch.setenv(name, str(root))
     monkeypatch.setenv("CLIO_AGENT_HOME", str(root / "clio"))
+    for name in (*MOVED_BY, "XDG_CONFIG_HOME"):  # the computer's own sign-ins are not of this home
+        monkeypatch.delenv(name, raising=False)
     store = plugin_store_root()
     files = Home(
         root=root,
@@ -118,6 +124,7 @@ def _confine(
     writes: Sequence[Path],
     profile: ReadProfile | None,
     handed: Sequence[Path] = (),
+    of_plugin: bool = False,
 ) -> sandbox.ConfinedSpawn:
     return sandbox.wrap_confined(
         argv[0],
@@ -130,6 +137,7 @@ def _confine(
         cwd=writes[0],
         read_profile=profile,
         handed=handed,
+        of_plugin=of_plugin,
     )
 
 
@@ -156,9 +164,11 @@ def _readable(
     writes: Sequence[Path],
     profile: ReadProfile | None,
     handed: Sequence[Path] = (),
+    *,
+    of_plugin: bool = False,
 ) -> set[Path]:
     argv = [sys.executable, "-I", "-S", "-c", _OPEN, json.dumps([str(file) for file in files])]
-    spawn = _confine(state, argv, writes, profile, handed)
+    spawn = _confine(state, argv, writes, profile, handed, of_plugin)
     assert spawn.reads_enforced, spawn.result.details["read_rule"]
     done = _run(spawn, writes[0])
     assert done.returncode == 0, done.stderr
@@ -226,13 +236,80 @@ def test_the_documents_helper_reads_one_document(fence: sandbox.SandboxResult, h
 def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(
     fence: sandbox.SandboxResult, home: Home
 ) -> None:
-    """Its skills and other plugins' files, and the person's own keys, stay as they were. What
-    a plugin keeps is closed to it like CLIO's own files."""
-    closed = {home.vault, home.settings, home.conversation, home.other_data, home.data}
-    tried = [*home.protected, *home.own, home.science]
+    """Its skills and other plugins' files stay as they were. What a plugin keeps is closed to
+    it like CLIO's own files, and so are the person's keys, but not the hosts they know."""
+    closed = {*home.protected, home.data}
+    hosts = [home.ssh.with_name(name) for name in ("config", "known_hosts", "id_ed25519.pub")]
+    for file in hosts:
+        file.write_text(file.name)
+    tried = [*home.protected, *home.own, home.science, *hosts]
     writes = [home.workspace.parent]
     assert _readable(fence, tried, writes, None) == set(tried) - closed
     assert read_rules.read_decision(home.data).asked_for
+    assert read_rules.read_decision(home.ssh).asked_for
+
+
+def test_a_yes_to_a_sign_in_is_the_agents_and_no_plugins(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plugin's server has the SSH keys where it says it signs in with them, which the person
+    reads on its card. An external agent signs in with its own file."""
+    netrc, peer = home.root / ".netrc", home.root / ".claude" / ".credentials.json"
+    for file in (netrc, peer):
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("a password")
+    (home.ssh.parent / "config").write_text("Host *")
+    saved = home.root / "policies.json"
+    rows = [
+        {"kind": "fs_read", "action": "allow", "path_pattern": str(path)}
+        for path in (netrc, home.ssh.parent)
+    ]
+    saved.write_text(json.dumps({"policies": rows, "seeded_default_rules": {}}))
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(saved))
+    tried, writes = [netrc, home.ssh, peer], [home.workspace.parent]
+    assert _readable(fence, tried, writes, None) == {netrc, home.ssh}
+    assert not _readable(fence, tried, writes, _worker(home))
+    assert not _readable(fence, tried, writes, None, of_plugin=True)
+    handed = [home.ssh.parent]
+    assert _readable(fence, tried, writes, None, handed, of_plugin=True) == {home.ssh}
+    saved.write_text(json.dumps({"policies": [], "seeded_default_rules": {}}))
+    assert _readable(fence, tried, writes, None, coding_agents()) == {peer}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the socket is a POSIX one")
+def test_the_ssh_agent_opens_with_the_keys_it_signs_in_with(
+    fence: sandbox.SandboxResult, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    door = Path(tempfile.mkdtemp(prefix="ssh-")) / "agent"  # a socket's path is short
+    saved = home.root / "policies.json"
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(saved))
+    monkeypatch.setenv("SSH_AUTH_SOCK", str(door))
+    code = f"import socket; socket.socket(socket.AF_UNIX).connect({str(door)!r}); print('in')"
+    row = {"kind": "fs_read", "action": "allow", "path_pattern": str(home.ssh.parent)}
+
+    def reaches(allowed: bool, *handed: Path, **whose: bool) -> bool:
+        saved.write_text(json.dumps({"policies": [row] * allowed, "seeded_default_rules": {}}))
+        spawn = sandbox.wrap_confined(
+            sys.executable,
+            ["-I", "-S", "-c", code],
+            write_roots=[home.workspace.parent],
+            profile=sandbox.PROFILE_FLEET if handed else sandbox.PROFILE_SHELL,
+            state=fence,
+            cwd=home.workspace.parent,
+            handed=handed,
+            **whose,
+        )
+        return "in" in _run(spawn, home.workspace.parent).stdout
+
+    try:
+        with socket.socket(socket.AF_UNIX) as listening:
+            listening.bind(str(door))
+            listening.listen()
+            assert [reaches(False), reaches(True)] == [False, True]
+            assert not reaches(True, of_plugin=True)
+            assert reaches(False, home.ssh.parent, of_plugin=True)
+    finally:
+        shutil.rmtree(door.parent)
 
 
 def test_a_yes_opens_what_it_was_given_for_and_no_more(
@@ -478,6 +555,13 @@ def test_codex_on_a_kernel_without_landlock_tells_the_caller(
 
 
 def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) -> None:
+    groups = {one.group: one.path for one in sign_ins_here()}
+    assert all(path.is_relative_to(home.root) for path in groups.values())
+    for path in groups.values():
+        # The last place of each group, as a folder with a file in it or as the file itself.
+        file = path / "a-sign-in" if path.is_dir() or not path.suffix else path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("a password")
     children = (
         sandbox_conformance.CHILD_WORKER,
         sandbox_conformance.CHILD_SERVER,
@@ -491,8 +575,7 @@ def test_the_sweep_proves_the_profile_on_every_fence_of_this_host(home: Home) ->
     if not proofs:
         pytest.skip("this host has no fence")
     assert [proof.to_dict() for proof in proofs if not proof.ok] == []
-    workers = [p for p in proofs if p.child == sandbox_conformance.CHILD_WORKER]
-    assert all("ssh_keys" in proof.outcomes for proof in workers)
+    assert all(f"sign_in_{group}" in proof.outcomes for proof in proofs for group in groups)
     assert not list(home.root.rglob(".read-proof-*")), "the sweep left its files behind"
 
 
