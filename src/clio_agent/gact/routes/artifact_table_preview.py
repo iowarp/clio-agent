@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.artifacts.cas import CASStore, sha256_file
+from clio_agent.gact.artifacts.delimited_head import DelimitedHead, read_delimited_head
 from clio_agent.gact.artifacts.records import ArtifactRecord, ArtifactVersion, Custody
 from clio_agent.gact.artifacts.registry import get_registry
 
@@ -185,6 +189,16 @@ def _sample_indices(total_rows: int, limit: int) -> set[int]:
     return {round(index * (total_rows - 1) / (limit - 1)) for index in range(limit)}
 
 
+@contextmanager
+def _dict_reader(source: Path, head: DelimitedHead) -> Iterator[csv.DictReader[str]]:
+    """The rows of the table, past any comment lines before it."""
+
+    with source.open("rb") as binary:
+        binary.seek(head.offset)
+        with io.TextIOWrapper(binary, encoding="utf-8-sig", newline="") as handle:
+            yield csv.DictReader(handle, fieldnames=head.names, delimiter=head.delimiter)
+
+
 def _csv_preview(
     app: FastAPI,
     record: ArtifactRecord,
@@ -216,8 +230,8 @@ def _csv_preview(
         )
 
     try:
-        with source.open("r", encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle)
+        head = read_delimited_head(source)
+        with _dict_reader(source, head) as reader:
             fieldnames = list(reader.fieldnames or [])
             missing = [column for column in columns if column not in fieldnames]
             if missing:
@@ -233,8 +247,7 @@ def _csv_preview(
 
         wanted = _sample_indices(total_rows, limit)
         rows: list[dict[str, str | None]] = []
-        with source.open("r", encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle)
+        with _dict_reader(source, head) as reader:
             for index, row in enumerate(reader):
                 if index in wanted:
                     rows.append({column: row.get(column) for column in columns})
