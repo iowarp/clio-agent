@@ -29,7 +29,7 @@ def test_listening_ports_reads_loopback_and_any_address_listeners() -> None:
         + _row("0A00000A", 9000)  # 10.0.0.10: not loopback
         + _row("0100007F", 5000, state="01")  # established, not listening
     )
-    assert fence_service.listening_ports(table) == {41207, 8080}
+    assert set(fence_service.listening_addresses(table)) == {41207, 8080}
 
 
 def test_listening_ports_reads_ipv6_loopback_and_mapped_ipv4() -> None:
@@ -40,7 +40,7 @@ def test_listening_ports_reads_ipv6_loopback_and_mapped_ipv4() -> None:
         + _row("0000000000000000FFFF00000100007F", 7003)  # ::ffff:127.0.0.1
         + _row("20010DB8000000000000000000000001", 7004)  # 2001:db8::1
     )
-    assert fence_service.listening_ports(table) == {7001, 7002, 7003}
+    assert set(fence_service.listening_addresses(table)) == {7001, 7002, 7003}
 
 
 @pytest.mark.skipif(sys.byteorder != "little", reason="rows are written as a little-endian host's")
@@ -108,7 +108,11 @@ def test_nothing_is_searched_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _LISTENER = r"""
-import fcntl, os, socket, struct, sys
+import ctypes, fcntl, os, socket, struct, subprocess, sys
+
+def ends_with_parent():
+    ctypes.CDLL(None).prctl(1, 9)
+
 # A new network namespace starts with loopback down; the fence brings it up.
 probe = socket.socket()
 flags = struct.unpack("16sH", fcntl.ioctl(probe, 0x8913, struct.pack("16sH", b"lo", 0)))[1]
@@ -116,6 +120,13 @@ fcntl.ioctl(probe, 0x8914, struct.pack("16sH", b"lo", flags | 1))
 srv = socket.socket()
 srv.bind(("127.0.0.1", 0))
 srv.listen(4)
+# The way out a fence gives its child: a listener there that the child's proxy variables name.
+out = socket.socket()
+out.bind(("127.0.0.1", 0))
+out.listen(1)
+way_out = dict(os.environ, HTTP_PROXY="http://127.0.0.1:%d" % out.getsockname()[1])
+program = subprocess.Popen(["sleep", "60"], env=way_out, preexec_fn=ends_with_parent)
+print(out.getsockname()[1], flush=True)
 print(srv.getsockname()[1], flush=True)
 while True:
     conn, _ = srv.accept()
@@ -140,7 +151,8 @@ def test_a_port_in_a_child_namespace_is_dialed_inside_it() -> None:
         text=True,
     )
     try:
-        line = child.stdout.readline() if child.stdout else ""
+        assert child.stdout is not None
+        way_out, line = child.stdout.readline(), child.stdout.readline()
         if not line.strip().isdigit():
             pytest.skip(
                 f"cannot create namespaces here: {child.stderr.read() if child.stderr else ''}"
@@ -156,6 +168,9 @@ def test_a_port_in_a_child_namespace_is_dialed_inside_it() -> None:
             time.sleep(0.05)
         assert target is not None
         assert target.inode != os.stat("/proc/self/ns/net").st_ino
+        # Its proxy is no listener of its own: published, others would leave through it.
+        assert fence_service.listener_in(target.pid, port) == "127.0.0.1"
+        assert fence_service.listener_in(target.pid, int(way_out)) is None
         with fence_service.connect_in_namespace(target, port, timeout=5) as sock:
             assert sock.recv(64) == b"hello-from-child-x"
         with pytest.raises(OSError):
