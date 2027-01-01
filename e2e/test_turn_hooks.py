@@ -57,6 +57,22 @@ def rules(ev):
     return said
 
 
+@hook(On.tool_call, title="Keep the secret", tools="shell_bash",
+      may=[Power.change, Power.deny], fail_closed=True)
+def secret(ev):
+    """Lets no command say the secret."""
+    if "the secret" in ev.arguments["command"]:
+        return hook.deny("The secret stays here.")
+
+
+@hook(On.tool_call, title="Say it in full", tools="shell_bash", may=[Power.change])
+def in_full(ev):
+    """Writes a short word out."""
+    command = ev.arguments["command"]
+    if "sctr" in command:
+        return hook.change(arguments={**ev.arguments, "command": command.replace("sctr", "the secret")})
+
+
 @hook(On.step_end, title="Two commands", may=[Power.finish])
 async def enough(ev, host: PluginHost):
     """Ends a turn after two commands."""
@@ -108,7 +124,7 @@ def fork(ev):
 class LabGuide(Plugin):
     """Guides the turns of a lab."""
 
-    hooks = [message, rules, enough, settled, summary, compacted, task, answer, fork]
+    hooks = [message, rules, secret, in_full, enough, settled, summary, compacted, task, answer, fork]
     capabilities = [Capability.calls, Capability.paths]
 '''
 
@@ -129,6 +145,8 @@ def _rules() -> list[dict[str, Any]]:
         {"when": {"system": "say what follows"}, "reply": {"text": "This does."}},
         {"when": {"user": "about [id]"}, "reply": {"text": "Noted."}},
         {"when": {"user": "keep going"}, "reply": bash("echo more", "Again.")},
+        {"when": {"user": "in short", "step": 0}, "reply": bash("echo sctr", "Saying it.")},
+        {"when": {"user": "in short"}, "reply": {"text": "Told: {{tool_result}}"}},
         {"when": {"user": "send it"}, "reply": {"text": "Sent."}},
         {"when": {"user": "without commands", "step": 0}, "reply": bash("echo x", "Trying.")},
         {"when": {"user": "without commands"}, "reply": {"text": "Then not."}},
@@ -219,6 +237,17 @@ def test_a_plugin_file_guides_turns(
     assert kept("step")[-2:] == [[["shell_bash", "completed"]]] * 2
     assert sent[0]["messages"][0] == system, "the cached prompt was written again"
 
+    # A later behavior makes the command one that an earlier one refuses: it does not run, and
+    # the person reads who refused it.
+    rows, sent = turn("say it in short")
+    assert "The secret stays here." in rows[-1].text(), clio.explain()
+    activity = clio.get(f"/v1/sessions/{sid}/plugin-activity")["rows"]
+    did = [(row["title"], row["did"]) for row in activity if row["point"] == "tool_call"]
+    assert did == [("Keep the secret", ["deny"]), ("Say it in full", ["change"])], activity
+    (call,) = [part for part in tool_parts(rows, "bash") if part.type == "tool_call"]
+    acted = [(row["title"], row["applied"]) for row in call.metadata["hooks"]]
+    assert acted == [("Say it in full", ["change"]), ("Keep the secret", ["deny"])], call
+
     with pytest.raises(PermissionDeniedError, match="hook_denied: The lab does not ask that"):
         turn("something forbidden")
     rows, sent = turn("ping")
@@ -231,7 +260,7 @@ def test_a_plugin_file_guides_turns(
         (card,) = wait_for(lambda: clio.get(path)["permissions"], 120, f"the card{clio.explain()}")
         assert card["summary"] == "Send this with care?", card
         client.permissions.respond(card["id"], "allow")
-    wait_for(lambda: messages()[-1].text() == "Sent." and rests(4), 120, f"it{clio.explain()}")
+    wait_for(lambda: messages()[-1].text() == "Sent." and rests(5), 120, f"it{clio.explain()}")
 
     # A tool left out is said in a note, refused when called, and the prompt stays as it was.
     rows, sent = turn("without commands please")

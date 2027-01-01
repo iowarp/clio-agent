@@ -211,7 +211,7 @@ class BeforeModelEvent(_PointEvent):
     view: ModelView = field(kw_only=True)
     #: What the request is for: a :class:`~clio.hooks.words.Purpose`, or a plugin's role.
     purpose: str = Purpose.agent
-    #: The model it goes to, as ``provider/model``.
+    #: The model it goes to, as ``provider/model``: the one a hook routed it to, if one did.
     model: str = ""
     #: The model of the request before it in this conversation.
     previous_model: str = ""

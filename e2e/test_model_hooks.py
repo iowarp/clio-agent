@@ -116,10 +116,18 @@ def test_hooks_hide_text_route_and_stop_requests(
         text, reply = last(ev, "user").text, last(ev, "assistant")
         if "forbidden" in text:
             return hook.deny("This study is closed.")
+        if "outside" in text:
+            return hook.route(f"lm_studio/{SMALL}")
         if "nowhere" in text:
             return hook.route("lm_studio/not-there")
         used_a_tool = reply is not None and any(p.type == "tool_call" for p in reply.parts)
         return hook.route(f"lm_studio/{SMALL}") if used_a_tool else None
+
+    @hook(On.before_model, title="Nothing outside", may=Power.deny)
+    def inside(ev: HookEvent) -> Any:
+        if "outside" in last(ev, "user").text and ev.model == f"lm_studio/{SMALL}":
+            return hook.deny("The small one may not have this.")
+        return None
 
     @hook(On.model_failed, title="Try the small one", may=Power.route)
     def fall_back(ev: HookEvent) -> Any:
@@ -129,7 +137,7 @@ def test_hooks_hide_text_route_and_stop_requests(
     class Lab(StandardAgent):
         """Reads visits."""
 
-        hooks = [hide, pick, fall_back]
+        hooks = [hide, inside, pick, fall_back]
 
     clio.model.play(
         [
@@ -187,7 +195,11 @@ def test_hooks_hide_text_route_and_stop_requests(
         assert "the scripted model broke" in notices and f"sent to {small}" in notices, notices
 
         count = len(bodies)
-        for text, reason in (("forbidden", "This study is closed."), ("crash", "Hide patient ids")):
+        for text, reason in (
+            ("forbidden", "This study is closed."),
+            ("outside", "The small one may not have this."),
+            ("crash", "Hide patient ids"),
+        ):
             refused = chat.run(f"Please do the {text} one.")
             assert refused.status == "failed", clio.explain()
             assert refused.error is not None and reason in refused.error.message

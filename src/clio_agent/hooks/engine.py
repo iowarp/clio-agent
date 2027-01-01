@@ -22,7 +22,7 @@ from clio_agent.hooks._chain import run_chain
 from clio_agent.hooks._hook import Hook, HookKind
 from clio_agent.hooks._mode import HookModes, modes_of
 from clio_agent.hooks._observer import Observer
-from clio_agent.hooks._outcome import HookOutcome
+from clio_agent.hooks._outcome import HookOutcome, Taken
 from clio_agent.hooks._points import SEMANTIC_EVENT
 from clio_agent.hooks._records import keep
 from clio_agent.hooks._transports import HookTransport, transports
@@ -75,9 +75,11 @@ class Dispatcher:
         payload: HookEvent,
         cancel: threading.Event | None = None,
         *,
-        admit: Callable[[Hook], bool] | None = None,
+        admit: Callable[[Hook, HookEvent], bool] = lambda _hook, _event: True,
         lacks: frozenset[StrEnum] = frozenset(),
         check: Callable[[HookEvent], None] = lambda _event: None,
+        routed: Callable[[HookEvent, Taken], HookEvent] = lambda event, _route: event,
+        shaped: bool = False,
     ) -> HookOutcome:
         """Run the hooks of the event's conversation at ``point``.
 
@@ -86,34 +88,42 @@ class Dispatcher:
             payload: Its event.
             cancel: Set when the turn is stopped. Without one, Stop on the conversation's turn
                 ends the hooks as well.
-            admit: Leaves out the hooks it says no to.
+            admit: Leaves out the hooks it says no to, for the event in the form it then has.
             lacks: What this call site cannot apply (:func:`~clio_agent.hooks._chain.run_chain`).
             check: Raises ``ValueError`` for an event this call site cannot go on with.
+            routed: Gives the event the model a route leads to.
+            shaped: Only those who judge are asked, about a form somebody else gave it.
         """
 
         if payload.event != HOOK_EVENTS[point]:
             raise ValueError(f"a {payload.event} event was fired at {point}")
         sid = payload.session_id
-        due = [
+        here = [
             hook
             for hook in self.hooks_of(sid)
-            if hook.runs_for(payload)
-            and (admit is None or admit(hook))
+            if hook.runs_on(payload.event)
             # A call a plugin's code makes does not fire the plugin's own hooks.
             and not (hook.plugin and hook.plugin == CALLING_PLUGIN.get())
         ]
-        if not due:
+
+        def wants(hook: Hook, event: HookEvent) -> bool:
+            return hook.runs_for(event) and admit(hook, event)
+
+        if not any(wants(hook, payload) for hook in here):
             return HookOutcome(payload)
         outcome = run_chain(
-            due,
+            here,
             payload,
             self._run,
             cancel=cancel or _stop_of(sid),
             mode_of=modes_of(sid).of,
             lacks=lacks,
             check=check,
+            wants=wants,
+            routed=routed,
+            shaped=shaped,
         )
-        by_id = {hook.id: hook for hook in due}
+        by_id = {hook.id: hook for hook in here}
         for record in outcome.records:
             keep(record, by_id[record.hook], payload)
         return outcome
@@ -303,15 +313,26 @@ def fire(
     payload: HookEvent,
     cancel: threading.Event | None = None,
     *,
-    admit: Callable[[Hook], bool] | None = None,
+    admit: Callable[[Hook, HookEvent], bool] = lambda _hook, _event: True,
     lacks: frozenset[StrEnum] = frozenset(),
     check: Callable[[HookEvent], None] = lambda _event: None,
+    routed: Callable[[HookEvent, Taken], HookEvent] = lambda event, _route: event,
+    shaped: bool = False,
 ) -> HookOutcome:
     """:meth:`Dispatcher.fire` on the server's dispatcher; nothing happens without one."""
 
     if _INSTALLED is None:
         return HookOutcome(payload)
-    return _INSTALLED.fire(point, payload, cancel, admit=admit, lacks=lacks, check=check)
+    return _INSTALLED.fire(
+        point,
+        payload,
+        cancel,
+        admit=admit,
+        lacks=lacks,
+        check=check,
+        routed=routed,
+        shaped=shaped,
+    )
 
 
 def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:

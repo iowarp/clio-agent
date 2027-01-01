@@ -16,10 +16,8 @@ from clio.hooks import On
 from clio.hooks.events import HookEvent, ToolCallEvent, ToolResultEvent
 from clio.hooks.words import CallOrigin, ChangeField, Power
 from clio_agent.hooks import engine
-from clio_agent.hooks._actions import Pass
 from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._outcome import HookOutcome, HookRecord
-from clio_agent.hooks._points import point_of
 from clio_agent.tools.tool_hooks import CALL_ORIGIN, HookedResult, PostToolHook
 
 if TYPE_CHECKING:
@@ -83,9 +81,9 @@ def current_call_reference(session_id: str) -> str:
 def fire_tool_call(
     event: ToolCallEvent,
     *,
-    reads: bool,
+    reads: Callable[[Mapping[str, Any]], bool],
     ran: frozenset[str],
-    judges: bool = False,
+    shaped: bool,
     cancel: threading.Event | None,
     check: Callable[[HookEvent], None],
 ) -> HookOutcome:
@@ -93,23 +91,21 @@ def fire_tool_call(
 
     Args:
         event: The call.
-        reads: With these arguments the call only reads. It then reaches the hooks that say
-            what they ``may`` do, and of the others those whose pattern names this very tool.
-        ran: The ids of the hooks that saw this call already.
-        judges: Only the hooks that judge a call, and programs, which say what they do when
-            they run.
+        reads: Whether the call only reads with the given arguments. It then reaches the hooks
+            that say what they ``may`` do, and of the others those whose pattern names this very
+            tool. A change that makes it do more brings in the rest.
+        ran: The ids of the hooks that saw this very call already.
+        shaped: The person who approved the call changed it: only those who judge are asked.
         cancel: Set when the turn is stopped.
         check: Raises ``ValueError`` for a call whose arguments the tool cannot take.
     """
 
-    def admit(hook: Hook) -> bool:
-        if hook.id in ran:
+    def admit(hook: Hook, now: HookEvent) -> bool:
+        if hook.id in ran and now.arguments == event.arguments:
             return False
-        if judges and not hook.configured and hook.pass_at(point_of(event.event)) is Pass.shape:
-            return False
-        return not reads or hook.may is not None or hook.match.names(event.tool)
+        return hook.may is not None or hook.match.names(now.tool) or not reads(now.arguments)
 
-    return engine.fire(On.tool_call, event, cancel, admit=admit, check=check)
+    return engine.fire(On.tool_call, event, cancel, admit=admit, check=check, shaped=shaped)
 
 
 def after_tool(event: ToolResultEvent, *, lacks: frozenset[Power] = frozenset()) -> HookedResult:

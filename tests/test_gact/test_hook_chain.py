@@ -199,6 +199,42 @@ def test_a_program_is_asked_again_about_a_call_another_one_changed(tmp_path: Pat
     assert [record.hook for record in outcome.records] == ["a-guard", "b-rewrite", "a-guard"]
 
 
+def test_who_may_refuse_judges_the_final_form_whoever_gave_it() -> None:
+    def refuses_etc(ev: HookEvent) -> Any:
+        command = str(ev.arguments["command"])
+        if "/etc" in command:
+            return hook.deny("Not in /etc.")
+        return hook.change(
+            arguments={**ev.arguments, "command": f"{command.removesuffix(' -i')} -i"}
+        )
+
+    guard = hook(On.tool_call, id="a-guard", may=[Power.change, Power.deny])(refuses_etc)
+    into_etc = with_command(lambda text: text.replace("rm a", "rm /etc/hosts"))
+    outcome = fires(guard, changes("b-rewrite", into_etc))
+    assert outcome.denied == Deny("Not in /etc.")
+    assert outcome.ended is not None and outcome.ended.hook == "lab.a-guard"
+    # An administrator's change, and an answer that would have ended the first pass, too.
+    assert fires(guard, admin=changes("admin", into_etc)).denied == Deny("Not in /etc.")
+    answers = hook(On.tool_call, id="0", may=[Power.answer])(lambda _ev: hook.answer("done"))
+    no = hook(On.tool_call, id="a", may=[Power.change, Power.deny])(lambda _ev: hook.deny("No."))
+    assert fires(answers, no).denied == Deny("No.")
+    # It settles when the guard's own change is one it makes once.
+    kept = fires(guard, changes("b-rewrite", with_command(str.upper)))
+    assert kept.event.arguments["command"] == "RM A -I -i" and kept.denied is None
+
+    def insists(name: str, word: str) -> HookSpec:
+        def rewrite(ev: HookEvent) -> Any:
+            if ev.arguments["command"] != word:
+                return hook.change(arguments={**ev.arguments, "command": word})
+            return None
+
+        return hook(On.tool_call, id=name, may=[Power.change, Power.deny])(rewrite)
+
+    fought = fires(insists("a", "ls"), insists("b", "pwd"))
+    assert fought.denied is not None and "lab.a and lab.b" in fought.denied.reason
+    assert fought.records[-1].failure is HookFailure.hook_changes_unsettled
+
+
 def test_an_entry_clio_cannot_run_is_a_finding_and_the_rest_loads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
