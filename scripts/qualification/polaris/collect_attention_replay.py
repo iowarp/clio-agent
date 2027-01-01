@@ -28,10 +28,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 ROOT = Path(
     os.environ.get(

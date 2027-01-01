@@ -14,10 +14,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 
 def _get(api: str, path: str) -> Any:

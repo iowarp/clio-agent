@@ -34,7 +34,6 @@ class _Server:
     def __init__(self, tmp_path: Path) -> None:
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-        self.app.state.peer_user_check = lambda _scope: True
         self.store = plugin_service(self.app).store
         self.client = TestClient(self.app, base_url="http://127.0.0.1:17800")
         self.workspace = self.open_folder(tmp_path / "project")

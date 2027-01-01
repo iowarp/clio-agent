@@ -182,7 +182,6 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_GACT_ALLOWED_HOSTS` | `gact.allowed_hosts` | str | _(unset)_ | `src/clio_agent/gact/cors.py` |
 | `CLIO_GACT_BEARER_TOKEN` | `gact.auth.bearer_token` | str | _(unset)_ | `src/clio_agent/gact/auth.py` |
 | `CLIO_GACT_CORS_ORIGINS` | `gact.cors.origins` | str | _(unset)_ | `src/clio_agent/gact/cors.py` |
-| `CLIO_GACT_LOOPBACK_REQUIRES_TOKEN` | `gact.auth.loopback_requires_token` | str | `false` | `src/clio_agent/gact/auth.py` |
 | `CLIO_GACT_MEDIA_CACHE_BYTES` | `gact.media_cache_bytes` | int | `67108864` | `src/clio_agent/gact/agents/media_cache.py` |
 | `CLIO_GACT_TURN_TIMEOUT_S` | `limits.turn_timeout_s` | float | `900.0` | `src/clio_agent/gact/_params.py` |
 | `CLIO_GOAL_JUDGE_MODEL` | `goal.judge_model` | str | _(unset)_ | `src/clio_agent/gact/goal.py` |
@@ -354,7 +353,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_RESOURCE_UPLOAD_CHUNK_BYTES` | `resources.upload_chunk_bytes` | int | `8388608` | `src/clio_agent/gact/routes/resources.py` |
 | `CLIO_SANDBOX_ENABLED` | `sandbox.enabled` | bool | `true` | `src/clio_agent/runtime/sandbox.py` |
 | `CLIO_SANDBOX_FORWARD_TCP` | `sandbox.forward_tcp` | list | _(unset)_ | `src/clio_agent/runtime/fence_forward.py` |
-| `CLIO_SANDBOX_PROTECTED_FOLDERS` | `sandbox.protected_folders` | list | `nothing_added` _(computed)_ | `src/clio_agent/runtime/protected_folders.py` |
+| `CLIO_SANDBOX_PROTECTED_FOLDERS` | `sandbox.protected_folders` | list | `nothing_added` _(computed)_ | `src/clio_agent/runtime/sign_ins.py` |
 | `CLIO_SANDBOX_STRICT_READS` | `sandbox.strict_reads` | bool | `false` | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_SANDBOX_STRICT_READS_PLUGINS` | `sandbox.strict_reads_plugins` | list | `nobody` _(computed)_ | `src/clio_agent/runtime/read_profiles.py` |
 | `CLIO_SANDBOX_UNCONFINED_PLUGINS` | `sandbox.unconfined_plugins` | bool | `true` | `src/clio_agent/plugins/own_access.py` |
@@ -500,7 +499,6 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
 | `CLIO_HOME_VAULT_DIR` | bootstrap | `src/clio_agent/client/deploy.py`, `src/clio_agent/paths.py`, `src/clio_agent/vault/paths_internal.py` |
 | `CLIO_HOST_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
-| `CLIO_HUB_ENROLLMENT_TOKEN` | unmigrated | `src/clio_agent/policy/loader.py` |
 | `CLIO_HUB_INGEST_TOKEN` | unmigrated | `src/clio_agent/hub/routes.py` |
 | `CLIO_INSTALL_CORE_READY` | unmigrated | `src/clio_agent/runtime/document_install.py` |
 | `CLIO_INSTALL_DEFER_OPTIONAL` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |

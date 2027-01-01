@@ -12,6 +12,7 @@
 // AQ31: with a second view open, calls the first app's service route with the
 // second app's capability (refused), closes the first app (its WebSocket closes
 // with 4410 mcp_app_closed) and calls its route again (refused).
+import "../../access_key.mjs";
 import { allowPending } from "./_lib.mjs";
 
 const agent = new URL(process.env.AGENT_URL || `http://127.0.0.1:${process.env.AGENT_PORT || 8787}`);

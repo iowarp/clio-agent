@@ -14,6 +14,7 @@ The agent's own `gh` and Git work with the GitHub token CLIO was started with, a
 finds it: CLIO adds it outside the sandbox.
 A sign-in a plugin keeps itself, and a service's password, are read by that plugin alone and by
 none, also when the file is written after the server started.
+What the person lets the agent read of their own sign-ins, the plugin's server does not.
 """
 
 from __future__ import annotations
@@ -44,6 +45,8 @@ DESK = "desk-k3y-of-the-person"
 OF_CLIO = "clio-holds-this-one"
 GIVEN = "the-person-gave-this-one"
 #: What plugins and a service write in their own folders.
+#: The person's own sign-in for a host of theirs, in their ``.netrc``.
+NETRC = "machine git.example.org login ada password the-persons-own"
 OWN, KEPT = "notes-keeps-this-itself", "another-program-keeps-this"
 #: The tool of the plugin's MCP server.
 TOLD = "notes_environment"
@@ -218,6 +221,26 @@ def _a_server_gets_its_own_plugins_secret(clio: Clio, github: GitHub) -> None:
             )
             assert "ended" in told and OWN not in told and KEPT not in told, told
 
+        if os.name == "nt":  # its home folder there is not the one of this journey
+            return
+        # A yes to the person's own sign-in is the agent's alone.
+        netrc = clio.root / "person" / ".netrc"
+        command = {"command": f"cat {netrc}; echo ended"}
+        play = tool_turn("print my netrc", "shell_bash", command, say="On it.", then="Done.")
+        clio.model.play(play)
+        with clio.client() as client:
+            client.messages.post(sid, "print my netrc")
+        pending = f"/v1/permissions?session_id={sid}&status=pending"
+        (row,) = wait_for(lambda: clio.get(pending)["permissions"], 120, "the question")
+        assert row["access"]["folders"] == [str(netrc)], row
+        clio.post(f"/v1/permissions/{row['id']}", {"action": "allow_workspace"})
+        with clio.client() as client:
+            wait_for(lambda: client.sessions.get(sid).status == "idle", 120, "the turn")
+            printed = tool_parts(client.messages.list(sid), "shell_bash")
+        assert NETRC in "".join(part_text(p) for p in printed), clio.explain()
+        told = asked("what does my netrc say", TOLD, {"names": ["KEY"], "files": [str(netrc)]})
+        assert "Error" in told and fingerprint(NETRC) not in told, told
+
 
 def _kept_files(clio: Clio) -> tuple[Path, Path, Path]:
     """Where the plugin, another plugin and a service keep what nobody else reads."""
@@ -238,11 +261,15 @@ def test_a_plugin_uses_a_sign_in_it_never_has(
     # The computer's own settings for GitHub are not the person's of this journey.
     for name in [name for name in os.environ if name.startswith(("GH_", "GITHUB_", "GIT_"))]:
         monkeypatch.delenv(name)
+    person = tmp_path / "clio" / "person"
+    person.mkdir(parents=True)
+    (person / ".netrc").write_text(NETRC, encoding="utf-8")
     with github_standin(tmp_path / "github", OF_CLIO) as github:
         clio = own_clio(
             extra_env={
                 "NOTES_KEY": OF_CLIO,
                 "GITHUB_TOKEN": OF_CLIO,
+                **({} if os.name == "nt" else {"HOME": str(person)}),
                 "CLIO_SECRET_STORE": "file",
                 # A network with a proxy, which leads to GitHub alone.
                 **dict.fromkeys(("HTTPS_PROXY", "https_proxy"), github.proxy),

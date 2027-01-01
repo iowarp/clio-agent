@@ -352,7 +352,6 @@ def main() -> int:
                 "TMPDIR": str(scratch_root / "tmp"),
                 "CLIO_NO_BROWSER": "1",
                 "CLIO_BROWSER_PREPARE_AT_START": "0",
-                "CLIO_GACT_LOOPBACK_REQUIRES_TOKEN": "1" if bearer_token else "0",
             }
         )
         # Strip ambient provider secrets so only the site token vault authorizes remote calls.

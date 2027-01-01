@@ -18,6 +18,7 @@
 //   closed   closes the app the way closing its last frame does (DELETE on the app), then
 //            "Highlight the inlet temperature on the board." (AQ21)
 // The session id and app instance are printed for the ledger.
+import "../../access_key.mjs";
 import { agentUrl, check, expectText, json, log, sessionIdFrom, viewIn } from "./_app_view.mjs";
 import { send, waitIdle } from "./_lib.mjs";
 

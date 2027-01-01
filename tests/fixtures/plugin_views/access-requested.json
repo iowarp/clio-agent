@@ -8,7 +8,19 @@
       "file": "",
       "capability": "",
       "marketplace": "lab-tools",
-      "sign_in": null
+      "sign_in": null,
+      "lacks": "network"
+    },
+    {
+      "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
+      "plugin": "crystals",
+      "plugin_title": "Crystals",
+      "title": "Structures",
+      "file": "",
+      "capability": "",
+      "marketplace": "lab-tools",
+      "sign_in": null,
+      "lacks": "sandbox"
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -18,7 +30,8 @@
       "file": "/data/shared/raw.h5",
       "capability": "",
       "marketplace": "lab-tools",
-      "sign_in": null
+      "sign_in": null,
+      "lacks": ""
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -28,7 +41,8 @@
       "file": "",
       "capability": "microphone",
       "marketplace": "lab-tools",
-      "sign_in": null
+      "sign_in": null,
+      "lacks": ""
     },
     {
       "opening": "q3X0f2m7Lk9_ZpR-1vBcD4eH",
@@ -49,7 +63,8 @@
         "optional": false,
         "views": true,
         "state": "needs_secret"
-      }
+      },
+      "lacks": ""
     }
   ],
   "refused": [

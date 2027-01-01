@@ -546,7 +546,9 @@ def _serve_beside(
     for fd in (0, 1, 2):
         os.dup2(null, fd)
     group = os.getpgrp()
-    alone = github is not None and group == parent
+    # Behind the Landlock rung's helper the group is led by the process CLIO started.
+    leader = os.environ.pop("CLIO_FENCE_LEADER", "")
+    alone = github is not None and str(group) in (str(parent), leader)
     if alone:
         os.setpgid(0, 0)
     elif github is None:

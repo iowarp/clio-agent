@@ -7,6 +7,7 @@
 // waits for the script's message, opens it and follows its link; and finally captures
 // the whole transcript after the script has ended, to check that no stray rows appear
 // after the turn. It prints the calls, the links found and the injections recorded.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

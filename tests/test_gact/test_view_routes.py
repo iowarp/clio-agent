@@ -72,13 +72,13 @@ class _Views:
         self.plugin = plugin
         self.app = build_app(sessions_path=tmp_path / "sessions.json")
         self.app.state.peer_address_getter = lambda _scope: "127.0.0.1"
-        self.app.state.peer_user_check = lambda _scope: True
         self.store = plugin_service(self.app).store
         self.market = self.store.install(str(plugin))["marketplace"]
         self.store.trust(self.market)
         self.now = 0.0
         self.app.state.view_openings = ViewOpenings(clock=lambda: self.now)
         self.client = TestClient(self.app, base_url=f"http://{HOST}", follow_redirects=False)
+        self.client.headers["Authorization"] = f"Bearer {TOKEN}"
         self.root = tmp_path / "project"
         self.root.mkdir()
         for name in ("salt.cif", "salt.bin", "notes.txt"):
@@ -171,22 +171,16 @@ def test_only_the_two_view_routes_are_open_to_a_frame(
     opening = views.open()
     files = [opening["frame"], f"/v1/views/{opening['id']}/page/crystal.js"]
 
-    # On this computer, where a request needs no token: a document without an origin.
+    # A document without an origin, on this computer; and an image or a script a page embeds,
+    # which a redirect makes a page ask for.
+    embed = {"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "cross-site"}
+    views.client.headers.pop("Authorization")
     for path in files:
         assert views.client.get(path, headers={"Origin": "null"}).status_code == 200
-    for path in ("/v1/sessions", "/v1/workspaces", f"{views.openings}/{opening['id']}"):
-        refused = views.client.get(path, headers={"Origin": "null"})
-        assert (refused.status_code, refused.json()["error"]["error"]) == (
-            403,
-            "origin_not_allowed",
-        ), path
-
-    # As an image or a script, which carries no origin; a redirect makes a page do that.
-    embed = {"Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "cross-site"}
     assert views.client.get(files[1], headers=embed).status_code == 200
-    assert views.client.get("/v1/sessions", headers=embed).status_code == 403
-    embed["Sec-Fetch-Site"] = "same-origin"
-    assert views.client.get("/v1/sessions", headers=embed).status_code == 200
+    for path in ("/v1/sessions", "/v1/workspaces", f"{views.openings}/{opening['id']}"):
+        for sent in ({"Origin": "null"}, embed):
+            assert views.client.get(path, headers=sent).status_code == 401, path
 
     # From another computer, by a name nobody configured: the opening admits its own files.
     views.app.state.peer_address_getter = lambda _scope: "192.0.2.7"

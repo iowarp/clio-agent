@@ -319,6 +319,15 @@ def test_an_approved_defer_is_judged_with_the_approvers_arguments(talk: Conversa
     decision = talk.gate("fs_write_file", write)
     assert decision == "allow" and decision.arguments == renamed
 
+    # A hook that may refuse judges what the approver wrote.
+    talk.hooks(
+        {"when": "d.txt", "says": {"decision": "deny", "reason": "Not that one."}},
+        {"says": {"decision": "defer", "reason": "Hold it."}},
+    )
+    talk.answering(approver_gives({**write, "path": str(talk.root / "d.txt")}))
+    refused = talk.gate("fs_write_file", write)
+    assert (refused, refused.message) == ("deny", "Not that one.")
+
 
 def test_a_call_runs_as_decided_and_a_refused_one_waits_for_nothing(
     talk: Conversation, monkeypatch: pytest.MonkeyPatch

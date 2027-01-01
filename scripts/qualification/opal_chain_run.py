@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,9 @@ import httpx
 
 from scripts.qualification.beta3_opal_inputs import prepare
 from scripts.qualification.beta3_opal_run import run, save
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
 
 ANSWER_RE = re.compile(r"ANSWER\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 

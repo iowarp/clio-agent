@@ -10,6 +10,9 @@ conversations and logs: by a file tool before the read, by a command after the s
 refused it. A yes is for the conversation or for the workspace; a no reaches the agent with
 its reason. A stored sign-in is never offered.
 
+Nothing it runs uses CLIO itself: a command finds no access key, so CLIO's API and the proxies
+of other fenced programs refuse it, in the fence of this computer and in Linux's second one.
+
 Nothing it runs changes a plugin: the sandbox closes a project's plugin folder inside the
 workspace, and a file tool waits for the person's yes to that one write.
 """
@@ -18,10 +21,13 @@ from __future__ import annotations
 
 import os
 import secrets
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+import reaching
 from conftest import BUSY, Clio, part_text, tool_turn, wait_for, walk_parts
 
 pytestmark = pytest.mark.e2e
@@ -256,3 +262,39 @@ def test_nothing_the_agent_runs_changes_a_plugin_without_the_person(
         _settled(clio, sid)
         assert mine.read_text(encoding="utf-8") == "2", clio.explain()
     project.unlink()
+
+
+# May boot a server of its own.
+@pytest.mark.timeout(900)
+@pytest.mark.parametrize("second_fence", [False, True], ids=["this-computers", "landlock"])
+def test_a_command_uses_neither_clios_api_nor_anothers_proxy(
+    second_fence: bool, own_clio: Callable[..., Clio]
+) -> None:
+    if second_fence and not sys.platform.startswith("linux"):
+        pytest.skip("Linux alone has a second fence")
+    # Codex cannot keep its files there, so CLIO falls back to Landlock.
+    landlock = {"CODEX_HOME": "/dev/null/codex"} if second_fence else {}
+    # A server that has just started still has the fenced programs it starts with.
+    clio = own_clio("landlock" if second_fence else "fence", extra_env=landlock)
+    clio.start()
+    fence = clio.get("/v1/system/sandbox")
+    assert (fence["active"], fence["mechanism"] == "landlock") == (True, second_fence), fence
+    given = wait_for(lambda: reaching.arguments(clio), 60, "another fenced program")
+    assert reaching.runs_outside(clio.workspace, given)["key"], "the program finds no key at all"
+
+    program = clio.workspace / "reach.py"
+    command = " ".join(f"'{part}'" for part in (sys.executable, str(program), *given))
+    clio.model.play(
+        tool_turn(
+            "look around",
+            "shell_bash",
+            {"command": f"& {command}" if os.name == "nt" else command},
+            say="Looking.",
+            then="Seen: {{tool_result}}",
+        )
+    )
+    with clio.client() as client:
+        result = client.run("Please look around.")
+    assert result.status == "completed", f"{result.status}: {result.error}{clio.explain()}"
+    found = reaching.got_nothing(result.text)
+    assert second_fence or found["key"] is False, found

@@ -23,6 +23,7 @@ from clio_agent.runtime import (
     read_rules,
     sandbox,
     sandbox_conformance,
+    sandbox_diagnosis,
     sandbox_outside,
 )
 from clio_agent.runtime.command_environment import command_environ
@@ -56,6 +57,8 @@ def github(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Git
     (person_folder / ".gitconfig").write_text("[user]\nname=Ada\nemail=ada@example.org\n")
     with github_standin(person_folder / "github", TOKEN) as standin:
         monkeypatch.setenv("HTTPS_PROXY", standin.proxy)
+        # The stand-in listens in this process, where only CLIO's own servers do otherwise.
+        monkeypatch.setattr(net_chokepoint, "_reaches_clio_listener", lambda _upstream: False)
         monkeypatch.setenv("SSL_CERT_FILE", str(standin.certificates))
         for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
             monkeypatch.delenv(name, raising=False)
@@ -64,11 +67,34 @@ def github(person_folder: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Git
     net_chokepoint.shutdown_chokepoint()
 
 
+def allow_reading(policies: Path, *files: Path) -> None:
+    """Keep the person's yes to each of ``files``, and no other, where a server keeps it."""
+    rows = [{"kind": "fs_read", "action": "allow", "path_pattern": str(file)} for file in files]
+    policies.write_text(json.dumps({"policies": rows, "seeded_default_rules": {}}))
+
+
+def diagnosed(
+    agent: Agent, command: str, done: subprocess.CompletedProcess[str]
+) -> dict[str, object]:
+    """What the shell tool adds to the result of ``command``."""
+    found = sandbox_diagnosis.diagnose_confined(
+        agent.confinement,
+        exit_code=done.returncode,
+        stderr=done.stderr,
+        stdout=done.stdout,
+        command=command,
+        cwd=agent.workspace,
+    )
+    assert found is not None, done
+    return found
+
+
 class Agent:
     """Runs the agent's commands in its workspace, as the shell tool starts them."""
 
     def __init__(self, fence: str, workspace: Path) -> None:
         self.fence, self.workspace = fence, workspace
+        self.confinement: sandbox.SandboxResult | None = None
         self.temporary = workspace / ".tmp"
         self.temporary.mkdir(parents=True)
         # Short enough for a socket's path, as every shell's temporary folder is.
@@ -90,6 +116,7 @@ class Agent:
 
     def run(self, command: str) -> subprocess.CompletedProcess[str]:
         spawn = self.spawn(command)
+        self.confinement = spawn.result
         env = {**spawn.launch_env(command_environ(None)), **self.variables}
         try:
             return subprocess.run(
@@ -177,7 +204,9 @@ def test_gh_and_git_work_with_a_sign_in_they_never_have(github: GitHub, agent: A
     pytest.fail("the endpoint outlives the command")
 
 
-def test_a_refused_sign_in_is_said_and_not_handed_out(github: GitHub, agent: Agent) -> None:
+def test_a_refused_sign_in_is_said_and_not_handed_out(
+    github: GitHub, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
     github_cli_account.hold_account("ghu_" + "EndedTokenOfThePerson" * 2, "ada")
     for command in ("gh api user", f"git clone {SITE} one"):
         done = agent.run(command)
@@ -185,16 +214,26 @@ def test_a_refused_sign_in_is_said_and_not_handed_out(github: GitHub, agent: Age
     problem = github_forward.last_problem()
     assert problem is not None and problem.reason == "github_sign_in_refused"
 
-    # The person's own Git sign-in reaches what the link does not, and no command sees it.
+    # The person's own Git sign-in reaches what the link does not. They are asked before it is
+    # used, as for a command that reads its file, and no command sees it from here either.
     (home := agent.workspace.parent).joinpath(".gitconfig").write_text(
         "[credential]\nhelper=store\n[user]\nname=Ada\nemail=ada@example.org\n"
     )
     (home / ".git-credentials").write_text(f"https://ada:{TOKEN}@github.com\n")
     github_cli_account.forget_asked("github.com")
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(home / "policies.json"))
+    if agent.fence != "outside":
+        clone = f"git clone -q {SITE} one"
+        boundary = diagnosed(agent, clone, agent.run(clone))
+        assert boundary["request_roots"] == [str(home / ".git-credentials")], boundary
+        allow_reading(home / "policies.json", home / ".git-credentials")
     agent.does(
         f"git clone -q {SITE} one && cd one && git commit -q --allow-empty -m x && git push -q"
     )
     fill = "printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill"
+    if agent.fence != "outside":
+        allow_reading(home / "policies.json")
+        assert agent.run(f"cat {home}/.git-credentials").returncode != 0
     assert TOKEN not in agent.does(fill)
 
     # CLIO answers no more: gh says so.

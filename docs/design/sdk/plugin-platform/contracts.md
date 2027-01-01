@@ -573,11 +573,13 @@ is an event on `GET /v1/events`, with `file` empty for the first:
 
 | Event | Payload | The app |
 | --- | --- | --- |
-| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability, marketplace, sign_in}` | Asks above the view, and posts `{allow, file, capability, sign_in}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
+| `view.access.requested` | `{opening, plugin, plugin_title, title, file, capability, marketplace, sign_in, lacks}` | Asks above the view, and posts `{allow, file, capability, sign_in}` to `/v1/workspaces/{workspace}/views/openings/{opening}/access` (204; 404 `not_found` when that is not asked) |
 | `view.access.settled` | `{opening}` | Takes the question away |
 
-The question about its own access says what the permission request says: this computer has no sandbox that can
-confine the plugin now, and if they allow it, its code can read and change anything they can,
+The question about its own access says what the permission request says, by `lacks` (also in the
+request's `consent`). With `sandbox` this computer has no sandbox that can confine the plugin now.
+With `network` the sandbox keeps it from their keys and CLIO's records, but not off the network
+(Windows' restricted accounts). Either way, if they allow it, it may run without one too: its code can read and change anything they can,
 their keys and CLIO's own files included, and go online anywhere. A yes is kept with the
 plugin's trust. A no holds for that plugin in that workspace while the server runs, and the page
 reads `plugin_failed`. The data function waits for the answer. The golden files are
@@ -1503,6 +1505,11 @@ plugin files of its pin differ, or when one of them changed. One that only joins
 A marketplace's plugin is among them when the person added it here. It is published whenever a conversation's plugins change: a plugin taken up,
 `offer_plugin`, `PATCH /v1/sessions/{sid}/agent`, a mode or a connector
 (`plugin_update_follow.announce`). It is what "Lab Safety changed", **See what changed** and **Undo** are shown from.
+The same event, sent for that alone, tells each conversation that is open which plugin files it would
+use have a mistake: `mistakes: [{ref, title, file, line, code, message, fix, more, runs}]`, all of them
+each time, `[]` once there are none, and absent when the event says nothing of them
+(`gact/plugin_mistakes.py`). `more` counts the file's other mistakes, and `runs` says that the version
+accepted before goes on.
 `resolve_for_session` names the project of the session; for one not created yet pass
 `workspace_id` (`prepare_session_agent` takes it too). A session whose metadata has `from_script`,
 or that is unattended, has no plugin files.

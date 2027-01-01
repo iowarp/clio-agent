@@ -1,4 +1,5 @@
 // Click a cast on a section (QUAL_ID) and capture the linked views before and after.
+import "../../access_key.mjs";
 export default async function (page, shot) {
   const agent = "http://127.0.0.1:8787";
   await page.goto(new URL(`/workspaces/${process.env.QUAL_WS}/sessions/${process.env.QUAL_SID}`, page.url()).toString());

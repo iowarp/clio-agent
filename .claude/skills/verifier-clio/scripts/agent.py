@@ -30,6 +30,9 @@ ROOT = Path(__file__).resolve().parents[4]
 RUN = Path(os.environ.get("VERIFY_DIR") or ROOT / ".cloud-run" / "verify" / "current").resolve()
 S = requests.Session()
 
+sys.path.insert(0, str(ROOT / "scripts"))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 
 def call(method: str, path: str, *, ok: tuple[int, ...] = (), **kw: Any) -> Any:
     """One request; a status >= 400 that is not in ``ok`` raises with the body."""

@@ -136,9 +136,12 @@ def synthesize_codex_profile(
     if mxc:
         # Full permits HTTP methods, not domains. CLIO's upstream chokepoint
         # owns domain decisions; the managed proxy must actually be enabled.
-        profile["network"].update(allow_local_binding=True, domains=dict(_MXC_DOMAINS))
+        profile["network"].update(_MXC_MANAGED_NET)
     elif platform.startswith("linux"):
         profile["network"].update(_LINUX_MANAGED_NET)
+    elif platform == "darwin":
+        sockets = dict.fromkeys(macos_socket_folders(writes, read_spec), "allow")
+        profile["network"].update(_MACOS_MANAGED_NET, unix_sockets=sockets)
     validate_codex_profile(profile)
     return profile
 
@@ -276,7 +279,52 @@ def _mxc_domains() -> dict[str, str]:
     return domains
 
 
-_MXC_DOMAINS: dict[str, str] = _mxc_domains()
+#: SOCKS is off because Codex dials a SOCKS client's target itself, past CLIO's chokepoint, and
+#: serves it whenever the table does not say otherwise.
+_MXC_MANAGED_NET: dict[str, Any] = {
+    "enable_socks5": False,
+    "enable_socks5_udp": False,
+    "allow_local_binding": True,
+    "domains": _mxc_domains(),
+}
+
+#: On a Mac Codex's proxy is on for what it does to the Seatbelt profile: with it, a child
+#: connects to this computer's own loopback and nowhere else, over TCP or UDP. The proxy itself
+#: passes nothing on (no domain is allowed, SOCKS is off): the child is given CLIO's chokepoint
+#: to use instead (``sandbox_net.with_channel_env``). Seatbelt has no network of the child's own,
+#: so ``allow_local_binding`` is what lets a program serve and reach its own local ports.
+_MACOS_MANAGED_NET: dict[str, Any] = {
+    "enable_socks5": False,
+    "enable_socks5_udp": False,
+    "allow_local_binding": True,
+    "domains": {},
+}
+
+
+def macos_socket_folders(
+    write_roots: Sequence[str], read_spec: Optional["FenceReadSpec"] = None
+) -> list[str]:
+    """Where a fenced child on a Mac may bind and reach unix sockets: what it writes, and the
+    ssh agent of the person unless that is closed to it (:func:`.read_rules.fence_read_spec`).
+
+    Every other socket stays closed, among them the resolver's, which would carry names out past
+    the proxy, and Docker's. The shared ``/tmp`` is left out: tmux and other programs outside
+    the fence listen there.
+    """
+    from clio_agent.runtime.sign_ins import ssh_agent  # noqa: PLC0415 - only on a Mac
+
+    shared = Path("/tmp").resolve()
+    found = [str(root) for root in map(_resolved, write_roots) if root != shared]
+    agent = ssh_agent()
+    closed = read_spec.denied if read_spec is not None else ()
+    if agent is not None and not any(agent.is_relative_to(path) for path in closed):
+        found.append(str(agent))
+    return list(dict.fromkeys(found))
+
+
+def _resolved(path: str) -> Path:
+    return Path(path).expanduser().resolve()
+
 
 #: Linux runs the child in Codex's managed-proxy network namespace: its only route out is
 #: Codex's proxy, which chains every public CONNECT to CLIO's per-child chokepoint. Codex dials
@@ -374,8 +422,17 @@ _ALLOWED_FS_MODES = frozenset({"read", "write", "deny"})
 _ALLOWED_NET_MODES = frozenset({"full", "limited"})
 #: The exact closed key set clio's ``network`` table carries (like the filesystem grants).
 _ALLOWED_NET_KEYS = frozenset({"enabled", "mode", "allow_upstream_proxy"})
-_MXC_NET_KEYS = _ALLOWED_NET_KEYS | {"allow_local_binding", "domains"}
+_MXC_NET_KEYS = _ALLOWED_NET_KEYS | set(_MXC_MANAGED_NET)
 _LINUX_NET_KEYS = _ALLOWED_NET_KEYS | set(_LINUX_MANAGED_NET)
+_MACOS_NET_KEYS = _ALLOWED_NET_KEYS | set(_MACOS_MANAGED_NET) | {"unix_sockets"}
+
+
+def _drifted(network: dict[str, Any], pinned: dict[str, Any]) -> bool:
+    """Whether ``network`` differs from the values CLIO's chokepoint relies on."""
+    return any(
+        type(network[key]) is not type(value) or network[key] != value
+        for key, value in pinned.items()
+    )
 
 
 def validate_codex_profile(profile: Any) -> None:
@@ -422,8 +479,8 @@ def _validate_codex_network(profile: dict[str, Any]) -> None:
     clio always synthesizes ``network`` (egress recording is not optional), so a MISSING table is
     drift like a missing ``filesystem`` — a typed ``codex_profile_rejected``, never a silent no-op
     leaving egress unrecorded. Must carry EXACTLY ``{enabled, mode, allow_upstream_proxy}``:
-    the two flags bool, ``mode`` in :data:`_ALLOWED_NET_MODES`. MXC and Linux add their managed
-    proxy keys, each pinned to the one value CLIO's chokepoint relies on.
+    the two flags bool, ``mode`` in :data:`_ALLOWED_NET_MODES`. MXC, Linux and macOS add their
+    managed proxy keys, each pinned to the one value CLIO's chokepoint relies on.
     """
     if "network" not in profile:
         raise CodexProfileError("codex profile requires a 'network' table")
@@ -431,7 +488,7 @@ def _validate_codex_network(profile: dict[str, Any]) -> None:
     if not isinstance(network, dict):
         raise CodexProfileError("codex profile 'network' must be a table")
     keys = set(network)
-    if keys not in (_ALLOWED_NET_KEYS, _MXC_NET_KEYS, _LINUX_NET_KEYS):
+    if keys not in (_ALLOWED_NET_KEYS, _MXC_NET_KEYS, _LINUX_NET_KEYS, _MACOS_NET_KEYS):
         raise CodexProfileError(
             f"codex profile network keys must be exactly {sorted(_ALLOWED_NET_KEYS)}, "
             f"got {sorted(keys)}"
@@ -439,16 +496,20 @@ def _validate_codex_network(profile: dict[str, Any]) -> None:
     for flag in ("enabled", "allow_upstream_proxy"):  # int is not bool → no silent coercion
         if not isinstance(network[flag], bool):
             raise CodexProfileError(f"codex profile network[{flag!r}] must be a bool")
-    if keys == _MXC_NET_KEYS and (
-        network["allow_local_binding"] is not True or network["domains"] != _MXC_DOMAINS
+    if keys == _MXC_NET_KEYS and _drifted(network, _MXC_MANAGED_NET):
+        raise CodexProfileError(
+            "MXC requires local binding, no SOCKS, CLIO's upstream domain policy and its "
+            "non-public denials"
+        )
+    if keys == _MACOS_NET_KEYS and (
+        _drifted(network, _MACOS_MANAGED_NET)
+        or not isinstance(network["unix_sockets"], dict)
+        or any(rule != "allow" for rule in network["unix_sockets"].values())
     ):
         raise CodexProfileError(
-            "MXC requires local binding, CLIO's upstream domain policy and its non-public denials"
+            "macOS requires local binding, and a Codex proxy that passes nothing on"
         )
-    if keys == _LINUX_NET_KEYS and any(
-        type(network[key]) is not type(value) or network[key] != value
-        for key, value in _LINUX_MANAGED_NET.items()
-    ):
+    if keys == _LINUX_NET_KEYS and _drifted(network, _LINUX_MANAGED_NET):
         raise CodexProfileError(
             "Linux requires Codex's proxy without SOCKS or local binding, chained to CLIO, "
             "with unix sockets for local IPC"
@@ -533,12 +594,12 @@ def _render_layer_toml(
     ):
         if flag in network:
             lines.append(f"{flag} = {_toml_bool(network[flag])}")
-    if "domains" in network:
-        rules = ", ".join(
-            f"{_toml_str(pattern)} = {_toml_str(rule)}"
-            for pattern, rule in network["domains"].items()
-        )
-        lines.append(f"domains = {{ {rules} }}")
+    for table in ("domains", "unix_sockets"):
+        if table in network:
+            rules = ", ".join(
+                f"{_toml_str(name)} = {_toml_str(rule)}" for name, rule in network[table].items()
+            )
+            lines.append(f"{table} = {{ {rules} }}")
     lines.append("")
     return "\n".join(lines)
 

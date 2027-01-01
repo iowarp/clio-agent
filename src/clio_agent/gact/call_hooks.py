@@ -2,10 +2,11 @@
 
 :func:`hook_call` is the first step of the permission gate, for a tool an MCP server
 serves and for CLIO's own (:mod:`clio_agent.gact.permission_gate`,
-:mod:`clio_agent.gact.runtime.tool_permission_layers`). It fires the hooks once, takes
+:mod:`clio_agent.gact.runtime.tool_permission_layers`). It fires the hooks, takes
 their refusal, their change or their answer, and puts what they ask to the person as one
 question about the call as the hooks left it. The gate's own checks come after, on those
-arguments: nothing a hook returns stands in for them.
+arguments: nothing a hook returns stands in for them. When the person who approves a deferred
+call changes its arguments, the hooks that may refuse judge those too.
 
 A change the tool cannot take is refused before anything runs (``hook_change_invalid``): it is
 in the hook's record, and the agent is told. A hook that fails closed then refuses the call.
@@ -138,6 +139,10 @@ class HookedCall:
         if dict(arguments) != self.arguments:
             self.arguments, self.changed = dict(arguments), True
 
+    def tell(self, note: str) -> None:
+        """Add to what the agent reads with the call."""
+        self.note = "\n\n".join(filter(None, (self.note, note)))
+
     def answer(self, result: Any) -> None:
         """Take ``result`` as the call's result: the tool does not run."""
         self.answered, self.result = True, result
@@ -171,47 +176,65 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
     """
     hooked = HookedCall(dict(arguments))
     own, ran, _ = _RAN.get()
-    seen = ran if own == call.name else frozenset[str]()
-    reads = call.read_only(hooked.arguments)
-    outcomes = [_dispatch(call, hooked, reads, seen)]
-    if reads and hooked.changed and not call.read_only(hooked.arguments):
-        # The hook made a read something else: the hooks that see no reads see it now, and
-        # when one of them changes the call, those that judged it judge what it became.
-        first, before = hooked.ran, hooked.arguments
-        outcomes.append(_dispatch(call, hooked, False, seen | first))
-        if hooked.arguments != before or outcomes[-1].answered is not None:
-            late = hooked.ran - first
-            outcomes.append(_dispatch(call, hooked, False, seen | late, judges=True))
-    for outcome in outcomes:
-        if outcome.stopped:
-            return hooked.settle(
-                GateDecision.deny(
-                    f"The invocation of {call.name!r} was cancelled while a hook looked at it.",
-                    outcome="cancelled",
-                )
+    outcome = _dispatch(call, hooked, ran if own == call.name else frozenset())
+    #: The hooks the person has answered by writing the arguments themselves.
+    settled: frozenset[str] = frozenset()
+    while True:
+        if refusal := _refusal(call, hooked, outcome) or _unsupported(call, hooked):
+            return refusal
+        hooked.tell(_told_of_invalid_changes(outcome))
+        said = [item for item in outcome.taken if item.hook not in settled]
+        asked = [item for item in said if isinstance(item.action, Ask)]
+        held = [item for item in said if isinstance(item.action, Defer)]
+        before = hooked.arguments
+        if (refusal := _answered(call, hooked, asked, held)) is not None:
+            return refusal
+        if hooked.answered or hooked.arguments == before:
+            return hooked
+        written = hooked.arguments
+        outcome = _dispatch(call, hooked, frozenset(), shaped=True)
+        # A person's yes is to what they wrote, and not to what a hook then makes of it.
+        hooked.approved = hooked.arguments == written
+        settled = settled | {item.hook for item in said} if hooked.approved else frozenset()
+
+
+def _refusal(call: GatedCall, hooked: HookedCall, outcome: HookOutcome) -> GateDecision | None:
+    """The refusal of a call that was stopped, or that a hook refused."""
+    from clio_agent.hooks import HookFailure  # noqa: PLC0415 - app layer
+
+    if outcome.stopped:
+        return hooked.settle(
+            GateDecision.deny(
+                f"The invocation of {call.name!r} was cancelled while a hook looked at it.",
+                outcome="cancelled",
             )
-        if outcome.denied is not None:
-            return hooked.settle(
-                _refuse(
-                    call,
-                    hooked,
-                    outcome.denied.reason or f"tool call {call.name!r} denied by a hook",
-                    REASON_HOOK_DENY,
-                    "blocked by a hook",
-                )
-            )
-    if refusal := _unsupported(call, hooked):
-        return refusal
-    said: list[Taken] = []
-    for outcome in outcomes:
-        # What a hook said before it was asked again no longer stands.
-        again = {record.hook for record in outcome.records}
-        said = [*(item for item in said if item.hook not in again), *outcome.taken]
-    asked = [item for item in said if isinstance(item.action, Ask)]
-    held = [item for item in said if isinstance(item.action, Defer)]
-    hooked.note = _told_of_invalid_changes(hooked)
+        )
+    if outcome.denied is None or outcome.ended is None:
+        return None
+    unsettled = HookFailure.hook_changes_unsettled
+    fought = any(record.failure is unsettled for record in outcome.records)
+    return hooked.settle(
+        _refuse(
+            call,
+            hooked,
+            outcome.denied.reason or f"tool call {call.name!r} denied by a hook",
+            str(unsettled) if fought else REASON_HOOK_DENY,
+            f"blocked by {outcome.ended.title or outcome.ended.hook}",
+            behaviors=[outcome.ended.hook],
+        )
+    )
+
+
+def _answered(
+    call: GatedCall, hooked: HookedCall, asked: list[Taken], held: list[Taken]
+) -> GateDecision | None:
+    """Get the answers to what the hooks ask about the call, and take what the person said.
+
+    Returns:
+        The refusal that ends the call here; ``None`` when it goes on.
+    """
     if not asked and not held:
-        return hooked
+        return None
     # A call a rule already refuses is refused; no person is asked about it.
     if refusal := call.standing_refusal(hooked.arguments):
         return hooked.settle(refusal)
@@ -220,7 +243,7 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
         if left is None:
             return _refused_unattended(hooked)
         if not left:
-            return hooked  # no person said it, so it settles no question of the person's own
+            return None  # no person said it, so it settles no question of the person's own
         asked = left
     answer = _ask(call, hooked, [*asked, *held], held=bool(held))
     if answer != "allow":
@@ -229,8 +252,8 @@ def hook_call(call: GatedCall, arguments: Mapping[str, Any]) -> HookedCall | Gat
         return refusal
     hooked.approved = True
     hooked.answers.extend(answer.answers)
-    hooked.note = "\n\n".join(filter(None, (hooked.note, answer.note)))
-    return hooked
+    hooked.tell(answer.note)
+    return None
 
 
 def _approver_changed(
@@ -328,20 +351,21 @@ def _refused_unattended(hooked: HookedCall) -> GateDecision:
 _INVALID = "hook_change_invalid"
 
 
-def _told_of_invalid_changes(hooked: HookedCall) -> str:
+def _told_of_invalid_changes(outcome: HookOutcome) -> str:
     """What the agent reads of changes hooks tried to make and the tool cannot take."""
     from clio_agent import injections  # noqa: PLC0415 - app layer
+    from clio_agent.hooks import HookFailure  # noqa: PLC0415
     from clio_agent.tools.harness_notes import hook_note  # noqa: PLC0415
 
     said = []
-    for record in hooked.records:
-        if record.get("failure") != _INVALID or record.get("mode"):
+    for record in outcome.records:
+        if record.failure is not HookFailure.hook_change_invalid or record.mode is not HookMode.on:
             continue
         said.append(
             hook_note(
                 "change_refused",
-                name=record["title"] or record["hook"],
-                reason=f"{_INVALID}: {record['message']}",
+                name=record.title or record.hook,
+                reason=f"{_INVALID}: {record.message}",
             )
         )
         injections.note("hook", said[-1])
@@ -349,9 +373,9 @@ def _told_of_invalid_changes(hooked: HookedCall) -> str:
 
 
 def _dispatch(
-    call: GatedCall, hooked: HookedCall, reads: bool, seen: frozenset[str], *, judges: bool = False
+    call: GatedCall, hooked: HookedCall, seen: frozenset[str], *, shaped: bool = False
 ) -> HookOutcome:
-    """Fire the hooks once on the call as it stands and take their change or answer."""
+    """Fire the hooks on the call as it stands and take their change or answer."""
     from clio_agent.hooks.tool_points import (  # noqa: PLC0415
         current_call_reference,
         fire_tool_call,
@@ -373,9 +397,9 @@ def _dispatch(
             changeable=call.changeable,
             **says_of_itself(call.name, call.context),
         ),
-        reads=reads,
+        reads=call.read_only,
         ran=seen,
-        judges=judges,
+        shaped=shaped,
         check=check,
         # The mark of a turn that was stopped before this call was made stops nothing here.
         cancel=None if call.cancelled is None or call.cancelled.is_set() else call.cancelled,
@@ -468,8 +492,9 @@ def _card(hooked: HookedCall, questions: list[dict[str, Any]]) -> dict[str, Any]
     """
     from clio_agent.hooks._records import data_of  # noqa: PLC0415 - app layer
 
-    did = [
-        {
+    # A hook that was asked again may have acted twice; it is one line on the card.
+    acted = {
+        (record["hook"], word): {
             "hook": record["hook"],
             "plugin": record["plugin"],
             "title": record["title"],
@@ -478,7 +503,8 @@ def _card(hooked: HookedCall, questions: list[dict[str, Any]]) -> dict[str, Any]
         for record in hooked.records
         for word in ("change", "answer")
         if word in record["applied"]
-    ]
+    }
+    did = list(acted.values())
     return {
         "ids": [row["hook"] for row in questions],
         "questions": questions,
@@ -519,11 +545,18 @@ def _unsupported(call: GatedCall, hooked: HookedCall) -> GateDecision | None:
 
 
 def _refuse(
-    call: GatedCall, hooked: HookedCall, message: str, reason: str, what: str
+    call: GatedCall,
+    hooked: HookedCall,
+    message: str,
+    reason: str,
+    what: str,
+    *,
+    behaviors: Sequence[str] = (),
 ) -> GateDecision:
     """Record a call the hooks step refuses, and refuse it."""
     subject = call.subject(hooked.arguments)
-    _record(call, hooked, action="deny", reason=reason, summary=f"{subject} {call.name!r} {what}")
+    summary = f"{subject} {call.name!r} {what}"
+    _record(call, hooked, action="deny", reason=reason, summary=summary, behaviors=behaviors)
     return GateDecision.deny(message, "a hook blocked it", reason=reason)
 
 

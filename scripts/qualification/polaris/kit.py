@@ -116,6 +116,15 @@ class RestError(KitError):
         )
 
 
+def access_key():
+    """CLIO answers only with its access key, which it publishes for its own account."""
+    port = base().rpartition(":")[2]
+    record = os.path.join(
+        os.environ.get("CLIO_RUNTIME_STATE_DIR", ""), "gact-servers", port + ".json"
+    )
+    return (read_json(record, {}) or {}).get("bearer_token") or ""
+
+
 def call(method, path, body=None, timeout=120, dry=None, allow=()):
     """One REST call. Under DRY_RUN prints it and returns ``dry`` (a stand-in reply)."""
     url = base() + path
@@ -124,6 +133,7 @@ def call(method, path, body=None, timeout=120, dry=None, allow=()):
         return {} if dry is None else dry
     data = json.dumps(body).encode() if body is not None else None
     headers = {"content-type": "application/json"} if data is not None else {}
+    headers["authorization"] = "Bearer " + access_key()
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
     started = time.time()
     try:

@@ -10,6 +10,7 @@
 # The take lands in site/video/public/takes/TAKE.mp4 with its marks in TAKE.json, and a
 # still every three minutes in TAKE-NNN.png.
 # DEMO_CHROME_PATH must name a Chrome 153+ (as root, a wrapper adding --no-sandbox).
+. "$(dirname "${BASH_SOURCE[0]}")/../cloud/access_key.sh"
 set -euo pipefail
 TAKE="$1"; WS="$2"; SID="$3"; PROMPT="$4"; HOURS="${5:-6}"
 API="${CLIO_URL:-http://127.0.0.1:8787}"; UI="${CLIO_UI_URL:-http://127.0.0.1:5173}"

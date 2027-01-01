@@ -119,6 +119,8 @@ An action the point does not accept is refused when the plugin is checked and ag
 
 A point runs in two passes.
 
+Whoever may refuse or ask is asked again when the event changed after it ran, whoever changed it ([HOOKS.md](../../../HOOKS.md#several-hooks-on-one-point)).
+
 1. **Shape.** Hooks that declare `change`, `answer`, `route` or `again` run in the resolved order: child to parent, then `before` and `after`. Each receives the payload as the one before left it. `answer` ends this pass. The last `route` wins, and the trace names the ones it replaced.
 2. **Judge.** Every other hook, including one written before `may=` existed, runs on the final payload, whether it was changed, answered or untouched. An administrator's hooks run last and always run. `deny` ends the pass. Every `ask` is collected, and the person is asked once.
 

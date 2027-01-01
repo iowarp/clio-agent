@@ -5,7 +5,10 @@ from __future__ import annotations
 import base64
 import hmac
 import ipaddress
+import logging
 import os
+import re
+import secrets
 from collections.abc import Callable
 from typing import Any
 
@@ -16,15 +19,19 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from clio_agent import conf
-from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.views.policy import is_view_route
 from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, get_vault
 
 PeerAddressGetter = Callable[[Scope], str | None]
-PeerUserCheck = Callable[[Scope], bool]
+
+logger = logging.getLogger(__name__)
 
 _GACT_BEARER_SCOPE_KEY = "gact-auth/bearer_token"
+#: The key CLIO made for this home itself, when nobody configured one.
+_LOCAL_BEARER_SCOPE_KEY = "gact-auth/local_bearer_token"
+#: Where a page opened by a launcher gives its one-use code for the key.
+SIGN_IN_PATH = "/v1/sign-in"
 
 
 def save_bearer_token(token: str) -> None:
@@ -93,21 +100,27 @@ def configured_bearer_token() -> str | None:
     return os.environ.get("CLIO_AUTH_TOKEN", "").strip() or None
 
 
-def loopback_requires_token() -> bool:
-    """Whether loopback peers must present the bearer token too.
+def serving_bearer_token() -> str:
+    """The secret a server that listens on a port asks every caller for.
 
-    Set when a reverse proxy on the same host forwards requests from the network
-    (the clio-web image published beyond loopback): every request then arrives
-    from the proxy over loopback, as this server's own user.
+    The configured one, else this home's own: made once and kept in the Vault, so that a page
+    somebody has open goes on working when CLIO restarts. While the Vault is closed, one for
+    this run. It is published in the server's owner-only record
+    (:mod:`clio_agent.gact.server_credentials`), which no fenced program can read.
     """
 
-    return conf.as_bool(
-        conf.resolve(
-            "gact.auth.loopback_requires_token",
-            env="CLIO_GACT_LOOPBACK_REQUIRES_TOKEN",
-            default=False,
-        )
-    )
+    if token := configured_bearer_token():
+        return token
+    try:
+        vault = get_vault()
+        if stored := (vault.secret(_LOCAL_BEARER_SCOPE_KEY) or "").strip():
+            return stored
+        token = secrets.token_urlsafe(32)
+        vault.set_secret(_LOCAL_BEARER_SCOPE_KEY, token)
+        return token
+    except (SecretStoreBlockedError, SecretVaultLockedError, VaultError) as exc:
+        logger.warning("gact access key kept for this run only reason=%s", type(exc).__name__)
+        return secrets.token_urlsafe(32)
 
 
 def peer_address_from_scope(scope: Scope) -> str | None:
@@ -196,7 +209,10 @@ def has_valid_bearer(scope: Scope, expected: str | None) -> bool:
 
 
 def _authentication_refusal(
-    message: str = "A valid bearer token is required for remote access.",
+    message: str = (
+        "This CLIO answers only with its access key. Open it with `clio web` or the desktop "
+        "app; a script of your account finds the key by itself."
+    ),
 ) -> JSONResponse:
     envelope = ErrorEnvelope(
         error=ErrorInfo(
@@ -213,73 +229,90 @@ def _authentication_refusal(
     )
 
 
-class BearerAuthMiddleware:
-    """Require the configured bearer token from every HTTP peer but this server's own user.
+#: FastAPI's own pages about the API, which are not part of the web app.
+_API_PAGES = ("/openapi.json", "/docs", "/redoc")
+_LIVENESS_PATH = "/v1/health"
+_SOURCE_RANGE = re.compile(r"/v1/sessions/[^/]+/source-ranges/[^/]+(/|$)")
 
-    A loopback peer is admitted without the token only when its socket belongs to
-    the account this server runs as (:mod:`clio_agent.gact.peer_user`). Another
-    account's loopback connection is handled like a remote peer. With no token
-    configured, remote peers are admitted as before (``serve`` refuses to bind
-    beyond loopback without one), and another account's loopback peer is refused,
-    since it has no way to authenticate.
+
+def _open_without_key(scope: Scope, *, loopback: bool) -> bool:
+    """Whether a request may go to its route without the access key.
+
+    These, and nothing else:
+
+    * the web app's own files, which are the same for everybody and ask for the key;
+    * what carries a secret of its own in its address, because a frame or a data library cannot
+      send a header: an MCP App's sandbox document and service, a plugin page's files, and a
+      linked file's byte ranges (on loopback only);
+    * the exchange of a one-use code for the key (:mod:`clio_agent.gact.routes.sign_in`).
     """
 
-    def __init__(self, app: ASGIApp, *, token: str | None, state: State) -> None:
+    method, path = str(scope.get("method") or "").upper(), str(scope.get("path") or "")
+    if method in ("GET", "HEAD") and not path.startswith("/v1/") and path != "/v1":
+        return not path.startswith(_API_PAGES)
+    return (
+        _sandbox_document_or_service(scope)
+        or is_view_route(method, path)
+        or (loopback and method in ("GET", "HEAD") and _SOURCE_RANGE.match(path) is not None)
+        or (method == "POST" and path == SIGN_IN_PATH)
+    )
+
+
+def _hub_key_given(scope: Scope, supplied: str) -> bool:
+    """Whether a CLIO of the organization sends what its hub issued for exactly this route."""
+
+    path = str(scope.get("path") or "")
+    if not supplied or not path.startswith("/v1/otel/v1/"):
+        return False
+    from clio_agent.hub import routes as hub  # noqa: PLC0415 - only for a hub's own routes
+
+    expected = hub._resolve_hub_ingest_token()
+    return bool(expected) and hmac.compare_digest(supplied, expected)
+
+
+class BearerAuthMiddleware:
+    """Ask every HTTP caller for the access key, one on this computer too.
+
+    A fenced program can share this computer's loopback (macOS, Windows' MXC, Linux's Landlock
+    rung), and on a shared host so do other people, so where a request comes from proves
+    nothing. :func:`_open_without_key` names what is open. Beside that a caller on this computer
+    learns that CLIO answers (``GET /v1/health`` without the key says only that), which is how
+    the launchers wait for it. WebSocket routes check the key themselves, since their refusals
+    are close codes; an MCP App's is bound by the secret in its path.
+
+    An app that serves no port (in a script's own process, or a test) has no key.
+    """
+
+    def __init__(self, app: ASGIApp, *, state: State) -> None:
         self._app = app
-        self._token = token
         self._state = state
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        token = getattr(self._state, "bearer_token", None)
+        if scope["type"] != "http" or token is None:
             await self._app(scope, receive, send)
             return
-
-        getter: PeerAddressGetter = getattr(
-            self._state,
-            "peer_address_getter",
-            peer_address_from_scope,
-        )
-        loopback = is_loopback_address(getter(scope))
-        if loopback and not getattr(self._state, "loopback_requires_token", False):
-            same_user: PeerUserCheck = getattr(
-                self._state, "peer_user_check", loopback_peer_is_server_user
-            )
-            if same_user(scope):
-                await self._app(scope, receive, send)
-                return
-        elif self._token is None:
+        supplied = _request_bearer_token(scope)
+        if hmac.compare_digest(supplied.encode(), token.encode()) or _hub_key_given(
+            scope, supplied
+        ):
             await self._app(scope, receive, send)
             return
-
         downloads = getattr(self._state, "session_export_downloads", None)
         if downloads is not None and downloads.admits(scope.get("method"), scope.get("path", "")):
             # The authenticated prepare endpoint mints a one-use capability
             # for one ZIP. Browser downloads need no reusable bearer in URLs.
             await self._app(scope, receive, send)
             return
-
-        supplied_token = _request_bearer_token(scope)
-        if self._token is not None and hmac.compare_digest(supplied_token, self._token):
+        getter: PeerAddressGetter = getattr(
+            self._state, "peer_address_getter", peer_address_from_scope
+        )
+        loopback = is_loopback_address(getter(scope))
+        if _open_without_key(scope, loopback=loopback):
             await self._app(scope, receive, send)
             return
-
-        if _sandbox_document_or_service(scope):
-            # An MCP App's sandbox and service routes are bound by the app's
-            # capability in the URL; a frame cannot carry the bearer header.
-            await self._app(scope, receive, send)
-            return
-
-        if is_view_route(str(scope.get("method") or ""), str(scope.get("path") or "")):
-            # A plugin page's two routes are bound by the opening in their path; a frame
-            # cannot carry the bearer header.
-            await self._app(scope, receive, send)
-            return
-
-        if loopback and not getattr(self._state, "loopback_requires_token", False):
-            await _authentication_refusal(
-                "This connection comes from another account on this computer; "
-                "it needs this server's bearer token."
-            )(scope, receive, send)
+        if loopback and scope.get("path") == _LIVENESS_PATH:
+            await JSONResponse({"status": "answering"})(scope, receive, send)
             return
         await _authentication_refusal()(scope, receive, send)
 
@@ -304,18 +337,14 @@ def _sandbox_document_or_service(scope: Scope) -> bool:
 def configure_bearer_auth(app: FastAPI) -> None:
     """Configure bearer admission, the cross-site origin guard, and the peer-address seam."""
 
-    token = configured_bearer_token()
-    app.state.bearer_token = token
+    app.state.bearer_token = configured_bearer_token()
     app.state.peer_address_getter = peer_address_from_scope
-    app.state.peer_user_check = loopback_peer_is_server_user
-    app.state.loopback_requires_token = token is not None and loopback_requires_token()
     # Inner to the bearer check: a request admitted without a valid token
-    # (loopback, or no token configured) still may not change state from an
-    # untrusted web page.
+    # still may not change state from an untrusted web page.
     from clio_agent.gact.origin_guard import OriginGuardMiddleware  # noqa: PLC0415
 
     app.add_middleware(OriginGuardMiddleware, state=app.state)
-    app.add_middleware(BearerAuthMiddleware, token=token, state=app.state)
+    app.add_middleware(BearerAuthMiddleware, state=app.state)
 
 
 class OpenBindRefused(SystemExit):
@@ -323,11 +352,10 @@ class OpenBindRefused(SystemExit):
 
 
 def refuse_open_bind(host: str) -> None:
-    """Refuse to serve a non-loopback address without a bearer token.
+    """Refuse to serve a non-loopback address without a bearer token somebody chose.
 
-    Loopback peers are admitted without a token, and the Host check only stops
-    browsers. Without a token, a server bound to ``0.0.0.0`` would hand anyone on
-    the network the install, trust and approval routes, so it does not start.
+    The key CLIO makes for itself is known on this computer only. A person who opens CLIO to
+    the network needs one to give out.
     Set ``CLIO_GACT_BEARER_TOKEN`` (or ``gact.auth.bearer_token``) to serve one.
     """
 
@@ -335,7 +363,6 @@ def refuse_open_bind(host: str) -> None:
     if text == "localhost" or is_loopback_address(text) or configured_bearer_token():
         return
     raise OpenBindRefused(
-        f"refusing to serve on {host}: no bearer token is configured, so anyone who can "
-        "reach this address could install and trust plugins. Set CLIO_GACT_BEARER_TOKEN "
-        "or bind 127.0.0.1."
+        f"refusing to serve on {host}: no bearer token is configured, so nobody on another "
+        "computer could sign in. Set CLIO_GACT_BEARER_TOKEN or bind 127.0.0.1."
     )

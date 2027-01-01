@@ -748,7 +748,7 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 injections.note("path_hint", hint)
             from clio_agent.tools.tool_hooks import boundary_error_note  # noqa: PLC0415
 
-            if note := boundary_error_note(name, effective_args):  # #1905: fence refusal
+            if note := boundary_error_note(name, effective_args, error_text):  # #1905
                 exc.add_note(note)
             if not isinstance(exc, UncertainMutatingToolOutcomeError):
                 if warning := self._record_tool_failure(name, error_text):

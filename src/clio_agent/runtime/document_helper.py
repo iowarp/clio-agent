@@ -170,11 +170,10 @@ def _run(
         ) from exc
     channel = str(confined.result.details.get("net_child_id") or "")
     # Without its proxy a fence only asks a program to stay off the network.
-    enforced = str(confined.result.details.get("net_enforcement") or "")
     held = HelperSandbox(
         mechanism=confined.result.mechanism,
         reads_limited=confined.reads_enforced,
-        network_closed=bool(channel) and enforced.startswith(sandbox.NET_ENFORCEMENT_PROXY),
+        network_closed=bool(channel) and sandbox.no_way_around_proxy(confined.result),
     )
     if not (held.reads_limited and held.network_closed):
         # The helper opens no connection and no other file by itself; what is missing here is

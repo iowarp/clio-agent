@@ -3,6 +3,7 @@
 // its card offers Reopen, reopen it (it mounts in the card), move it to a tab, then close the
 // tab: the view returns to its card instead of closing, with no new tool call. REOPEN_CALL_LOG
 // is the fixture's call log. Each permission ask is answered with "Allow once".
+import "../../access_key.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { agentUrl, check, expectText, log } from "./_app_view.mjs";
 

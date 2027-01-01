@@ -583,7 +583,7 @@ class ConfigStore:
         """Name the winning layer across the 7-layer policy precedence ladder.
 
         Precedence (highest to lowest):
-        1. ``managed`` (OS MDM / system file / Hub enrollment locked keys)
+        1. ``managed`` (OS MDM / system file locked keys)
         2. ``launch`` (what whoever started this server gave it)
         3. ``workspace`` (``.clio-agent/shared/config.yaml`` minus protected keys)
         4. ``user`` (``config.yaml``)

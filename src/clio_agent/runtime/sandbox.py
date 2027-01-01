@@ -67,9 +67,18 @@ REASON_FENCE_ACTIVE = "fence_active"
 #: On a proxy-forcing tier the OS fence FORCES children through the clio proxy → real enforcement
 #: (Linux Codex once its probe proves the child's network namespace routes only to the proxy).
 NET_ENFORCEMENT_PROXY = "proxy"
-#: On the Codex/Landlock/floor tier egress is proxy-ENV cooperation only (raw sockets bypass) —
-#: the record says so, per-edge (never claim proxy enforcement off a forcing tier).
+#: The same, except that a child reaches this computer's own loopback ports directly: Windows'
+#: native MXC, whose qualification saw a direct connection refused
+#: (:mod:`~clio_agent.runtime.sandbox_codex_mxc`), and macOS and Linux's Landlock rung once
+#: their probes saw the same (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`,
+#: :func:`~clio_agent.runtime.sandbox_landlock.probe_landlock_net`).
+NET_ENFORCEMENT_PROXY_EXTERNAL = "proxy-external"
+#: On the floor, and where a probe proved nothing, egress is proxy-ENV cooperation only (raw sockets bypass) — the record says so, per-edge.
 NET_ENFORCEMENT_ENV_COOPERATIVE = "env-cooperative"
+#: The enforcements under which a child reaches no other computer except through CLIO's proxy.
+NET_NO_WAY_AROUND: frozenset[str] = frozenset(
+    {NET_ENFORCEMENT_PROXY, NET_ENFORCEMENT_PROXY_EXTERNAL}
+)
 
 # Profiles live in the sandbox_roots sibling (the shared-boundary owner); re-exported here.
 from clio_agent.runtime.sandbox_roots import (  # noqa: E402
@@ -184,6 +193,16 @@ class ConfinedSpawn:
             close_child_channel(child)
 
 
+def no_way_around_proxy(state: SandboxResult | None) -> bool:
+    """Whether a child of this fence reaches other computers only through CLIO's proxy, whatever
+    it does with the proxy variables."""
+    return (
+        state is not None
+        and state.active
+        and state.details.get("net_enforcement") in NET_NO_WAY_AROUND
+    )
+
+
 def _sandbox_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """Whether confinement resolution is enabled (config ``sandbox.enabled``).
 
@@ -237,7 +256,9 @@ def _resolve_backend(
     :func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_linux_fence` when detection is
     real): bubblewrap needs unprivileged user namespaces, which containers and hardened hosts
     often refuse. A refusal is ``codex_linux_fence_unavailable`` with codex's own explanation in
-    ``details["codex_probe"]``, and the ladder continues to Landlock.
+    ``details["codex_probe"]``, and the ladder continues to Landlock. On macOS the probe
+    (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`) only decides what is
+    said about the network.
     """
     from clio_agent.runtime import sandbox_codex as scx  # noqa: PLC0415
 
@@ -284,13 +305,16 @@ def _resolve_backend(
                 return _activate_codex(cdet, base_details)
             return floor(creason)  # codex_windows_unprovisioned / codex_enforcement_unverified
         fence_probe = codex_linux_probe
-        if fence_probe is None and codex_detection is None and platform.startswith("linux"):
-            from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
-                probe_codex_linux_fence as fence_probe,
-            )
+        if fence_probe is None and codex_detection is None:
+            from clio_agent.runtime import sandbox_codex_probe as probes  # noqa: PLC0415
+
+            if platform.startswith("linux"):
+                fence_probe = probes.probe_codex_linux_fence
+            elif platform == "darwin":
+                fence_probe = probes.probe_codex_macos_net
         verdict = fence_probe(cdet.binary_path) if fence_probe is not None else (True, "")
         if verdict[0]:
-            # Only the real Linux probe reports a network verdict.
+            # Only the real probes report a network verdict.
             if isinstance(isolated := getattr(verdict, "net_isolated", None), bool):
                 base_details["codex_net"] = {"isolated": isolated, "reason": verdict[1]}
             return _activate_codex(cdet, base_details)
@@ -309,39 +333,41 @@ def _resolve_backend(
 
     # Linux fallback: the native Landlock rung → floor. (win32/darwin have no fallback rung.)
     if platform.startswith("linux"):
-        from clio_agent.runtime.sandbox_landlock import (  # noqa: PLC0415
-            REASON_NET_UNSUPPORTED as REASON_LANDLOCK_NET_UNSUPPORTED,
+        probe = (
+            landlock if landlock is not None else sandbox_landlock.probe_landlock(platform=platform)
         )
-        from clio_agent.runtime.sandbox_landlock import probe_landlock  # noqa: PLC0415
-
-        probe = landlock if landlock is not None else probe_landlock(platform=platform)
         base_details["landlock"] = {
             "available": probe.available,
             "abi": probe.abi,
             "reason": probe.reason,
         }
         if probe.available:
-            return SandboxResult(
-                mechanism=MECHANISM_LANDLOCK,
-                active=True,
-                reason=REASON_FENCE_ACTIVE,
-                details={
-                    **base_details,
-                    "net_enforcement": NET_ENFORCEMENT_ENV_COOPERATIVE,
-                    "landlock_abi": probe.abi,
-                    # Whether the kernel refuses a child's connect to CLIO's own server.
-                    "clio_port_fence": (
-                        "kernel"
-                        if probe.abi >= landlock_exec.ABI_NET
-                        else REASON_LANDLOCK_NET_UNSUPPORTED
-                    ),
-                },
-            )
+            return landlock_state(probe, base_details)
         if codex_probe_failure:
             return floor(codex_skip)
         return floor(probe.reason or codex_skip)
 
     return floor(codex_skip)
+
+
+def landlock_state(
+    probe: sandbox_landlock.LandlockProbe, base_details: Mapping[str, Any]
+) -> SandboxResult:
+    """The ACTIVE Landlock fence, saying what a probe child could do about the network."""
+    held, reason, detail = sandbox_landlock.probe_landlock_net()
+    return SandboxResult(
+        mechanism=MECHANISM_LANDLOCK,
+        active=True,
+        reason=REASON_FENCE_ACTIVE,
+        details={
+            **base_details,
+            "net_enforcement": (
+                NET_ENFORCEMENT_PROXY_EXTERNAL if held else NET_ENFORCEMENT_ENV_COOPERATIVE
+            ),
+            "landlock_abi": probe.abi,
+            "landlock_net": {"held": held, "reason": reason, "detail": detail},
+        },
+    )
 
 
 def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
@@ -353,23 +379,21 @@ def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
     external-egress guarantee is recorded separately rather than claiming all
     local connections are observed.
 
-    The macOS layer does not enable codex's managed proxy, so a child reaches CLIO's
-    chokepoint only through the proxy environment variables; a client that ignores them
-    connects directly, unrecorded and outside deny mode. That tier is therefore reported
-    ``env-cooperative``, never ``proxy``. Linux claims ``proxy`` only when the probe proved
-    the child's network namespace has no route but the managed proxy. Windows' restricted
-    accounts keep this computer's loopback, so they are ``proxy-external`` where setup saw a
-    firewall refuse them (:func:`~.sandbox_codex_probe.probe_codex_windows_net`), and
-    ``env-cooperative`` elsewhere: Codex makes no such rule for the account it runs them under.
+    On macOS Seatbelt refuses every connection that leaves the computer, and the child shares
+    its loopback, so that tier is ``proxy-external`` too once the probe saw the refusal. So
+    are Windows' restricted accounts where setup saw a firewall refuse a program of theirs
+    (:func:`~.sandbox_codex_probe.probe_codex_windows_net`); Codex makes no such rule for the
+    account it runs them under. Linux claims ``proxy`` only when the probe proved the child's
+    network namespace has no route but the managed proxy. Without that proof each is
+    ``env-cooperative``.
     """
     implementation = base_details.get("codex", {}).get("implementation")
     mxc = implementation == "mxc"
-    held = base_details.get("codex_net", {}).get("isolated") is True
-    if mxc or (implementation == "elevated" and held):
-        net_enforcement = "proxy-external"
-    elif base_details.get("platform") == "darwin" or not base_details.get("codex_net", {}).get(
-        "isolated", True
-    ):
+    shares_loopback = base_details.get("platform") == "darwin" or implementation == "elevated"
+    isolated = base_details.get("codex_net", {}).get("isolated", not shares_loopback)
+    if mxc or (shares_loopback and isolated):
+        net_enforcement = NET_ENFORCEMENT_PROXY_EXTERNAL
+    elif not isolated:
         net_enforcement = NET_ENFORCEMENT_ENV_COOPERATIVE
     else:
         net_enforcement = NET_ENFORCEMENT_PROXY
@@ -605,20 +629,22 @@ class SandboxCompositionError(RuntimeError):
 
 def _landlock_reads(
     spec: read_rules.FenceReadSpec, write_roots: Sequence[Path] | Sequence[str], *, own: bool
-) -> landlock_exec.Reads | None:
-    """What the Landlock shim is told to let a child read; ``None`` leaves reads open.
+) -> tuple[landlock_exec.Reads, bool]:
+    """What the Landlock shim is told to let a child read, and whether that is all of ``spec``.
 
     Landlock cannot deny a folder under an allowed one, so a write territory that holds a
     protected folder is allowed entry by entry, and what the child then creates at its top
     is not readable. A child with a profile of its own (``own``) takes that; an ordinary one
-    keeps its reads open, and its record says so.
+    keeps reading what it may write, the rest stays closed, and its record says so. A socket
+    is not read but connected to, which the network's side closes.
     """
     from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
 
     writes = [Path(root).expanduser().resolve() for root in write_roots]
     denied = list(dict.fromkeys((*spec.denied, *spec.closes(storage_access_roots()[1]))))
-    if not own and any(path.is_relative_to(root) for path in denied for root in writes):
-        return None
+    denied = [path for path in denied if not path.is_socket()]
+    left = [] if own else [p for p in denied if any(p.is_relative_to(root) for root in writes)]
+    denied = [path for path in denied if path not in left]
     roots = [
         root
         for root in (*spec.roots, *(str(root) for root in writes))
@@ -630,7 +656,32 @@ def _landlock_reads(
         roots=tuple(dict.fromkeys((*roots, *spec.reopened))),
         strict=not spec.anywhere,
         names=not own and spec.anywhere,
-    )
+    ), not left
+
+
+def _without_open_keys(spec: read_rules.FenceReadSpec) -> read_rules.FenceReadSpec:
+    """``spec`` with each sign-in folder that has a readable file in it, such as
+    ``~/.ssh/config``, closed entry by entry.
+
+    Codex on Linux cannot open one file in a closed folder, and Landlock inside it would also
+    keep a long-running child from every new folder beside the closed one, in the home folder.
+    So a key made while a child runs is closed to the next one.
+    """
+    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415
+
+    opened = [Path(path) for path in spec.reopened]
+    files = [path for path in opened if not path.is_dir()]
+    denied: list[Path] = []
+    split: list[Path] = []
+    for folder in spec.denied:
+        if any(f.is_relative_to(folder) for f in files) and sign_in_at(folder) is not None:
+            inside = [str(path) for path in opened if path.is_relative_to(folder)]
+            denied += map(Path, landlock_exec.readable_beside(str(folder), inside))
+            split.append(folder)
+        else:
+            denied.append(folder)
+    kept = [p for p in opened if not any(p.is_relative_to(folder) for folder in split)]
+    return replace(spec, denied=tuple(denied), reopened=tuple(map(str, kept)))
 
 
 def _linux_reads(
@@ -660,6 +711,8 @@ def _linux_reads(
         for folder in codex_helper_folders()
         if any(folder.is_relative_to(path) for path in spec.denied)
     ]
+    if not own:
+        spec = _without_open_keys(spec)
     spec = replace(spec, reopened=(*spec.reopened, *helper))
     if not spec.reopened:
         return spec, [], True
@@ -667,12 +720,14 @@ def _linux_reads(
     opened = [Path(path) for path in spec.reopened]
     files = [path for path in opened if not path.is_dir()]
     if probe.available and (probe.refer_supported or own):
-        reads = _landlock_reads(spec, write_roots, own=own) if own or files else None
-        if reads is not None or not files:
+        reads, whole = _landlock_reads(spec, write_roots, own=own)
+        if whole or not files:
             denied = [d for d in spec.denied if not any(file.is_relative_to(d) for file in files)]
             return (
                 replace(spec, denied=tuple(denied)),
-                sandbox_landlock.landlock_shim_prefix(write_roots, reads=reads),
+                sandbox_landlock.landlock_shim_prefix(
+                    write_roots, reads=reads if own or files else None
+                ),
                 True,
             )
     if own:
@@ -736,16 +791,15 @@ def _compose_fence_prefix(
             )
             return *fenced, enforced
         if mechanism == MECHANISM_LANDLOCK:
-            refused = sorted(
-                sandbox_landlock.clio_server_ports()
-                if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
-                else set()
+            allowed, whole = _landlock_reads(reads, roots, own=own_reads)
+            held = no_way_around_proxy(state)
+            network = (
+                sandbox_landlock.network_policy(roots, reads.denied, reads.reopened)
+                if held
+                else None
             )
-            allowed = _landlock_reads(reads, roots, own=own_reads)
-            prefix = sandbox_landlock.landlock_shim_prefix(
-                roots, refuse_connect_ports=refused, reads=allowed
-            )
-            return prefix[0], [*prefix[1:], command, *args], allowed is not None
+            prefix = sandbox_landlock.landlock_shim_prefix(roots, network=network, reads=allowed)
+            return prefix[0], [*prefix[1:], command, *args], whole
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(
             f"fence composition failed mechanism={mechanism} reason={type(exc).__name__}: {exc}"
@@ -773,6 +827,7 @@ def wrap_confined(
     cache: Path | None = None,
     runs_from: Sequence[Path] = (),
     github: bool = False,
+    of_plugin: bool = False,
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -807,6 +862,8 @@ def wrap_confined(
     ``github`` is a child that runs what the agent writes: its ``gh`` and Git use the GitHub
     accounts CLIO keeps (:mod:`.github_forward`). Any other child without a ``read_profile``
     has the person's own ``gh`` sign-in that way, whose file no fence lets it read.
+    ``of_plugin`` is a plugin's server or hook: the person's yes to a read of their keys and
+    sign-ins (:mod:`.sign_ins`) is about the agent, and opens none to it.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -822,7 +879,9 @@ def wrap_confined(
     reads = (
         read_rules.profile_read_spec(read_profile, roots, command)
         if read_profile is not None
-        else read_rules.fence_read_spec(profile, roots, command, args, handed=handed)
+        else read_rules.fence_read_spec(
+            profile, roots, command, args, handed=handed, of_plugin=of_plugin
+        )
     )
     if resolved_state.active and windows_read_access.used_by(resolved_state.details):
         reads = windows_read_access.same_for_all(reads)
@@ -836,7 +895,7 @@ def wrap_confined(
             resolved_state.active,
             tuple(Path(root) for root in write_roots),
             reads_enforced=resolved_state.mechanism == MECHANISM_LANDLOCK
-            and _landlock_reads(reads, roots, own=read_profile is not None) is not None,
+            and _landlock_reads(reads, roots, own=read_profile is not None)[1],
         )
     except PermissionError as exc:
         raise SandboxCompositionError(str(exc)) from exc
@@ -879,11 +938,19 @@ def wrap_confined(
         if read_profile is None:
             from clio_agent.runtime import github_forward  # noqa: PLC0415 - import cycle
 
-            github_env = github_forward.route(net_child_id, agent=github)
+            github_env = github_forward.route(
+                net_child_id,
+                agent=github,
+                own_git=not of_plugin and github_forward.may_use_own_git(),
+            )
             env_overlay.update(github_env)
             net_env = {**net_env, **github_env}
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
-        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env)
+        # The Landlock rung lets a held child make no UDP socket, so it is given none.
+        held = resolved_state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(
+            resolved_state
+        )
+        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, udp=not held)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env, forward, asks)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(
@@ -893,6 +960,8 @@ def wrap_confined(
             container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
+        if resolved_state.mechanism == MECHANISM_CODEX and sys.platform == "darwin":
+            cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env)
         cmd, arg_list, reads_enforced = _compose_fence_prefix(
             resolved_state,
             profile,
@@ -1091,7 +1160,10 @@ __all__ = [
     "REASON_NOT_INSTALLED",
     "REASON_FENCE_ACTIVE",
     "NET_ENFORCEMENT_PROXY",
+    "NET_ENFORCEMENT_PROXY_EXTERNAL",
     "NET_ENFORCEMENT_ENV_COOPERATIVE",
+    "NET_NO_WAY_AROUND",
+    "no_way_around_proxy",
     "CHILD_CACHE_DIRNAME",
     "CHILD_CACHE_DIR_ENV_KEYS",
     "PROFILE_FLEET",

@@ -27,14 +27,31 @@ passes over that order.
 1. **Shape.** Hooks that may change what passes, answer in its place, or route or repeat a
    request. Each one gets what the one before it left. An answer ends the pass. The last route
    counts.
-2. **Judge.** Every other hook, on the final form. A refusal ends the pass. Every question is
-   collected, and the person is asked once.
+2. **Judge.** Every other hook, and again those of the first pass that may refuse or ask when the
+   event is no longer as they left it. A refusal ends the pass. Every question is collected, and
+   the person is asked once.
 
 An administrator's hooks run last and always, also after a refusal or an answer. A refusal goes
 before an answer.
 
-A program of `hooks.json` says what it does only when it runs, so it runs in the first pass. When
-a later hook then changes or answers the event, the program runs once more, on the final form.
+What a writer can rely on, whatever the order:
+
+* **A hook that may `deny` or `ask` has seen the form that goes on.** Who changed the event after
+  it makes no difference: a later plugin, an administrator, the person who approved the call with
+  other arguments, or a plugin's tool that runs the one it replaces with others. At `before_model`
+  the model is part of this: `ev.model` is the one a route leads to.
+* **The last word of a hook counts.** A question or a text it gave about an earlier form is
+  dropped when it is asked again. A refusal counts at once, also in the first pass.
+* **A hook that only changes runs once.** One that may also refuse can meet its own change again,
+  so let it return nothing when there is nothing left to change.
+* **A change made while judging is judged too.** After five rounds of hooks changing each other's
+  result there is no final form: nothing goes on, and the record and the refusal say
+  `hook_changes_unsettled` with their names. A compaction because a request no longer fitted goes
+  on all the same. A route is not argued about: of two hooks that route, the later one counts.
+
+A program of `hooks.json` says what it does only when it runs, so it runs in the first pass and
+counts as one that may refuse. Where nothing can be refused, such as `tool_result`, it is asked
+once more when a later hook changed the event.
 
 A Python hook lists what it does in `may=`. One without it may do what hooks could before `may`
 existed: refuse, add text, change a tool's result, and note, check or revise an answer. An action
@@ -429,7 +446,7 @@ Every event has `session_id`, `turn_id` and `cwd`, the folder the conversation w
 |---|---|
 | `ev.view` | What the model is about to see (`ModelView`). |
 | `ev.purpose` | What the request is for: a `Purpose`, or a plugin's role. |
-| `ev.model` | The model it goes to, as `provider/model`. |
+| `ev.model` | The model it goes to, as `provider/model`: the one a hook routed it to, if one did. |
 | `ev.previous_model` | The model of the request before it in this conversation. |
 | `ev.effort` | How hard the model thinks, in the words of `Effort`; empty when it has no such level. |
 | `ev.params` | The settings of the request, such as `temperature`. Never a credential. |
@@ -603,6 +620,7 @@ whose route or revision took the place of its own, how long it took, and `failur
 | `hook_action_unsupported` | the point, or its call site, does not take the action |
 | `hook_power_not_declared` | its `may` does not list the action |
 | `hook_change_invalid` | the changed value is not valid there |
+| `hook_changes_unsettled` | it and other hooks kept changing what had been judged, so it was stopped |
 | `hook_timed_out` | it passed its time limit |
 | `hook_cancelled` | the turn was stopped while it ran |
 | `hook_crashed` | its program exited with something other than 0 and 2 |

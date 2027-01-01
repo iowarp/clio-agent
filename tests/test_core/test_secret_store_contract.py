@@ -36,7 +36,11 @@ from clio_schemas.vault import (
     SignedInOrigin,
     Upkeep,
 )
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from clio_agent.gact.routes.auth_delegations import register_auth_delegations_routes
+from clio_agent.gact.vault_settings import persist_vault_ask_mode
 from clio_agent.providers.codex.wire_validation import validate_codex_payload
 from clio_agent.vault import (
     EncryptedFileStore,
@@ -49,7 +53,9 @@ from clio_agent.vault import (
     SecretVaultTamperedError,
     Vault,
     VaultSettings,
+    get_vault,
     migrate_to_vault,
+    reset_vault,
 )
 from clio_agent.vault.store.chunking import (
     delete_chunked,
@@ -58,6 +64,7 @@ from clio_agent.vault.store.chunking import (
     utf16_len,
     write_chunked,
 )
+from clio_agent.vault.store.os_keyring import BackendProbeResult
 from clio_agent.vault.store.scoping import resolve_home_scope
 
 
@@ -76,6 +83,10 @@ class _DictKV:
 
     def delete_raw(self, key: str) -> bool:
         return self.data.pop(key, None) is not None
+
+
+def _disk_full(*_args: object, **_kwargs: object) -> None:
+    raise OSError("No space left on device")
 
 
 def _api_key_cred(provider: str, key: str, *, account: str = "default") -> Credential:
@@ -182,7 +193,9 @@ def test_vault_put_get_list_sign_out_and_owner_permissions(tmp_path: Path) -> No
         vault.enable_encrypted_store("override-blocked-passphrase")
 
 
-def test_encrypted_vault_setup_lock_unlock_tamper_and_reset(tmp_path: Path) -> None:
+def test_encrypted_vault_setup_lock_unlock_tamper_and_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fallback_dir = tmp_path / "fallback-home" / "config" / "vault"
     fallback_vault = Vault.open(
         fallback_dir,
@@ -209,6 +222,30 @@ def test_encrypted_vault_setup_lock_unlock_tamper_and_reset(tmp_path: Path) -> N
     assert isinstance(upgraded_cred.secret, ApiKey)
     assert upgraded_cred.secret.key == "sk-plaintext-upgrade-123456"
     assert fallback_vault.secret("provider-key/extra") == "named-plaintext-secret"
+
+    # Turned off again, it goes back to the store this computer has, with all it held.
+    fallback_vault.lock()
+    with pytest.raises(SecretVaultLockedError):
+        fallback_vault.disable_encrypted_store()
+    fallback_vault.unlock("upgrade-passphrase-123")
+    no_keyring = BackendProbeResult(
+        available=False, backend=None, label="", reason="os_keyring_unavailable"
+    )
+    monkeypatch.setattr("clio_agent.vault.vault.probe_os_keyring", lambda **_kwargs: no_keyring)
+    with monkeypatch.context() as full:
+        full.setattr(EntryFileStore, "put_named", _disk_full)
+        with pytest.raises(OSError, match="No space"):
+            fallback_vault.disable_encrypted_store()
+    assert fallback_vault.posture_dict()["can_turn_off_encrypted_vault"] is True
+    assert not list((fallback_dir / "entries").glob("*.json"))
+    assert [info.id for info in fallback_vault.list(provider="openai")] == ["openai/default"]
+
+    assert fallback_vault.disable_encrypted_store().active_backend == "owner_file"
+    assert not (fallback_dir / "vault.v2.enc").exists()
+    assert fallback_vault.posture_dict()["can_turn_off_encrypted_vault"] is False
+    kept = Vault.open(fallback_dir, store_override=EntryFileStore(fallback_dir), env={})
+    assert [info.id for info in kept.list(provider="openai")] == ["openai/default"]
+    assert kept.secret("provider-key/extra") == "named-plaintext-secret"
 
     vault_dir = tmp_path / "home" / "config" / "vault"
     enc_store = EncryptedFileStore(vault_dir, scrypt_n=1024)
@@ -259,6 +296,38 @@ def test_encrypted_vault_setup_lock_unlock_tamper_and_reset(tmp_path: Path) -> N
     vault.unlock("fresh-passphrase-2")
     vault.set_secret("provider-key/openai", "sk-after-reset-67890")
     assert vault.secret("provider-key/openai") == "sk-after-reset-67890"
+
+
+def test_a_site_told_not_to_ask_asks_again_once_the_person_takes_that_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIO_SECRET_STORE", "memory")
+    monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "person"))
+    reset_vault()
+    try:
+        vault = get_vault()
+        vault.put(_api_key_cred("openai", "sk-site-approval-123456"))
+        sites = LocalDirCarrier({"ares/login": tmp_path / "ares"})
+
+        def asks() -> bool:
+            return vault.plan(["openai"], ["ares/login"], None, carrier=sites).requires_approval
+
+        assert asks()
+        vault.record_site_approval("ares/login", ["openai"])
+        persist_vault_ask_mode("never", site_id="ares/login", vault=vault)
+        assert not asks()
+
+        app = FastAPI()
+        register_auth_delegations_routes(app)
+        client = TestClient(app)
+        assert "ares/login" in client.get("/v1/auth/credentials").json()["approved_sites"]
+        assert client.delete("/v1/auth/approved-sites/ares/login").status_code == 200
+        assert asks()
+        after = client.get("/v1/auth/credentials").json()
+        assert after["approved_sites"] == {} and after["site_ask_modes"] == {}
+        assert client.delete("/v1/auth/approved-sites/ares/login").status_code == 404
+    finally:
+        reset_vault()
 
 
 def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path: Path) -> None:

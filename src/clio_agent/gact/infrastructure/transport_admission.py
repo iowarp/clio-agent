@@ -25,8 +25,8 @@ Admission is checked in this order:
   no web page can impersonate. A token-less upgrade to a foreign ``Host`` is
   refused earlier by :class:`~clio_agent.gact.origin_guard.OriginGuardMiddleware`.
 * **Target**: it must exist and be an SSH target.
-* **Bearer token**: always required when this CLIO enforces one, loopback or
-  not. A loopback peer is not trusted here the way HTTP trusts it, because a
+* **Bearer token**: required as on every HTTP route, and checked here because a
+  refusal is a close code. A page must not get far enough to try, because a
   cross-origin page cannot read HTTP responses but could act as the SSH bridge
   (receive CLIO's exec requests and forge their results). The Desktop gets the
   token of a server it did not spawn from that server's credential record

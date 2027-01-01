@@ -50,6 +50,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The LA one-shot: the canonical full-study Los Angeles acceptance prompt (the

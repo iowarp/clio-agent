@@ -17,6 +17,9 @@ from typing import Any, Callable
 
 import requests
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 SOURCE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(SOURCE), str(SOURCE / "src")]
 

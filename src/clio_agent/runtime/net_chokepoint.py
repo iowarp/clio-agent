@@ -39,6 +39,14 @@ that port is the child's ``httpProxyPort`` (srt tier: reached via srt's socat br
 child's ``HTTP(S)_PROXY`` env (floor/Landlock tier), so the listener a connection ARRIVES on
 deterministically names the child. No timing heuristic.
 
+**A secret per child.** The channels are on loopback, which fenced children may share (macOS,
+Windows' MXC, Linux's Landlock rung). So each channel takes only requests that carry its own
+secret, as the user and password of the proxy URL its child is given (:func:`channel_url`);
+Codex's proxy sends it on. Without it a request is answered ``407``, so one child cannot use
+what another may reach. Codex's proxy leaves it off a plain HTTP request (it sends it with
+``CONNECT``), so that is taken without one where the child has a network of its own (Linux):
+there no fenced program reaches another's port at all.
+
 **Relay tunnel (Linux fence).** Codex's managed proxy forwards only public hosts upstream, so
 a fenced child's CONNECT helper (:mod:`net_connect`) reaches private, link-local and loopback
 hosts by first opening ``CONNECT [2001:db8::c110]:443``. That documentation address leads
@@ -62,7 +70,10 @@ explicitly joined on :func:`shutdown_chokepoint` (wired to the server lifespan) 
 from __future__ import annotations
 
 import atexit
+import base64
+import hmac
 import logging
+import secrets
 import select
 import socket
 import threading
@@ -99,6 +110,15 @@ _refused = _refusals.refused
 logger = logging.getLogger(__name__)
 
 REASON_CHOKEPOINT_START_FAILED = "chokepoint_start_failed"
+#: A request on a child's channel without that child's secret.
+REASON_WRONG_SECRET = "proxy_secret_missing"
+#: The user part of a child's proxy URL; the password is its secret.
+_PROXY_USER = "clio"
+_NEEDS_SECRET = (
+    b"HTTP/1.1 407 Proxy Authentication Required\r\n"
+    b'Proxy-Authenticate: Basic realm="CLIO"\r\n'
+    b"Content-Length: 0\r\nConnection: close\r\n\r\n"
+)
 
 #: Net-mechanism labels stamped on each ``net.egress`` (honest per tier, owner #974.3/.7):
 #: srt = OS fence forces the child through the proxy; Landlock/floor = env proxy only.
@@ -113,8 +133,8 @@ _LOOPBACK = "127.0.0.1"
 #: the peers, so a slow upstream answer is relayed, never cut at this bound (#1577).
 _CONNECT_READ_TIMEOUT_S = 30.0
 #: Bound on live per-child channels (leak guard). A confined MCP fleet is small, so this is
-#: generous. Over the cap a new child falls back to the SHARED listener (child_id="" —
-#: unattributed, a typed log), never a silent leak and — critically — NEVER by evicting a
+#: generous. Over the cap a new child gets no channel (a typed log), so a fence that holds the
+#: network keeps it offline, and — critically — NEVER by evicting a
 #: live child's listener (that would refuse its next connection and break its network; a dead
 #: child's channel is reclaimed by :func:`Chokepoint.close_child_channel` on reap, a B5 seam).
 _MAX_CHILD_CHANNELS = 128
@@ -131,7 +151,7 @@ class EgressRecord:
     ``host`` is the requested authority host; ``resolved_ip`` is what the chokepoint's own
     ``getaddrinfo``/``create_connection`` resolved it to (the DNS side-channel record — the
     proxy resolves, the fenced child never issues raw UDP/53). ``child_id`` is the per-child
-    channel the connection arrived on (``""`` = the shared/unattributed listener).
+    channel the connection arrived on.
     ``mechanism`` is the tier's honest net enforcement (:data:`MECHANISM_PROXY_ENFORCED` vs
     :data:`MECHANISM_ENV_COOPERATIVE`). ``transport`` is ``connect`` (HTTPS tunnel),
     ``http`` (absolute-form plain HTTP) or ``udp`` (a UDP destination, see :mod:`net_udp`).
@@ -251,51 +271,25 @@ class _Channel:
     thread: threading.Thread
     mechanism: str
     workspace_root: str
+    secret: str = field(repr=False)
+    own_network: bool = False
 
 
 class Chokepoint:
     """A running loopback CONNECT/HTTP passthrough that RECORDS each forwarded egress (B4).
 
-    A single shared listener (bind viability + unattributed fallback) plus N per-child
-    listeners (:meth:`open_child_channel`) that name the producing child. Bind happens in
-    :meth:`start` (raising :class:`ChokepointStartError` on failure) so a caller can degrade
-    the ladder rung on a typed reason. Accept loops + per-connection pumps run on daemon
-    threads; :meth:`stop` closes every listener and joins them.
+    One listener per child (:meth:`open_child_channel`), which names the producing child and
+    takes only what carries that child's secret. Accept loops + per-connection pumps run on
+    daemon threads; :meth:`stop` closes every listener and joins them.
     """
 
     def __init__(self) -> None:
-        self._listener: Optional[socket.socket] = None
-        self._port = 0
-        self._accept_thread: Optional[threading.Thread] = None
         self._stopping = threading.Event()
         #: Ids of the connections this chokepoint handed to the pump and that are still open.
         self._carried: set[int] = set()
         self._carried_lock = threading.Lock()
         self._channels: dict[str, _Channel] = {}
         self._channels_lock = threading.Lock()
-
-    @property
-    def port(self) -> int:
-        """The bound shared loopback TCP port (0 until started)."""
-        return self._port
-
-    def start(self) -> "Chokepoint":
-        """Bind + listen on ``127.0.0.1:0`` and start the accept loop. Typed failure."""
-        self._listener = self._bind_listener()
-        self._port = int(self._listener.getsockname()[1])
-        self._accept_thread = threading.Thread(
-            target=self._accept_loop,
-            args=(self._listener, ""),
-            name="clio-net-chokepoint",
-            daemon=True,
-        )
-        self._accept_thread.start()
-        logger.info(
-            "net chokepoint listening host=%s port=%d (allow-all CONNECT/HTTP, recording)",
-            _LOOPBACK,
-            self._port,
-        )
-        return self
 
     @staticmethod
     def _bind_listener() -> socket.socket:
@@ -311,7 +305,12 @@ class Chokepoint:
 
     # --- per-child channels (deterministic attribution, B4) ------------------ #
     def open_child_channel(
-        self, child_id: str, *, mechanism: str = "", workspace_root: str = ""
+        self,
+        child_id: str,
+        *,
+        mechanism: str = "",
+        workspace_root: str = "",
+        own_network: bool = False,
     ) -> int:
         """Open (idempotent) a per-child listener and return its loopback port.
 
@@ -319,9 +318,8 @@ class Chokepoint:
         every connection accepted on it is recorded with THIS ``child_id`` (deterministic, no
         timing heuristic). Idempotent per ``child_id`` (a re-open refreshes metadata, reuses
         the port). Bounded by :data:`_MAX_CHILD_CHANNELS`: over the cap the caller gets ``0``
-        and falls back to the shared listener (unattributed) — a typed log, never a silent
-        leak and never by evicting a live child's listener (which would break its network; a
-        dead child's channel is reclaimed by :meth:`close_child_channel` on reap, a B5 seam).
+        with a typed log, never by evicting a live child's listener (which would break its
+        network; a dead child's channel is reclaimed by :meth:`close_child_channel` on reap).
         """
         with self._channels_lock:
             existing = self._channels.get(child_id)
@@ -331,8 +329,7 @@ class Chokepoint:
                 return existing.port
             if len(self._channels) >= _MAX_CHILD_CHANNELS:
                 logger.warning(
-                    "net chokepoint child channel refused reason=channel_cap_reached child=%s "
-                    "(egress falls back to the shared unattributed listener)",
+                    "net chokepoint child channel refused reason=channel_cap_reached child=%s",
                     child_id,
                 )
                 return 0
@@ -360,17 +357,29 @@ class Chokepoint:
                 thread=thread,
                 mechanism=mechanism,
                 workspace_root=workspace_root,
+                secret=secrets.token_urlsafe(24),
+                own_network=own_network,
             )
             thread.start()
             return port
 
-    def listener_ports(self) -> set[int]:
-        """Every loopback port this chokepoint listens on: the shared one and each child's."""
+    def channel_secret(self, child_id: str) -> str:
+        """What a request on ``child_id``'s channel has to carry (``""`` without a channel)."""
         with self._channels_lock:
-            ports = {channel.port for channel in self._channels.values()}
-        if self._port:
-            ports.add(self._port)
-        return ports
+            channel = self._channels.get(child_id)
+        return channel.secret if channel is not None else ""
+
+    def _authorized(self, child_id: str, head: bytes) -> bool:
+        scheme, _, given = _header_value(head, "proxy-authorization").partition(" ")
+        with self._channels_lock:
+            channel = self._channels.get(child_id)
+        if channel is not None and channel.own_network and not scheme:
+            return not head.upper().startswith(b"CONNECT ")
+        secret = channel.secret if channel is not None else ""
+        if not secret or scheme.lower() != "basic":
+            return False
+        expected = base64.b64encode(f"{_PROXY_USER}:{secret}".encode()).decode()
+        return hmac.compare_digest(given.strip().encode("latin-1"), expected.encode())
 
     def close_child_channel(self, child_id: str) -> None:
         """Close + drop a per-child channel (idempotent; called when the child is reaped)."""
@@ -408,12 +417,18 @@ class Chokepoint:
         try:
             client.settimeout(_CONNECT_READ_TIMEOUT_S)
             header = self._read_request_head(client)
+            if not self._authorized(child_id, header):
+                logger.warning(
+                    "net egress refused reason=%s child=%s", REASON_WRONG_SECRET, child_id
+                )
+                client.sendall(_NEEDS_SECRET)
+                return
+            header = _without_proxy_header(header)
             target = _parse_connect_target(header)
             relayed = target is not None and _is_relay(target)
-            # A Windows MXC child reaches this channel directly (its in-container proxy names
-            # it, see sandbox_net.container_proxy_env), so its target is classified here like a
-            # relayed one: a private host asks, or passes on a rule, instead of riding along
-            # as an ordinary domain.
+            # A child that shares this computer's loopback (Windows MXC, macOS, Landlock) reaches
+            # this channel directly, so its target is classified here like a relayed one: a
+            # private host asks, or passes on a rule, instead of riding along as an ordinary domain.
             classified = relayed or (
                 target is not None
                 and self._channel_attribution(child_id)[0] == MECHANISM_PROXY_ENFORCED_EXTERNAL
@@ -489,6 +504,9 @@ class Chokepoint:
                 origin_head = header
             else:
                 upstream = socket.create_connection((host, port), timeout=_CONNECT_READ_TIMEOUT_S)
+            if self._landed_on_clio(upstream, child_id, host, port):
+                client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                return
             upstream.settimeout(None)  # the dial is bounded; the tunnel waits on the peers
             self._record_open(child_id, host, port, upstream, "http", method)
             upstream.sendall(origin_head)
@@ -506,6 +524,18 @@ class Chokepoint:
             _safe_close(client)
             if upstream is not None:
                 _safe_close(upstream)
+
+    @staticmethod
+    def _landed_on_clio(upstream: socket.socket, child_id: str, host: str, port: int) -> bool:
+        """Whether a connection reached CLIO's own server or proxy: refused, and recorded so."""
+        if not _reaches_clio_listener(upstream):
+            return False
+        logger.warning(
+            "net egress refused reason=egress_target_is_clio child=%s host=%s port=%d",
+            *(child_id, host, port),
+        )
+        _refusals.record(child_id, host, port, _refusals.TARGET_IS_CLIO)
+        return True
 
     def reach(
         self,
@@ -547,14 +577,7 @@ class Chokepoint:
             upstream = _dial_addresses(addresses, _CONNECT_READ_TIMEOUT_S)
         else:
             upstream = _dial_tunnel(host, port, _CONNECT_READ_TIMEOUT_S)
-        if classified and _reaches_clio_listener(upstream):
-            logger.warning(
-                "net egress refused reason=egress_target_is_clio child=%s host=%s port=%d",
-                child_id,
-                host,
-                port,
-            )
-            _refusals.record(child_id, host, port, _refusals.TARGET_IS_CLIO)
+        if self._landed_on_clio(upstream, child_id, host, port):
             upstream.close()
             raise EgressRefused(host)
         upstream.settimeout(None)  # the dial is bounded; the tunnel waits on the peers
@@ -747,9 +770,6 @@ class Chokepoint:
     def stop(self) -> None:
         """Close every listener + all live tunnels and join the accept loops (idempotent)."""
         self._stopping.set()
-        if self._listener is not None:
-            _close_listener(self._listener)
-            self._listener = None
         with self._channels_lock:
             channels = list(self._channels.values())
             self._channels.clear()
@@ -761,9 +781,6 @@ class Chokepoint:
         if client is not None:
             for conn_id in carried:
                 client.close(conn_id)
-        if self._accept_thread is not None:
-            self._accept_thread.join(timeout=2.0)
-            self._accept_thread = None
         for channel in channels:
             channel.thread.join(timeout=1.0)
 
@@ -829,6 +846,15 @@ def _header_value(head: bytes, name: str) -> str:
     return ""
 
 
+def _without_proxy_header(data: bytes) -> bytes:
+    """The request without its ``Proxy-Authorization``, which is for this proxy alone."""
+    head, end, rest = data.partition(b"\r\n\r\n")
+    kept = [
+        line for line in head.split(b"\r\n") if not line.lower().startswith(b"proxy-authorization:")
+    ]
+    return b"\r\n".join(kept) + end + rest
+
+
 def _send_wait_notice(client: socket.socket, state: str) -> None:
     """Send an interim ``102 Processing`` head telling an opted-in shim what the proxy waits on."""
     try:
@@ -887,7 +913,7 @@ _LOCK = threading.Lock()
 
 
 def install_chokepoint() -> Chokepoint:
-    """Start (once) the process chokepoint and return it. Raises :class:`ChokepointStartError`.
+    """Start (once) the process chokepoint and return it.
 
     Idempotent: a second call returns the running instance. Registers an ``atexit`` backstop
     so a server that forgot to call :func:`shutdown_chokepoint` still tears the proxy down.
@@ -896,7 +922,7 @@ def install_chokepoint() -> Chokepoint:
     with _LOCK:
         if _CHOKEPOINT is not None:
             return _CHOKEPOINT
-        chokepoint = Chokepoint().start()
+        chokepoint = Chokepoint()
         _CHOKEPOINT = chokepoint
         atexit.register(shutdown_chokepoint)
         return chokepoint
@@ -907,37 +933,30 @@ def current_chokepoint() -> Optional[Chokepoint]:
     return _CHOKEPOINT
 
 
-def chokepoint_port() -> Optional[int]:
-    """The running chokepoint's shared port, or ``None`` when none is installed."""
-    return _CHOKEPOINT.port if _CHOKEPOINT is not None else None
-
-
-def chokepoint_listener_ports() -> set[int]:
-    """The running chokepoint's listening ports, or an empty set when none is installed."""
-    return _CHOKEPOINT.listener_ports() if _CHOKEPOINT is not None else set()
-
-
-def open_child_channel(child_id: str, *, mechanism: str = "", workspace_root: str = "") -> int:
+def open_child_channel(
+    child_id: str, *, mechanism: str = "", workspace_root: str = "", own_network: bool = False
+) -> int:
     """Open a per-child egress channel on the process chokepoint (installing it if needed).
 
     Returns the per-child loopback port, or ``0`` when no channel could be opened (the caller
-    falls back to the shared/unattributed listener with a typed reason). Installing lazily
-    here means the Landlock (env-cooperative) tier — which does not start the proxy during
-    ladder resolution — still gets a chokepoint the first time a child is wrapped.
+    decides, with a typed reason in the log).
     """
-    try:
-        chokepoint = install_chokepoint()
-    except ChokepointStartError as exc:
-        logger.warning(
-            "net chokepoint child channel skipped reason=%s child=%s error=%r",
-            exc.reason,
-            child_id,
-            exc,
-        )
-        return 0
-    return chokepoint.open_child_channel(
-        child_id, mechanism=mechanism, workspace_root=workspace_root
+    return install_chokepoint().open_child_channel(
+        child_id, mechanism=mechanism, workspace_root=workspace_root, own_network=own_network
     )
+
+
+def channel_credentials(child_id: str) -> tuple[str, str]:
+    """The user and password a client of ``child_id``'s channel gives (empty without one)."""
+    chokepoint = _CHOKEPOINT
+    secret = chokepoint.channel_secret(child_id) if chokepoint is not None else ""
+    return (_PROXY_USER, secret) if secret else ("", "")
+
+
+def channel_url(child_id: str, port: int) -> str:
+    """The proxy URL of ``child_id``'s channel on ``port``, with its secret."""
+    user, secret = channel_credentials(child_id)
+    return f"http://{user}:{secret}@{_LOOPBACK}:{port}"
 
 
 def close_child_channel(child_id: str) -> None:
@@ -972,7 +991,8 @@ __all__ = [
     "ChokepointStartError",
     "EgressRecord",
     "EgressRefused",
-    "chokepoint_port",
+    "channel_credentials",
+    "channel_url",
     "close_child_channel",
     "current_chokepoint",
     "install_chokepoint",

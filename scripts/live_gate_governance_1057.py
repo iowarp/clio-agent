@@ -65,6 +65,9 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
+import access_key  # noqa: E402, F401 - signs what this asks CLIO
+
 REPO = Path(__file__).resolve().parent.parent
 #: A shell-capable agent from the default marketplace, pinned for the P2 hook proof.
 SHELL_AGENT = "clio/standard"

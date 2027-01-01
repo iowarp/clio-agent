@@ -464,6 +464,36 @@ def test_a_persons_own_file_is_asked_about_once_and_then_followed(
         joined = talk.told_of(heard, shown["ref"], "joined")
         assert not joined["made_here"], joined
 
+    # A mistake in it is told where they are, with the line, and what goes on. So is one in a
+    # file that is new, in every conversation it would be used in; a mended file takes it away.
+    def told(heard: list[dict[str, Any]], *names: str) -> list[dict[str, Any]]:
+        def rows() -> list[dict[str, Any]] | None:
+            said = [event["payload"]["mistakes"] for event in heard]
+            return said[-1:] if said and [it["file"] for it in said[-1]] == [*names] else None
+
+        what = f"the mistakes of {names}: {heard[-1:]}{clio.explain()}"
+        return wait_for(rows, 60, what)[0]
+
+    broken = my_plugins / "new_one.py"
+    with talk.watched('"mistakes"') as heard, second.watched('"mistakes"') as there:
+        file.write_text(text.replace("return", "retrun f"), encoding="utf-8")
+        (mistake,) = told(heard, "lab_notes.py")
+        assert mistake["runs"] and mistake["line"] == 7 and mistake["message"], mistake
+        broken.write_text("from clio import Plugin\n\nclass NewOne(Plugin:\n", encoding="utf-8")
+        for stream in (heard, there):
+            _known, new = told(stream, "lab_notes.py", "new_one.py")
+            assert not new["runs"] and new["line"] == 3, new
+        mine = clio.get("/v1/plugins/mine")["plugins"]
+        assert [row["diagnostics"] != [] for row in mine] == [True, True], mine
+        # Whoever opens the conversation later hears what stands then.
+        with second.watched('"mistakes"') as later:
+            told(later, "lab_notes.py", "new_one.py")
+        broken.unlink()
+        file.write_text(text, encoding="utf-8")
+        for stream in (heard, there):
+            told(stream)
+    assert "count_notes" in talk.tools()
+
     # Without its file the plugin is gone at the next message.
     file.unlink()
     talk.say("Good night.")

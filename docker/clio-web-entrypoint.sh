@@ -18,11 +18,9 @@ fi
 CLIO_HOST="${CLIO_GACT_HOST:-127.0.0.1}"
 CLIO_PORT="${CLIO_GACT_PORT:-8100}"
 
-# nginx reaches the backend over loopback as the backend's own user, so the
-# backend cannot tell which client a proxied request came from. With a bearer
-# token configured, every request must therefore carry it. CLIO_WEB_BIND is the
-# host address docker compose publishes the UI on; beyond loopback, a token is
-# required.
+# The backend answers every request only with its access key, which a browser gets from
+# the link printed below. CLIO_WEB_BIND is the host address docker compose publishes the
+# UI on; beyond loopback, a key somebody chose is required.
 case "${CLIO_WEB_BIND:-127.0.0.1}" in
   127.*|localhost|::1|"[::1]") ;;
   *)
@@ -34,10 +32,6 @@ case "${CLIO_WEB_BIND:-127.0.0.1}" in
     fi
     ;;
 esac
-if [ -n "${CLIO_GACT_BEARER_TOKEN:-}" ]; then
-  export CLIO_GACT_LOOPBACK_REQUIRES_TOKEN=1
-fi
-
 clio-agent serve --host "$CLIO_HOST" --port "$CLIO_PORT" &
 clio_pid=$!
 
@@ -50,8 +44,7 @@ trap shutdown TERM INT
 
 i=0
 while [ "$i" -lt 60 ]; do
-  # Any HTTP answer means the backend is up (it may require the token).
-  if curl -s -o /dev/null "http://${CLIO_HOST}:${CLIO_PORT}/v1/capabilities"; then
+  if curl -fsS -o /dev/null "http://${CLIO_HOST}:${CLIO_PORT}/v1/health"; then
     break
   fi
   i=$((i + 1))
@@ -60,5 +53,7 @@ done
 
 nginx -e stderr -g 'daemon off;' &
 nginx_pid=$!
+echo "clio-web: open this once, in the next 5 minutes:" \
+     "$(clio-agent web-link --port "$CLIO_PORT" --ui "${CLIO_WEB_URL:-http://localhost:8080}")"
 wait "$nginx_pid"
 shutdown

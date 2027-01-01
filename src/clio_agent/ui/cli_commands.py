@@ -24,6 +24,13 @@ def handle_local_command(arguments: Sequence[str]) -> bool:
         from clio_agent.gact.store_reset_command import main as store_reset_main
 
         exit_released(store_reset_main(arguments[0], arguments[1:]))
+    if arguments[0] == "web-link":
+        from clio_agent.local_api import main as local_api_main
+        from clio_agent.server_port import configured_port
+
+        given = list(arguments[1:])
+        port = [] if "--port" in given else ["--port", str(configured_port())]
+        raise SystemExit(local_api_main(["link", *given, *port]))
     if arguments[0] == "auth":
         from clio_agent.ui.auth_cli import run_auth_cli
 

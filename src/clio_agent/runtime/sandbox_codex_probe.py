@@ -148,7 +148,7 @@ REASON_CODEX_LINUX_FENCE_UNAVAILABLE = "codex_linux_fence_unavailable"
 #: host loopback listener directly, or Codex's managed proxy was not active. Egress through
 #: CLIO's proxy is then only cooperative and is recorded as such.
 REASON_CODEX_LINUX_NET_UNISOLATED = "codex_linux_net_unisolated"
-_LINUX_FENCE_PROBE_TIMEOUT_S = 20
+_FENCE_PROBE_TIMEOUT_S = 20
 #: Run inside the fence: mark the start, then try the host listener directly. Only a refused
 #: connect inside Codex's managed proxy proves the child has no route but the proxy.
 _LINUX_NET_WITNESS = (
@@ -163,6 +163,30 @@ _LINUX_NET_WITNESS = (
 )
 
 
+def _run_witness(
+    binary: str,
+    allow: str,
+    code: Sequence[str],
+    *,
+    platform: str,
+    timeout: float = _FENCE_PROBE_TIMEOUT_S,
+) -> ProbeRun:
+    """Run CLIO's Python on ``code`` inside the fence real spawns get, writing in ``allow``."""
+    from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
+        compose_codex_spawn,
+        composed_layer,
+        release_codex_layer,
+    )
+
+    command, args = compose_codex_spawn(
+        [allow], sys.executable, ["-I", "-c", *code], binary=binary, platform=platform
+    )
+    try:
+        return run_probe([command, *args], timeout=timeout)
+    finally:
+        release_codex_layer(composed_layer(args))
+
+
 def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
     """Prove Codex can launch a confined child on this Linux host (never raises).
 
@@ -175,12 +199,6 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
     ``net_isolated`` is true only when that fails inside Codex's managed proxy, so CLIO claims
     proxy-enforced egress only where the child has no other route out.
     """
-    from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
-        compose_codex_spawn,
-        composed_layer,
-        release_codex_layer,
-    )
-
     try:
         with (
             tempfile.TemporaryDirectory(
@@ -191,15 +209,7 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
             listener.bind(("127.0.0.1", 0))
             listener.listen(1)
             port = str(listener.getsockname()[1])
-            command, args = compose_codex_spawn(
-                [allow],
-                sys.executable,
-                ["-I", "-c", _LINUX_NET_WITNESS, port],
-                binary=binary,
-                platform="linux",
-            )
-            run = run_probe([command, *args], timeout=_LINUX_FENCE_PROBE_TIMEOUT_S)
-            release_codex_layer(composed_layer(args))
+            run = _run_witness(binary, allow, [_LINUX_NET_WITNESS, port], platform="linux")
             if run.returncode == 0 and (Path(allow) / "started").is_file():
                 if (Path(allow) / "net-isolated").is_file():
                     return EnforcementVerdict(True, "codex_linux_fence_verified", net_isolated=True)
@@ -222,25 +232,65 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
         )
 
 
+#: Codex's fence did not show on this Mac that a child cannot leave the computer directly, so
+#: its egress through CLIO's proxy is recorded as cooperative only.
+REASON_CODEX_MACOS_NET_UNPROVEN = "codex_macos_net_unproven"
+#: Seatbelt refuses with EPERM before a packet leaves. Any other end, a timeout or no route,
+#: says nothing about the fence. The address is reserved for documentation: nobody answers.
+_MACOS_NET_WITNESS = (
+    "import os, socket\n"
+    "try:\n"
+    "    socket.create_connection(('192.0.2.1', 9), 3).close()\n"
+    "except PermissionError:\n"
+    "    if os.environ.get('CODEX_NETWORK_PROXY_ACTIVE') == '1':\n"
+    "        open('net-isolated', 'w').close()\n"
+    "except OSError:\n"
+    "    pass\n"
+)
+
+
+def probe_codex_macos_net(binary: str) -> EnforcementVerdict:
+    """Whether Seatbelt keeps a child on this Mac from leaving it past the proxy (never raises).
+
+    The fence is used either way, since its write rules do not depend on this. What the probe
+    decides is whether CLIO says that the network is enforced.
+    """
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="clio-agent-codex-probe-", ignore_cleanup_errors=True
+        ) as allow:
+            allow = str(Path(allow).resolve())
+            run = _run_witness(binary, allow, [_MACOS_NET_WITNESS], platform="darwin")
+            if (Path(allow) / "net-isolated").is_file():
+                return EnforcementVerdict(True, "codex_macos_net_verified", net_isolated=True)
+            detail = f"a direct connection was not refused by the fence ({run.describe()})"
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        detail = f"the check could not run: {exc!r}"
+    logger.warning(
+        "codex fence network unproven reason=%s detail=%s", REASON_CODEX_MACOS_NET_UNPROVEN, detail
+    )
+    return EnforcementVerdict(True, REASON_CODEX_MACOS_NET_UNPROVEN, detail)
+
+
 #: What the fence did to a program on Windows' restricted accounts that ignores the proxy.
 REASON_CODEX_WINDOWS_NET_VERIFIED = "codex_windows_net_verified"
 REASON_CODEX_WINDOWS_NET_OPEN = "codex_windows_net_open"
 REASON_CODEX_WINDOWS_NET_UNPROVEN = "codex_windows_net_unproven"
 #: Codex may set a new account up first.
 _WINDOWS_NET_PROBE_TIMEOUT_S = 60
-#: Connect to an address reserved for documentation (RFC 5737), which reaches nobody: a firewall
-#: refuses that at once (WSAEACCES), and without one it times out. A port of this computer
-#: would show nothing, since Windows' firewall lets a program reach those.
-_WINDOWS_NET_WITNESS = """
-import socket, sys
-try:
-    socket.create_connection(("192.0.2.1", 443), 5).close()
-    found = "open"
-except OSError as error:
-    found = "refused" if getattr(error, "winerror", None) == 10013 else "open"
-with open(sys.argv[1], "w") as out:
-    out.write(found)
-"""
+#: A firewall refuses the address reserved for documentation at once (WSAEACCES), and without
+#: one it times out. A port of this computer would show nothing: Windows' firewall lets a
+#: program reach those.
+_WINDOWS_NET_WITNESS = (
+    "import socket, sys\n"
+    "try:\n"
+    "    socket.create_connection(('192.0.2.1', 9), 5).close()\n"
+    "    found = 'open'\n"
+    "except OSError as error:\n"
+    "    found = 'refused' if getattr(error, 'winerror', None) == 10013 else 'open'\n"
+    "with open(sys.argv[1], 'w') as out:\n"
+    "    out.write(found)\n"
+)
 
 
 def probe_codex_windows_net(binary: str) -> tuple[bool, str]:
@@ -250,51 +300,30 @@ def probe_codex_windows_net(binary: str) -> tuple[bool, str]:
         ``(held, reason)``. It holds only when a program in the fence was refused and the same
         program outside it was not: a computer that refuses everybody proves nothing.
     """
-    from .sandbox_codex import (  # noqa: PLC0415 - sandbox_codex imports this
-        compose_codex_spawn,
-        composed_layer,
-        release_codex_layer,
-    )
-
-    found: list[str] = []
     try:
         with tempfile.TemporaryDirectory(
             prefix="clio-agent-codex-net-", ignore_cleanup_errors=True
         ) as allow:
-            for place in ("inside", "outside"):
-                report = Path(allow) / place
-                program = ["-I", "-S", "-c", _WINDOWS_NET_WITNESS, str(report)]
-                argv = [sys.executable, *program]
-                layer = ""
-                if place == "inside":
-                    command, args = compose_codex_spawn(
-                        [allow],
-                        sys.executable,
-                        program,
-                        binary=binary,
-                        platform="win32",
-                        windows_sandbox="elevated",
-                    )
-                    argv, layer = [command, *args], composed_layer(args)
-                try:
-                    run = run_probe(argv, timeout=_WINDOWS_NET_PROBE_TIMEOUT_S)
-                finally:
-                    if layer:
-                        release_codex_layer(layer)
-                if not report.is_file():
-                    raise OSError(f"the program {place} the fence said nothing ({run.describe()})")
-                found.append(report.read_text(encoding="utf-8"))
-                if found == ["open"]:
-                    return False, REASON_CODEX_WINDOWS_NET_OPEN
+            inside, outside = Path(allow) / "inside", Path(allow) / "outside"
+            code = [_WINDOWS_NET_WITNESS, str(inside)]
+            limit = _WINDOWS_NET_PROBE_TIMEOUT_S
+            run = _run_witness(binary, allow, code, platform="win32", timeout=limit)
+            if not inside.is_file():
+                raise OSError(f"the program in the fence said nothing ({run.describe()})")
+            if inside.read_text(encoding="utf-8") == "open":
+                return False, REASON_CODEX_WINDOWS_NET_OPEN
+            argv = [sys.executable, "-I", "-c", _WINDOWS_NET_WITNESS, str(outside)]
+            run = run_probe(argv, timeout=limit)
+            if outside.is_file() and outside.read_text(encoding="utf-8") == "open":
+                return True, REASON_CODEX_WINDOWS_NET_VERIFIED
+            detail = f"a program outside the fence was refused too ({run.describe()})"
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        logger.warning(
-            "codex fence network unproven reason=%s error=%s",
-            REASON_CODEX_WINDOWS_NET_UNPROVEN,
-            exc,
-        )
-        return False, REASON_CODEX_WINDOWS_NET_UNPROVEN
-    if found == ["refused", "open"]:
-        return True, REASON_CODEX_WINDOWS_NET_VERIFIED
+        detail = f"the check could not run: {exc!r}"
+    logger.warning(
+        "codex fence network unproven reason=%s detail=%s",
+        REASON_CODEX_WINDOWS_NET_UNPROVEN,
+        detail,
+    )
     return False, REASON_CODEX_WINDOWS_NET_UNPROVEN
 
 
@@ -314,6 +343,7 @@ def _tail(raw: bytes) -> str:
 __all__ = [
     "REASON_CODEX_LINUX_FENCE_UNAVAILABLE",
     "REASON_CODEX_LINUX_NET_UNISOLATED",
+    "REASON_CODEX_MACOS_NET_UNPROVEN",
     "REASON_CODEX_WINDOWS_NET_OPEN",
     "REASON_CODEX_WINDOWS_NET_UNPROVEN",
     "REASON_CODEX_WINDOWS_NET_VERIFIED",
@@ -325,6 +355,7 @@ __all__ = [
     "kill_tree",
     "mxc_summary",
     "probe_codex_linux_fence",
+    "probe_codex_macos_net",
     "probe_codex_windows_net",
     "run_probe",
 ]

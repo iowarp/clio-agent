@@ -136,9 +136,11 @@ Any other `${NAME}` is something the plugin declares:
   `Setting` in a class): what the person set, or its default.
 
 A server that signs in to other machines as the person names what it needs in `env`:
-`"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"` for their SSH agent and
-`"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"` for their Kerberos ticket. The plugin's card says
-so before anyone trusts it. Without one of these the server gets neither.
+`"SSH_AUTH_SOCK": "${CLIO_SSH_AGENT:-}"` for their SSH keys (their
+SSH agent, and the files in `~/.ssh`) and `"KRB5CCNAME": "${CLIO_KERBEROS_TICKET:-}"` for their
+Kerberos ticket. The plugin's card says so before anyone trusts it. Without one of these the
+server gets neither. No other key or sign-in of the person's is ever open to a plugin
+([docs/PERMISSIONS.md](PERMISSIONS.md)).
 
 A name that is neither, such as a secret in `args` or `url`, is the finding
 `plugin_variable_undeclared`, and the plugin is not loaded. CLIO's own environment is

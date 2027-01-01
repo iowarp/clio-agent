@@ -5,7 +5,12 @@ folders and what it needs to run (:func:`clio_agent.runtime.read_rules.fence_rea
 A denial on a path outside those is a folder the person can allow, so it gets the same
 folder card as a blocked write, with a reason that says reading was refused. A path a
 Block rule names (stored sign-in tokens and API keys) is never a folder to allow. A path an
-Ask rule names (CLIO's own folders) is asked for by itself, to read only.
+Ask rule names (CLIO's own folders, the person's keys and sign-ins) is asked for by itself, to
+read only.
+
+A program that misses a key or sign-in of the person's seldom says so: Git reports that it has
+no user name, ssh that no key was accepted. :func:`missed_sign_ins` finds which closed file it
+went without (:func:`.sign_ins.missed`), so the agent reads what to ask for.
 """
 
 from __future__ import annotations
@@ -15,7 +20,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
-from clio_agent.runtime import read_rules
+from clio_agent.runtime import read_rules, sign_ins
 
 #: A fenced call could not read outside its permitted folders (reading anywhere is off).
 KIND_READ_DENIED = "read_denied"
@@ -47,15 +52,48 @@ def blocked(path: Path | str) -> bool:
     return read_rules.read_decision(path).action == read_rules.ACTION_BLOCK
 
 
+def sign_in_folder(path: Path | str) -> str:
+    """The sign-in ``path`` is in, as the person is asked about it: all their SSH keys, not the
+    one a program tried first. ``""`` for any other path."""
+    found = sign_ins.sign_in_at(path)
+    return str(found.path) if found is not None and asked_for(path) else ""
+
+
+def closed_sign_in(path: Path | str, *, of_plugin: bool) -> bool:
+    """Whether ``path`` is a key or sign-in of the person's that is closed to a server."""
+    return sign_ins.sign_in_at(path) is not None and (of_plugin or asked_for(path))
+
+
+def missed_sign_ins(text: str, command: str, *, failed: bool) -> list[str]:
+    """The closed sign-ins ``command`` went without, by the ``text`` its programs printed."""
+    return [str(path) for path in sign_ins.missed(text, command, asked_for, failed=failed)]
+
+
+def missed_message(
+    paths: Sequence[str], *, seam: Literal["shell", "script", "tool"] = "shell"
+) -> str:
+    """What the model reads when a program had no sign-in because the fence closed its file."""
+    named = ", ".join(sign_ins.spoken(path, "the person's") or path for path in paths)
+    return (
+        f"CLIO's sandbox kept this from reading {named}, so the program had no sign-in to use. "
+        "Do not report the sign-in as missing or wrong. " + _ask_first(paths, seam)
+    )
+
+
 def kept_from(paths: Sequence[str]) -> str:
     """What the model must know first: the path is there, whatever the program printed."""
-    named = ", ".join(paths)
+    named = ", ".join(_named(path) for path in paths)
     one = len(paths) == 1
     return (
         f"CLIO's sandbox kept this from reading {named}, which {'exists' if one else 'exist'}. A "
         "'No such file or directory' or 'Permission denied' about it is the sandbox's: do not "
         f"report {'it' if one else 'them'} as missing, empty or locked."
     )
+
+
+def _named(path: str) -> str:
+    what = sign_ins.sign_in_at(path)
+    return f"{path} (the person's {what.what})" if what is not None else path
 
 
 def passed_over_message(paths: Sequence[str]) -> str:
@@ -70,24 +108,43 @@ def read_denied_message(
     roots: Sequence[str], *, seam: Literal["shell", "script", "tool"] = "shell"
 ) -> str:
     """What the model reads when the fence refused a read outside the permitted folders."""
-    access = f"access_paths={json.dumps(list(roots))}"
-    named = ", ".join(roots)
-    if seam == "shell":
-        retry = f"Run the command again with {access} and an access_reason"
-    else:
-        retry = (
-            f"Scripts cannot ask for folders: do this read with a shell_bash call that "
-            f"declares {access} and an access_reason"
-        )
     if any(asked_for(root) for root in roots):
-        return (
-            f"{kept_from(roots)} The person is asked whether you may read it. {retry}: that call "
-            "waits for their answer, and reads it if they allow."
-        )
+        return f"{kept_from(roots)} {_ask_first(roots, seam)}"
     return (
         "CLIO's sandbox blocked this read: reading outside the permitted folders is turned "
-        f"off, and {named} is not permitted. {retry}; CLIO will ask the person to approve "
-        "the folder first."
+        f"off, and {', '.join(roots)} is not permitted. {_retry(roots, seam)}; CLIO will ask the "
+        "person to approve the folder first."
+    )
+
+
+def _ask_first(roots: Sequence[str], seam: Literal["shell", "script", "tool"]) -> str:
+    return (
+        f"The person is asked whether you may read it. {_retry(roots, seam)}: that call "
+        "waits for their answer, and reads it if they allow."
+    )
+
+
+def _retry(roots: Sequence[str], seam: Literal["shell", "script", "tool"]) -> str:
+    access = f"access_paths={json.dumps(list(roots))}"
+    if seam == "shell":
+        return f"Run the command again with {access} and an access_reason"
+    return (
+        f"Scripts cannot ask for folders: do this read with a shell_bash call that "
+        f"declares {access} and an access_reason"
+    )
+
+
+def server_message(paths: Sequence[str], *, of_plugin: bool) -> str:
+    """What the model reads when a connector's server named a sign-in that is closed to it."""
+    if of_plugin:
+        return (
+            f"{kept_from(paths)} CLIO keeps the person's keys and sign-ins from plugins, whatever "
+            "you were allowed. Do what needs it with a shell_bash command, which asks the person."
+        )
+    return (
+        f"{kept_from(paths)} To ask the person, call shell_bash with "
+        f"access_paths={json.dumps(list(paths))} and an access_reason. If they allow it for this "
+        "workspace, this server can read it once it has restarted."
     )
 
 
@@ -95,9 +152,14 @@ __all__ = [
     "KIND_READ_DENIED",
     "asked_for",
     "blocked",
+    "closed_sign_in",
     "kept_from",
+    "missed_message",
+    "missed_sign_ins",
     "opened_by_answer",
     "passed_over_message",
     "read_denied_message",
+    "server_message",
+    "sign_in_folder",
     "unreadable",
 ]

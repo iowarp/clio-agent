@@ -17,7 +17,7 @@ import logging
 import threading
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent import conf
 from clio_agent.plugins.personal_state import holder_of
@@ -65,10 +65,14 @@ class NotAllowedError(PermissionError):
 
 def can_confine() -> bool:
     """Whether this computer holds a plugin's process to its card: what it reads, what it
-    writes and where it goes online. It is ``CardSetting.can_confine``."""
+    writes and where it goes online. It is ``CardSetting.can_confine``.
+
+    For the network that is a fence whose child leaves the computer only through CLIO's proxy
+    (:data:`~clio_agent.runtime.sandbox.NET_NO_WAY_AROUND` says where each guarantee comes from).
+    """
 
     state = sandbox.current_state() or sandbox.install_sandbox()
-    if not state.active or state.details.get("net_enforcement") != sandbox.NET_ENFORCEMENT_PROXY:
+    if not sandbox.no_way_around_proxy(state):
         return False
     with _LOCK:
         if id(state) not in _PROVEN:
@@ -196,6 +200,7 @@ def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
             scope.app,
             scope.opened.view,
             allowed=lambda: _covered(store, scope.marketplace, scope.plugin),
+            lacks=lacks(),
         )
     if answer is None:
         raise NotAllowedError(
@@ -206,11 +211,21 @@ def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
         raise refused
 
 
-def _what_is_missing(title: str) -> str:
-    """What the sandbox of this computer does not keep ``title`` from now."""
+#: What a computer cannot hold a plugin to its card with: it has no sandbox that keeps the plugin
+#: from the person's files, or has one that cannot keep it off the network.
+type Lacks = Literal["sandbox", "network"]
+
+
+def lacks() -> Lacks:
+    """What is missing here, where :func:`can_confine` says no."""
 
     state = sandbox.current_state()
-    if state is not None and state.active and _reads_hold(state):
+    held = state is not None and state.active and _reads_hold(state)
+    return "network" if held else "sandbox"
+
+
+def _what_is_missing(title: str, missing: Lacks) -> str:
+    if missing == "network":
         return (
             f"The sandbox on this computer keeps {title} from your keys and CLIO's records, but "
             "not off the network: its code can go online anywhere, past CLIO."
@@ -231,16 +246,20 @@ def _ask(scope: HostScope, title: str) -> None:
     if not scope.session_id:
         _ask_above(scope, title, refused)
         return
+    missing = lacks()
     card = {
         "kind": "native",
         "permission_title": f"Run {title} with your own access",
         "summary": (
-            f"{_what_is_missing(title)} If you allow it, its code may run without a sandbox too: "
+            f"{_what_is_missing(title, missing)} If you allow it, its code may run without a sandbox too: "
             "it can then read and change anything you can, your keys and CLIO's own files "
             "included, and go online anywhere."
         ),
         "answers": ["allow", "deny"],
-        "consent": {"scope": "plugin_own_access", "plugin": title, "lasting": True},
+        "consent": {
+            **{"scope": "plugin_own_access", "plugin": title, "lasting": True},
+            "lacks": missing,
+        },
         "trust_question": True,
         **({"asked_by": scope.opened.view.page.wire()} if scope.opened is not None else {}),
     }

@@ -490,7 +490,7 @@ def register_boot_health_route(app: FastAPI) -> None:
             ),
             transports=TransportFlags(events_sse=True, events_websocket=False),
             auth=AuthInfo(
-                schemes=["trust_socket", "bearer"] if bearer_enabled else ["trust_socket"],
+                schemes=["bearer"] if bearer_enabled else ["trust_socket"],
                 current="bearer" if bearer_enabled else "trust_socket",
             ),
         )

@@ -100,7 +100,7 @@ def ask_waiting(app: Any, session_id: str) -> None:
     from clio_agent.gact.connector_follow import open_session_ids  # noqa: PLC0415
     from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
 
-    if not _asks_in(app, session_id):
+    if not asks_in(app, session_id):
         return
     settle(app)  # an open question is about what waits now, before another is asked
     files = session_plugins(app, session_id)
@@ -146,7 +146,9 @@ def _open(app: Any) -> dict[str, _Asked]:
     return per_app_dict("plugin_file_questions", app=app)
 
 
-def _asks_in(app: Any, session_id: str) -> bool:
+def asks_in(app: Any, session_id: str) -> bool:
+    """Whether the person is told and asked about plugin files in this session."""
+
     from clio_agent.gact.agents.resolution import takes_plugin_files  # noqa: PLC0415
     from clio_agent.gact.session_kind import session_kind  # noqa: PLC0415
 
@@ -161,14 +163,17 @@ def _asks_in(app: Any, session_id: str) -> bool:
 def _applies(app: Any, session_id: str, files: PersonalPlugins, row: Waiting) -> bool:
     """Whether the version would be used here, and nobody is about to be asked by CLIO."""
 
-    market, _, plugin = row.ref.partition("/")
     if _being_written(app, files, row):
         return False
     if row.choices:  # what CLIO made for one conversation is no matter of another
         made = plugin_scope.conversation_of(app, plugin_scope.made_in(files, row.ref))
         return made == session_id
-    if row.applies_to is not AppliesTo.here:
-        return True
+    return row.applies_to is not AppliesTo.here or held_in(app, session_id, row.ref)
+
+
+def held_in(app: Any, session_id: str, ref: str) -> bool:
+    """Whether the session has the plugin ``ref`` among those it runs with."""
+
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         session_resolution,
@@ -178,6 +183,7 @@ def _applies(app: Any, session_id: str, files: PersonalPlugins, row: Waiting) ->
         held = session_resolution(app, session_id).plugins
     except SessionAgentUnavailable:
         return False
+    market, _, plugin = ref.partition("/")
     return any((it["marketplace"], it["id"]) == (market, plugin) for it in held)
 
 

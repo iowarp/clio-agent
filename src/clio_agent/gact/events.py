@@ -184,6 +184,10 @@ class EventBus:
         # session_id -> time.monotonic() when the last SSE subscriber detached
         # (cleared while a subscriber is attached; absent if never subscribed).
         self._last_subscriber_left: dict[str, float] = {}
+        # session_id -> which attachment was the last, counted over the whole bus: another
+        # number means that somebody new looks at the session (:meth:`watcher`).
+        self._watchers: dict[str, int] = {}
+        self._attachments = itertools.count(1)
         # Subscriber queues (by id) that missed events since their reader last
         # looked: the reader yields one ``stream.gap`` so the client reconciles
         # from the persisted transcript instead of silently missing them.
@@ -486,6 +490,7 @@ class EventBus:
             return
         q: asyncio.Queue[Event | None] = asyncio.Queue(maxsize=self._capacity)
         self._subs[session_id].append(q)
+        self._watchers[session_id] = next(self._attachments)
         self._last_subscriber_left.pop(session_id, None)
         try:
             # Replay the buffered tail first. This matters for the
@@ -520,7 +525,13 @@ class EventBus:
                 pass
             if not self._subs[session_id]:
                 del self._subs[session_id]
+                self._watchers.pop(session_id, None)
                 self._last_subscriber_left[session_id] = time.monotonic()
+
+    def watcher(self, session_id: str) -> int:
+        """The latest attachment to ``session_id``; 0 while nobody watches it."""
+
+        return self._watchers.get(session_id, 0)
 
     def close(self) -> int:
         """Close all live SSE subscribers so graceful HTTP shutdown does not stall.

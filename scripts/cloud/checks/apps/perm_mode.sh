@@ -10,6 +10,7 @@
 # a synthetic token; then runs scripts/cloud/checks/apps/perm_mode.mjs for each round
 # (default: bypass ask-a ask-b ask-c phone). The ask rounds share one workspace, so
 # "This workspace" carries from ask-b to ask-c. Each round prints PERM_RESULT.
+. "$(dirname "${BASH_SOURCE[0]}")/../../access_key.sh"
 set -eu
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 AGENT="http://127.0.0.1:${AGENT_PORT:?}"

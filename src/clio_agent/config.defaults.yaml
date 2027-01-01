@@ -100,7 +100,7 @@ sandbox.enabled: true
 # person; empty forwards nothing.
 # sandbox.forward_tcp:  # default unset; resolved in code
 
-# CLIO_SANDBOX_PROTECTED_FOLDERS  (list)  <- src/clio_agent/runtime/protected_folders.py
+# CLIO_SANDBOX_PROTECTED_FOLDERS  (list)  <- src/clio_agent/runtime/sign_ins.py
 # Folders no plugin's own process reads, besides stored sign-ins, CLIO's
 # folders and the person's keys and browser profiles, which always are.
 # sandbox.protected_folders:  # computed at runtime: nothing_added
@@ -743,15 +743,10 @@ compaction.summary_thinking_level: "low"
 # gact.allowed_hosts:  # default unset; resolved in code
 
 # CLIO_GACT_BEARER_TOKEN  (str)  <- src/clio_agent/gact/auth.py
-# Optional bearer token required on non-loopback GACT API requests; set to
-# protect a server exposed beyond localhost.
+# The access key every API request has to carry. Unset, CLIO makes one for
+# this computer and keeps it in the Vault; set one to serve beyond
+# localhost, which needs it.
 # gact.auth.bearer_token:  # default unset; resolved in code
-
-# CLIO_GACT_LOOPBACK_REQUIRES_TOKEN  (str)  <- src/clio_agent/gact/auth.py
-# Require the bearer token from loopback peers too (only when a token is
-# set); default off. Set when a same-host reverse proxy forwards network
-# requests, as the clio-web image does.
-gact.auth.loopback_requires_token: "false"
 
 # CLIO_CONTEXT_REFERENCE_BROWSE_LIMIT  (int)  <- src/clio_agent/gact/context_reference_search.py
 # Rows returned per reference kind when the picker opens with no query

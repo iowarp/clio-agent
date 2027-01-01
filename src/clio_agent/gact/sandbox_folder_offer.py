@@ -37,6 +37,7 @@ from clio_agent.runtime.sandbox_diagnosis import (
     result_boundary,
 )
 from clio_agent.runtime.sandbox_read_denial import KIND_READ_DENIED, asked_for
+from clio_agent.runtime.sign_ins import spoken
 from clio_agent.tools.task_envelope import settled_tool_result
 
 if TYPE_CHECKING:
@@ -108,7 +109,7 @@ def offer_blocked_folders(
         return None
     pid = f"perm_{uuid.uuid4().hex[:12]}"
     reading = boundary.kind == KIND_READ_DENIED and all(asked_for(f) for f in folders)
-    named = ", ".join(Path(folder).name or folder for folder in folders)
+    named = ", ".join(spoken(folder) or Path(folder).name or folder for folder in folders)
     row: dict[str, Any] = {
         "id": pid,
         "kind": FOLDER_ACCESS_KIND,

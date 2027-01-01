@@ -8,6 +8,7 @@
 // opens the published dashboard, and captures it twice to show it updating. It then
 // asks how the printer is doing and, once the print ends, captures the stopped view.
 // It prints the calls the agent made and the stream requests the page sent.
+import "../access_key.mjs";
 import path from "node:path";
 
 const AGENT = process.env.AGENT_URL || "http://127.0.0.1:8787";

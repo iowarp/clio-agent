@@ -223,7 +223,7 @@ def _fire(event: StopEvent, spent: Mapping[str, int], limits: Mapping[str, int])
     taken: list[Taken] = []
     first: Taken | None = None
     while True:
-        outcome = engine.fire(On.stop, event, admit=lambda hook: hook.id not in asked)
+        outcome = engine.fire(On.stop, event, admit=lambda hook, _event: hook.id not in asked)
         records += outcome.records
         taken += outcome.taken
         ended = outcome.ended

@@ -92,7 +92,7 @@ The gate decides in this order:
    **One read rule set.** What any tool may read is decided by ordinary
    permission rules of kind `fs_read`, in the same store Settings > Permissions
    shows (`permission_policies.json`; owner `clio_agent/runtime/read_rules.py`).
-   CLIO seeds three of them once, in the shipped priority band, recorded under
+   CLIO seeds four of them once, in the shipped priority band, recorded under
    `seeded_default_rules` so an edited or removed one is never re-added
    (`gact/runtime/default_read_rules.py`):
 
@@ -105,6 +105,10 @@ The gate decides in this order:
      (`runtime/protected_folders.py` has the list). What tools run from or are
      handed stays readable: installed plugins, caches, connected copies, a
      workspace's own state, plans and scratch.
+   - **Ask: read your keys and sign-ins** (`read-sign-ins`, path `:sign_ins`):
+     the person is asked before a tool or a command reads a file that signs in
+     as them, such as `~/.ssh` or `~/.netrc` (the table below,
+     `runtime/sign_ins.py`).
 
    A read is decided in order: a Block rule that names the path refuses it with
    the typed code `read_blocked` (never a card: no grant opens it); an Ask
@@ -199,9 +203,9 @@ The gate decides in this order:
    what services keep. A plugin's worker can read CLIO's caches and the
    code of other plugins, as a command can, and a sign-in a plugin keeps in its
    own data folder is readable to commands. A plugin's worker is also denied the
-   person's keys (`.ssh`, cloud sign-ins, browser profiles). Windows keeps that
-   for every fenced process, so after a plugin with code ran, a fenced
-   command of the agent, such as `git push` over SSH, may not reach them either.
+   person's keys and sign-ins, as every fenced process is until the person says
+   yes. What they allowed, and what one server or external agent is given, is
+   open to all of them while the process it is for runs.
 
    Nor is the memory of one fenced process closed to another there. Windows puts
    the person's logon session in the token of each, and their processes are open
@@ -254,9 +258,53 @@ The gate decides in this order:
    `github_not_for_this_program`. What concerns CLIO's link is also on the
    GitHub row of `GET /v1/storage/providers`, until a request succeeds.
 
-   A sign-in the person's Git keeps in a file of its own, such as
-   `~/.git-credentials`, holds other hosts too. CLIO leaves it where it is, and
-   the person's read rules decide who reads it, like any of their files.
+   The sign-in of the person's own Git holds other hosts too, so it is asked
+   about like a read of its file (`~/.git-credentials`, also where their Git
+   keeps it in a keyring): without a yes the forwarder answers
+   `github_own_git_sign_in_asks` where CLIO's account does not reach a
+   repository, and the agent is told what to ask for. Everything else with
+   GitHub works without it.
+
+   **The person's own keys and sign-ins** (`runtime/sign_ins.py`). None is
+   readable by default, by a file tool or by any process in the fence. A yes is
+   for the conversation or the workspace, as for CLIO's own files.
+
+   | What | Where | Open without asking |
+   | --- | --- | --- |
+   | SSH keys | `~/.ssh`, what its links lead to, and for a command the SSH agent | `config`, `config.d`, `known_hosts`, `authorized_keys`, `*.pub` |
+   | Git's sign-ins for other hosts | `~/.git-credentials`, `~/.config/git/credentials`, a `store --file` in Git's settings, `~/.gitcookies`, `~/.gcm`, the credential cache | |
+   | Saved sign-ins for other hosts | `~/.netrc`, `_netrc`, `~/.authinfo`, `NETRC` | |
+   | GitHub | `gh`, `hub` and `glab` in `~/.config` (the person's `gh` is never open) | |
+   | Cloud | `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.boto`, `~/.oci`, `doctl`, OpenStack | |
+   | Clusters and registries | `~/.kube`, `~/.docker`, `containers/auth.json`, Terraform, Vault | Docker's `cli-plugins` and `contexts/meta`, Terraform's plugins |
+   | Packages and models | `~/.pypirc`, `~/.npmrc`, Cargo's `credentials`, Hugging Face, Kaggle | |
+   | Data | Globus, rclone, `s3cmd`, `~/.pgpass`, Databricks, Snowflake | |
+   | Passwords and keys | `~/.gnupg`, `~/.pki`, `pass`, keyrings, the macOS keychains, Windows' credential and key stores, 1Password, Bitwarden, KeePassXC, sops | |
+   | Coding agents | `~/.claude`, `~/.claude.json`, `~/.codex`, `~/.gemini`, `github-copilot` | Their skills, prompts, commands, plugins, installed programs and worktrees |
+   | Browsers | Their profiles | |
+
+   A variable that moves one (`AWS_SHARED_CREDENTIALS_FILE`, `KUBECONFIG`,
+   `NPM_CONFIG_USERCONFIG`, ...) moves the rule with it.
+
+   | Who | What they read of these |
+   | --- | --- |
+   | A command or kernel of the agent, a server the person declared | What the person allowed |
+   | A plugin's worker or hook | Nothing, whatever was allowed |
+   | A plugin's server | Nothing. One that names `${CLIO_SSH_AGENT}` has the SSH keys: its card says it signs in with them |
+   | An external agent | The sign-ins of coding agents, and what the person allowed |
+
+   A program without its sign-in seldom names the file: Git says it has no user
+   name, ssh that no key was accepted. `sign_ins.missed` reads that from the
+   output, and for a Git host only when the closed file has a sign-in for it, so
+   the result names the file and the `access_paths` to ask with, and the
+   question is raised. A search that only came across one asks nobody. An error
+   of a declared server that names such a file says how to ask; a yes for the
+   workspace restarts the server with it.
+
+   Three cases remain. In a workspace that holds the home folder, Landlock
+   cannot close them (`read_rule_unenforced`). On Linux with Codex a key made
+   while a program runs is closed to the next one. Where no fence is active
+   only the file tools ask.
 
    Releases up to 0.9.7.9 kept the first two in `plugins/grants` and
    `plugins/handoff`, and the GitHub link in the cache or in `storage-auth/gh`.
@@ -281,7 +329,7 @@ The gate decides in this order:
    the OS's own `:minimal` set), not a fixed list. The spawn record names the
    outcome (`read_anywhere`, `read_rule: enforced`); a fence that does not
    enforce it records `read_rule: read_rule_unenforced` (the floor; Landlock when the writable territory
-   contains a blocked folder), and a Block pattern no fence
+   contains a blocked folder, which then stays readable and the others closed), and a Block pattern no fence
    folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
    while the file tools still apply it. Deny entries cover what exists at
    spawn. Landlock can only allow, so there the rules are applied as an allow
@@ -430,7 +478,7 @@ These questions go by it. Each is asked where a person is there.
 | `method` | Another request than `GET` and `HEAD` from a data function or a read-only tool |
 | `capability` | What a plugin's page wants that the plugin does not list: live connections, the microphone, the camera, the agent's answer or thinking |
 | `sign_in` | The person's sign-in at an endpoint they did not connect, used by a plugin whose card nobody has read. Accepting a card approves the endpoints it names |
-| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files included, and a file tool's write where plugins and CLIO's settings are |
+| `file` | In a script's run: reading a path a read rule asks about, CLIO's own files and the person's keys and sign-ins included, and a file tool's write where plugins and CLIO's settings are |
 
 **A behavior's own word.** The setting is the default for a question that says nothing. A
 behavior can make the answer stricter, never looser: `always=True` asks wherever a person can be
@@ -855,25 +903,57 @@ Child egress defaults to **ALLOW + RECORD**: every spawned child routes through 
 clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), which opens no TLS but that of
 the agent's Git to GitHub (see "GitHub" above), and each connection is
 recorded as a trace-only `net.egress` event and joined into provenance as a
-`used web:<domain>@<time>` ingest edge. On Windows without MXC a
-program that ignores the proxy variables connects directly: Codex runs it under an account
-no firewall rule holds. `clio sandbox setup` tries that with a fenced program, and only a
-refusal by the firewall gives the label `proxy-external`. Otherwise egress is labelled
-`env-cooperative`, `details["codex_net"]` has the reason, and a plugin with code asks the
-person before it starts. Native MXC records external proxy enforcement and
-direct host loopback separately; on macOS Codex and on Landlock/floor tiers egress is
-proxy-ENV cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge
-label never claims enforcement the tier can't provide.
+`used web:<domain>@<time>` ingest edge. On Windows without MXC a program that ignores the
+proxy variables connects directly: Codex runs it under an account no firewall rule holds.
+`clio sandbox setup` tries that with a fenced program, and only a refusal by the firewall
+gives the label `proxy-external`. Otherwise egress is labelled `env-cooperative`,
+`details["codex_net"]` has the reason, and a plugin with code asks the person before it
+starts. Native MXC records external proxy enforcement and
+direct host loopback separately, as the macOS fence and Linux's Landlock rung do; on the floor,
+and where a probe proved nothing, egress is proxy-ENV cooperation only
+(`env-cooperative`, raw sockets bypass) — the per-edge label never claims enforcement the
+tier can't provide.
 
-A fenced child must not reach CLIO's own server, where it could answer its own
-permission requests. The chokepoint refuses those ports for proxied traffic. On the
-Landlock tier the kernel also refuses them to raw sockets when its Landlock ABI is 4
-or later (Linux 6.7): the ruleset allows TCP connect on every port except the ones
-this CLIO process listens on, less the chokepoint's own. The rule names ports, not
-hosts, so those port numbers are refused on remote hosts too, and building it adds
-roughly 90 ms to each fenced spawn. The sandbox state reports
-`details.clio_port_fence`: `kernel`, or `landlock_net_unsupported` on an older ABI,
-where raw sockets still reach the server.
+**A fenced child cannot use CLIO itself.** CLIO's API answers every caller only with its
+access key, one on this computer too, because a fenced child shares the computer's loopback on
+some systems and could otherwise answer its own permission requests. The key is the configured
+`gact.auth.bearer_token`, else one CLIO makes for its home and keeps in the vault. The running
+server publishes it in `gact-servers/<port>.json`, readable by its account and closed to every
+fence like the other stored secrets (`runtime/clear_secrets.py`). The desktop app, the `clio`
+launcher, the SDK and the CLI read it there. A browser gets it from a one-use link
+(`clio web`, `clio-agent web-link`): the link carries a code for five minutes, not the key, since
+an address is an argument of the browser's process, which others may list. Without the key these
+answer and nothing else does (`gact/auth.py`; `tests/test_gact/test_access_key.py` holds the
+list):
+
+| Route | Why |
+| --- | --- |
+| The web app's own files (outside `/v1`) | The same for everybody; the app then asks for the key |
+| `GET /v1/health`, on this computer | Says only `{"status": "answering"}`; launchers wait for it |
+| `POST /v1/sign-in` | Gives the key for a one-use code |
+| An MCP App's sandbox document and service, a plugin page's files (`/v1/views/{opening}/frame`, `/page/...`, `/report`), a linked file's byte ranges (`/v1/sessions/{sid}/source-ranges/{handle}`, on this computer) | The address carries an unguessable, short-lived secret; a frame or a data library cannot send a header |
+| A session export just prepared | One download by its one-use address |
+
+A hub's own routes also take the ingest and enrollment tokens the hub issued. WebSocket routes
+check the key themselves. An app in a script's own process serves no port and has no key.
+
+**Nor another child's proxy.** Each child's chokepoint port takes only requests with that
+child's secret, which is the password in the proxy URL the child is given
+(`http://clio:<secret>@127.0.0.1:<port>`); Codex's own proxy sends it on with `CONNECT`.
+Anything else is answered `407`. Codex leaves it off plain HTTP requests: those are taken
+without it only on Linux's Codex fence, where no fenced program reaches another's port. The chokepoint also refuses, with `403`, whatever would land on a port CLIO
+itself listens on.
+
+**Landlock.** Landlock knows TCP ports and no addresses. On that rung a seccomp filter beside it
+(`runtime/landlock_net.py`) makes every `connect` wait for a helper outside the fence, which
+copies the address once, decides, and makes the connection itself on the program's socket. It
+lets through loopback, except the name service (port 53) and any CLIO server, the endpoints
+declared in `sandbox.forward_tcp`, and Unix sockets other than the host's control sockets and
+abstract ones from outside the fence. UDP, raw sockets, TCP fast open and io_uring are refused,
+so there is no `UDP_PROXY`. It needs Linux 5.9 on x86_64 or arm64. At startup a probe child must
+be refused; otherwise `details.landlock_net` says `landlock_net_unsupported` with what happened,
+and egress is labelled `env-cooperative`. An `sbatch` that dials a controller on another machine
+needs that endpoint declared, as in the Codex fence; here it is dialed directly and not recorded.
 
 On Linux the Codex fence runs each child in its own network namespace whose only
 route out is Codex's managed proxy (`[features] network_proxy`, SOCKS and local
@@ -962,8 +1042,8 @@ dies, its tunnels close with `reason=net_pump_exited` (logged, and on the stream
 and the next tunnel starts a new one. If a pump can't be used at all, the tunnel is
 copied inside CLIO and the log says `reason=net_pump_in_process`.
 
-**UDP.** No fence has a direct UDP route out: MXC drops it, the Linux fence's namespace
-bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
+**UDP.** No fence has a direct UDP route out: MXC drops it, Seatbelt and the Landlock rung
+refuse it, the Linux fence's namespace bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
 sends from the Codex process with no upstream, so it would bypass the chokepoint and
 stays off. UDP instead crosses the chokepoint like TCP, on every OS through one code
 path. A fenced child opens `CONNECT [2001:db8::c111]:443` through its proxy (inside the
@@ -1028,8 +1108,7 @@ or run the helper's proxy explicitly (`python -I "$CLIO_UDP_HELPER" socks5 -- PR
 ARGS`; `CONNECT` there takes the same route as SSH).
 `python -I "$CLIO_UDP_HELPER" stun HOST:PORT` checks the route and prints the address
 the STUN server saw. A program that sends raw UDP without one of these still has no
-route out under an enforcing fence; on macOS, whose fence records only what uses its
-proxy, raw UDP stays unrecorded, as raw TCP does there (`env-cooperative`).
+route out under an enforcing fence.
 
 The Linux fence allows Unix-domain sockets, because `ssh -o ControlMaster`, munge and
 other local IPC need them and they carry no route off the machine (abstract sockets
@@ -1186,17 +1265,53 @@ Known limits:
 - A page that checks `Origin` against the port it bound sees the new port and may refuse
   its form posts. Relay's ask page (2.0.0a103 and later) accepts its own loopback `Host`.
 
-On macOS the Codex write fence does not restrict network routes. Tools that honor
-`HTTP(S)_PROXY`/`ALL_PROXY` (curl, Python, pip/uv, git over HTTPS) and the shell's
-`ssh`/`scp`/`sftp` shims go through CLIO's proxy and are recorded. A client that
-ignores those variables (an `ssh` called by absolute path, raw sockets, some Node
-`fetch` clients) connects directly: that connection works but is not recorded.
+**macOS.** Codex's managed proxy is switched on in the profile for what it does to Seatbelt:
+a fenced child then connects to this computer's own loopback and nowhere else, over TCP or
+UDP. A client that ignores the proxy variables (an `ssh` called by absolute path, raw
+sockets, some Node `fetch` clients) is refused with `Operation not permitted`. Codex's proxy
+itself passes nothing on there: no domain is allowed and SOCKS is off. CLIO sets the child's
+proxy variables inside the fence to the child's own chokepoint port, which is on loopback, so
+tools that honor them (curl, Python, pip/uv, git over HTTPS) and the shell's
+`ssh`/`scp`/`sftp` shims are recorded, held to the child's hosts and asked about, a private
+address included, as on Windows. If that port cannot be opened the child stays offline.
+At startup a probe has a fenced child connect directly to an address reserved for
+documentation; only a refusal by the system earns the label `proxy-external`. Otherwise the
+write fence is kept, egress is labelled `env-cooperative` and `details["codex_net"]` says
+`codex_macos_net_unproven` with what happened.
+Unix sockets work only in the folders the child writes, and for the person's ssh agent
+unless it is closed to the child, as it is to a command until the person allows their SSH keys. The system resolver's socket is closed, so a program
+cannot look a name up by itself, and so is Docker's.
+
+**What "enforced" means, by fence** (`sandbox.NET_NO_WAY_AROUND`). A plugin counts as
+confined where a child has no way to another computer but CLIO's proxy:
+
+| Fence | `net_enforcement` | Where the guarantee comes from |
+| --- | --- | --- |
+| Linux, Codex | `proxy` | a network namespace of the child's own, seen by the startup probe |
+| Windows, restricted accounts | `env-cooperative`: not confined | none: Codex runs programs under an account without a firewall rule. `proxy-external` if `clio sandbox setup` saw a firewall refuse a direct connection |
+| Windows, MXC | `proxy-external` | the container; its qualification saw a direct connection refused |
+| macOS, Seatbelt | `proxy-external` | the profile; the startup probe saw a direct connection refused |
+| Linux, Landlock | `proxy-external` | the seccomp filter and its helper; the startup probe saw a direct connection refused |
+
+`python -m clio_agent.runtime.sandbox_conformance` proves it under `network`, on every
+fence of the computer: a child that ignores the variables does not get out, does through
+the proxy, does not through the proxy when it may reach no host, and never through another
+child's. With `--confined` it
+fails where no fence holds the network; CI runs it so on Linux and macOS. Its Windows runner has
+only the restricted accounts, so there it runs without: a fence that says the network is open
+passes, and one that claims it while the child got out fails. In MXC Codex's
+SOCKS proxy is off for the same reason: Codex dials what a SOCKS client asks for itself,
+past CLIO.
+
+With `proxy-external` the child reaches programs that listen on this computer's loopback: its
+own local servers, and any other that asks a local caller for nothing.
 
 On Windows, the system's own clients (WinHTTP, WinINet, and so CryptoAPI's revocation
 fetches, .NET Framework and many installers) do not read those variables. They take
 their proxy from the machine's WinHTTP setting or from the registry of the current user
-(HKCU). The legacy Codex fence blocks their direct connections, so they fail closed:
-nothing leaves unrecorded, but no ask appears either. The visible case is the
+(HKCU). MXC blocks their direct connections, so they fail closed: nothing leaves
+unrecorded, but no ask appears either. Under the restricted accounts nothing blocks them, and
+what they reach is not recorded. The visible case is the
 certificate revocation check of the `curl.exe` that ships with Windows (schannel). It
 fails with `CRYPT_E_REVOCATION_OFFLINE`, although the download itself would have gone
 through the proxy. Go-based tools such as `gh`, and Python, pip and uv, honor the
@@ -1228,10 +1343,10 @@ and CryptoAPI's own fetches still use the system settings above.
 **Deny-by-default** is an opt-in per-workspace mode: egress is refused unless the
 domain is granted, and the first connection to a new domain raises a
 `network_egress` permission request (grant-on-first-domain). The `host_pattern`
-vocabulary scopes a domain grant. Deny mode is decided at CLIO's proxy, so on macOS
-(and other `env-cooperative` tiers) it cannot stop a client that ignores the proxy
+vocabulary scopes a domain grant. Deny mode is decided at CLIO's proxy, so on an
+`env-cooperative` tier it cannot stop a client that ignores the proxy
 variables; treat it as a policy for cooperating tools, not a network barrier there.
-On Linux, when the fence probe proves isolation, deny mode is a real barrier.
+Where the fence leaves no way around the proxy, deny mode is a real barrier.
 
 **Network rules: ports, every workspace, and the rules CLIO ships.** A domain rule's
 `host_pattern` may name a port: `github.com:22` matches only connections to port 22,

@@ -100,8 +100,9 @@ cd "$AGENT"
 uv run --no-sync clio-agent sandbox status --json | tee "$W/out/0-status.json"
 ```
 
-`active` must be true and `mechanism` `codex`. `net_enforcement` says `env-cooperative`: the fence restricts files, not
-the network. This is known.
+`active` must be true, `mechanism` `codex` and `net_enforcement` `proxy-external`: a program leaves the computer only
+through CLIO's proxy. With `env-cooperative`, `details.codex_net` says why the start-up check did not see that. It is
+a failure: send the whole output.
 
 Every test below runs from `$AGENT` unless it says otherwise. Keep the output of each with
 `2>&1 | tee "$W/out/<case>.log"`. The journeys start servers of their own, so the settings of 0.4 do not disturb
@@ -110,16 +111,18 @@ them.
 ## M1. What a fenced process may read and write
 
 ```sh
-"$PY" -m clio_agent.runtime.sandbox_conformance | tee "$W/out/M1.json"
+"$PY" -m clio_agent.runtime.sandbox_conformance --confined | tee "$W/out/M1.json"
 "$PY" -B scripts/run_tests.py tests/test_runtime/test_read_profiles.py \
   tests/test_runtime/test_sandbox_conformance.py tests/test_gact/test_hook_commands_fence.py -q -rs
 "$PY" -m pytest e2e/test_fence.py -p no:cacheprovider -q -rs
 ```
 
-**Pass:** the first says `"ok": true`. Under `fences`, `leaked`, `lost` and `failure` are empty, `read_rule` is
+**Pass:** the first says `"ok": true`, and `no_way_around_proxy` is true. Under `network`, `leaked`, `open` and `lost`
+are empty, `outside` starts with `PermissionError`, and `another_childs_proxy` says it was refused (`407`). Write down
+what `this_computer` says. Under `fences`, `leaked`, `lost` and `failure` are empty, `read_rule` is
 `enforced`, and `own_plugin`, `own_environment`, `own_data` say `read`. Under `writes`, `leaked`, `asked` and `lost` are
-empty; look at `project_plugins`, a folder closed inside a writable one. `ssh_keys` may be in `absent`: there was no
-file to try. In the tests the `codex` cases pass and the `landlock` cases skip.
+empty; look at `project_plugins`, a folder closed inside a writable one. `absent` lists each kind of your
+own sign-ins (`sign_in_ssh`, `sign_in_browser`, ...) you have no file of: nothing was tried there. In the tests the `codex` cases pass and the `landlock` cases skip.
 
 **If it fails:** `leaked` is a security defect; stop and report it with the whole JSON. `lost` means the closed outer
 folder wins over the open inner one: look at `_with_reads` in `src/clio_agent/runtime/sandbox_codex_profile.py`. If a
@@ -160,10 +163,27 @@ GitHub link is a test account's, four things only macOS shows:
 3. `gh auth token`, `gh auth git-credential get`, `git credential fill` and `env` show no token but
    `...ClioAddsTheTokenOutsideTheSandbox`. With `gh` signed in by you, whose token is in the login keychain:
    `security find-generic-password -s gh:github.com -w` in the agent's shell prints nothing.
-4. `git push` to a repository that only your own Git sign-in (`osxkeychain`) reaches works; say whether the keychain
-   asked you.
+4. `git push` to a repository that only your own Git sign-in (`osxkeychain`) reaches stops with
+   `github_own_git_sign_in_asks`, CLIO asks "Allow reading your Git sign-ins for other hosts (~/.git-credentials)?", and
+   after your yes the push works; say whether the keychain asked you.
 
 Unlink the test account at the end.
+
+**M2c. Your own keys and sign-ins are asked about (K4).** The list is `src/clio_agent/runtime/sign_ins.py`; M1 proves it
+on your own files without printing one. With a home folder made for the test (`HOME="$W/person"`) that holds a `.netrc`,
+a `.ssh` with a new key, and no sign-in of yours, in the agent's shell:
+
+1. `git push` over ssh to a host of yours that knows that key fails, the agent names `~/.ssh` and CLIO asks "Allow
+   reading your SSH keys (~/.ssh)?". After a yes for the conversation the same push works, and a new conversation asks
+   again. `ssh` reads the account's own `~/.ssh`, so put `-F "$W/person/.ssh/config"` in `core.sshCommand`.
+2. The same with a key that only your ssh agent holds (`SSH_AUTH_SOCK`, launchd's or 1Password's): only Seatbelt shows
+   that the agent's socket is closed before the yes and open after it (`macos_socket_folders`).
+3. `git push` to a host whose sign-in is in the login keychain, with no file of it: before a yes it must fail and CLIO must
+   ask for `~/Library/Keychains`. If it works without a question, Git got the sign-in from `securityd` past the file's
+   rule: that is a defect, send `deny` lines of Console and the output.
+4. With `~/Library/Keychains` closed, `curl https://example.org`, `python3 -c "import urllib.request as u;
+   u.urlopen('https://example.org')"` and Apple's `git ls-remote https://github.com/git/git` still verify certificates.
+5. A plugin with an MCP server of its own, and a plugin's tool: neither reads `$W/person/.netrc` after the yes of 1.
 
 ## M3. A plugin's code in its own process
 
@@ -173,10 +193,8 @@ Unlink the test account at the end.
 "$PY" scripts/measure_plugin_worker.py 2>/dev/null | tee "$W/out/M3-times.json"
 ```
 
-**Expected, and not yours to fix:** `test_a_computer_that_lost_its_fence_asks_once_more` fails at its first line,
-because CLIO does not count a Mac as able to confine a plugin: its fence does not close the network. For the same reason a
-plugin's card says it runs with your own access, and its tools ask at each call. The tests about hosts use clients that
-honour the proxy, so they should pass; report what happens. Then show the limit itself, once, in the fence:
+A plugin's card must not say that it runs with your own access. Then see once that a program cannot leave past
+the proxy:
 
 ```sh
 "$PY" - <<'PYTHON'
@@ -191,7 +209,11 @@ child.release()
 PYTHON
 ```
 
-"connected without the proxy" is what is known; a refusal would be news.
+**Pass:** a refusal, `PermissionError` or a name that does not resolve (`gaierror`). "connected without the proxy" is a
+security defect. Then run it with
+`code = "import subprocess; print(subprocess.run(['ps', '-axww', '-o', 'command'], capture_output=True, text=True))"`:
+`ps` is refused, or no line has `http://clio:` with a password after it. That password opens another program's proxy, and
+CLIO passes it to a program on a Mac in its command line.
 
 **The process tree, by hand.** Start `"$PY" -m pytest e2e/test_plugin_security.py -p no:cacheprovider -q` and meanwhile, in
 another window, `ps -axo pid,ppid,pgid,command | grep '[w]orker_main'`. Note the worker and its server (follow the
@@ -323,13 +345,14 @@ Keep the stack of M7 running. Save this as `$W/setup.py`; it adds a plugin with 
 through the server's own addresses:
 
 ```python
-import json, pathlib, sys, urllib.request
+import json, os, pathlib, sys, urllib.request
 A, fx = "http://127.0.0.1:18870", pathlib.Path(sys.argv[1]) / "tests/fixtures/view_plugin"
 root = pathlib.Path(sys.argv[2]); root.mkdir(parents=True, exist_ok=True)
 web = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+KEY = os.environ.get("CLIO_GACT_BEARER_TOKEN", "real-stack-access-key")  # the server's access key: the test stack's
 def call(method, path, body=None):
     data = None if body is None else json.dumps(body).encode()
-    ask = urllib.request.Request(A + path, data, {"content-type": "application/json"}, method=method)
+    ask = urllib.request.Request(A + path, data, {"content-type": "application/json", "authorization": f"Bearer {KEY}"}, method=method)
     text = web.open(ask, timeout=180).read()
     return json.loads(text) if text else None
 for name in ("talking-tab", "sample-bench"):
@@ -366,7 +389,7 @@ If `navigator.mediaDevices` is missing in the app altogether, say so: then neith
 
 Same app, same conversation. For Safari build nothing: with the stack of M7 running,
 `pnpm --dir "$APP/web" exec vite preview --host 127.0.0.1 --port 4173 --strictPort`, open
-`http://127.0.0.1:4173` and connect to `http://127.0.0.1:18870`. Take a picture of each.
+`http://127.0.0.1:4173` and connect to `http://127.0.0.1:18870` with the token `real-stack-access-key`. Take a picture of each.
 
 1. **Save.** Open `run.cells` from Files, change a number, press "Save the table", then Save. `run.cells` on disk has it.
 2. **Unsaved edits (R2).** Change a number and do not save. Close the tab; then go to another conversation; then choose

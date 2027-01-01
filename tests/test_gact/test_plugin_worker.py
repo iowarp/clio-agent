@@ -125,7 +125,6 @@ def world(
     monkeypatch.setattr(environments, "_PROGRAMS", {})
     app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
     with TestClient(app) as client:
-        # Landlock keeps no process from going online: the trust the person gave covers that.
         yield World(app, client, folder)
     deadline = time.monotonic() + 30
     while workers():
@@ -235,6 +234,10 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
         server.kill()
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="the address stands for this computer, whose own ports only the Linux fence closes",
+)
 @pytest.mark.parametrize("fence", ["codex"], indirect=True)
 async def test_a_host_nobody_declared_is_closed_until_the_person_opens_it(
     world: World, service: int
@@ -262,10 +265,8 @@ async def test_a_host_nobody_declared_is_closed_until_the_person_opens_it(
     assert (await world.tool("fetch", url=own)).startswith("refused")
 
 
-async def test_a_question_goes_with_the_process_that_asked(world: World, fence: str) -> None:
-    if fence != "codex":
-        pytest.skip("Landlock keeps no process from going online")
-    call = asyncio.create_task(world.tool("tunnel", host=_SOMEWHERE, port=443))
+async def test_a_question_goes_with_the_process_that_asked(world: World, service: int) -> None:
+    call = asyncio.create_task(world.tool("tunnel", host=_SOMEWHERE, port=service))
 
     def pending() -> list[Any]:
         return world.client.get("/v1/permissions?status=pending", headers=HEADERS).json()[

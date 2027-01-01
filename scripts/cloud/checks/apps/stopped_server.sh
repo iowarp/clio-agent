@@ -18,6 +18,7 @@
 #   live (mcp_app_server_stopped).
 # reopen: the UI's card offers Reopen and the replay starts the server and mounts the
 #   counter again.
+. "$(dirname "${BASH_SOURCE[0]}")/../../access_key.sh"
 set -u
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
 A="http://127.0.0.1:${AGENT_PORT:?}"

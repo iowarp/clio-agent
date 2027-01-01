@@ -1,5 +1,6 @@
 // A site slide: open a conversation (QUAL_WS, QUAL_SID) with the sidebar collapsed, bring
 // a component (QUAL_ID) into view, let it draw (QUAL_SETTLE_MS) and capture the window.
+import "../../access_key.mjs";
 export default async function (page, shot) {
   const agent = "http://127.0.0.1:8787";
   await page.goto(new URL(`/workspaces/${process.env.QUAL_WS}/sessions/${process.env.QUAL_SID}`, page.url()).toString());

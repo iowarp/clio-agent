@@ -9,6 +9,7 @@
 // prompt (no access_paths), so the sandbox blocks it; the captures are the folder access
 // card it raises, the notice on the message, the Allow dialog, and, after allowing, the
 // folders the agent may write in Evidence. Nothing is painted or composited.
+import { signInPages } from "./access_key.mjs";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -56,6 +57,7 @@ const context = await browser.newContext({
 });
 // The product defaults to dark (next-themes, storage key "theme"); the docs use light.
 await context.addInitScript(() => window.localStorage.setItem("theme", "light"));
+for (const address of [agent, ui]) await signInPages(context, address);
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));

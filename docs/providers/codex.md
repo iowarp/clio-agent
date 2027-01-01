@@ -88,13 +88,19 @@ Every failure is typed, never a bare exception: an exhausted plan window is
 the user); a refused sign-in marks the vault credential rejected and raises a
 typed auth error; a terminal in-stream failure (an `error` or `response.failed`
 frame) for a transient overload (`server_is_overloaded`, `slow_down`, or a 5xx
-frame) is a retryable `CodexTransientStreamError` (`stream_errors.py`), keyed
-off the backend's code and status, never its prose, and each attempt is logged
-(`reason=codex_transient_stream_error ... attempt=N/M`); codes that are final
-(context window, quota, usage not included, invalid prompt, sign-in, any other
-4xx) are not retried. Other backend and transport failures are lm15's typed
-errors, which DSPy retries when they are retryable (never after anything
-streamed), with its own retry count (`limits.lm_transient_retries`) and backoff.
+frame) is a retryable `CodexTransientStreamError`, and a stream that closes before
+the response completed a `CodexStreamDroppedError` (`stream_errors.py`), keyed off
+the backend's code and status, never its prose. Codes that are final (context
+window, quota, usage not included, invalid prompt, sign-in, any other 4xx) are not
+retried.
+
+A retryable failure is repeated with the count of `limits.lm_transient_retries` and
+a backoff. Each failed try is a log line, an `lm.stream.retry` audit row and one
+notice in the conversation that counts the tries ("GPT-6.2 Sol was overloaded; the
+3rd try answered."). When a reply breaks off after its first words of thinking, the
+agent loop asks again ([interrupted model streams](../design/model-stream-recovery.md)).
+Once answer text was shown nothing is repeated: the turn ends with `provider_error`,
+as it does when the tries are spent (`reason: model_server_failed`).
 
 ## Related source
 
