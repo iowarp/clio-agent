@@ -278,8 +278,6 @@ class Page {
 				if (!source) throw new Error(`${this.entry.path}: <Capture> image ${JSON.stringify(attrs.image)} is not an imported capture`);
 				return this.image(source, str('alt'), str('caption'));
 			}
-			case 'GuideScreenshot':
-				return this.image(`public/media/${str('name')}.${str('format') || 'jpg'}`, str('alt'), str('caption'));
 			case 'WidgetDetail': {
 				const reference = JSON.parse(readFileSync(join(SITE, 'src/data/widget-reference.json'), 'utf8'));
 				const uses = widgetPurpose(str('name'), reference);
@@ -288,12 +286,9 @@ class Page {
 			case 'WidgetRecording':
 				return `*Recording on the site: ${str('title')}.* ${str('caption')}`.trim();
 			case 'WidgetLive':
-			case 'QuestionGallery':
 			case 'ConnectionDiagram':
 				return '*An interactive example is shown on the site version of this page.*';
 			// Navigation and branding that the docs map and headings already carry.
-			case 'FilesGuideNav':
-			case 'TasksGuideNav':
 			case 'WidgetSectionTabs':
 			case 'NdpBrand':
 				return '';
