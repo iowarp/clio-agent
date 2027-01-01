@@ -44,6 +44,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
+import threading
+import time
+import traceback
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,6 +63,10 @@ logger = logging.getLogger(__name__)
 #: How often the plugin store and the open conversations are looked at, in seconds.
 FOLLOW_INTERVAL_S = 2.0
 PLUGIN_UPDATED = "plugin_updated"
+#: How long a look may take before the log says where it is, and why it says so. While one look
+#: waits, no other starts, so a plugin file saved meanwhile is asked about by the next message.
+STALLED_AFTER_S = 10.0
+FOLLOW_STALLED = "plugin_update_follow_stalled"
 
 
 def _copy(row: Any) -> tuple[str, str, str]:
@@ -544,6 +552,7 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
     When the store changed, a resident fleet still
     running an older copy restarts as well (:func:`stale_fleets`). The plugin files of the open
     conversations are looked at every time, which is one walk over their sizes and times.
+    A question about one of them that failed is asked again.
     """
 
     from clio_agent.gact import plugin_mistakes, plugin_questions  # noqa: PLC0415
@@ -558,7 +567,8 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
         plugin_questions.notice(app, project)
     plugin_mistakes.tell(app, sessions, store.revision())
     busy = tuple(sid for sid in sessions if turn_running(app, sid))
-    key = (store.revision(), tuple(sessions), busy, person_peers.revision())
+    failed = plugin_questions.failed_so_far(app)
+    key = (store.revision(), tuple(sessions), busy, person_peers.revision(), failed)
     if key == last:
         return key, {}
     store_changed = not isinstance(last, tuple) or last[:1] != key[:1]
@@ -577,12 +587,12 @@ def follow_open_sessions(app: Any, last: Any = None) -> tuple[Any, dict[str, lis
             continue
         if updated:
             moved[session_id] = updated
-    if store_changed:
-        _restart_stale_fleets(app, store, restarted)
     # The conversation used last is where the person is most likely to be.
     recent = sorted(sessions, key=lambda sid: _last_used(app, sid), reverse=True)
     for session_id in recent:
         plugin_questions.ask_waiting(app, session_id)
+    if store_changed:  # last: closing a fleet waits for its servers, and no question does
+        _restart_stale_fleets(app, store, restarted)
     return key, moved
 
 
@@ -590,15 +600,46 @@ def _last_used(app: Any, session_id: str) -> str:
     return str(getattr(app.state.sessions.get(session_id), "last_interaction_at", "") or "")
 
 
+class _Look:
+    """One look of the loop, which says in the log when it takes long, and where it is then."""
+
+    def __init__(self) -> None:
+        self._began = time.monotonic()
+        self._thread = 0
+        self._wait(STALLED_AFTER_S)
+
+    def run(self, app: Any, last: Any) -> tuple[Any, dict[str, list[str]]]:
+        self._thread = threading.get_ident()
+        return follow_open_sessions(app, last)
+
+    def over(self) -> None:
+        self._timer.cancel()
+
+    def _wait(self, seconds: float) -> None:
+        self._timer = asyncio.get_running_loop().call_later(seconds, self._tell, seconds)
+
+    def _tell(self, seconds: float) -> None:
+        frame = sys._current_frames().get(self._thread)  # noqa: SLF001 - the one way to read it
+        where = "".join(traceback.format_stack(frame)[-12:]) if frame else "no thread has it yet\n"
+        logger.warning(
+            "plugin update follow waits reason=%s waited_s=%.0f at:\n%s",
+            *(FOLLOW_STALLED, time.monotonic() - self._began, where),
+        )
+        self._wait(seconds * 2)
+
+
 async def _run(app: Any) -> None:
     from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
     last: Any = None
     while True:
+        look = _Look()
         try:
-            last, _moved = await run_off_loop(follow_open_sessions, app, last)
+            last, _moved = await run_off_loop(look.run, app, last)
         except Exception:  # noqa: BLE001 - the loop outlives one failed pass
             logger.exception("plugin update follow failed")
+        finally:
+            look.over()
         await asyncio.sleep(FOLLOW_INTERVAL_S)
 
 

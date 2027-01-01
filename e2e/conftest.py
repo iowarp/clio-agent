@@ -191,6 +191,8 @@ _LOGS: dict[Path, int] = {}
 #: What that was for each journey: ``[milliseconds, access entries, children]``.
 _READS: dict[str, list[float]] = {}
 _READS_LINE = re.compile(rb"sandbox reads (opened|closed) entries=(\d+) ms=([\d.]+)")
+#: The client's port in a line of the access log: it differs for the same request.
+_ACCESS_PORT_LINE = re.compile(r"^(INFO: +[\d.]+):\d+(?= - )")
 #: What plugins' containers took of the whole run, by step: ``[milliseconds, how often]``.
 _CONTAINERS: dict[bytes, list[float]] = {}
 _CONTAINER_LINE = re.compile(
@@ -311,6 +313,13 @@ class Clio:
         except OSError:
             return ""
         rows = [row for row in text.splitlines() if "/v1/health" not in row]
+        # A wait polls: its one request, over and over, would be all that the tail holds.
+        asked = [_ACCESS_PORT_LINE.sub(r"\1", row) for row in rows]
+        rows = [
+            row
+            for i, row in enumerate(rows)
+            if asked[i] == row or asked[i] not in asked[max(0, i - 2) : i]
+        ]
         tail = "\n".join(rows)[-chars:]
         # A startup failure logs its traceback early; the tail alone would hide its cause.
         first = next((i for i, row in enumerate(rows) if "Task runtime unavailable" in row), None)

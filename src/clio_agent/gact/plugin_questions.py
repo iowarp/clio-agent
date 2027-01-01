@@ -66,6 +66,10 @@ TOOL = "plugin_file"
 MAX_OPEN = 3
 #: Why a question closed without the person's answer to it.
 SETTLED_ELSEWHERE = "plugin_settled_elsewhere"
+#: Why a file waits with no question: asking about it failed.
+QUESTION_FAILED = "plugin_question_failed"
+#: How often asking about one version is tried. My plugins has it all the same.
+MAX_TRIES = 3
 
 _LOCK = threading.Lock()
 
@@ -110,6 +114,8 @@ def ask_waiting(app: Any, session_id: str) -> None:
     watched = set(open_session_ids(app)) - {session_id}
     asked = _open(app)
     for row in waiting:
+        if _failures(app).get(f"{row.ref} {row.version}", 0) >= MAX_TRIES:
+            continue  # each failure was logged
         with _LOCK:
             now = asked.get(row.ref)
             if now is not None and now.version == row.version:
@@ -144,6 +150,18 @@ def _open(app: Any) -> dict[str, _Asked]:
     """The open questions, by plugin."""
 
     return per_app_dict("plugin_file_questions", app=app)
+
+
+def _failures(app: Any) -> dict[str, int]:
+    """How often asking about a version of a plugin file failed, by ``ref version``."""
+
+    return per_app_dict("plugin_file_question_failures", app=app)
+
+
+def failed_so_far(app: Any) -> int:
+    """How many questions failed: when it grows, a file waits that nobody was asked about."""
+
+    return sum(list(_failures(app).values()))
 
 
 def asks_in(app: Any, session_id: str) -> bool:
@@ -256,7 +274,12 @@ def _ask(app: Any, files: PersonalPlugins, row: Waiting, mine: _Asked) -> None:
                 continue
             return
     except Exception:
-        logger.exception("plugin question failed ref=%s session=%s", row.ref, session_id)
+        tried = _failures(app).get(f"{row.ref} {row.version}", 0) + 1
+        logger.exception(
+            "plugin question failed reason=%s ref=%s version=%s session=%s try=%s of %s",
+            *(QUESTION_FAILED, row.ref, row.version, session_id, tried, MAX_TRIES),
+        )
+        _failures(app)[f"{row.ref} {row.version}"] = tried
     finally:
         with _LOCK:
             asked = _open(app)
@@ -538,8 +561,11 @@ def settle(app: Any) -> None:
     from clio_agent.plugins.personal_versions import version_id  # noqa: PLC0415
 
     store = plugin_service(app).store
+    # The questions first: read after them, the store has every version they are about. The other
+    # way round, one asked in between would be closed as if its file were gone.
+    rows = list(app.state.permissions.items())
     state = store.view()
-    for pid, row in list(app.state.permissions.items()):
+    for pid, row in rows:
         held = _payload(row)
         # A question about a host has a place too: where the host is.
         about_file = held.get("question_id") and held.get("place")
@@ -553,6 +579,11 @@ def settle(app: Any) -> None:
                 continue
         accepted = _running(state, f"{market}/{plugin}", str(held.get("content"))) is not None
         row["reason"] = row["settled_by"] = SETTLED_ELSEWHERE
+        logger.info(
+            "plugin question closed reason=%s ref=%s version=%s session=%s accepted=%s",
+            *(SETTLED_ELSEWHERE, held.get("ref"), held["version_id"], row.get("session_id")),
+            accepted,
+        )
         resolve_permission(app, pid, "allow" if accepted else "deny", grantor="system")
 
 
