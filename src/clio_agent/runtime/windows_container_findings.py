@@ -89,12 +89,22 @@ def _as_it_is(files: Sequence[Path]) -> str:
             except OSError:
                 seen = f"{path}\0gone\n"
             found.update(seen.encode("utf-8", "replace"))
+            if path.name == "package.json":  # its version, whatever date npm gave the files
+                found.update(_read(path))
     return found.hexdigest()
+
+
+def _read(path: Path, most: int = -1) -> bytes:
+    try:
+        with path.open("rb") as file:
+            return file.read(most)
+    except OSError:
+        return b""
 
 
 def _code_beside(file: Path) -> list[Path]:
     """The code of the package that the script ``file`` is part of; none for another program."""
-    if file.suffix.lower() not in _CODE:
+    if file.suffix.lower() not in _CODE and not (file.suffix == "" and _read(file, 2) == b"#!"):
         return []
     package = next(
         (at for at in file.parents if any((at / mark).exists() for mark in _PACKAGES)), None
