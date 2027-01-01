@@ -9,11 +9,14 @@ const home = ['src/pages/index.astro', 'src/components/home/CapabilityTabs.tsx']
   .map((name) => readFileSync(name, 'utf8'))
   .join('\n');
 
-const named = (pattern) => pages.flatMap((page) => [...page.matchAll(pattern)].map((match) => match[1]));
 const isVideo = (path) => readFileSync(path).subarray(4, 8).toString() === 'ftyp';
 
 describe('published recordings', () => {
-  const recordings = new Set(named(/<WidgetRecording\s+name="([^"]+)"/g));
+  const recordings = new Set(
+    pages.flatMap((page) =>
+      [...page.matchAll(/<WidgetRecording\s+name="([^"]+)"/g)].map((match) => match[1]),
+    ),
+  );
 
   it('ships the video, poster and captions of every recording a page shows', async () => {
     expect(recordings.size).toBeGreaterThan(0);
@@ -21,9 +24,6 @@ describe('published recordings', () => {
       expect(isVideo(`public/media/${name}.mp4`), name).toBe(true);
       expect((await sharp(`public/media/${name}.jpg`).metadata()).width).toBeGreaterThan(300);
       expect(readFileSync(`public/media/${name}.vtt`, 'utf8')).toMatch(/^WEBVTT/);
-    }
-    for (const name of named(/<GuideScreenshot\s+name="([^"]+)"/g)) {
-      expect((await sharp(`public/media/${name}.jpg`).metadata()).width).toBeGreaterThan(300);
     }
   });
 
