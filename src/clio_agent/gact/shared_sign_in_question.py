@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 from clio.settings import UnattendedTrust
 from clio_agent.connectors import shared_sandbox
-from clio_agent.gact import connector_outside, unattended_trust
+from clio_agent.gact import connector_outside, unattended, unattended_trust
 from clio_agent.gact.session_fleet import session_workspace_root
+from clio_agent.gact.shared_question import ask_once
 from clio_agent.plugins import shared_sign_ins
 from clio_agent.plugins.personal_state import holder_of
 
@@ -28,7 +29,6 @@ __all__ = ["TOOL", "ask"]
 
 #: The permission row's tool name, and the scope of its consent.
 TOOL = "plugin_shared_sign_in"
-_LOCK = threading.Lock()
 
 
 def ask(app: Any, session_id: str, plugins: set[str], connectors: Collection[str] = ()) -> None:
@@ -41,12 +41,26 @@ def ask(app: Any, session_id: str, plugins: set[str], connectors: Collection[str
     store = plugin_service(app).store
     for record in store.every_installed_record():
         if record.id in plugins and store.trusted(record):
-            with _LOCK:  # two turns of one plugin: the second has the answer of the first
-                parts = shared_sign_ins.missing(store, record)
-                if parts and (session_id, record.id) not in _refused(app):
-                    _ask(app, session_id, store, record, parts)
+            _ask_about(app, session_id, store, record)
     for server in (*sorted(connectors), *_written(app, session_id)):
         connector_outside.ask_to_share(app, session_id, server)
+
+
+def _ask_about(app: Any, session_id: str, store: PluginStore, record: PluginRecord) -> None:
+    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
+
+    key = (session_id, record.id)
+    if key in _refused(app) or not shared_sign_ins.missing(store, record):
+        return
+    ended = gate.question_cancel_token(app, session_id) or threading.Event()
+
+    def put() -> bool | None:
+        parts = shared_sign_ins.missing(store, record)
+        return _ask(app, session_id, store, record, parts, ended) if parts else True
+
+    alone = session_id if unattended.is_unattended(app, session_id) else ""
+    if ask_once((TOOL, record.id, alone), put, session_id, ended) is False:
+        _refused(app).add(key)
 
 
 def _written(app: Any, session_id: str) -> list[str]:
@@ -75,8 +89,14 @@ def _refused(app: Any) -> set[tuple[str, str]]:
 
 
 def _ask(
-    app: Any, session_id: str, store: PluginStore, record: PluginRecord, parts: set[str]
-) -> None:
+    app: Any,
+    session_id: str,
+    store: PluginStore,
+    record: PluginRecord,
+    parts: set[str],
+    ended: threading.Event,
+) -> bool | None:
+    """The answer, a yes kept; ``None``: the turn ended first."""
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
     from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
 
@@ -90,7 +110,7 @@ def _ask(
     alone = unattended_trust.answer_alone(app, session_id, about)
     if alone is UnattendedTrust.accept:
         shared_sign_ins.allow_for_now(record, parts)
-        return
+        return True
     answer: Any = "deny"
     if alone is not UnattendedTrust.refuse:
         card = {
@@ -114,12 +134,12 @@ def _ask(
             record.id,
             gate.script_grants.approval_mode(app.state.sessions.get(session_id)),
             "ask",
-            threading.Event(),
+            ended,
         )
     if answer == "allow":
         with store.changing() as state:
             if (entry := holder_of(state, record.marketplace)) is not None:
                 kept = entry.setdefault(shared_sign_ins.KEY, {}).get(record.id, ())
                 entry[shared_sign_ins.KEY][record.id] = sorted({*kept, *parts})
-    elif getattr(answer, "outcome", "") != "cancelled":
-        _refused(app).add((session_id, record.id))
+        return True
+    return None if getattr(answer, "outcome", "") == "cancelled" else False

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from clio.settings import UnattendedTrust
 from clio_agent.gact import unattended, unattended_trust
 from clio_agent.gact.gate_decision import GateDecision
+from clio_agent.gact.shared_question import ask_once
 from clio_agent.runtime import read_rules, workspace_limits
 
 if TYPE_CHECKING:
@@ -31,7 +32,6 @@ _LEAD = (
     "starts: commands, scripts, servers, hooks and plugins."
 )
 _TAIL = "With a no, none of them runs here."
-_LOCK = threading.Lock()
 
 
 def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> bool:
@@ -49,18 +49,22 @@ def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> 
         return workspace_limits.refusal(workspace) is None if workspace else True
     if workspace_limits.refusal(workspace):
         return False
-    with _LOCK:  # two turns in one workspace: the second has the answer of the first
-        found = workspace_limits.unanswered(workspace)
-        if found is None:
-            return True
-        root = unattended.run_root(app, session_id)
-        key = (root.id if root is not None else session_id, workspace)
-        if key in _refused(app):
-            return False
-        answer = _answer(app, session, workspace, found, cancelled)
-        if answer is False:
-            _refused(app).add(key)
-        return answer is True
+    root = unattended.run_root(app, session_id)
+    key = (root.id if root is not None else session_id, workspace)
+    if key in _refused(app):
+        return False
+    ended = cancelled or threading.Event()
+
+    def put() -> bool | None:
+        found = workspace_limits.unanswered(workspace)  # answered meanwhile, it may be
+        return True if found is None else _answer(app, session, workspace, found, ended)
+
+    # A run without a person has an answer of its own, and never waits for somebody else's.
+    asked_by = key[0] if unattended.is_unattended(app, session_id) else ""
+    answer = ask_once((TOOL, workspace, asked_by), put, session_id, ended)
+    if answer is False:
+        _refused(app).add(key)
+    return answer is True
 
 
 def refused(app: Any, session_id: str) -> GateDecision:
@@ -99,7 +103,7 @@ def _refused(app: Any) -> set[tuple[str, str]]:
 
 
 def _answer(
-    app: Any, session: Any, workspace: str, found: Limits, cancelled: threading.Event | None
+    app: Any, session: Any, workspace: str, found: Limits, cancelled: threading.Event
 ) -> bool | None:
     """The answer, kept; ``None``: the turn ended first, and nobody said anything."""
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
@@ -132,7 +136,7 @@ def _answer(
         workspace,
         gate.script_grants.approval_mode(session),
         "ask",
-        cancelled or threading.Event(),
+        cancelled,
     )
     if answer == "allow":
         _keep(app, session, workspace, found)
