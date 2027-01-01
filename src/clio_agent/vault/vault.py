@@ -2337,6 +2337,8 @@ def get_vault(
 ) -> Vault:
     """Return the process-level :class:`Vault` singleton (site when ``CLIO_VAULT_DIR`` is set)."""
     global _SINGLETON_VAULT
+    if settings is None and directory is None and _SINGLETON_VAULT is None:
+        settings = _governed_settings()
     with _SINGLETON_LOCK:
         if directory is not None:
             return Vault.open(directory, role="home", settings=settings, env=env)
@@ -2363,6 +2365,17 @@ def get_vault(
                 logger.debug("Automatic one-time vault migration deferred", exc_info=True)
         _SINGLETON_VAULT = vault
         return vault
+
+
+def _governed_settings() -> VaultSettings:
+    """The settings a vault is opened with: where secrets may be kept is the policy's to say.
+
+    The store is chosen once, as the vault opens, so a rule given later would only be shown.
+    """
+    from clio_agent.policy.loader import active_secret_storage_policy  # noqa: PLC0415
+
+    policy, locked = active_secret_storage_policy()
+    return VaultSettings(policy=policy, policy_locked=locked)
 
 
 def reset_vault() -> None:

@@ -19,6 +19,8 @@ import importlib.util
 import socket
 from collections.abc import Callable
 
+from clio_agent.start_refusal import refusal_line
+
 #: The binding's modules, in the order they must be imported (library preload first).
 BINDING_MODULES = ("iowarp_core", "clio_cte_core_ext")
 #: The typed reason when the binding is not installed or cannot be imported.
@@ -65,4 +67,4 @@ def absent_message(detail: str) -> str:
 
 def cannot_start(detail: str) -> str:
     """The last line of a server that cannot start: the typed reason and the message."""
-    return f"CLIO cannot start ({BINDING_ABSENT}): {absent_message(detail)}"
+    return refusal_line(BINDING_ABSENT, absent_message(detail))

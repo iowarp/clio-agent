@@ -15,15 +15,28 @@ import json
 import logging
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.policy.sources import PolicyNotice, PolicyNoticeReason, policy_sources
+from clio_agent.policy.sources import (
+    VARIABLE,
+    PolicyNotice,
+    PolicyNoticeReason,
+    policy_sources,
+    what_is_wrong,
+)
 
 if TYPE_CHECKING:
     from clio_schemas.policy_profile import PolicyDeliverySource, PolicyEnvelope, PolicyProfile
 
 logger = logging.getLogger(__name__)
+
+#: The sentences around what is wrong with a policy CLIO may not start under. The app shows
+#: them in the person's language and the middle as it is.
+POLICY_REFUSED = "CLIO does not run without the managed policy of this computer."
+POLICY_REMEDY = "Ask whoever manages this computer to fix the policy or to remove it."
+#: The remedy where whoever starts CLIO named the policy.
+VARIABLE_REMEDY = f"Correct {VARIABLE}, or start CLIO without it."
 
 _CACHE_LOCK = threading.Lock()
 _CACHED: LoadedPolicy | None = None
@@ -206,91 +219,114 @@ class LoadedPolicy:
         source_path: The file it came from, or ``os_mdm``.
         notices: What a person should know: a place that was passed over, could not be
             read, or can be changed by the person running CLIO.
+        unusable: Why the policy that should apply cannot be used, in a sentence that names
+            its place. CLIO does not start then.
+        from_system: The operating system has a policy, also one that cannot be used.
     """
 
     envelope: PolicyEnvelope | None = None
     source_path: str = ""
     notices: tuple[PolicyNotice, ...] = ()
+    unusable: str = ""
+    from_system: bool = False
 
 
 def load_managed_policy() -> LoadedPolicy:
-    """Read the managed policy from the first place that holds one (:mod:`.sources`)."""
+    """Read the managed policy from the first place that holds one (:mod:`.sources`).
+
+    That place decides: when its policy cannot be used, no other one stands in for it.
+    """
     found, notices = policy_sources()
-    envelope, winner = None, None
-    for source in found:
-        if envelope is not None and winner is not None:
-            message = (
-                f"The policy in {source.where} was ignored, because the one in "
-                f"{winner.where} applies."
-            )
-            notices.append(PolicyNotice(PolicyNoticeReason.policy_ignored, message, source.label))
-            continue
-        error = source.error
-        if source.document is not None:
-            try:
-                envelope = _parse_policy_document(source.document, source=source.delivery)
-                error = "" if envelope is not None else "it names no policy"
-            except ImportError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - any bad policy is reported, never raised
-                error = repr(exc)
-        if envelope is None:
-            message = (
-                f"The policy in {source.where} could not be read, so nothing in it applies. "
-                "CLIO's log says why."
-            )
-            notices.append(
-                PolicyNotice(PolicyNoticeReason.policy_not_loaded, message, source.label, error)
-            )
-            continue
-        winner = source
-        if source.changeable:
-            message = (
-                f"The policy in {source.where} can be changed by the person running CLIO, so it "
-                "does not hold them to anything. Let only an administrator write the file and "
-                "its folder."
-            )
-            notices.append(
-                PolicyNotice(PolicyNoticeReason.policy_changeable, message, source.label)
-            )
-    return LoadedPolicy(envelope, winner.label if winner else "", tuple(notices))
+    if not found:
+        return LoadedPolicy(notices=tuple(notices))
+    source, *others = found
+    envelope, error = None, source.error
+    if source.document is not None:
+        try:
+            envelope = _parse_policy_document(source.document, source=source.delivery)
+            error = "" if envelope is not None else "it names no policy"
+        except ImportError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - any bad policy is reported, never raised
+            error = what_is_wrong(exc)
+    if envelope is None:
+        message = f"The policy in {source.where} cannot be used: {error}."
+        notices.append(PolicyNotice(PolicyNoticeReason.policy_not_loaded, message, source.label))
+        return LoadedPolicy(notices=tuple(notices), unusable=message, from_system=source.system)
+    if source.changeable:
+        message = (
+            f"The policy in {source.where} can be changed by the person running CLIO, so it "
+            "does not hold them to anything. Let only an administrator write the file and "
+            "its folder."
+        )
+        notices.append(PolicyNotice(PolicyNoticeReason.policy_changeable, message, source.label))
+    for other in others:
+        message = (
+            f"The policy in {other.where} was ignored, because the one in {source.where} applies."
+        )
+        notices.append(PolicyNotice(PolicyNoticeReason.policy_ignored, message, other.label))
+    return LoadedPolicy(envelope, source.label, tuple(notices), from_system=source.system)
 
 
 def _read_again() -> LoadedPolicy:
-    """Read the policy into the cache, and log each notice when it is new."""
+    """Read the policy into the cache, and log each notice when it is new.
+
+    A policy that can no longer be used (a file somebody is writing, or broke) does not take
+    the locks off a server that runs: the one read before it holds on.
+    """
     global _CACHED  # noqa: PLW0603
-    known = set(_CACHED.notices) if _CACHED is not None else set()
-    _CACHED = load_managed_policy()
-    for notice in _CACHED.notices:
+    before = _CACHED
+    loaded = load_managed_policy()
+    if loaded.unusable and before is not None and before.envelope is not None:
+        loaded = replace(loaded, envelope=before.envelope, source_path=before.source_path)
+    _CACHED = loaded
+    known = before.notices if before is not None else ()
+    for notice in loaded.notices:
         if notice not in known:
             logger.warning(
-                "managed_policy_%s path=%s %s %s",
-                notice.reason.value,
-                notice.path,
-                notice.message,
-                notice.detail,
+                "managed_policy_notice reason=%s %s", notice.reason.value, notice.message
             )
-    return _CACHED
+    return loaded
 
 
-def _active() -> LoadedPolicy:
+def start_refusal() -> str:
+    """Why CLIO may not start under this computer's managed policy, or ``""``.
+
+    An organization that put a policy in place wants its rules to hold, so a policy that
+    cannot be used stops CLIO instead of leaving every rule off.
+    """
+    policy = active_policy()
+    if not policy.unusable:
+        return ""
+    return f"{POLICY_REFUSED} {policy.unusable} {policy_remedy()}"
+
+
+def policy_remedy() -> str:
+    """What to do about a policy that cannot be used."""
+    return POLICY_REMEDY if active_policy().from_system else VARIABLE_REMEDY
+
+
+def active_policy() -> LoadedPolicy:
+    """Return this computer's managed policy, read once until the next reload."""
     with _CACHE_LOCK:
         return _CACHED if _CACHED is not None else _read_again()
 
 
 def active_managed_policy() -> PolicyEnvelope | None:
     """Return the cached active managed policy envelope (or None)."""
-    return _active().envelope
+    return active_policy().envelope
 
 
 def active_managed_policy_source_path() -> str:
     """Return the file/registry source path for the active managed policy."""
-    return _active().source_path
+    return active_policy().source_path
 
 
 def managed_policy_notices() -> tuple[PolicyNotice, ...]:
     """Return what a person should know about this computer's managed policy."""
-    return _active().notices
+    from clio_agent.policy.administrators_hooks import administrators_hooks  # noqa: PLC0415
+
+    return (*active_policy().notices, *administrators_hooks()[1])
 
 
 def _terms(envelope: PolicyEnvelope | None) -> tuple[Any, ...] | None:
@@ -334,6 +370,15 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
     from clio_schemas.secret_storage import SecretStoragePolicy  # noqa: PLC0415
 
     env = active_managed_policy()
+    if env is None and active_policy().unusable:
+        # Its rules for secrets are not known, so the strictest hold.
+        strictest = SecretStoragePolicy(
+            mode="os_required",
+            forbid_plaintext_file_fallback=True,
+            allow_env_credential_seeding=False,
+            allow_remote_grant_forwarding=False,
+        )
+        return strictest, True
     if env is not None:
         ss = env.profile.security.secret_storage
         locked = env.locked
@@ -501,9 +546,13 @@ def recent_policy_violations() -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "POLICY_REFUSED",
+    "POLICY_REMEDY",
+    "VARIABLE_REMEDY",
     "LoadedPolicy",
     "active_managed_policy",
     "active_managed_policy_source_path",
+    "active_policy",
     "active_secret_storage_policy",
     "canonical_policy_sha256",
     "is_key_locked",
@@ -514,5 +563,7 @@ __all__ = [
     "managed_policy_notices",
     "recent_policy_violations",
     "record_policy_violation",
+    "policy_remedy",
     "reload_managed_policy",
+    "start_refusal",
 ]

@@ -220,6 +220,8 @@ def discover(
         if path is None:
             continue
         read = read_file(path, scope=scope)
+        if scope == MANAGED and not path.is_file():
+            read.refuse("the administrator's hooks file is not there", file=str(path))
         found.findings += read.findings
         merged |= {hook.id: hook for hook in read.hooks}
     found.hooks = [h for h in merged.values() if not managed_only or h.administrators]

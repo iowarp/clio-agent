@@ -96,10 +96,16 @@ def probe_secret_store() -> Any:
 
 def managed_policy_rows() -> list[Any]:
     """The row of this computer's managed policy, or none when nothing about one is to say."""
+    from clio_agent.policy.administrators_hooks import KEY  # noqa: PLC0415
+    from clio_agent.policy.administrators_hooks import (  # noqa: PLC0415
+        VARIABLE as HOOKS_VARIABLE,
+    )
     from clio_agent.policy.loader import (  # noqa: PLC0415
+        POLICY_REFUSED,
         active_managed_policy,
         active_managed_policy_source_path,
         managed_policy_notices,
+        policy_remedy,
     )
     from clio_agent.policy.sources import VARIABLE, PolicyNoticeReason  # noqa: PLC0415
     from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
@@ -109,12 +115,13 @@ def managed_policy_rows() -> list[Any]:
         return []
     # What matters most first: its sentence is the one the health row shows.
     remedies = {
-        PolicyNoticeReason.policy_not_loaded: (
-            "Ask whoever manages this computer to put the policy in place again."
-        ),
+        PolicyNoticeReason.policy_not_loaded: policy_remedy(),
         PolicyNoticeReason.variable_ignored: f"Start CLIO without {VARIABLE}.",
         PolicyNoticeReason.policy_changeable: (
             "Let only an administrator write the policy file and its folder."
+        ),
+        PolicyNoticeReason.setting_ignored: (
+            f"Remove {KEY} from your config.yaml and start CLIO without {HOOKS_VARIABLE}."
         ),
         PolicyNoticeReason.policy_ignored: "Ask whoever manages this computer to keep one policy.",
     }
@@ -122,7 +129,7 @@ def managed_policy_rows() -> list[Any]:
     in_force = (
         f"A managed policy applies: {envelope.profile.name}."
         if envelope is not None
-        else "No managed policy applies."
+        else POLICY_REFUSED
     )
     unread = PolicyNoticeReason.policy_not_loaded in reasons
     state = IntegrationState.DEGRADED if notices else IntegrationState.READY

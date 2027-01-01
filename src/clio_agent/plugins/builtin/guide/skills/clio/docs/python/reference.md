@@ -1886,6 +1886,7 @@ Explained in [Errors](docs/python/errors.md).
 | `SettingRefused` | The server does not have a launch setting the script asks for | `ServerSetupError` |
 | `ServerUnavailable` | No CLIO server answers, or it refused the token | `ServerSetupError` |
 | `ServerStartFailed` | A server could not be started | `ServerSetupError` |
+| `PolicyNotLoaded` | The managed policy of the server's computer cannot be used | `ServerStartFailed` |
 | `VersionMismatch` | The script and the server are different CLIO versions | `ServerSetupError` |
 | `SshUnavailable` | The machine cannot be reached with `ssh`; `.reason` says why | `ServerUnavailable` |
 | `ServerClaimFailed` | The port on the other machine is taken | `ServerSetupError` |

@@ -89,6 +89,28 @@ class ServerStartFailed(ServerSetupError):
     """A local CLIO server could not be started."""
 
 
+class PolicyNotLoaded(ServerStartFailed):
+    """CLIO did not start, because the managed policy of its computer cannot be used. The
+    message names the policy and what is wrong with it."""
+
+
+def start_failed(said: str, otherwise: str) -> ServerStartFailed:
+    """The error for a server that stopped after printing ``said``.
+
+    Args:
+        said: Its last lines.
+        otherwise: The message when they hold no reason with an error of its own.
+    """
+
+    from clio_agent.policy.sources import PolicyNoticeReason  # noqa: PLC0415
+    from clio_agent.start_refusal import read_refusal  # noqa: PLC0415
+
+    reason, message = read_refusal(said) or ("", "")
+    if reason == PolicyNoticeReason.policy_not_loaded:
+        return PolicyNotLoaded(message)
+    return ServerStartFailed(otherwise)
+
+
 class VersionMismatch(ServerSetupError):
     """The script and the server run different CLIO versions."""
 
@@ -294,12 +316,13 @@ def _start(
     except serve.ServeError as exc:
         payload = exc.payload if isinstance(exc.payload, dict) else {}
         log = payload.get("log")
-        raise ServerStartFailed(
+        raise start_failed(
+            str(payload.get("output") or ""),
             f"Could not start a CLIO server on port {options.port} ({exc.reason}): {exc}."
             + (f" Its log is {log}." if log else "")
             + " Check that clio-agent is installed in this Python environment "
             "(pip install clio-agent) and that the port is free, or start CLIO yourself "
-            "(clio-agent serve) and attach to it with launch=False."
+            "(clio-agent serve) and attach to it with launch=False.",
         ) from exc
     action = serve.last_action() or {}
     return action.get("reason") == "spawned"
@@ -999,6 +1022,7 @@ __all__ = [
     "MissingModel",
     "ModelNotReachable",
     "ProviderNotConfigured",
+    "PolicyNotLoaded",
     "ServerSetupError",
     "ServerStartFailed",
     "ServerUnavailable",

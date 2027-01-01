@@ -340,6 +340,7 @@ def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:
 
     from clio_agent import conf, paths  # noqa: PLC0415 - app layer
     from clio_agent.hooks._trust import evaluate_trust  # noqa: PLC0415
+    from clio_agent.policy.administrators_hooks import administrators_hooks  # noqa: PLC0415
 
     def path(text: str) -> Path | None:
         return Path(text.strip()).expanduser() if text.strip() else None
@@ -350,11 +351,7 @@ def build_dispatcher(*, cwd: Path | None = None) -> Dispatcher:
             "hooks.trust_store", env="CLIO_HOOKS_TRUST_STORE", default="", cast=conf.as_str
         )
     )
-    managed = path(
-        conf.resolve(
-            "hooks.managed_config", env="CLIO_HOOKS_MANAGED_CONFIG", default="", cast=conf.as_str
-        )
-    )
+    managed, _ = administrators_hooks()
     user: Path | None
     if only is not None:  # one file in place of the person's and the project's
         user, project = None, only

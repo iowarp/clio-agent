@@ -1565,10 +1565,15 @@ def run_server(
     import uvicorn
 
     from clio_agent import core_binding  # noqa: PLC0415
+    from clio_agent.policy.loader import start_refusal  # noqa: PLC0415
+    from clio_agent.policy.sources import PolicyNoticeReason  # noqa: PLC0415
     from clio_agent.server_port import claim_api_port  # noqa: PLC0415
+    from clio_agent.start_refusal import refusal_line  # noqa: PLC0415
 
     if absent := core_binding.import_failure():  # nothing runs without clio-core
         raise SystemExit(core_binding.cannot_start(absent))
+    if refused := start_refusal():  # an organization's rules, or nothing
+        raise SystemExit(refusal_line(PolicyNoticeReason.policy_not_loaded, refused))
     if cors_origins:
         cleaned_origins = [
             item.strip() for raw in cors_origins for item in raw.split(",") if item.strip()

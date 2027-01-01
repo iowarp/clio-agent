@@ -52,6 +52,7 @@ from clio_agent.client.client import (
 from clio_agent.client.connection import (
     MissingModel,
     ModelNotReachable,
+    PolicyNotLoaded,
     ProviderNotConfigured,
     ServerSetupError,
     ServerStartFailed,
@@ -194,6 +195,7 @@ __all__ = [
     "ProviderNotConfigured",
     "RunResult",
     "RunSession",
+    "PolicyNotLoaded",
     "ServerSetupError",
     "ServerStartFailed",
     "ServerUnavailable",

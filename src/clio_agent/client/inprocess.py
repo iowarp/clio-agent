@@ -418,6 +418,11 @@ def _serve_app() -> StreamingASGITransport:
     """The steps of ``gact/app.py::run_server`` that belong to a server, not to a process."""
 
     launched = time.time()
+    from clio_agent.client.connection import PolicyNotLoaded  # noqa: PLC0415
+    from clio_agent.policy.loader import start_refusal  # noqa: PLC0415
+
+    if refused := start_refusal():
+        raise PolicyNotLoaded(refused)
     from clio_agent.gact import server_boot  # noqa: PLC0415
     from clio_agent.gact.app import build_app  # noqa: PLC0415
     from clio_agent.gact.boot_timing import BootTimeline  # noqa: PLC0415

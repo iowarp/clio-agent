@@ -194,7 +194,7 @@ SECTIONS: tuple[Section, ...] = (
                 "ClioSDKError ServerSetupError SetupRequired MissingSetting MissingModel "
                 "ModelNotReachable ProviderNotAllowed ProviderNotConfigured AgentNotAvailable MarketplaceNotInstalled "
                 "DataSourceUnavailable SecretNotDelivered SessionAttended SettingRefused "
-                "ServerUnavailable ServerStartFailed VersionMismatch SshUnavailable "
+                "ServerUnavailable ServerStartFailed PolicyNotLoaded VersionMismatch SshUnavailable "
                 "ServerClaimFailed AgentDefinitionError PluginDefinitionError ProviderParseError "
                 "SecretUnavailable RunFailed OutputUnavailable ResultUnavailable RunInFlight NothingRunning SteeringRefused "
                 "RetryRefused UploadFailed ModelCannotSeeImages ClioConnectionError ClioAPIError "
@@ -368,6 +368,7 @@ SAYS: dict[str, str] = {
     "SettingRefused": "The server does not have a launch setting the script asks for",
     "ServerUnavailable": "No CLIO server answers, or it refused the token",
     "ServerStartFailed": "A server could not be started",
+    "PolicyNotLoaded": "The managed policy of the server's computer cannot be used",
     "VersionMismatch": "The script and the server are different CLIO versions",
     "SshUnavailable": "The machine cannot be reached with `ssh`; `.reason` says why",
     "ServerClaimFailed": "The port on the other machine is taken",
