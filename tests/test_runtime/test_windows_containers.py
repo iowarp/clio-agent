@@ -212,6 +212,26 @@ def test_a_command_line_runs_in_a_container_when_all_its_programs_do(
     assert refused.value.reason is windows_containers.Containers.program_fails
 
 
+def test_a_node_without_pipes_runs_what_may_need_them_outside_from_the_start(
+    places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also where a package it was installed with is what starts the program."""
+    lacks = {"NODE_OPTIONS": windows_containers.NODE_NO_CHILDREN}
+    monkeypatch.setattr(windows_containers, "_TRIED", {("node", 1, 1): lacks})
+    monkeypatch.setattr(windows_containers, "_settings", lambda *_: lacks)
+    modules = places["plugin"] / "node_modules"
+    for name, code in (("runs", "require('helps')"), ("helps", "")):
+        (modules / name).mkdir(parents=True)
+        (modules / name / "main.js").write_text(code, encoding="utf-8")
+    line = ("node", str(modules / "runs" / "main.js"))
+    assert windows_containers.settings_for(line, ()) == lacks
+    starts = 'require("node:child_process")'
+    (modules / "helps" / "main.js").write_text(starts, encoding="utf-8")
+    assert not windows_containers.fits(line)
+    with pytest.raises(windows_containers.NotExpressible):
+        windows_containers.settings_for(line, ())
+
+
 def test_a_program_that_left_its_container_stays_out_until_its_package_changes(
     places: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

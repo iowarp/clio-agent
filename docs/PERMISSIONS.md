@@ -214,6 +214,15 @@ The gate decides in this order:
    connector on again. `DELETE /v1/connectors/{id}/outside-sandbox` takes the
    answer back.
 
+   A server the person wrote into `mcp.yaml`, theirs or a trusted workspace's,
+   always runs under those accounts. Where it has an `env`, CLIO asks the same
+   question with the next message, once, and names the variables: it cannot tell
+   which of them are keys. Another value asks nothing, another variable or
+   command asks again. Its name there is `mcp.yaml:<scope>:<server>`, also to
+   take the answer back. A key in its `args` is not asked about. A server
+   installed through `POST /v1/mcp/servers` has no conversation to ask in, and
+   its start records `sign_in_shared`.
+
    Under those accounts nothing can be closed to one process alone. What CLIO
    closes is closed to all: its settings and records, stored sign-ins and what
    services keep. What the person allowed, and what one external agent is given,
@@ -252,11 +261,17 @@ The gate decides in this order:
    launcher whose environment CLIO could not find, and a program CLIO has no way
    to try stay under the accounts, and the spawn's `container` says why. Node 22
    makes a child's pipes where no container may; CLIO has it make them where one
-   may (`runtime/_container_site/child_pipes.cjs`). A Node where that does not
-   work, and one that starts a child with a channel (`fork`), says so
-   (`ERR_CLIO_CONTAINER_PIPES`) and ends, and CLIO starts it under the accounts.
-   At its start that happens at once and nothing fails; during a call that call
-   fails. CLIO writes it in the setup receipt
+   may (`runtime/_container_site/child_pipes.cjs`). CLIO tries
+   that once. On a Node where it does not work, a program whose code, or that of
+   its packages, may start others runs under the accounts from the start. What
+   starts a child with a channel (`fork`) says so (`ERR_CLIO_CONTAINER_PIPES`)
+   and ends, and CLIO starts it under the accounts. At its start that happens at
+   once and nothing fails. During a call that call fails, as one does where the
+   program runs Git: the agent is told what the container cannot do, that the
+   server runs outside it from now on, and that the call was not repeated since
+   it may have done part of its work (`container_left_during_call`). Where the
+   server signs in with something, the person is asked before it starts there.
+   CLIO writes it in the setup receipt
    (`runtime/windows_container_findings.py`), so it does not happen again, also
    after CLIO is started again, until the program, its Node or the code of its
    package changes. Of a shell CLIO tries what its line names. A hook whose

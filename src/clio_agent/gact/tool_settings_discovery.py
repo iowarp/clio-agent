@@ -345,7 +345,9 @@ async def _probe_and_cache(server: str, spec: Mapping[str, Any], fingerprint: st
         _probe_user_mcp_server_result,
     )
 
-    tools, error, error_detail = await _probe_user_mcp_server_result(spec, details=True)
+    tools, error, error_detail = await _probe_user_mcp_server_result(
+        spec, details=True, name=server
+    )
     if error:
         _write_cache_entry(
             server,

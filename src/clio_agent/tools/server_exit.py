@@ -23,7 +23,8 @@ MCP_STDIO_SERVER_EXITED = "mcp_stdio_server_exited"
 
 
 def server_exited(client: Any) -> bool:
-    """Whether ``client`` is a connected stdio client whose server process has exited."""
+    """Whether ``client`` is a connected stdio client whose server process has exited, or has to
+    be started again since its Windows container is not for it."""
     from fastmcp.client.transports import StdioTransport  # noqa: PLC0415
 
     if client is None or not client.is_connected():
@@ -34,6 +35,9 @@ def server_exited(client: Any) -> bool:
         return False
     task = getattr(transport, "_connect_task", None)
     if task is not None and task.done():
+        return True
+    leaves = getattr(transport, "leaves", None)
+    if leaves is not None and leaves():  # it runs, and is to start again outside its container
         return True
     return bool(transport._is_session_dead())
 

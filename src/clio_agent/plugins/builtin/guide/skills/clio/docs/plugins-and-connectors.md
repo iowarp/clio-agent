@@ -49,6 +49,8 @@ servers:
 
 A server does not inherit CLIO's environment. It gets the search path, your folders, language, temp and proxy settings, and the variables its `env` names. For one of your machine's, such as an SSH agent, write `env: {SSH_AUTH_SOCK: "${SSH_AUTH_SOCK}"}`.
 
+On Windows without its newer sandbox, a server you write here runs beside the agent's commands, and they can read the values of its `env` while it runs. CLIO asks you about that once, with your next message, and names the variables.
+
 Point any message at a specific server's tools by typing `@<server>` in the composer.
 
 ## Connectors and OAuth services

@@ -55,6 +55,7 @@ def _mounted(app: "FastAPI", connector: str) -> list[tuple[str, Any, str, Any]]:
     """``(root, executor, namespace, spec)`` for every resident fleet that runs ``connector``."""
 
     from clio_agent.gact.connector_rebind import _executors  # noqa: PLC0415
+    from clio_agent.tools.mcp_config import MCPServerSpec  # noqa: PLC0415 - heavy
 
     agent = getattr(app.state, "agent", None)
     found: list[tuple[str, Any, str, Any]] = []
@@ -67,7 +68,7 @@ def _mounted(app: "FastAPI", connector: str) -> list[tuple[str, Any, str, Any]]:
         if not isinstance(specs, dict):
             continue
         for namespace, spec in list(specs.items()):
-            if (getattr(spec, "connector", "") or "") == connector:
+            if isinstance(spec, MCPServerSpec) and shared_sandbox.served(spec) == connector:
                 found.append((root, executor, namespace, spec))
     return found
 
@@ -125,12 +126,6 @@ _LEAD: dict[str, str] = {
 }
 
 
-def _title(connector: str) -> str:
-    from clio_agent.connectors import state  # noqa: PLC0415
-
-    return str(getattr(state.all_entries().get(connector), "name", "") or connector)
-
-
 def card_summary(connector: str, moment: Moment | None = None) -> str:
     """The question: what running outside the sandbox means for this connector.
 
@@ -139,7 +134,7 @@ def card_summary(connector: str, moment: Moment | None = None) -> str:
     connector on.
     """
 
-    title = _title(connector)
+    title = shared_sandbox.named(connector)
     lead = _LEAD[moment].format(title=title) if moment else ""
     return (
         f"{lead}Let {title}'s server run outside CLIO's sandbox? "
@@ -326,7 +321,8 @@ def ask_in_conversation(
 def _ask_about(
     app: "FastAPI", sid: str, current: Any, connector: str, summary: str, about: ModuleType
 ) -> Literal["allow", "deny"] | None:
-    subject = {"connector": connector}
+    written = connector.startswith(shared_sandbox.WRITTEN)
+    subject = {"connector": shared_sandbox.named(connector) if written else connector}
     try:
         return _put_question(
             app, sid, current, connector, SERVER_SUBJECT, subject, None, summary, about=about
@@ -345,8 +341,9 @@ def _ask_about(
 def ask_to_share(
     app: "FastAPI", session_id: str, connector: str, *, again: bool = False
 ) -> Literal["allow", "deny"] | None:
-    """Ask whether the connector's server may have its key beside the agent's commands, where it
-    would and nobody answered yet. ``again``: a no before is asked about once more, since the
+    """Ask whether the server ``connector``, or one of a person's ``mcp.yaml`` by the name that
+    :func:`~clio_agent.connectors.shared_sandbox.served` gives it, may have what it is given beside
+    the agent's commands, where it would and nobody answered yet. ``again``: a no before is asked about once more, since the
     person is turning the connector on."""
 
     from clio_agent.gact import unattended_trust  # noqa: PLC0415
@@ -357,8 +354,7 @@ def ask_to_share(
             return None
         if shared_sandbox.decision(connector) == "deny" and not again:
             return None
-        title = _title(connector)
-        question = f"Let {title}'s server run beside the agent's commands with its key?"
+        question, summary = shared_sandbox.question(connector)
         alone = unattended_trust.answer_alone(
             app,
             session_id,
@@ -371,11 +367,6 @@ def ask_to_share(
             return "allow"
         if alone is UnattendedTrust.refuse:
             return "deny"
-        summary = (
-            f"{question} It does not run in a container of its own on this computer. While it "
-            "runs, the agent's commands and plugins' programs that run there can read the key. "
-            "Without your yes it does not start."
-        )
         return _ask_about(app, session_id, current, connector, summary, shared_sandbox)
 
 
