@@ -13,7 +13,7 @@ This spends money on the account you sign in with. Agree with its owner first.
 
 ## Prepare
 
-1. A desktop build of the branch under test, installed as `windows.md` or `macos.md` of this folder
+1. A desktop build of the branch under test, installed as [verify-on-windows.md](../verify-on-windows.md) or [verify-on-macos.md](../verify-on-macos.md)
    says, or on Linux. Not the CLIO a person works with: another user account, or another computer.
    Write down the commit.
 2. pi at the commit the ports were made from:
