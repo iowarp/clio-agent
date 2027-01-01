@@ -262,15 +262,11 @@ def _hub_key_given(scope: Scope, supplied: str) -> bool:
     """Whether a CLIO of the organization sends what its hub issued for exactly this route."""
 
     path = str(scope.get("path") or "")
-    if not supplied or not (path.startswith("/v1/otel/v1/") or path == "/v1/org/policy"):
+    if not supplied or not path.startswith("/v1/otel/v1/"):
         return False
     from clio_agent.hub import routes as hub  # noqa: PLC0415 - only for a hub's own routes
 
-    expected = (
-        hub.resolve_hub_enrollment_token()
-        if path == "/v1/org/policy"
-        else hub._resolve_hub_ingest_token()
-    )
+    expected = hub._resolve_hub_ingest_token()
     return bool(expected) and hmac.compare_digest(supplied, expected)
 
 

@@ -1034,6 +1034,27 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
             "pending_recall": pending_recall,
         }
 
+    @app.delete("/v1/auth/approved-sites/{site_id:path}")
+    async def revoke_site_approval(site_id: str) -> dict[str, Any]:
+        """Undo "Don't ask again" for a site: its next run asks before it gets sign-ins."""
+        try:
+            vault = _home_vault(app)
+            settings = sync_vault_settings(vault)
+            if site_id not in vault.approved_sites() and site_id not in settings.site_ask_modes:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"No approval is saved for site '{site_id}'.",
+                )
+            await asyncio.to_thread(vault.revoke_site_approval, site_id)
+            await asyncio.to_thread(persist_vault_ask_mode, None, site_id=site_id, vault=vault)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            _raise_vault_http_error(exc)
+
+        _emit_delegation_event(app, {"action": "approval_revoked", "site": site_id})
+        return {"site": site_id, "approved": False}
+
     @app.delete("/v1/auth/delegations/{delegation_id}")
     async def delete_delegation(delegation_id: str) -> dict[str, Any]:
         return await _recall_impl(delegation_id)

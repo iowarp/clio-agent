@@ -381,6 +381,7 @@ def _codex_direct_lm(config: LMProviderConfig) -> Any:
         **generation,
     )
     lm._clio_prompt_cache_key = True
+    lm._clio_stream_recovery = True  # each call resends the whole conversation
     lm._clio_tool_result_media = "native"  # Responses tool outputs carry images and files
     return lm
 

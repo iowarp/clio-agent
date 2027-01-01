@@ -178,13 +178,24 @@ def persist_provider_swarm_setting(
     return sync_vault_settings(target)
 
 
+def _set_or_drop(section: dict[str, Any], key: str, value: Any) -> None:
+    """Keep ``value`` under ``key``, or nothing when there is no value."""
+    if value:
+        section[key] = value
+    else:
+        section.pop(key, None)
+
+
 def persist_vault_ask_mode(
-    ask_mode: AskMode,
+    ask_mode: AskMode | None,
     *,
     site_id: str | None = None,
     vault: Vault | None = None,
 ) -> VaultSettings:
-    """Persist ``vault.ask`` (or ``vault.sites.<site>.ask``) in user ``config.yaml`` and reload."""
+    """Persist ``vault.ask`` (or ``vault.sites.<site>.ask``) in user ``config.yaml`` and reload.
+
+    ``None`` removes the saved answer, so the site follows ``vault.ask`` and that its default.
+    """
     target = vault or get_vault()
     with USER_CONFIG_LOCK:
         cfg_path = user_config_path()
@@ -201,12 +212,12 @@ def persist_vault_ask_mode(
             site_entry: dict[str, Any] = (
                 dict(raw_site_entry) if isinstance(raw_site_entry, Mapping) else {}
             )
-            site_entry["ask"] = ask_mode
-            sites_section[sid] = site_entry
-            vault_section["sites"] = sites_section
+            _set_or_drop(site_entry, "ask", ask_mode)
+            _set_or_drop(sites_section, sid, site_entry)
+            _set_or_drop(vault_section, "sites", sites_section)
         else:
-            vault_section["ask"] = ask_mode
-        doc["vault"] = vault_section
+            _set_or_drop(vault_section, "ask", ask_mode)
+        _set_or_drop(doc, "vault", vault_section)
         write_document(cfg_path, doc)
     return sync_vault_settings(target)
 

@@ -87,14 +87,15 @@ from .signin.paste import PasteSignInFlow
 from .store import (
     EncryptedFileStore,
     EntryFileStore,
-    PolicyBlockedStore,
     SecretStoreBlockedError,
     SecretVaultConflictError,
     SecretVaultLockedError,
     VaultStore,
     delete_store_preference,
     effective_policy_mode,
+    probe_os_keyring,
     resolve_vault_store,
+    store_without_passphrase,
     write_store_preference,
 )
 from .store.scoping import resolve_home_scope
@@ -300,7 +301,11 @@ class Vault:
         site_id: str,
         providers: Sequence[str] | None = None,
     ) -> None:
-        """Remove persisted site approval for ``providers`` (or all providers on ``site_id``)."""
+        """Remove the approval to send ``providers`` (or every one) to ``site_id``.
+
+        The next run on that site asks again. Sign-ins already there stay until they are
+        taken back (:meth:`recall`).
+        """
         sid = site_id.strip()
         if not sid:
             return
@@ -496,6 +501,16 @@ class Vault:
             and not self._has_explicit_store_override()
         )
 
+    def can_turn_off_encrypted_vault(self) -> bool:
+        """Whether the person may go back from an encrypted vault to the default store."""
+        return (
+            self.identity.role == "home"
+            and isinstance(self.store, EncryptedFileStore)
+            and effective_policy_mode(self.settings.policy) == "os_preferred"
+            and not self.settings.policy_locked
+            and not self._has_explicit_store_override()
+        )
+
     def posture(self) -> SecretStorePosture:
         """Return the current non-secret storage posture of this vault."""
         return SecretStorePosture(
@@ -512,6 +527,7 @@ class Vault:
         """Return the JSON-serializable posture payload including UI remediation flags."""
         payload = self.posture().model_dump(mode="json")
         payload["can_set_up_encrypted_vault"] = self.can_set_up_encrypted_vault()
+        payload["can_turn_off_encrypted_vault"] = self.can_turn_off_encrypted_vault()
         payload["host_platform"] = sys.platform
         return payload
 
@@ -602,43 +618,62 @@ class Vault:
             return self.posture()
 
     def disable_encrypted_store(self) -> SecretStorePosture:
-        """Migrate entries back out of ``vault.v2.enc`` to the host's default store."""
-        if not isinstance(self.store, EncryptedFileStore):
+        """Move every secret out of ``vault.v2.enc`` and keep it where CLIO does by default.
+
+        That is the system credential store where there is one, else a file only the person
+        can read. The encrypted vault is deleted only once everything in it was moved.
+
+        Raises:
+            SecretVaultLockedError: The vault is locked, so nothing in it can be read.
+            SecretVaultConflictError: There is no encrypted vault, or the policy or
+                ``CLIO_SECRET_STORE`` requires it.
+        """
+        with self._lock:
+            old = self.store
+            if not isinstance(old, EncryptedFileStore):
+                raise SecretVaultConflictError("This vault is not encrypted.")
+            if not self.can_turn_off_encrypted_vault():
+                raise SecretVaultConflictError(
+                    "The storage policy or CLIO_SECRET_STORE requires the encrypted vault."
+                )
+            if old.is_locked:
+                raise SecretVaultLockedError(
+                    "Unlock the encrypted vault before you turn it off, so that what it holds "
+                    "can be moved."
+                )
+            scope = resolve_home_scope(config_dir=self.directory.parent, env=self._env)
+            source_env = os.environ if self._env is None else self._env
+            new = store_without_passphrase(self.directory, scope, probe_os_keyring(env=source_env))
+            creds = self._load_all_credentials()
+            named = {
+                name: value
+                for name in old.list_named_keys()
+                if (value := old.get_named(name)) is not None
+            }
+
+            def write(store: VaultStore) -> None:
+                for cred in creds:
+                    info = self._credential_info(cred).model_dump(mode="json")
+                    store.put_entry_raw(cred.id, cred.model_dump_json(), info=info)
+                for name, value in named.items():
+                    store.put_named(name, value)
+
+            try:
+                write(new)
+            except Exception:
+                for cred in creds:
+                    new.delete_entry_raw(cred.id)
+                for name in named:
+                    new.delete_named(name)
+                write(old)  # Both stores share one index of what is saved.
+                raise
+            delete_store_preference(self.directory)
+            old.reset(keep_index=True)
+            self.store = new
+            self._host_reason = new.host_reason
+            self._write_vault_meta()
+            self._invalidate_secret_cache()
             return self.posture()
-        if self.store.is_locked:
-            raise SecretVaultLockedError(
-                "Unlock the encrypted vault before disabling it so credentials can be migrated."
-            )
-        creds = self._load_all_credentials()
-        named = {
-            name: val
-            for name in self.store.list_named_keys()
-            if (val := self.store.get_named(name)) is not None
-        }
-        old_enc = self.store
-        delete_store_preference(self.directory)
-        new_store = resolve_vault_store(
-            self.directory,
-            role=self.identity.role,
-            policy=self.settings.policy,
-            vault_store=self.settings.vault_store,
-            env=self._env,
-        )
-        if isinstance(new_store, PolicyBlockedStore):
-            write_store_preference(self.directory, "encrypted_file")
-            raise RuntimeError(
-                f"Cannot disable encrypted vault: fallback store is blocked ({new_store.host_reason})."
-            )
-        self.store = new_store
-        self._host_reason = new_store.host_reason
-        self._write_vault_meta()
-        for cred in creds:
-            self.put(cred)
-        for name, val in named.items():
-            self.set_secret(name, val)
-        old_enc.reset()
-        self._invalidate_secret_cache()
-        return self.posture()
 
     # ------------------------------------------------------------------ #
     # Internal entry, index, lease, and claim helpers

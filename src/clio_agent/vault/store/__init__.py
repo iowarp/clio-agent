@@ -73,6 +73,7 @@ __all__ = [
     "read_store_preference",
     "resolve_home_scope",
     "resolve_vault_store",
+    "store_without_passphrase",
     "write_store_preference",
 ]
 
@@ -165,6 +166,23 @@ def delete_store_preference(directory: Path) -> bool:
     existed = pref_path.exists()
     pref_path.unlink(missing_ok=True)
     return existed
+
+
+def store_without_passphrase(
+    directory: Path, scope: HomeScope, probe: BackendProbeResult
+) -> OSKeyringStore | EntryFileStore:
+    """The store a home vault has when nobody asked for an encrypted one.
+
+    The system credential store where there is one, else files only the person can read.
+    """
+    if probe.available and probe.backend is not None:
+        return OSKeyringStore(
+            directory,
+            probe.backend,
+            service_name=scope.service_name,
+            store_label=probe.label,
+        )
+    return EntryFileStore(directory, host_reason=probe.reason or "os_keyring_unavailable")
 
 
 def resolve_vault_store(
@@ -298,14 +316,7 @@ def resolve_vault_store(
     if read_store_preference(directory) == "encrypted_file":
         return _make_encrypted("configured_home_encrypted_file")
 
-    probe = _probe()
-    if probe.available and probe.backend is not None:
-        return OSKeyringStore(
-            directory,
-            probe.backend,
-            service_name=scope.service_name,
-            store_label=probe.label,
-        )
-    if (directory / ENCRYPTED_VAULT_FILENAME).is_file():
-        return _make_encrypted(probe.reason or "existing_encrypted_vault")
-    return EntryFileStore(directory, host_reason=probe.reason or "os_keyring_unavailable")
+    default = store_without_passphrase(directory, scope, _probe())
+    if isinstance(default, EntryFileStore) and (directory / ENCRYPTED_VAULT_FILENAME).is_file():
+        return _make_encrypted(default.host_reason)
+    return default

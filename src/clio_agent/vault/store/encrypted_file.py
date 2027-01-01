@@ -328,15 +328,19 @@ class EncryptedFileStore:
                 raise
             _zeroize(old_key)
 
-    def reset(self) -> bool:
-        """Zeroize key material, delete ``vault.v2.enc``, and clear ``index.json``."""
+    def reset(self, *, keep_index: bool = False) -> bool:
+        """Zeroize key material, delete ``vault.v2.enc``, and clear ``index.json``.
+
+        ``keep_index`` leaves ``index.json`` to the store the entries were moved to.
+        """
         with self._thread_lock, self._file_lock():
             _zeroize(self._key)
             self._key = None
             self._salt = None
             existed = self._path.exists()
             self._path.unlink(missing_ok=True)
-            self._index.clear()
+            if not keep_index:
+                self._index.clear()
             return existed
 
     def _require_unlocked_entries(self) -> dict[str, str]:
