@@ -13,6 +13,7 @@ import contextlib
 import json
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -428,14 +429,21 @@ def test_a_persons_own_file_is_asked_about_once_and_then_followed(
             save("I count")
             assert "I count 2" in talk.results("Please count them.", "I count")[-1]
             assert talk.told_of(heard, ref, "changed")["can_undo"] and talk.questions() == []
+            # They go back while the app reads the conversation: each change is told once. Said
+            # again, what they just took back would stand in the app as news.
+            with ThreadPoolExecutor(8) as app:
+                app.map(lambda _: talk.tools(), range(60))
+                clio.post("/v1/plugins/mine/undo", {"ref": ref}, timeout=60)
+            assert "There are 2" in talk.results("Please count them.", "There are")[-1]
+            rows = [found for event in heard for found in event["payload"]["files"]]
+            assert [found["kind"] for found in rows] == ["joined", "changed", "changed"], rows
 
     # What the card says is still asked about, and what was accepted goes on meanwhile.
-    runs = "I count 2" if follows else "There are 2"
     text = save("I ask the world", more='network = ["api.example.org"]')
     said = talk.results("Please count them.", " 2")
     online = talk.question()
     added = online["tool_call"]["input"]["difference"]["added"]
-    assert runs in said[-1] and [line["kind"] for line in added] == ["online"], added
+    assert "There are 2" in said[-1] and [line["kind"] for line in added] == ["online"], added
     talk.answer(online, action="deny")
 
     # CLIO may rewrite the person's own file. They say no: the file is as they left it.
