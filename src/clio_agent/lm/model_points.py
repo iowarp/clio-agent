@@ -26,10 +26,10 @@ from typing import Any
 
 from clio.hooks import HOOK_EVENTS, On
 from clio.hooks.actions import Again, Route
-from clio.hooks.events import AfterModelEvent, BeforeModelEvent, ModelFailedEvent
+from clio.hooks.events import AfterModelEvent, BeforeModelEvent, HookEvent, ModelFailedEvent
 from clio.hooks.words import HookMode, Power, Purpose, Shows
 from clio_agent.errors import ClioError
-from clio_agent.hooks import HookFailure, HookOutcome, engine
+from clio_agent.hooks import HookFailure, engine
 from clio_agent.hooks._hook import Hook
 from clio_agent.hooks._mode import modes_of
 from clio_agent.hooks._outcome import Taken
@@ -369,24 +369,25 @@ class _Call:
         shared = self.lm._clio_shared
         shared.previous = shared.previous or previous_model()
         self.event = self._event(shared.previous)
-        outcome = engine.fire(On.before_model, self.event)
+        self.routed: tuple[Taken, Routed | None] | None = None
+        outcome = engine.fire(On.before_model, self.event, routed=self._with_route)
         raise_if_stopped(outcome)
+        assert isinstance(outcome.event, BeforeModelEvent)
+        self.changed = outcome.event
         if outcome.denied is not None:
             record_hook_reason("hook_model_denied", deny_reason=outcome.denied.reason)
             raise HookDeniedModelCall(
-                outcome.denied.reason, by=outcome.ended, model=self.event.model
+                outcome.denied.reason, by=outcome.ended, model=self.changed.model
             )
-        assert isinstance(outcome.event, BeforeModelEvent)
-        self.changed = outcome.event
         if outcome.answered is not None:
             self.reply = stand_in(outcome.answered.value, self.request if self.typed else None)
             asking.stood_in = True
             show("model_answered", who(outcome, "answer"))
             return None
-        if self.changed != self.event:
+        if (self.changed.view, self.changed.params) != (self.event.view, self.event.params):
             said = what_changed(self.event, self.changed, outcome)
             show("model_changed", who(outcome, "change"), change=said)
-        routed = self._routed(outcome) or asking.route
+        routed = self._routed() or asking.route
         target = routed.lm if routed is not None else self.lm
         shared.previous = model_ref(target)
         asking.target = target
@@ -425,22 +426,36 @@ class _Call:
             **where(),
             view=view,
             purpose=self.lm._clio_purpose,
-            model=model_ref(self.lm),
+            model=self._answers(None),
             previous_model=previous,
             effort=str(getattr(config, "thinking_level", "") or ""),
             params=params,
         )
 
-    def _routed(self, outcome: HookOutcome) -> Routed | None:
+    def _with_route(self, event: HookEvent, taken: Taken) -> HookEvent:
+        """``event`` with the model that answers when ``taken`` routes the request.
+
+        The hooks that judge the request see that model, which is the request's own when the
+        other one cannot be used.
+        """
+
+        assert isinstance(event, BeforeModelEvent)
+        self.routed = taken, route_of(self.lm, taken)
+        return dataclasses.replace(event, model=self._answers(self.routed[1]))
+
+    def _answers(self, routed: Routed | None) -> str:
+        chosen = routed or self.asking.route
+        return model_ref(chosen.lm if chosen is not None else self.lm)
+
+    def _routed(self) -> Routed | None:
         """The model the hooks chose, when it is another one that the person can use."""
 
-        for taken in outcome.taken:
-            if isinstance(taken.action, Route):
-                routed = route_of(self.lm, taken)
-                if routed is not None and routed.lm is not self.lm:
-                    show("model_routed", [taken.name], model=routed.ref)
-                return routed
-        return None
+        if self.routed is None:
+            return None
+        taken, routed = self.routed
+        if routed is not None and routed.lm is not self.lm:
+            show("model_routed", [taken.name], model=routed.ref)
+        return routed
 
     def request_to(self, target: Any) -> _Ask:
         """What ``target`` is asked, with everything the hooks changed."""

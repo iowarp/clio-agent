@@ -3,12 +3,16 @@
 A point runs in two passes. The hooks that may change what the event carries, answer in its
 place, route or repeat a request run first, each on what the one before it left. Every other
 hook then judges the event in the form it ended in. An administrator's hooks run last, and
-always. :data:`~clio_agent.hooks._actions.PASSES` says what goes on; here it is applied, and nothing a hook returns is dropped without a reason in
-its :class:`~clio_agent.hooks._outcome.HookRecord`.
+always. :data:`~clio_agent.hooks._actions.PASSES` says what goes on; here it is applied, and
+nothing a hook returns is dropped without a reason in its
+:class:`~clio_agent.hooks._outcome.HookRecord`.
 
-A program of ``hooks.json`` says what it does only when it runs, so it runs in the first pass.
-When a later hook changed or answered the event, the program is asked again about the final
-form: what it said before was about something else.
+Who may refuse or ask, and has run before the event took its final form, is asked again about
+that form, whoever gave it: what it said before was about something else. So is a program of
+``hooks.json``, which says what it does only when it runs. A change made in that answer starts the
+judging again, :data:`_ROUNDS` times at most. Hooks that still change each other's result then
+have shown that there is no final form, and the point does not go on
+(``hook_changes_unsettled``).
 
 The chain runs hooks through a function it is given, so the server, a plugin's process and
 ``clio.testing.run_hook`` use the same one.
@@ -84,6 +88,10 @@ class HookStopped(Exception):
         self.running = running
 
 
+#: How often what was changed while it was judged is judged again.
+_ROUNDS = 5
+#: Powers whose holders judge: no form of the event goes on that they have not seen.
+_JUDGING = frozenset({Power.deny, Power.ask})
 #: Actions of which one counts for the whole point: the last hook's.
 _LAST_WINS = (Route, Revise)
 #: What an action says in words, by its field: a question, the reason of a refusal, a text.
@@ -100,11 +108,14 @@ def run_chain(
     mode_of: Callable[[Hook], HookMode] = lambda _hook: HookMode.on,
     lacks: frozenset[StrEnum] = frozenset(),
     check: Callable[[HookEvent], None] = lambda _event: None,
+    wants: Callable[[Hook, HookEvent], bool] = lambda _hook, _event: True,
+    routed: Callable[[HookEvent, Taken], HookEvent] = lambda event, _route: event,
+    shaped: bool = False,
 ) -> HookOutcome:
     """Run ``hooks``, in their order, on ``event``.
 
     Args:
-        hooks: The hooks that run for this event.
+        hooks: The hooks of this point.
         event: The event.
         run: What runs one hook.
         cancel: Set when the turn is stopped. It ends the hook that runs, and the chain.
@@ -113,25 +124,29 @@ def run_chain(
             as something the point does not take.
         check: Raises ``ValueError`` for an event the caller cannot go on with. The change
             that made it so is not taken (``hook_change_invalid``).
+        wants: Whether a hook runs for the event in the form it has when its turn comes: a
+            change can make it one that a hook is about.
+        routed: The event as the route that counts leaves it, with the model that answers.
+        shaped: Somebody else gave the event its form, such as the person who approved it: the
+            first pass is left out.
     """
 
-    chain = _Chain(point_of(event.event), event, run, cancel, mode_of, lacks, check)
+    row = point_of(event.event)
+    chain = _Chain(row, event, run, cancel, mode_of, lacks, check, wants, routed)
     ours = [hook for hook in hooks if not hook.administrators]
-    shaping = [hook for hook in ours if hook.pass_at(chain.row) is Pass.shape]
-    first = {hook.id for hook in shaping}
+    shaping = [hook for hook in ours if hook.pass_at(row) is Pass.shape]
+    judging = [
+        *(hook for hook in shaping if hook.configured or hook.powers(row) & _JUDGING),
+        *(hook for hook in ours if hook.pass_at(row) is Pass.judge),
+        *(hook for hook in hooks if hook.administrators),
+    ]
     try:
-        for hook in shaping:
+        for hook in () if shaped else shaping:
             if chain.ended is not None:
                 break
-            chain.step(hook)
-        for hook in ours:
-            if chain.denied:
-                break
-            if hook.id not in first or (hook.configured and chain.is_news_to(hook)):
+            if wants(hook, chain.event):
                 chain.step(hook)
-        for hook in hooks:
-            if hook.administrators:
-                chain.step(hook)
+        chain.judge(judging)
     except HookStopped as stopped:
         return chain.outcome(stopped=True, still_running=stopped.running)
     return chain.outcome()
@@ -148,23 +163,105 @@ class _Chain:
     mode_of: Callable[[Hook], HookMode]
     lacks: frozenset[StrEnum]
     check: Callable[[HookEvent], None]
+    wants: Callable[[Hook, HookEvent], bool]
+    routed: Callable[[HookEvent, Taken], HookEvent]
     ended: Taken | None = None
     taken: list[Taken] = field(default_factory=list)
     records: list[HookRecord] = field(default_factory=list)
-    #: Counts the changes and answers so far, and how many of them each hook knows of.
+    #: Counts the changes so far, and how many of them each hook knows of.
     version: int = 0
     seen: dict[str, int] = field(default_factory=dict)
+    #: The hook that changed the event last, and the route the event has the model of.
+    changer: Hook | None = None
+    route: Taken | None = None
 
     @property
     def denied(self) -> bool:
         return self.ended is not None and isinstance(self.ended.action, Deny)
 
-    def is_news_to(self, hook: Hook) -> bool:
-        """Whether ``hook`` did not run, or the event took its form after it did."""
+    def judge(self, hooks: Sequence[Hook]) -> None:
+        """Ask ``hooks`` about the event until each of them has seen the form it ends in."""
 
-        if hook.id in self.seen and self.mode_of(hook) is not HookMode.on:
+        # Where nothing can be refused, one who changed it after the others saw it is let be.
+        rounds = _ROUNDS if Power.deny in self.row.actions else 1
+        for _ in range(rounds):
+            if not self._due(hooks):
+                return
+            for hook in hooks:
+                if self._is_due(hook):
+                    self.step(hook)
+        if rounds > 1 and self._due(hooks):
+            self._unsettled()
+
+    def _mode(self, hook: Hook) -> HookMode:
+        return HookMode.on if hook.administrators else self.mode_of(hook)
+
+    def _due(self, hooks: Sequence[Hook]) -> list[Hook]:
+        self._follow_route()
+        return [hook for hook in hooks if self._is_due(hook)]
+
+    def _is_due(self, hook: Hook) -> bool:
+        """Whether ``hook`` has something to say that it has not said yet."""
+
+        # After a refusal nobody is asked again, and only an administrator's hook still runs.
+        if self.denied and (not hook.administrators or hook.id in self.seen):
             return False
-        return self.seen.get(hook.id) != self.version
+        if self.seen.get(hook.id) == self.version:
+            return False
+        if self._mode(hook) is not HookMode.off and self.wants(hook, self.event):
+            return True
+        self._forget(hook)
+        return False
+
+    def _follow_route(self) -> None:
+        """Give the event the model of the route that counts, for those who judge it."""
+
+        route = next((item for item in self.taken if isinstance(item.action, Route)), None)
+        if route is None or route is self.route or self.ended is not None:
+            return
+        self.route, after = route, self.routed(self.event, route)
+        if _same(after, self.event):
+            return
+        self.event = after
+        knew = self.seen.get(route.hook) == self.version
+        self.version += 1
+        if knew:  # its own choice is no news to it
+            self.seen[route.hook] = self.version
+
+    def _forget(self, hook: Hook) -> None:
+        """What ``hook`` said of an earlier form of the event no longer stands.
+
+        A route stays, as a change does: the event has it.
+        """
+
+        gone = [i for i in self.taken if i.hook == hook.id and not isinstance(i.action, Route)]
+        if not gone:
+            return
+        words = {_WORDS[type(item.action)] for item in gone}
+        self.taken = [item for item in self.taken if item not in gone]
+        self.records = [
+            replace(record, applied=tuple(word for word in record.applied if word not in words))
+            if record.hook == hook.id
+            else record
+            for record in self.records
+        ]
+
+    def _unsettled(self) -> None:
+        """Hooks keep changing what the others judge: what was asked about does not go on."""
+
+        hook = self.changer
+        assert hook is not None  # a hook that was judged is due only after a change
+        names = dict.fromkeys(
+            record.title or record.hook for record in self.records if "change" in record.applied
+        )
+        note, started, clock = _Note(), datetime.now(UTC).isoformat(), time.perf_counter()
+        note.fail(
+            HookFailure.hook_changes_unsettled,
+            f"{' and '.join(names)} kept changing what was asked about after it was checked, "
+            f"{_ROUNDS} times over, so there is no final form to check",
+        )
+        self._stop(hook, f"hook_changes_unsettled: {note.message}.", note)
+        self._record(hook, HookMode.on, note, (), started, clock)
 
     def outcome(self, *, stopped: bool = False, still_running: bool = False) -> HookOutcome:
         return HookOutcome(
@@ -179,13 +276,12 @@ class _Chain:
     def step(self, hook: Hook) -> None:
         """Run one hook and take what it returned."""
 
-        mode = HookMode.on if hook.administrators else self.mode_of(hook)
+        mode = self._mode(hook)
         if mode is HookMode.off:
             return
         if self.cancel is not None and self.cancel.is_set():
             raise HookStopped
-        # What it said about an earlier form of the event no longer stands.
-        self.taken = [item for item in self.taken if item.hook != hook.id]
+        self._forget(hook)
         started, clock = datetime.now(UTC).isoformat(), time.perf_counter()
         given = hook.sees(self.event)
         note = _Note()
@@ -224,7 +320,7 @@ class _Chain:
             if isinstance(action, Allow):
                 note.applied.append(_WORDS[Allow])
             elif isinstance(action, Change):
-                self._change(action, given, note)
+                self._change(hook, action, given, note)
             elif isinstance(action, Deny):
                 self._end(hook, action, note)
                 break
@@ -233,7 +329,8 @@ class _Chain:
                     note.replaced_by = self.ended.hook
                     continue
                 self._end(hook, action, note)
-                self.version += 1
+            elif isinstance(action, Route) and (later := self._routed_over(hook)):
+                note.replaced_by = later
             else:
                 if isinstance(action, _LAST_WINS):
                     self._give_way(type(action), hook)
@@ -281,7 +378,7 @@ class _Chain:
             return False
         return True
 
-    def _change(self, action: Change, given: HookEvent, note: _Note) -> None:
+    def _change(self, hook: Hook, action: Change, given: HookEvent, note: _Note) -> None:
         try:
             after = self._changed(action)
         except ValueError as wrong:
@@ -290,7 +387,10 @@ class _Chain:
         if after is self.event:
             return  # it gave back what it got
         self._remember(action, given, note)
-        self.event = after
+        self._becomes(hook, after, note)
+
+    def _becomes(self, hook: Hook, after: HookEvent, note: _Note) -> None:
+        self.event, self.changer = after, hook
         self.version += 1
         note.applied.append(_WORDS[Change])
 
@@ -328,6 +428,15 @@ class _Chain:
             return
         self.ended = Taken(hook.id, action, hook.plugin, hook.title)
 
+    def _routed_over(self, hook: Hook) -> str:
+        """The hook that routed after ``hook`` did, when ``hook`` is asked again.
+
+        It is asked whether that model will do: it can refuse, and not route in its turn.
+        """
+
+        others = (i.hook for i in self.taken if isinstance(i.action, Route) and i.hook != hook.id)
+        return next(others, "") if hook.id in self.seen else ""
+
     def _give_way(self, kind: type[Action], hook: Hook) -> None:
         """The last hook that routes or revises counts; the record of an earlier one says so."""
 
@@ -339,26 +448,26 @@ class _Chain:
         ]
 
     def _close(self, hook: Hook, note: _Note) -> None:
-        """A hook that fails closed failed: refuse, or withhold what already happened."""
+        """A hook that fails closed failed: what it was asked about does not go on."""
 
-        name = hook.title or hook.id
+        self._stop(hook, _closed_text(hook.title or hook.id, note), note)
+
+    def _stop(self, hook: Hook, text: str, note: _Note) -> None:
+        """Refuse what was asked about, or withhold what already happened, because of a fault."""
+
         if self.row.fails is WhenItFails.refuse:
-            if must_go_on(self.event):
-                return
-            self._end(hook, Deny(_closed_text(name, note)), note)
+            if not must_go_on(self.event):
+                self._end(hook, Deny(text), note)
         elif self.row.fails is WhenItFails.withhold:
-            text = f"This was withheld. {_closed_text(name, note)}"
             fields: dict[ChangeField, Any] = {}
             for change, value in (
-                (ChangeField.result, text),
-                (ChangeField.text, text),
+                (ChangeField.result, f"This was withheld. {text}"),
+                (ChangeField.text, f"This was withheld. {text}"),
                 (ChangeField.calls, ()),
             ):
                 if change in self.row.changes:
                     fields[change] = value
-            self.event = changed(self.event, Change(fields))
-            self.version += 1
-            note.applied.append(_WORDS[Change])
+            self._becomes(hook, changed(self.event, Change(fields)), note)
 
     # -- watching and recording --------------------------------------------- #
 
