@@ -8,6 +8,9 @@ requires-python = ">=3.12"
 dependencies = [
     "agent-client-protocol>=1.2.0,<2",
     "httpx>=0.28.1",
+    # What its downloads trust (clio_tls).
+    "certifi",
+    "truststore>=0.10.5,<1; sys_platform == 'darwin' or sys_platform == 'win32'",
     "psutil>=5.9.0; sys_platform == 'darwin'",
 ]
 
@@ -19,61 +22,18 @@ clio-coder-fx = "clio_coder.fx_packaging:main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-[tool.hatch.build.targets.wheel]
-only-include = [
-    "acp.py",
-    "checkpoints.py",
-    "fx_adapter.py",
-    "object_store.py",
-    "engine_wire.py",
-    "engines.py",
-    "task_report.py",
-    "__init__.py",
-    "__main__.py",
-    "fx_home.py",
-    "fx_packaging.py",
-    "git_ops.py",
-    "git_publish.py",
-    "guest_host.py",
-    "guest_peer.py",
-    "guest_transport.py",
-    "launcher.py",
-    "profile.py",
-    "provider_auth.py",
-    "progress.py",
-    "types.py",
-    "worktree_files.py",
-    "wsl.py",
-]
+# Puts this folder's modules in as clio_coder, and clio_tls, which is beside this folder and in
+# CLIO's own wheel too.
+[tool.hatch.build.hooks.custom]
+path = "packaging/hatch_build.py"
 
-[tool.hatch.build.targets.wheel.sources]
-"" = "clio_coder"
+[tool.hatch.build.targets.wheel]
+bypass-selection = true  # The hook names every file.
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "acp.py",
-    "checkpoints.py",
-    "fx_adapter.py",
-    "object_store.py",
-    "engine_wire.py",
-    "engines.py",
-    "task_report.py",
-    "__init__.py",
-    "__main__.py",
-    "fx_home.py",
-    "fx_packaging.py",
-    "git_ops.py",
-    "git_publish.py",
-    "guest_host.py",
-    "guest_peer.py",
-    "guest_transport.py",
-    "launcher.py",
-    "profile.py",
-    "provider_auth.py",
-    "progress.py",
-    "types.py",
-    "worktree_files.py",
-    "wsl.py",
-    "README.md",
-    "pyproject.toml",
+    "/*.py",
+    "/packaging/hatch_build.py",
+    "/README.md",
+    "/pyproject.toml",
 ]

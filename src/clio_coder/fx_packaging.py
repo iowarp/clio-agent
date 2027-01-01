@@ -20,8 +20,8 @@ from typing import Any
 
 import httpx
 
-from clio_agent.runtime.certificates import tls_context
 from clio_coder.types import CoderError
+from clio_tls import tls_context
 
 logger = logging.getLogger(__name__)
 
