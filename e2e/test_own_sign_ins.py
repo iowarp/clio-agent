@@ -299,18 +299,21 @@ def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
 
     agent.begin("Please look.")
     row = wait_for(lambda: question(agent), 60, "the question of the next conversation")
-    # It is left open. Two more conversations there wait for it, and one of them is stopped.
+    # It is left open. Two more conversations there show it too, and one of them is stopped.
     other.begin("Please look.")
     stopped.begin("Please look.")
     elsewhere.begin("Please look.")
     its_own = wait_for(lambda: question(elsewhere), 60, "the other workspace's own question")
     clio.post(f"/v1/permissions/{its_own['id']}", {"action": "allow"})
     assert "the-key" in elsewhere.told()
-    assert question(agent)["id"] == row["id"] and not question(other) and not question(stopped)
+    shown = wait_for(lambda: question(other), 60, "the same question in the next conversation")
+    assert shown["shared_question"] == row["shared_question"] != its_own["shared_question"], shown
+    wait_for(lambda: question(stopped), 60, "the same question in the third")
     with clio.client() as client:
         assert client.sessions.get(other.sid).status in BUSY
         client.sessions.cancel(stopped.sid)
         wait_for(lambda: client.sessions.get(stopped.sid).status not in BUSY, 20, "the stop")
-    clio.post(f"/v1/permissions/{row['id']}", {"action": "allow"})
-    assert "the-key" in agent.told() and "the-key" in other.told()
+    assert question(agent)["id"] == row["id"] and question(other) and not question(stopped)
+    clio.post(f"/v1/permissions/{shown['id']}", {"action": "allow"})  # in either of the two
+    assert "the-key" in other.told() and "the-key" in agent.told() and not question(agent)
     assert "the-key" in stopped.does("Please look.") and not question(stopped)

@@ -29,7 +29,6 @@ turned on with no conversation before the agent of a message has its tools
 from __future__ import annotations
 
 import asyncio
-import threading
 from collections.abc import Mapping
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Literal
@@ -37,18 +36,11 @@ from typing import TYPE_CHECKING, Any, Literal
 from clio.settings import UnattendedTrust
 from clio_agent.connectors import outside_sandbox, shared_sandbox
 from clio_agent.errors import ClioError
+from clio_agent.gact.shared_question import Asking, ask_once
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
-
-_LOCKS: dict[str, threading.Lock] = {}
-_LOCKS_GUARD = threading.Lock()
-
-
-def _lock(connector: str) -> threading.Lock:
-    with _LOCKS_GUARD:
-        return _LOCKS.setdefault(connector, threading.Lock())
 
 
 def _mounted(app: "FastAPI", connector: str) -> list[tuple[str, Any, str, Any]]:
@@ -195,18 +187,15 @@ def ask_if_needed(
         return
     if outside_sandbox.decision(connector) is not None:
         return
-    with _lock(connector):
-        if outside_sandbox.decision(connector) is not None:
-            return
-        try:
-            _ask(app, connector, name, args, context)
-        except (ClioError, OSError, RuntimeError, ValueError) as exc:  # stays fenced; call goes on
-            trace.event(
-                "TOOLS",
-                "connector_outside_sandbox_ask_failed connector=%s reason=%s",
-                connector,
-                type(exc).__name__,
-            )
+    try:
+        _ask(app, connector, name, args, context)
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # stays fenced; call goes on
+        trace.event(
+            "TOOLS",
+            "connector_outside_sandbox_ask_failed connector=%s reason=%s",
+            connector,
+            type(exc).__name__,
+        )
 
 
 def _ask(
@@ -242,13 +231,16 @@ def _put_question(
     summary: str,
     *,
     about: ModuleType = outside_sandbox,
+    again: bool = False,
 ) -> Literal["allow", "deny"] | None:
     """Show the lasting permission card and keep the answer in ``about``, the module of what is
-    asked; ``None`` when the question ended with the turn (asked again next time)."""
+    asked; ``None`` when the question ended with the turn (asked again next time). Conversations
+    that need the same connector's answer at once share the question. ``again``: a no that is
+    kept is asked about once more."""
 
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.gact import unattended  # noqa: PLC0415
 
-    cancelled = gate.question_cancel_token(app, sid)
     card = {
         **(context or {}),
         "kind": "native",
@@ -262,29 +254,47 @@ def _put_question(
         publish_changed,
     )
 
-    decision = gate._ask_person(
+    def settled() -> bool | None:
+        known = about.decision(connector)
+        return None if known is None or (again and known == "deny") else known == "allow"
+
+    def put(asking: Asking) -> bool | None:
+        decision = gate._ask_person(
+            app,
+            sid,
+            name,
+            args,
+            asking.card(card),
+            gate.action_subject(name, args),
+            gate.script_grants.approval_mode(current),
+            "ask",
+            asking,
+        )
+        if getattr(decision, "outcome", "") == "cancelled":
+            return None  # the question ended with the turn: asked again next time
+        return bool(decision == "allow")
+
+    def keep(yes: bool) -> None:
+        value: Literal["allow", "deny"] = "allow" if yes else "deny"
+        about.record(connector, value)
+        trace.event(
+            "TOOLS", "%s_decided connector=%s decision=%s", _SCOPES[about.FIELD], connector, value
+        )
+        if yes:
+            restart_servers(app, connector, f"{about.FIELD}_allowed")
+            forget_check(app, connector)  # it may have failed for want of this answer
+        publish_changed(app, connector, [sid])
+
+    by_itself = sid if unattended.is_unattended(app, sid) else ""
+    answer = ask_once(
         app,
-        sid,
-        name,
-        args,
-        card,
-        gate.action_subject(name, args),
-        gate.script_grants.approval_mode(current),
-        "ask",
-        cancelled,
+        (_SCOPES[about.FIELD], connector, by_itself),
+        gate.question_cancel_token(app, sid),
+        settled=settled,
+        put=put,
+        keep=keep,
     )
-    if cancelled is not None and cancelled.is_set():
-        return None  # the question ended with the turn: asked again next time
-    value: Literal["allow", "deny"] = "allow" if decision == "allow" else "deny"
-    about.record(connector, value)
-    trace.event(
-        "TOOLS", "%s_decided connector=%s decision=%s", _SCOPES[about.FIELD], connector, value
-    )
-    if value == "allow":
-        restart_servers(app, connector, f"{about.FIELD}_allowed")
-        forget_check(app, connector)  # it may have failed for want of this answer
-    publish_changed(app, connector, [sid])
-    return value
+    return None if answer is None else "allow" if answer else "deny"
 
 
 def ask_in_conversation(
@@ -311,21 +321,36 @@ def ask_in_conversation(
     answer: Literal["allow", "deny"] | None = None
     # With nobody to ask, the server stays fenced.
     if outside_sandbox.declared(connector) and not unattended.is_unattended(app, session_id):
-        with _lock(connector):
-            if outside_sandbox.decision(connector) is None:
-                summary = card_summary(connector, moment)
-                answer = _ask_about(app, session_id, current, connector, summary, outside_sandbox)
+        if outside_sandbox.decision(connector) is None:
+            summary = card_summary(connector, moment)
+            answer = _ask_about(app, session_id, current, connector, summary, outside_sandbox)
     return ask_to_share(app, session_id, connector, again=moment == "turn_on") or answer
 
 
 def _ask_about(
-    app: "FastAPI", sid: str, current: Any, connector: str, summary: str, about: ModuleType
+    app: "FastAPI",
+    sid: str,
+    current: Any,
+    connector: str,
+    summary: str,
+    about: ModuleType,
+    *,
+    again: bool = False,
 ) -> Literal["allow", "deny"] | None:
     written = connector.startswith(shared_sandbox.WRITTEN)
     subject = {"connector": shared_sandbox.named(connector) if written else connector}
     try:
         return _put_question(
-            app, sid, current, connector, SERVER_SUBJECT, subject, None, summary, about=about
+            app,
+            sid,
+            current,
+            connector,
+            SERVER_SUBJECT,
+            subject,
+            None,
+            summary,
+            about=about,
+            again=again,
         )
     except (ClioError, OSError, RuntimeError, ValueError) as exc:  # stays as it is
         trace.event(
@@ -349,25 +374,24 @@ def ask_to_share(
     from clio_agent.gact import unattended_trust  # noqa: PLC0415
 
     current = app.state.sessions.get(session_id)
-    with _lock(connector):
-        if current is None or not shared_sandbox.needed(connector):
-            return None
-        if shared_sandbox.decision(connector) == "deny" and not again:
-            return None
-        question, summary = shared_sandbox.question(connector)
-        alone = unattended_trust.answer_alone(
-            app,
-            session_id,
-            unattended_trust.TrustQuestion(
-                unattended_trust.TrustAbout.own_access, subject=connector, question=question
-            ),
-        )
-        if alone is UnattendedTrust.accept:
-            shared_sandbox.allow_for_now(connector)
-            return "allow"
-        if alone is UnattendedTrust.refuse:
-            return "deny"
-        return _ask_about(app, session_id, current, connector, summary, shared_sandbox)
+    if current is None or not shared_sandbox.needed(connector):
+        return None
+    if shared_sandbox.decision(connector) == "deny" and not again:
+        return None
+    question, summary = shared_sandbox.question(connector)
+    alone = unattended_trust.answer_alone(
+        app,
+        session_id,
+        unattended_trust.TrustQuestion(
+            unattended_trust.TrustAbout.own_access, subject=connector, question=question
+        ),
+    )
+    if alone is UnattendedTrust.accept:
+        shared_sandbox.allow_for_now(connector)
+        return "allow"
+    if alone is UnattendedTrust.refuse:
+        return "deny"
+    return _ask_about(app, session_id, current, connector, summary, shared_sandbox, again=again)
 
 
 async def ask_after_failed_start(app: "FastAPI", session_id: str, found: Any) -> bool:
