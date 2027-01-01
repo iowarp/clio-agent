@@ -172,7 +172,7 @@ _HOMES: dict[str, str] = {
         "ModelCannotSeeImages ModelNotReachable ModelUse NotFoundError NothingRunning "
         "OutputUnavailable Part PeerAuth PeerCard PeerInterface PeerProblem PeerSkill PeerSource "
         "PeerTextSource PermissionDeniedError PermissionList PermissionRequest "
-        "PermissionRequested PermissionResolved PermissionsAPI PostMessageAck Provider "
+        "PermissionRequested PermissionResolved PermissionsAPI PolicyNotLoaded PostMessageAck Provider "
         "ProviderNotAllowed ProviderNotConfigured ProviderParseError ResourcesAPI "
         "ResultUnavailable RetryRefused RunFailed RunHandle RunInFlight RunResult RunSession "
         "RunStream RunTask ServerClaimFailed ServerConnected ServerHeartbeat ServerSetupError "

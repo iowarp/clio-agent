@@ -38,7 +38,6 @@ from clio_agent.runtime.report_redaction import Redactor
 _GOVERNANCE_KEYS: tuple[tuple[str, str, Any], ...] = (
     ("provenance.agentic.store", "CLIO_PROVENANCE_AGENTIC_STORE", "native"),
     ("provenance.agentic.max_remote_tier", "CLIO_PROVENANCE_MAX_REMOTE_TIER", "metadata"),
-    ("provenance.agentic.allow_dev_factory", "CLIO_PROVENANCE_ALLOW_DEV_FACTORY", False),
     ("provenance.artifacts.provider", "CLIO_ARTIFACT_PROVENANCE_PROVIDER", "native"),
     (
         "provenance.artifacts.max_remote_tier",
@@ -46,7 +45,6 @@ _GOVERNANCE_KEYS: tuple[tuple[str, str, Any], ...] = (
         "redacted",
     ),
     ("telemetry.enabled", "CLIO_TELEMETRY_ENABLED", False),
-    ("telemetry.max_tier", "CLIO_TELEMETRY_MAX_TIER", "metadata"),
     ("telemetry.collector_url", "CLIO_TELEMETRY_COLLECTOR_URL", ""),
     ("telemetry.identity_mode", "CLIO_TELEMETRY_IDENTITY_MODE", "anonymous"),
     ("telemetry.org_unit", "CLIO_TELEMETRY_ORG_UNIT", ""),
@@ -62,7 +60,6 @@ _GOVERNANCE_KEYS: tuple[tuple[str, str, Any], ...] = (
     ("secrets.require_revoke_on_signout", "CLIO_SECRETS_REQUIRE_REVOKE_ON_SIGNOUT", True),
     ("models.require_approved_providers", "CLIO_MODELS_REQUIRE_APPROVED_PROVIDERS", False),
     ("models.allowed_providers", "CLIO_MODELS_ALLOWED_PROVIDERS", []),
-    ("workspace.require_data_classification", "CLIO_WORKSPACE_REQUIRE_DATA_CLASSIFICATION", False),
 )
 
 

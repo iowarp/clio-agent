@@ -19,7 +19,11 @@ from typing import Any, Literal
 from urllib.parse import unquote
 
 from clio_agent import conf, paths
-from clio_agent.policy.loader import active_managed_policy
+from clio_agent.policy.loader import (
+    active_managed_policy,
+    recent_policy_violations,
+    record_policy_violation,
+)
 
 IdentityMode = Literal["anonymous", "pseudonymous_cohort", "attributed"]
 DeploymentMode = Literal["personal", "managed_client", "hub"]
@@ -307,6 +311,13 @@ class TelemetryConfig:
         return merged
 
 
+def _refuse_collector_once() -> None:
+    """Keep with the policy's violations that a collector of the person's own was not used."""
+    key, reason = "telemetry.collector_url", "external_collector_not_allowed"
+    if not any(row["reason"] == reason for row in recent_policy_violations()):
+        record_policy_violation(blocked_key=key, reason=reason, source="config_or_env")
+
+
 def load_telemetry_config() -> TelemetryConfig:
     """Resolve Plane B telemetry configuration through the 6-layer precedence store."""
     store = conf.store()
@@ -353,14 +364,17 @@ def load_telemetry_config() -> TelemetryConfig:
     elif policy_collector_url:
         collector_url = policy_collector_url
         collector_source = "policy"
+    elif envelope is not None and not allow_external:
+        # The policy names no collector and allows no other: nothing is sent.
+        own = conf_collector_url or env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep
+        if own:
+            _refuse_collector_once()
     elif conf_collector_url:
         collector_url = conf_collector_url
         collector_source = (
             "environment" if conf_collector_src in ("environment", "launch") else "settings"
         )
-    elif (env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep) and (
-        envelope is None or allow_external
-    ):
+    elif env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep:
         collector_url = env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep
         traces_ep = env_traces_ep
         metrics_ep = env_metrics_ep

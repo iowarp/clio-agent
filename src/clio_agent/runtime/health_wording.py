@@ -261,10 +261,29 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             "Your organization's policy applies on this computer.",
             "The managed policy of this computer needs attention.",
             reasons={
-                "policy_not_loaded": "A policy could not be read, so nothing in it applies.",
+                "policy_not_loaded": (
+                    "The managed policy of this computer cannot be used, and CLIO does not start "
+                    "without it."
+                ),
+                "setting_ignored": (
+                    "Your own hooks.managed_config was ignored: only the managed policy names the "
+                    "administrator's hooks file."
+                ),
                 "variable_ignored": (
                     "CLIO_MANAGED_POLICY_PATH was ignored, because this computer has a managed "
                     "policy."
+                ),
+                "earlier_sign_ins_need_store": (
+                    "Your earlier sign-ins are in files the rules for secrets do not let CLIO use, "
+                    "and this computer has no credential store to move them to."
+                ),
+                "earlier_sign_ins_need_unlock": (
+                    "Your earlier sign-ins are in files the rules for secrets do not let CLIO use. "
+                    "Unlock the encrypted vault to move them into it."
+                ),
+                "earlier_sign_ins_not_moved": (
+                    "Your earlier sign-ins are in files the rules for secrets do not let CLIO use, "
+                    "and could not be moved. Sign in again."
                 ),
                 "policy_changeable": (
                     "The person who runs CLIO can change the managed policy, so it does not hold "

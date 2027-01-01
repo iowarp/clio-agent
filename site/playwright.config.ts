@@ -5,6 +5,8 @@ if (!Number.isSafeInteger(port) || port < 1 || port > 65535) throw new Error('In
 
 export default defineConfig({
   testDir: './e2e',
+  forbidOnly: true,
+  timeout: 30_000,
   retries: 0,
   workers: 1,
   use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure' },

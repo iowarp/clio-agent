@@ -9,7 +9,8 @@ its command names, kept by id in a small file beside the hooks file:
   ``hook_untrusted_content_changed`` is recorded;
 * an id never seen: it is trusted, and its fingerprint kept.
 
-A plugin's hooks are trusted with their plugin and have no fingerprint here.
+A plugin's hooks are trusted with their plugin, and an administrator's always run: neither is
+kept here.
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ def evaluate_trust(hooks: Iterable[Hook], *, store: Path) -> list[Hook]:
     result: list[Hook] = []
     for hook in hooks:
         fingerprint = fingerprint_of(hook)
+        if hook.administrators:
+            # Theirs to change: a person's own record does not hold it back.
+            result.append(replace(hook, fingerprint=fingerprint, trust=TRUSTED))
+            continue
         trusted = known.setdefault(hook.id, fingerprint) == fingerprint
         if not trusted:
             record_hook_reason(CONTENT_CHANGED, hook_id=hook.id, event="", scope=hook.scope)

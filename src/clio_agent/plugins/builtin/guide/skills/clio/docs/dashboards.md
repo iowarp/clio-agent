@@ -70,20 +70,19 @@ Most dashboards show data fixed when they were built. A dashboard can also read 
 - a file followed at its newest version, so the view moves to each new version.
 
 Ask for it in plain words, such as "keep an eye on the run and show me how it's
-doing". A view bound to a stream that has stopped says so and shows its last rows. See
-[Watch something live](https://clio.iowarp.ai/docs/live-sources/).
+doing". A view bound to a stream that has stopped says so and shows its last rows.
 
 ## Find the export buttons
 
 The dashboard viewer's toolbar has one **Download** button, which saves the
-original dashboard definition. Open the menu beside **Open in a browser tab** to
-find **Export to…** for the other formats.
+original dashboard definition. Open **Download options**, the arrow beside it, for
+the other formats.
 
 | Choose | What you receive | Use it for |
 | --- | --- | --- |
-| **PNG image (displayed view)** | An image of the currently rendered report and selected state. | A slide, paper draft, or quick visual review. |
-| **HTML dashboard (all tabs and data)** | One HTML file containing the report, captured records, and supported interactions. | A colleague who needs to explore the results without CLIO. |
-| **Original file** | The saved dashboard definition. | Keeping an editable definition; it is not the portable interactive report. |
+| **Export to PNG image (displayed view)** | An image of the currently rendered report and selected state. | A slide, paper draft, or quick visual review. |
+| **Export to HTML dashboard (all tabs and data)** | One HTML file containing the report, captured records, and supported interactions. | A colleague who needs to explore the results without CLIO. |
+| **Original** | The saved dashboard definition. | Keeping an editable definition; it is not the portable interactive report. |
 
 ### An image you can put in a slide
 

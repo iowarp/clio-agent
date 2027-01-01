@@ -10,6 +10,7 @@
     "check": "astro check",
     "test": "vitest run",
     "test:browser": "playwright test",
+    "test:video": "node --test video/film.test.mjs",
     "astro": "astro"
   },
   "dependencies": {

@@ -19,7 +19,7 @@ import plistlib
 import stat
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -45,6 +45,14 @@ class PolicyNoticeReason(StrEnum):
     policy_not_loaded = "policy_not_loaded"
     #: The person running CLIO can change the policy, so it does not hold them to anything.
     policy_changeable = "policy_changeable"
+    #: A person's own setting names something only the administrator names, and was not used.
+    setting_ignored = "setting_ignored"
+    #: Earlier sign-ins are in plain files, and this computer has no store the rules allow.
+    earlier_sign_ins_need_store = "earlier_sign_ins_need_store"
+    #: The same, and the encrypted vault they go to is locked.
+    earlier_sign_ins_need_unlock = "earlier_sign_ins_need_unlock"
+    #: The same, and moving them failed.
+    earlier_sign_ins_not_moved = "earlier_sign_ins_not_moved"
 
 
 @dataclass(frozen=True)
@@ -55,13 +63,11 @@ class PolicyNotice:
         reason: What happened.
         message: The same in a sentence for a person.
         path: The file or place it is about.
-        detail: The error behind it, for the log only.
     """
 
     reason: PolicyNoticeReason
     message: str
     path: str
-    detail: str = field(default="", compare=False)
 
     def to_wire(self) -> dict[str, str]:
         """The notice as the policy route and the doctor report it."""
@@ -79,6 +85,7 @@ class PolicySource:
         document: The policy as written there, or None when it cannot be read.
         error: Why it cannot be read.
         changeable: The person running CLIO can change it.
+        system: It is the operating system's, not the one the variable names.
     """
 
     delivery: PolicyDeliverySource
@@ -87,6 +94,7 @@ class PolicySource:
     document: Mapping[str, Any] | None
     error: str = ""
     changeable: bool = False
+    system: bool = True
 
 
 def policy_sources() -> tuple[list[PolicySource], list[PolicyNotice]]:
@@ -96,12 +104,29 @@ def policy_sources() -> tuple[list[PolicySource], list[PolicyNotice]]:
     if not named:
         return found, []
     if not found:
-        return [_file_source(Path(named), changeable=False)], []
+        return [_file_source(Path(named), changeable=False, system=False)], []
     message = (
         f"{VARIABLE} names {named}. It was ignored, because this computer has a managed "
         f"policy in {found[0].where}."
     )
     return found, [PolicyNotice(PolicyNoticeReason.variable_ignored, message, named)]
+
+
+def what_is_wrong(error: Exception) -> str:
+    """Why a policy cannot be used, in one line without a full stop."""
+    if isinstance(error, yaml.MarkedYAMLError):
+        line = f" in line {error.problem_mark.line + 1}" if error.problem_mark else ""
+        return f"it is not valid YAML{line}: {error.problem or error.context}"
+    if isinstance(error, json.JSONDecodeError):
+        return f"it is not valid JSON in line {error.lineno}: {error.msg}"
+    if isinstance(error, OSError):
+        return f"it cannot be read: {error.strerror or error}"
+    problems = getattr(error, "errors", None)
+    if callable(problems):  # a value the policy's schema does not have
+        rows = [f"{'.'.join(str(part) for part in row['loc'])}: {row['msg']}" for row in problems()]
+        more = f", and {len(rows) - 3} more" if len(rows) > 3 else ""
+        return "; ".join(rows[:3]) + more
+    return " ".join(str(error).split()).rstrip(".")
 
 
 def system_policy_files() -> list[Path]:
@@ -141,14 +166,14 @@ def _is_there(path: Path) -> bool:
         return True
 
 
-def _file_source(path: Path, *, changeable: bool) -> PolicySource:
+def _file_source(path: Path, *, changeable: bool, system: bool = True) -> PolicySource:
     """Read a YAML or JSON policy file."""
     document, error = None, ""
     try:
         document = _read_file(path)
     except (OSError, ValueError, yaml.YAMLError) as exc:
-        error = repr(exc)
-    return PolicySource("system_file", str(path), str(path), document, error, changeable)
+        error = what_is_wrong(exc)
+    return PolicySource("system_file", str(path), str(path), document, error, changeable, system)
 
 
 def _read_file(path: Path) -> Mapping[str, Any]:
@@ -176,7 +201,7 @@ def _device_management() -> list[PolicySource]:
                 parsed = json.loads(parsed["PolicyJson"])
             document = _mapping(parsed)
         except (OSError, ValueError, plistlib.InvalidFileException) as exc:
-            error = repr(exc)
+            error = what_is_wrong(exc)
         changeable = changeable_by_this_person(MACOS_PLIST)
         where = f"its managed preferences ({MACOS_PLIST})"
         return [PolicySource("os_mdm", "os_mdm", where, document, error, changeable)]
@@ -199,7 +224,7 @@ def _windows_registry() -> list[PolicySource]:
     except FileNotFoundError:
         return []
     except OSError as exc:
-        return [PolicySource("os_mdm", "os_mdm", where, None, repr(exc))]
+        return [PolicySource("os_mdm", "os_mdm", where, None, what_is_wrong(exc))]
     if not values:
         return []
     document: Mapping[str, Any] | None = None
@@ -214,7 +239,7 @@ def _windows_registry() -> list[PolicySource]:
         else:
             document = {"locked": values}
     except (OSError, ValueError, yaml.YAMLError) as exc:
-        error = repr(exc)
+        error = what_is_wrong(exc)
     return [PolicySource("os_mdm", "os_mdm", where, document, error, changeable)]
 
 
@@ -325,4 +350,5 @@ __all__ = [
     "changeable_by_this_person",
     "policy_sources",
     "system_policy_files",
+    "what_is_wrong",
 ]

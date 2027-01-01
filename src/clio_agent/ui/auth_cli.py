@@ -30,6 +30,7 @@ from clio_agent.gact.routes.auth_delegations import (
     apply_upkeep_overrides,
     parse_duration_seconds,
 )
+from clio_agent.policy.earlier_sign_ins import earlier_sign_ins_notices
 from clio_agent.policy.loader import active_secret_storage_policy
 from clio_agent.vault import (
     EncryptedFileStore,
@@ -237,6 +238,8 @@ def _cmd_status(as_json: bool) -> int:
         print(f"Delegations: {active_delegations} active")
         if posture.host_reason:
             print(f"Reason:      {posture.host_reason}")
+        for notice in earlier_sign_ins_notices():
+            print(notice.message)
     return 0
 
 

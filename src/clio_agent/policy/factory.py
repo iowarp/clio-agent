@@ -18,7 +18,6 @@ from clio_schemas.policy_profile import (
     ProvenancePolicy,
     SecurityGovernancePolicy,
     TelemetryPolicy,
-    WorkspaceGovernancePolicy,
 )
 
 from clio_agent.policy.loader import canonical_policy_sha256
@@ -55,7 +54,6 @@ def organization_policy_template() -> PolicyProfile:
             agentic=AgenticProvenancePolicy(
                 store="native",
                 max_remote_tier="metadata",
-                allow_dev_factory=False,
             ),
             artifacts=ArtifactProvenancePolicy(provider="native", max_remote_tier="redacted"),
         ),
@@ -64,15 +62,11 @@ def organization_policy_template() -> PolicyProfile:
             collector_url="",
             signals=["metrics", "traces", "logs"],
             allow_external_collectors=False,
-            max_tier="metadata",
             identity_mode="pseudonymous_cohort",
         ),
         models=ModelGovernancePolicy(
             require_approved_providers=True,
             allowed_providers=["copilot", "openai", "anthropic"],
-        ),
-        workspace=WorkspaceGovernancePolicy(
-            require_data_classification=False,
         ),
         security=SecurityGovernancePolicy(
             sandbox_required=True,
@@ -124,13 +118,11 @@ class PolicyFactory:
 
         locked["provenance.agentic.store"] = profile.provenance.agentic.store
         locked["provenance.agentic.max_remote_tier"] = profile.provenance.agentic.max_remote_tier
-        locked["provenance.agentic.allow_dev_factory"] = False
         locked["provenance.artifacts.provider"] = profile.provenance.artifacts.provider
         locked["provenance.artifacts.max_remote_tier"] = (
             profile.provenance.artifacts.max_remote_tier
         )
         locked["telemetry.enabled"] = profile.telemetry.enabled
-        locked["telemetry.max_tier"] = profile.telemetry.max_tier
         locked["telemetry.signals"] = list(profile.telemetry.signals)
         locked["telemetry.allow_external_collectors"] = profile.telemetry.allow_external_collectors
         locked["telemetry.identity_mode"] = profile.telemetry.identity_mode
@@ -178,10 +170,6 @@ class PolicyFactory:
         if profile.models.require_approved_providers:
             locked["models.require_approved_providers"] = True
             locked["models.allowed_providers"] = list(profile.models.allowed_providers)
-        if profile.workspace.require_data_classification:
-            locked["workspace.require_data_classification"] = True
-        if profile.academic.disclosure_footer:
-            defaults["academic.disclosure_footer"] = True
 
         defaults["provenance.agentic.native.max_segment_mb"] = (
             profile.provenance.agentic.native.max_segment_mb
@@ -259,7 +247,7 @@ class PolicyFactory:
             f"Artifact provenance provider: {profile.provenance.artifacts.provider} "
             f"(remote cap: {profile.provenance.artifacts.max_remote_tier})",
             f"Operational OTel telemetry: {'enabled' if profile.telemetry.enabled else 'disabled'} "
-            f"(hard ceiling: {profile.telemetry.max_tier}; content never leaves the machine)",
+            "(prompts, code and results are never part of it)",
             f"Locked settings: {len(envelope.locked)} keys",
         ]
         if profile.models.require_approved_providers:

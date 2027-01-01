@@ -1,94 +1,64 @@
-# CLIO demo video editing
+# Films of CLIO
 
-For the explicitly labelled screenshot walkthroughs covering files, sources, and
-marketplaces, see [SOURCE-GUIDES.md](SOURCE-GUIDES.md). The continuous-recording
-workflow below remains the workflow for demonstrating live motion and gestures.
+Every film on the site shows the real app answering a plain request with a real model. This folder makes them; nothing of the site's build depends on it.
 
-Record a continuous, real interaction before editing. The website's earlier
-recordings were assembled from sparse browser screenshots; their nominal
-30 fps output does not supply the missing motion.
+| File | What it does |
+|---|---|
+| `storyboards/` | The films as modules: the request, the steps, the captions, and the facts to check the result against |
+| `run.mjs` | Prepares a workspace and a conversation, runs a storyboard and films it |
+| `film.mjs` | Films a page: frames, the pointer, the clock, captions, sound |
+| `assemble.py` | Makes the mp4, the captions file, the poster and a contact sheet from the frames |
+| `cut.py`, `edits/` | Cuts a short silent clip from a published film. The home page's plugins clip is `edits/plugins-loop.json` |
 
-This separate authoring project uses Puppeteer for continuous browser recording,
-Remotion for an editable timeline and animated framing, and FFmpeg for encoding.
-It adds no runtime dependencies to the website.
+## The standard
 
-Keep the original take, action timestamps, and the edit manifest. Preserve actual
-typing, pointer movement, the selection gesture, and the real agent response.
-Accelerate long work intervals with an explicit speed caption. Never replace a
-response with a scripted UI state or cut straight to an image without its click.
+- One plain request, as a person would write it. No tool, step or library is named in it. If the result is wrong, the take is not published and the fault is reported: the request is not rewritten until it works.
+- One take. Nothing is cut out.
+- The pointer is visible, moves at a person's pace, and presses every control the film is about.
+- Text is typed smoothly, key by key, not pasted.
+- Only waiting for the model is played fast. The clock on screen says so, with the factor and the real time, and the caption of that stretch says the factor too. Gestures and reading stay at normal speed, and so does anything spoken.
+- The left bar is folded, no notice stands on top, and the result is beside the conversation. Dark theme, 1440 x 900.
+- A finished screen rests long enough to be read, at least 2.5 seconds.
+- Each film has a captions file (`.vtt`) and a poster (`.jpg`) of its own name. The page's caption says the model, the length of the film and the real time.
+- No key, name, path or conversation of yours is on screen: film with a home of its own.
 
-Review the complete rendered clip at the website player's size and fullscreen.
-The attachment, question, and answer must remain readable together. Check actual
-motion during the drag and typing, not just selected still frames.
+## Make a film
 
-## Capture
+You need FFmpeg, Python, and the site's packages (`pnpm install` in `site/`, and `pnpm exec playwright install chromium` once).
 
-`npm ci` installs the pinned authoring dependencies. The bundled Puppeteer Chrome
-152 lacks `Page.startScreenRecording`; install a Chrome build at 153 or later and
-set `DEMO_CHROME_PATH` to its executable before running `node capture.mjs`.
-The current local recording build is Chrome 157.0.8083.0.
+1. Start a CLIO with a home of its own and the model you want to show:
 
-The recorder runs in its own browser profile. `node command.mjs '{"op":"inspect"}'`
-reads the visible UI; `goto`, `click`, `move`, `drag`, `type`, `start`, `mark`, and
-`stop` drive and record real interactions. Command files are atomically published.
-The viewport is explicitly 1600 x 1088 CSS pixels at scale 0.8, producing native
-1278 x 870 media in this shoot. Chrome otherwise defaults to an 800-pixel capture.
-Source footage uses Chrome's variable frame rate.
+   ```sh
+   CLIO_AGENT_HOME=/path/to/a/new/folder clio-agent serve --port 17900
+   ```
 
-The editorial pointer follows actual mouse events. It does not invent intermediate
-positions over still screenshots. `shot` saves review evidence only.
-Window capture-phase listeners keep it moving during map selection, whose
-capture handler stops event propagation. Run `node --test pointer-guide.test.mjs`
-with `DEMO_CHROME_PATH` set to exercise that behavior in the actual browser.
-The recorder refuses existing take names and viewport changes during a take.
+   Connect the model before you film.
 
-`take-selection.mjs` is the reviewed gesture for the fresh Dorian conversation at
-the inspected map zoom. Inspect its live controls and geometry before rerunning it.
-It saves one continuous MP4 through selection, attachment, typing, working, and
-the actual agent response. It leaves the recording running if approval is needed.
+2. Film a storyboard, from `site/video`:
 
-## Edit
+   ```sh
+   CLIO_WEB_LINK="$(clio-agent web-link --port 17900)" \
+     node run.mjs storyboards/word-report.mjs ~/films/word-report-1
+   ```
 
-Edit JSON chooses intervals from the original MP4, crops, and optional camera zoom.
-Render using `npm run render -- out/demo.mp4 --props=your.edit.json` and an explicit
-`--browser-executable` when using the installed capture browser. Use a small
-`--offthreadvideo-cache-size-in-bytes=67108864` and one rendering worker on this
-machine (the render script sets both). Capture and rendering should run separately
-to avoid contention.
+   The link signs in once, so ask for a new one for each take. Use a new folder for each take; an old one is not overwritten. Where CLIO asks first whether programs may run in a new workspace, add `--approve-workspace`: it says yes before the film starts. `--watch` shows the browser.
 
-Normalize a copy of Chrome's AV1 recording before rendering: use FFmpeg's
-`fps=30,scale=1280:870:in_range=full:out_range=tv,format=yuv420p`, H.264, and
-`-color_range tv`. Preserve the native recording. The full-range H.264 trial
-failed with `Output changed` in Remotion's Windows compositor; a limited-range
-copy rendered successfully with one worker and a 64 MiB video cache. This
-sequence does not establish colour range as the sole cause of the failure.
+Then follow the list.
 
-If the Windows compositor cannot allocate memory, use
-`npm run render:ffmpeg -- region.edit.json out/region-final.mp4`. This lower-memory
-path applies the same timeline, crop, framing zoom and captions directly to the
-recorded video with FFmpeg. It never assembles source screenshots. The published
-region edit uses this path after a compositor allocation failure; the selection
-current reshoots use direct FFmpeg editing. The earlier selection edit used Remotion.
+## After recording
 
-`selection.edit.json` and `region-image.edit.json` are the current website edits.
-`region.edit.json` preserves the superseded region timeline. The current region edit
-combines the original marked-region request with the actual result after review
-and refinements, identified explicitly in its caption. It does not claim that
-the refined figure was the first answer. Matching VTT files keep instructions
-available without covering the interface throughout the clip.
+1. Assemble: `python assemble.py OUT/frames OUT/NAME.mp4`. `run.mjs` prints the line.
+2. Read the contact sheet, `OUT/NAME-sheet.jpg`, against the head of the storyboard's module, and watch the film to the end. Check every number against [the facts](storyboards/README.md#what-is-true-to-check-the-results). If one is wrong, report it and do not publish the take.
+3. Copy `NAME.mp4`, `NAME.vtt` and `NAME.jpg` to `site/public/media/`. The contact sheet stays out.
+4. Apply the page patch, from the repository root. `git apply site/video/storyboards/pages.patch` puts films 1 to 4 on their pages: it applies once the media of all four exist, because a page must not name a film that is not there. `git apply site/video/storyboards/re-recorded.patch` gives films 5 to 7 the captions of the new takes. Write the speed-up you used if it is another one, and delete the patch once it is applied.
+5. Export the docs: `node site/scripts/export-docs-markdown.mjs`.
+6. Record the plugin baseline again, since the guide plugin holds the exported docs: `uv run python scripts/plugin_baseline.py --write`.
+7. In `site/`: `pnpm test`, `pnpm build`, `pnpm test:browser`. A test fails when a page names a film that is not there, and when a film is on no page.
 
-## Permanent archive and reshoots
+Read the run as well as the film: `python scripts/turn_timeline.py SESSION --url URL` prints what each step cost. A right answer that took repeated work is a defect to report.
 
-The original recordings are also preserved outside the development checkout:
-`D:/Libraries/Videos/clio_recordings/2026-10-03-widget-interactions/`.
-The user-requested bypass reshoots are preserved separately under
-`D:/Libraries/Videos/clio_recordings/2026-10-03-bypass-reshoots/`.
-The archive keeps every native take and its timestamps, including rejected
-trials, accepted normalized copies, edit manifests, the pinned authoring project,
-published deliverables, source data and review evidence. `manifest.json` records
-source paths, sizes and SHA-256 hashes; `manifest.sha256` supports later audits.
+## Write a storyboard
 
-See [PROCEDURE.md](./PROCEDURE.md) for capture, editing, recovery and publication
-steps, and [LESSONS.md](./LESSONS.md) for the specific failures and decisions from
-these shoots. `take-catalog.json` in the archive distinguishes accepted material
-from rejected trials. Never overwrite an existing raw take when reshooting.
+A module whose default export has the film's `name`, its `workspace`'s title, its input `files` (from `storyboards/inputs/`), where needed a request to ask `before` the film starts, and `film(scene)`. `run.mjs` lists what a scene has: `say`, `answered(speed)`, `see(thing, missing)`, `openFile`, `openCard`, `download`, and `film` itself, with `point`, `drag`, `type`, `scroll`, `rest`, `goto`, `caption` and `poster`. Wait with `answered` and `see`, not for a time: what the model makes comes when it comes. For a page that speaks, `film.hear(frame)` records its sound and `assemble.py` lays it under the picture.
+
+`pnpm test:video` in `site/` films a small page and checks the film.

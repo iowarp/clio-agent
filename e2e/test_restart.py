@@ -23,6 +23,9 @@ from pathlib import Path
 import pytest
 from conftest import BUSY, Clio, wait_for
 
+from clio import PolicyNotLoaded
+from clio_agent.client import ClioClient, ClioOptions
+
 pytestmark = pytest.mark.e2e
 
 
@@ -106,6 +109,20 @@ def test_conversation_survives_a_kill_mid_turn(own_clio: Callable[..., Clio]) ->
         )
 
 
+def _doctor(clio: Clio) -> str:
+    """What ``clio-agent doctor --json`` prints where ``clio`` would run."""
+    printed = subprocess.run(  # noqa: S603 - fixed argv
+        [clio.python, "-m", "clio_agent.ui.cli", "doctor", "--json"],
+        env=clio.env(),
+        cwd=clio.workspace,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    ).stdout
+    return printed[printed.index("{") :]
+
+
 # One boot of a real server that starts nothing.
 @pytest.mark.timeout(300)
 def test_clio_without_its_context_engine_refuses_to_start(
@@ -129,15 +146,33 @@ def test_clio_without_its_context_engine_refuses_to_start(
     assert said.startswith(prefix) and said.endswith(fix), said
     why = said.removeprefix(prefix)
 
-    doctor = subprocess.run(  # noqa: S603 - fixed argv
-        [clio.python, "-m", "clio_agent.ui.cli", "doctor", "--json"],
-        env=clio.env(),
-        cwd=clio.workspace,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    ).stdout
-    rows = json.loads(doctor[doctor.index("{") :])["integrations"]
+    rows = json.loads(_doctor(clio))["integrations"]
     row = next(item for item in rows if item["name"] == "clio_core")
     assert (row["status"], row["summary"], row["next_action"]) == ("unavailable", why, fix), row
+
+
+# One boot of a real server that starts nothing, and one the SDK starts.
+@pytest.mark.timeout(300)
+def test_clio_refuses_to_start_under_a_policy_it_cannot_use(
+    own_clio: Callable[..., Clio], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = tmp_path / "policy.yaml"
+    policy.write_text("profile_id: lab\nname: Our lab\nversion: [1\n", encoding="utf-8")
+    clio = own_clio(extra_env={"CLIO_MANAGED_POLICY_PATH": str(policy)})
+    with pytest.raises(pytest.fail.Exception, match="CLIO exited with 1 before it was ready"):
+        clio.start()
+    said = clio.log_tail().strip().splitlines()[-1]
+    assert said.startswith("CLIO cannot start (policy_not_loaded): "), said
+    assert str(policy) in said and "not valid YAML in line" in said, said
+
+    rows = json.loads(_doctor(clio))["integrations"]
+    row = next(item for item in rows if item["name"] == "managed_policy")
+    assert (row["status"], row["details"]["reason"]) == ("misconfigured", "policy_not_loaded")
+    assert str(policy) in row["summary"] and row["next_action"], row
+
+    for name, value in clio.env().items():
+        if name.startswith("CLIO_"):  # the same home, for the server the SDK starts
+            monkeypatch.setenv(name, value)
+    options = ClioOptions(url=f"http://127.0.0.1:{clio.port}", banner=False)
+    with pytest.raises(PolicyNotLoaded, match="not valid YAML in line"):
+        ClioClient(options).open()

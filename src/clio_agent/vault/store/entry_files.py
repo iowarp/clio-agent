@@ -192,6 +192,14 @@ class EntryFileStore:
     def lock(self) -> None:
         return None
 
+    def files(self) -> list[Path]:
+        """The files that hold a credential or a named secret (none is opened)."""
+        return [
+            path
+            for folder in (self._entries_dir, self._named_dir)
+            for path in folder.glob("*.json")
+        ]
+
     def purge_all(self) -> None:
         """Delete all per-entry and named JSON files and remove empty directories."""
         for directory in (self._entries_dir, self._named_dir):

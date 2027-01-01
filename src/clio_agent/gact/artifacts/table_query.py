@@ -35,9 +35,11 @@ import datetime as _dt
 import decimal
 import math
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import numpy as np
 import pyarrow as pa
@@ -45,6 +47,7 @@ import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
+from clio_agent.gact.artifacts.delimited_head import read_delimited_head
 from clio_agent.gact.artifacts.table_query_downsample import (
     apply_downsample,
     apply_over_limit_stride,
@@ -85,15 +88,31 @@ class QueryCancellation:
             raise TableQueryCancelled()
 
 
+@contextmanager
+def _csv_table(source: Path) -> Iterator[tuple[IO[bytes], dict[str, Any], dict[str, pa.DataType]]]:
+    """The file at its table, past any comment lines, how to read it, and its text columns."""
+
+    head = read_delimited_head(source)
+    with open(win_extended_path(source), "rb") as handle:
+        handle.seek(head.offset)
+        options = {
+            "read_options": pacsv.ReadOptions(use_threads=False, column_names=head.names),
+            "parse_options": pacsv.ParseOptions(delimiter=head.delimiter),
+        }
+        yield handle, options, {name: pa.string() for name in head.texts}
+
+
 def _read_schema(source: Path, fmt: TableFormat) -> pa.Schema:
     try:
         if fmt == "parquet":
             return pq.read_schema(win_extended_path(source))
-        reader = pacsv.open_csv(win_extended_path(source))
-        try:
-            return reader.schema
-        finally:
-            reader.close()
+        with _csv_table(source) as (handle, options, texts):
+            convert = pacsv.ConvertOptions(column_types=texts)
+            reader = pacsv.open_csv(handle, convert_options=convert, **options)
+            try:
+                return reader.schema
+            finally:
+                reader.close()
     except (pa.ArrowInvalid, OSError) as exc:
         raise TableQueryError(
             422, "table_read_failed", f"{fmt} artifact could not be parsed", detail=str(exc)
@@ -211,14 +230,15 @@ def _read_table(source: Path, fmt: TableFormat, columns: list[str]) -> pa.Table:
         if fmt == "parquet":
             table = pq.read_table(win_extended_path(source), columns=columns, use_threads=False)
         else:
-            table = pacsv.read_csv(
-                win_extended_path(source),
-                read_options=pacsv.ReadOptions(use_threads=False),
-                # Empty / NA cells are nulls in every column, text included.
-                convert_options=pacsv.ConvertOptions(
-                    include_columns=columns, strings_can_be_null=True
-                ),
-            )
+            with _csv_table(source) as (handle, options, texts):
+                table = pacsv.read_csv(
+                    handle,
+                    # Empty / NA cells are nulls in every column, text included.
+                    convert_options=pacsv.ConvertOptions(
+                        include_columns=columns, strings_can_be_null=True, column_types=texts
+                    ),
+                    **options,
+                )
     except (pa.ArrowInvalid, OSError) as exc:
         raise TableQueryError(
             422, "table_read_failed", f"{fmt} artifact could not be parsed", detail=str(exc)

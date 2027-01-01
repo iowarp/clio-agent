@@ -11,6 +11,7 @@ from clio_agent.gact.artifacts.provenance.selector import (
     DEFAULT_ARTIFACT_EVENTS,
     ArtifactProvenanceDispatcher,
 )
+from clio_agent.gact.provenance.tiers import policy_remote_tier
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -86,6 +87,7 @@ def build_artifact_provenance_backend(
         provider,
         include_events=include_events,
         queue_size=queue_size,
+        policy_max_remote_tier=policy_remote_tier("provenance.artifacts.max_remote_tier"),
     )
 
 

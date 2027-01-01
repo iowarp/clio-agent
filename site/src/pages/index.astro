@@ -42,7 +42,7 @@ const news = [
 				body: 'Open a page beside the conversation, pin a comment on any part of it and CLIO reads the page with you.',
 			},
 			{
-				href: '/docs/live-sources/',
+				href: '/docs/dashboards/#live-sources',
 				title: 'Live data and dashboards',
 				body: 'Follow a stream of observations and keep a dashboard updating while you ask about it.',
 			},
@@ -174,7 +174,7 @@ const news = [
 					<h2 id="take-on">What CLIO can take on</h2>
 					<p class="h-section-lede">
 						From one question about a few records to a run where several specialists work at once. Each
-						clip shows one of them in the app.
+						clip is an animated sketch of one of them.
 					</p>
 					<InstallCommand client:idle />
 					<p class="h-quiet-link">Or <a href="/docs/install/">read the install guide</a></p>
@@ -200,27 +200,40 @@ const news = [
 							<p class="h-eyebrow">Plugins</p>
 							<h2 id="plugins">Bring what your lab knows</h2>
 							<p>
-								Your instruments, your file formats, the way your group runs an analysis. Put them in a
-								plugin and CLIO works the way your lab does. Add the plugins your work needs, share them
-								with colleagues, and remove one to take it away again.
+								Your instrument's files, your checks, the way your group runs an analysis. Say what CLIO is
+								missing: a plot for your files, a tab that lists your samples, a question before anything is
+								deleted. CLIO writes it as a plugin and tries it. Then it shows you a{' '}
+								<a href="/docs/plugins/trust/">card of what the plugin can see and reach</a>. Accept it, and it
+								joins your conversation.
+							</p>
+							<p>
+								Or write one yourself. A plugin is one Python file, or a small folder, with any mix of tools,
+								behaviors, tabs and file viewers. <a href="/docs/plugins/share/">Share it</a> with colleagues,
+								and remove it when you no longer need it.
+							</p>
+							<p class="h-quiet-link">
+								The clip is cut from one take with a real model. Typing and waiting are played faster.
 							</p>
 							<div class="h-links-row">
-								<a class="h-arrow-link" href="/docs/plugins-and-connectors/"
-									>Agents and plugins <ArrowRight size={16} aria-hidden="true" /></a
+								<a class="h-arrow-link" href="/docs/plugins/ask-clio/#watch-it-happen"
+									>Watch the whole film <ArrowRight size={16} aria-hidden="true" /></a
 								>
 								<a class="h-arrow-link" href="/docs/plugins/"
-									>Build your first plugin <ArrowRight size={16} aria-hidden="true" /></a
+									>What a plugin can add <ArrowRight size={16} aria-hidden="true" /></a
+								>
+								<a class="h-arrow-link" href="/docs/plugins/write-a-file/"
+									>Write a plugin file <ArrowRight size={16} aria-hidden="true" /></a
 								>
 							</div>
 						</div>
 						<div class="h-wide-clip">
 							<LoopVideo
 								client:visible
-								src="/media/home/plugin-composition.mp4"
-								poster="/media/home/plugin-composition.webp"
-								width={1680}
-								height={880}
-								label="Plugins for manufacturing, simulation, reports and genomics being added to and removed from an agent"
+								src="/media/home/plugins-loop.mp4"
+								poster="/media/home/plugins-loop.webp"
+								width={1440}
+								height={900}
+								label="Cut from a film of CLIO: a person asks for a plot of their instrument's files, CLIO writes the plugin, its card is accepted, and the file opens as a plot. Typing and waiting are played faster."
 								className="h-clip"
 							/>
 						</div>
@@ -318,7 +331,7 @@ const news = [
 					</p>
 					<div class="h-close-actions">
 						<a class="h-button h-button-primary" href="#download">Download CLIO</a>
-						<a class="h-button" href="/docs/examples/ground-motion/">Your first analysis</a>
+						<a class="h-button" href="/docs/#try-one-small-investigation">Your first analysis</a>
 					</div>
 				</div>
 			</section>

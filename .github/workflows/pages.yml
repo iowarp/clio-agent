@@ -8,7 +8,7 @@ name: Pages
 #
 # The site reads the release version from pyproject.toml at build time, so a
 # version bump redeploys it. Product captures live in site/src/assets/captures;
-# refresh them per docs/CLIO_INSTALL_PAGE_IMAGE_MANIFEST.md.
+# refresh them per site/README.md.
 # One-time setup: repo Settings → Pages → Source = "GitHub Actions".
 
 on:
@@ -47,7 +47,6 @@ concurrency:
 
 jobs:
   build:
-    # Keep Chromium's user-namespace sandbox available for the video tests.
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -94,10 +93,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: bash "$GITHUB_WORKSPACE/scripts/ci/apt_prepare.sh" && sudo apt-get update && sudo apt-get install -y ffmpeg
         timeout-minutes: 15
-      - run: npm ci
-        working-directory: site/video
-      - run: npm test
-        working-directory: site/video
       - run: pnpm test
       - run: pnpm check
       # The guide plugin bundles this Markdown export; a page change re-exports it.
@@ -109,15 +104,14 @@ jobs:
       # Fails on any broken internal link (starlight-links-validator).
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      # Browser tests are a regression signal, not a release gate: a failure is
-      # reported as a warning with its evidence, and the built site still deploys.
-      - id: browser-tests
-        run: pnpm test:browser
-        continue-on-error: true
-      - if: steps.browser-tests.outcome == 'failure'
-        run: echo "::warning title=Site browser tests failed::Deploying anyway; see the site-browser-evidence artifact."
+      # What a visitor does on the built site, and the tools that film the app. A failure stops
+      # the deploy; its evidence is in the artifact below.
+      - run: pnpm test:browser
+        timeout-minutes: 10
+      - run: pnpm test:video
+        timeout-minutes: 5
       - uses: actions/upload-artifact@v4
-        if: failure() || steps.browser-tests.outcome == 'failure'
+        if: failure()
         with:
           name: site-browser-evidence
           path: site/test-results

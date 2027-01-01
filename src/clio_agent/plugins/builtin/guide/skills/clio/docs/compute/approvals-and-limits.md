@@ -33,7 +33,7 @@ New endpoints default to **Secure**. Use **Secure** on shared national-lab alloc
 
 When an endpoint requires interactive sign-in (SSH MFA, Globus, TACC) or a package review, the prompt appears directly in the conversation or Compute dialog. Reviews are pinned to each package's file digest and stored under `guard/reviews/<endpoint>/` in the relay state directory; modifying a package invalidates the prior review.
 
-Model keys and data-source sign-ins stay in CLIO's credential vault on your computer. To use them on an endpoint, open **Settings ? Security**, **Providers** or **Data sources** and choose **Share with a machine?**: CLIO sends a scoped, time-limited copy through relay's `vault` channel into a private vault folder on that machine, renews rotating tokens from this computer, and removes the copy when you choose **Take back** or the share ends. `clio-relay asks sign-out` forgets only relay's own endpoint login. See [Sign-ins and other machines](docs/credentials.md).
+Model keys and data-source sign-ins stay in CLIO's credential vault on your computer. To use them on an endpoint, open **Settings → Security**, **Providers** or **Data sources** and choose **Share with a machine…**: CLIO sends a scoped, time-limited copy through relay's `vault` channel into a private vault folder on that machine, renews rotating tokens from this computer, and removes the copy when you choose **Take back** or the share ends. `clio-relay asks sign-out` forgets only relay's own endpoint login. See [Sign-ins and other machines](docs/credentials.md).
 
 ## Spending thresholds
 

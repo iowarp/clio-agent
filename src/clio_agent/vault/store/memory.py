@@ -108,7 +108,10 @@ class MemoryStore:
 
 
 class PolicyBlockedStore:
-    """Fail-closed store returned when managed policy forbids all available stores."""
+    """Fail-closed store returned when managed policy forbids all available stores.
+
+    It holds nothing, so a read finds nothing; only saving a secret is refused.
+    """
 
     def __init__(self, *, reason: str) -> None:
         self._reason = reason
@@ -131,7 +134,7 @@ class PolicyBlockedStore:
 
     def get_entry_raw(self, entry_id: str) -> str | None:
         _ = entry_id
-        raise SecretStoreBlockedError(self._reason)
+        return None
 
     def put_entry_raw(
         self,
@@ -155,7 +158,7 @@ class PolicyBlockedStore:
 
     def get_named(self, name: str) -> str | None:
         _ = name
-        raise SecretStoreBlockedError(self._reason)
+        return None
 
     def put_named(self, name: str, value: str) -> None:
         _ = (name, value)
