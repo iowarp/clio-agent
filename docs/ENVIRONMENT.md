@@ -353,7 +353,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_RESOURCE_UPLOAD_CHUNK_BYTES` | `resources.upload_chunk_bytes` | int | `8388608` | `src/clio_agent/gact/routes/resources.py` |
 | `CLIO_SANDBOX_ENABLED` | `sandbox.enabled` | bool | `true` | `src/clio_agent/runtime/sandbox.py` |
 | `CLIO_SANDBOX_FORWARD_TCP` | `sandbox.forward_tcp` | list | _(unset)_ | `src/clio_agent/runtime/fence_forward.py` |
-| `CLIO_SANDBOX_PROTECTED_FOLDERS` | `sandbox.protected_folders` | list | `nothing_added` _(computed)_ | `src/clio_agent/runtime/protected_folders.py` |
+| `CLIO_SANDBOX_PROTECTED_FOLDERS` | `sandbox.protected_folders` | list | `nothing_added` _(computed)_ | `src/clio_agent/runtime/sign_ins.py` |
 | `CLIO_SANDBOX_STRICT_READS` | `sandbox.strict_reads` | bool | `false` | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_SANDBOX_STRICT_READS_PLUGINS` | `sandbox.strict_reads_plugins` | list | `nobody` _(computed)_ | `src/clio_agent/runtime/read_profiles.py` |
 | `CLIO_SANDBOX_UNCONFINED_PLUGINS` | `sandbox.unconfined_plugins` | bool | `true` | `src/clio_agent/plugins/own_access.py` |

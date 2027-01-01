@@ -11,8 +11,9 @@ the shell tool's own 16,000-character command limit). Windows runners have no ss
 the journey connects to a closed port and checks that ssh itself ran and reported the
 connection, not the shell's argument limit.
 
-A loopback host needs the person's consent, so this attended journey
-answers CLIO's "Connect to 127.0.0.1" card through the public API, as the person would.
+A loopback host needs the person's consent, and so do their SSH keys, so this attended journey
+answers CLIO's "Connect to 127.0.0.1" and "Allow reading your SSH keys" cards through the
+public API, as the person would.
 
 CI sets ``CLIO_E2E_SSH=1`` once the host is prepared; without it the journey is skipped
 outside CI and fails in CI.
@@ -23,6 +24,7 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from conftest import Clio, tool_turn, wait_for
@@ -49,7 +51,7 @@ def _ssh_command() -> str:
 
 
 class _Person:
-    """Answers CLIO's "Connect to 127.0.0.1" card the way the person does, in the app.
+    """Answers CLIO's two cards, for the keys and the host, as the person does in the app.
 
     An unattended run would refuse this connection. In an attended session the
     card appears while ssh waits on CLIO's proxy; ssh's own ConnectTimeout keeps running.
@@ -59,6 +61,7 @@ class _Person:
         self._clio = clio
         self._stop = threading.Event()
         self.answered: list[dict] = []
+        self.keys: list[list[str]] = []
         self._thread = threading.Thread(target=self._watch, name="e2e-person", daemon=True)
 
     def __enter__(self) -> "_Person":
@@ -76,6 +79,10 @@ class _Person:
             except Exception:  # noqa: BLE001 — the server is busy; look again
                 continue
             for row in rows:
+                if row.get("kind") == "folder_access":
+                    self._clio.post(f"/v1/permissions/{row['id']}", {"action": "allow_session"})
+                    self.keys.append(row["access"]["folders"])
+                    continue
                 target = (row.get("tool_call") or {}).get("input") or {}
                 if row.get("kind") != "network_egress" or target.get("host") != "127.0.0.1":
                     continue
@@ -89,11 +96,13 @@ def test_long_ssh_argument_reaches_ssh(own_clio: Callable[..., Clio]) -> None:
     _require_ssh()
     clio = own_clio()
     clio.start()
+    keys = str((Path.home() / ".ssh").resolve())
+    asked = {} if os.name == "nt" else {"access_paths": [keys], "access_reason": "To sign in"}
     clio.model.play(
         tool_turn(
             "count the characters remotely",
             "shell_bash",
-            {"command": _ssh_command()},
+            {"command": _ssh_command(), **asked},
             say="Running it over ssh.",
             then="ssh output: {{tool_result}}",
         )
@@ -122,6 +131,7 @@ def test_long_ssh_argument_reaches_ssh(own_clio: Callable[..., Clio]) -> None:
             f"the person was not asked once about the loopback host: {person.answered}\n"
             f"{output}{clio.explain()}"
         )
+        assert person.keys == [[keys]], f"the keys were not asked about once: {person.keys}"
     assert "too long" not in output.lower(), f"the shell's argument limit stopped ssh: {output}"
     if os.name == "nt":
         assert "127.0.0.1" in output or "port 1" in output, (
