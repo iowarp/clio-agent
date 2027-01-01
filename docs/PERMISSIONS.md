@@ -432,8 +432,11 @@ The gate decides in this order:
    person can remove, and covers what the card named: another sign-in there asks
    again. After a no nothing of the kind runs there, each says so with
    `workspace_not_answered`, and that conversation is not asked again.
-   Conversations that wait for it at the same time share one question, which
-   keeps no other workspace waiting (`gact/shared_question.py`). In a
+   Each conversation that waits for it shows the card; the first answer in any
+   of them is for all, and no other workspace waits (`gact/shared_question.py`).
+   What CLIO starts itself, with no workspace, such as a picture of a commented
+   page or a plugin's installation, is no program of the folder the server was
+   started in, and may not write it. In a
    script's run `trust.unattended` answers. The spawn's record has
    `read_rule_unenforced` or the places in `read_rule_at_start`. Where no fence
    is active only the file tools ask.
