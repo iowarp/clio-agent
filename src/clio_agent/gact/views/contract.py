@@ -428,8 +428,10 @@ class ViewAccessRequested(_Row):
 
     With a ``file``, the open one names that file, which is outside the workspace, and the plugin
     is to read it. With a ``capability``, its page wants to use that, and the plugin does not list
-    it. Without either the plugin has to start where nothing can confine it: with the
-    person's yes its code can read and change anything they can, and go online anywhere.
+    it. Without either the plugin has to start where nothing can confine it, and ``lacks`` says
+    what is open: with no ``sandbox`` its code can read and change anything the person can, and
+    go online anywhere; where only the ``network`` is open, it goes online past CLIO. A yes holds
+    for both.
     With a ``sign_in``, a data function needs that and it is not there: the person gives a secret
     to ``PUT /v1/plugins/{marketplace}/{plugin}/sign-ins/{name}``, which answers the question, or
     signs in to the connection and then allows.
@@ -450,6 +452,7 @@ class ViewAccessRequested(_Row):
     #: Where the plugin is from, which names its sign-ins and its page with ``plugin``.
     marketplace: str = ""
     sign_in: SignInRow | None = None
+    lacks: Literal["", "sandbox", "network"] = ""
 
 
 class ViewAccessSettled(_Row):

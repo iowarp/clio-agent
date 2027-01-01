@@ -17,7 +17,7 @@ import logging
 import threading
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent import conf
 from clio_agent.plugins.personal_state import holder_of
@@ -200,6 +200,7 @@ def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
             scope.app,
             scope.opened.view,
             allowed=lambda: _covered(store, scope.marketplace, scope.plugin),
+            lacks=lacks(),
         )
     if answer is None:
         raise NotAllowedError(
@@ -208,6 +209,28 @@ def _ask_above(scope: HostScope, title: str, refused: NotAllowedError) -> None:
         )
     if not answer:
         raise refused
+
+
+#: What a computer cannot hold a plugin to its card with: it has no sandbox that keeps the plugin
+#: from the person's files, or has one that cannot keep it off the network.
+type Lacks = Literal["sandbox", "network"]
+
+
+def lacks() -> Lacks:
+    """What is missing here, where :func:`can_confine` says no."""
+
+    state = sandbox.current_state()
+    held = state is not None and state.active and _reads_hold(state)
+    return "network" if held else "sandbox"
+
+
+def _what_is_missing(title: str, missing: Lacks) -> str:
+    if missing == "network":
+        return (
+            f"The sandbox on this computer keeps {title} from your keys and CLIO's records, but "
+            "not off the network: its code can go online anywhere, past CLIO."
+        )
+    return f"This computer has no sandbox that can confine {title} now."
 
 
 def _ask(scope: HostScope, title: str) -> None:
@@ -223,16 +246,20 @@ def _ask(scope: HostScope, title: str) -> None:
     if not scope.session_id:
         _ask_above(scope, title, refused)
         return
+    missing = lacks()
     card = {
         "kind": "native",
         "permission_title": f"Run {title} with your own access",
         "summary": (
-            f"This computer has no sandbox that can confine {title} now. If you allow it, its "
-            "code can read and change anything you can, your keys and CLIO's own files "
+            f"{_what_is_missing(title, missing)} If you allow it, its code may run without a sandbox too: "
+            "it can then read and change anything you can, your keys and CLIO's own files "
             "included, and go online anywhere."
         ),
         "answers": ["allow", "deny"],
-        "consent": {"scope": "plugin_own_access", "plugin": title, "lasting": True},
+        "consent": {
+            **{"scope": "plugin_own_access", "plugin": title, "lasting": True},
+            "lacks": missing,
+        },
         "trust_question": True,
         **({"asked_by": scope.opened.view.page.wire()} if scope.opened is not None else {}),
     }

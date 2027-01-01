@@ -313,7 +313,9 @@ jobs:
           # can run out of space before the older release checks its file tier.
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Prove what every fence here keeps a program from
-        run: uv run --no-sync python -m clio_agent.runtime.sandbox_conformance --confined
+        # Windows' runner has no MXC, and its restricted accounts do not hold the network. CLIO
+        # says so, which passes; without --confined only a claim that the sweep disproves fails.
+        run: uv run --no-sync python -m clio_agent.runtime.sandbox_conformance ${{ runner.os != 'Windows' && '--confined' || '' }}
       - uses: pnpm/action-setup@v4
         if: runner.os == 'Linux'
         with:

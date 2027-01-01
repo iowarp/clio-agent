@@ -241,6 +241,7 @@ def open_for_child(
 
     from clio_agent.runtime.protected_folders import is_clio_private  # noqa: PLC0415
     from clio_agent.runtime.sandbox_cli import _run_icacls  # noqa: PLC0415 - import cycle
+    from clio_agent.runtime.sign_ins import sign_in_at  # noqa: PLC0415
 
     started, entries = time.perf_counter(), 0
     writes = {Path(root).resolve() for root in write_roots}
@@ -267,7 +268,8 @@ def open_for_child(
             identity = (stat.st_dev, stat.st_ino)
             handed = any(path.is_relative_to(folder) for folder in reads.handed)
             written = path in writes
-            private = handed or written or is_clio_private(path)
+            # A sign-in the person allowed is open only while a child that may read it runs.
+            private = handed or written or is_clio_private(path) or sign_in_at(path) is not None
             if _KEPT.get(path) == identity and not private:
                 continue
             if _REFUSED.get(path) == identity:

@@ -186,7 +186,8 @@ def test_a_script_tries_a_plugin_file_as_it_will_run_once_installed(
     assert "the instrument's own files" in part_text(kept), clio.explain()
     assert not (folder / "raw" / "b.csv").exists()
     listed = [(row["about"], row["plugin"], row["answer"]) for row in result.unattended_answers]
-    assert listed == [("plugin", "lab-runs", "accept")], clio.explain()
+    started = [] if clio.confines() else [("own_access", "lab-runs", "accept")]
+    assert sorted(listed) == [*started, ("plugin", "lab-runs", "accept")], clio.explain()
 
 
 @pytest.mark.timeout(600)

@@ -300,6 +300,7 @@ def provision_codex_windows(
     from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
         RETRY_SETUP_ACTION,
         mxc_summary,
+        probe_codex_windows_net,
     )
 
     mxc: dict[str, Any] = {}
@@ -458,7 +459,10 @@ def provision_codex_windows(
         det.binary_path, str(paths.user_cache_dir()), platform=platform
     )
     (marker_writer if marker_writer is not None else scx.write_codex_provision_marker)(
-        det.version, enforcement_verified=enforced, enforcement_reason=enforce_reason
+        det.version,
+        enforcement_verified=enforced,
+        enforcement_reason=enforce_reason,
+        net=probe_codex_windows_net(det.binary_path) if enforced else None,
     )
     if enforce_reason == scx.REASON_CODEX_WINDOWS_SETUP_REQUIRED and not elevated:
         # The accounts exist, but this Codex no longer accepts their setup.
@@ -475,7 +479,10 @@ def provision_codex_windows(
             det.binary_path, str(paths.user_cache_dir()), platform=platform
         )
         (marker_writer if marker_writer is not None else scx.write_codex_provision_marker)(
-            det.version, enforcement_verified=enforced, enforcement_reason=enforce_reason
+            det.version,
+            enforcement_verified=enforced,
+            enforcement_reason=enforce_reason,
+            net=probe_codex_windows_net(det.binary_path) if enforced else None,
         )
     if enforced:
         return CodexProvisionResult(

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -232,7 +233,13 @@ def test_a_tab_asked_for_is_made_from_the_references(clio: Clio) -> None:
     # The page's button runs the plugin's tool. The page has the result, and the conversation
     # has the call, made on that page.
     said = {"arguments": {"text": "Oil it"}}
-    kept = clio.post(f"{views}/{opening['id']}/tools/take_note", said, timeout=120)
+    with ThreadPoolExecutor(1) as clicks:
+        click = clicks.submit(
+            clio.post, f"{views}/{opening['id']}/tools/take_note", said, timeout=120
+        )
+        # Where nothing confines the plugin, the person is asked about its tool here too.
+        wait_for(lambda: clio.allow_unconfined(talk.id) or click.done(), 120, "the button")
+        kept = click.result()
     assert kept["content"] == [{"type": "text", "text": "Kept."}], f"{kept}{clio.explain()}"
     data = clio.post(f"{views}/{opening['id']}/data/notes", {"args": {}}, timeout=120)
     assert data == [*NOTES, "Oil it"], f"{data}{clio.explain()}"
