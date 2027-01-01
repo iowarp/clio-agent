@@ -41,6 +41,7 @@ from clio_agent.gact.native_identity import local_runtime_identity
 from clio_agent.gact.native_shell import register_native_shell
 from clio_agent.gact.native_task_replies import reply_status_line, unchanged_reply
 from clio_agent.gact.native_work import SUBMISSION_ARGUMENT, NativeWork, SubmissionAuthorizer, now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.task_access import TaskAccessDenied
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.task_publication import HUMAN_SOURCE_INVOCATION, publish_task_notice
@@ -322,7 +323,7 @@ class NativeTools:
                     "handle": handle,
                     "status": current.status,
                     "pending": current.terminal_at is None,
-                    "result": await self.history.io.run(self.history.read_content, current.result)
+                    "result": await run_off_loop(self.history.read_content, current.result)
                     if current.result is not None
                     else None,
                 }

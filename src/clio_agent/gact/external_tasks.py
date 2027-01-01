@@ -44,6 +44,7 @@ from clio_agent.gact.mcp_server_confirm import Flagged, FlaggedCalls
 from clio_agent.gact.mcp_server_confirm import flag as server_confirm_flag
 from clio_agent.gact.mcp_server_confirm import undeclared as server_confirm_undeclared
 from clio_agent.gact.native_work import now
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.read_only_outcomes import ReadOnlyOutcomes
 from clio_agent.gact.spawn_invocation import spawn_invocation_id
 from clio_agent.gact.task_access import TaskAccessDenied, TaskCaller
@@ -926,7 +927,7 @@ class ExternalTasks:
             and any(error.accepted is call for error in host.client.unconfirmed_adoptions)
         ):
             return
-        raw = await self.history.io.run(self.history.read_content, current.backend_observation)
+        raw = await run_off_loop(self.history.read_content, current.backend_observation)
         reply = ClientGetTaskResult.model_validate(raw)
         if (
             current.submission != call.submission.context

@@ -1433,7 +1433,7 @@ class ExternalAgentManager:
         assignment = model_text
         if segment.trigger.kind == "delegation":
             history = self._app.state.task_history
-            source = await history.io.run(history.read_content, segment.trigger.content)
+            source = await run_off_loop(history.read_content, segment.trigger.content)
             assignment = source["assignment"]
             if not model_text.startswith(assignment):
                 raise ExternalAgentError("Delegated input changed", reason="assignment_changed")

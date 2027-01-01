@@ -14,6 +14,7 @@ from clio_agent.gact.conversations import ConversationOutcome, Conversations, Co
 from clio_agent.gact.core_recovery import CoreRecovery
 from clio_agent.gact.external_tasks import ExternalTasks
 from clio_agent.gact.obligations import Obligations
+from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.question_events import QuestionEvents
 from clio_agent.gact.question_surface import prepare_question_gate
 from clio_agent.gact.questions import QuestionCommands
@@ -280,8 +281,11 @@ async def start(app: Any, *, stopping: asyncio.Event | None = None) -> None:
             behavior = continued_behavior(app.state.messages.get(session_id, []))
             return {"behavior": behavior} if behavior else {}
 
+        # Content never changes once written: however long it loads, it is not read on the
+        # one thread that records for every session.
+        original = await run_off_loop(history.read_content, segment.trigger.content)
+
         def prepare() -> tuple[Message, str]:
-            original = history.read_content(segment.trigger.content)
             message_id = original.get("message_id") if isinstance(original, dict) else None
             existing = next(
                 (
