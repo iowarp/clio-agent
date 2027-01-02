@@ -4,6 +4,9 @@ CLIO answers every caller only with its key. ``CLIO_GACT_BEARER_TOKEN`` names it
 from the record the server on that port publishes for this account. It is added to requests for
 ``/v1`` on loopback, made with ``urllib``, ``requests`` or
 ``httpx``, that carry no ``Authorization`` yet.
+
+A script that starts CLIO with a runtime folder of its own says so first (:func:`runs_with`): the
+record is in that folder.
 """
 
 from __future__ import annotations
@@ -11,12 +14,34 @@ from __future__ import annotations
 import os
 import sys
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 if (source := Path(__file__).resolve().parents[1] / "src").is_dir():
     sys.path.append(str(source))
+
+
+def runs_with(env: Mapping[str, str]) -> None:
+    """Look for keys where a server started with ``env`` keeps its record."""
+
+    os.environ["CLIO_RUNTIME_STATE_DIR"] = env["CLIO_RUNTIME_STATE_DIR"]
+
+
+def require(port: int, health: Any) -> None:
+    """Raise when ``health`` is what CLIO answers to a caller without its key.
+
+    A server writes its record before it answers, so waiting longer does not help.
+    """
+
+    if health == {"status": "answering"}:
+        from clio_agent.gact.server_credentials import credential_record_paths  # noqa: PLC0415
+
+        looked = ", ".join(str(path) for path in credential_record_paths(port))
+        raise RuntimeError(
+            f"CLIO answers on port {port}, but not with its state: no access key of it in {looked}"
+        )
 
 
 def header(url: str) -> dict[str, str]:

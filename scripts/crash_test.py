@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-import access_key  # noqa: E402, F401 - signs what this asks CLIO
+import access_key  # noqa: E402 - signs what this asks CLIO
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -246,6 +246,10 @@ class Server:
                     self._log_tail(),
                 )
             status, body = api.call("GET", "/health", timeout=5)
+            access_key.require(self.args.port, body)
+            if (body or {}).get("readiness") == "failed":
+                failure = json.dumps(body.get("failure"))
+                raise RestartFailed(f"start failed: {failure}", body.get("boot"), self._log_tail())
             boot = (body or {}).get("boot", {}) if status == 200 else boot
             if "task_runtime_ready" in boot.get("marks", {}):
                 return {"ready_s": round(time.monotonic() - started, 2), "marks": boot["marks"]}
@@ -976,6 +980,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty; pass a new directory")
     env = prepare(out, args.capacity, args.core_port)
+    access_key.runs_with(env)
     rng = random.Random(args.seed)
     ledger = Ledger()
     server = Server(args, env)

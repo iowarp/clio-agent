@@ -46,7 +46,7 @@ from typing import Any
 import psutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-import access_key  # noqa: E402, F401 - signs what this asks CLIO
+import access_key  # noqa: E402 - signs what this asks CLIO
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -201,6 +201,7 @@ def measure(args: argparse.Namespace) -> dict[str, Any]:
         _repoint(copy, store)
     copy_s = round(time.monotonic() - started_copy, 1)
     env = {**os.environ, **_store_environment(store, copy)}
+    access_key.runs_with(env)
     port = args.port or _free_port()
     log = (work / "server.log").open("w", encoding="utf-8")
     t0 = time.monotonic()
@@ -221,8 +222,11 @@ def measure(args: argparse.Namespace) -> dict[str, Any]:
             if server.poll() is not None:
                 raise RuntimeError(f"server exited with {server.returncode}; see {work}/server.log")
             status, body = _get(port, "/v1/health")
+            access_key.require(port, body)
             if status and first_health is None:
                 first_health = round(time.monotonic() - t0, 2)
+            if isinstance(body, dict) and body.get("readiness") == "failed":
+                raise RuntimeError(f"start failed: {json.dumps(body.get('failure'))}; see {work}")
             if isinstance(body, dict) and body.get("boot"):
                 boot = body["boot"]
                 if "task_runtime_ready" in boot.get("marks", {}):
