@@ -100,6 +100,8 @@ def test_a_page_loads_the_kit_from_its_own_address(lab: _Lab) -> None:
         ("view-kit-mesh.js", "text/javascript"),
         ("view-kit-a2ui.js", "text/javascript"),
         ("view-kit-a2ui.css", "text/css"),
+        ("view-kit-markdown.js", "text/javascript"),
+        ("view-kit-markdown.css", "text/css"),
         ("draco/draco_decoder.wasm", "application/wasm"),
     ):
         kit = lab.client.get(f"{page}/@clio/{name}", headers={"Origin": "null"})

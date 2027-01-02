@@ -94,7 +94,13 @@ _SKIP_WORDS = {
     "not_drawable": "an element the browser could not draw",
     "wrapped_text_not_drawn": "text that wraps over several lines",
     "canvas_not_readable": "a canvas the browser would not read",
-    HTML_NOT_DRAWN: "the labels and panels over the view",
+    HTML_NOT_DRAWN: "the page's text and controls, which the browser could not draw",
+    "page_empty": "anything: the page has nothing on it at this moment, and may still be loading",
+    "picture_not_readable": "a picture the browser would not read again",
+    "video_not_readable": "a video with no frame the browser would read",
+    "media_not_drawn": "the page's pictures, drawings and frames: only its text is drawn",
+    "scroll_not_kept": "where the page's panes are scrolled to: each is drawn from its top",
+    "font_not_readable": "a font the page made itself: its text is in another font",
 }
 
 

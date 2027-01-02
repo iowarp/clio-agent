@@ -448,13 +448,14 @@ it read before `view.ready()`; there and in the export `view.offers('tools/call'
 
 ### CLIO's own parts
 
-Plain HTML is enough for most pages. Three more scripts of the kit, still with no build step:
+Plain HTML is enough for most pages. Four more scripts of the kit, still with no build step:
 
 | Import from | Link | Gives |
 | --- | --- | --- |
 | `./@clio/view-kit-react.js` | `@clio/view-kit-react.css` | React itself (`createElement`, `createRoot`, `useState`...) and CLIO's parts: `Button`, `IconButton`, `Slider`, `Checkbox`, `Select`, `DropdownMenu`, `Tabs`, `Tooltip`, `Badge`, `DenseGrid` (a table that draws only the rows in view), `StateView` (empty, loading, failed) |
 | `./@clio/view-kit-mesh.js` | the same | three.js and CLIO's 3D viewport: `parseMeshArtifact(bytes)` reads GLB, OBJ, STL, PLY, FBX, 3MF, VTK, VTP and DRC, `MeshViewportScene` draws it and turns with a drag |
 | `./@clio/view-kit-a2ui.js` | `@clio/view-kit-a2ui.css`, in place of the other two | `A2uiView`: an A2UI surface as in a conversation, with its charts, tables, maps, diagrams and 3D views |
+| `./@clio/view-kit-markdown.js` | `@clio/view-kit-markdown.css`, in place of the other two | `DocumentMarkdown`: a Markdown text (its child) as CLIO shows a file, with formulas, diagrams, tables, task lists, footnotes and coloured code |
 
 Link one of the stylesheets, in place of `view-kit.css`. Put the parts in one `ViewKitProvider`.
 

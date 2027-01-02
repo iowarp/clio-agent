@@ -5,6 +5,12 @@ here: the document itself, and the pictures, styles, fonts and scripts it names 
 workspace. Every other request is refused, and Chromium resolves no name and has no way out, so
 printing a page never reaches the network and never reads a file the document did not name.
 What was left out is returned, for whoever shows the PDF to say.
+
+A Markdown file is drawn by the view kit's ``printMarkdown``: the rendering of the app's own
+reading view, with its formulas, diagrams, tables, footnotes and coloured code. The kit travels
+with this server, so what a person reads, what the export gives and what the agent looks at are
+one rendering, and need no network. Only the kit's scripts run on that page, never one of the
+document.
 """
 
 from __future__ import annotations
@@ -31,13 +37,23 @@ from clio_agent.gact.documents.html_render import (
 from clio_agent.runtime.document_helper_contract import Omission, OmissionPlace
 from clio_agent.runtime.document_stack.process import DocumentCancelled, stopped
 
-__all__ = ["CONVERTER", "SUFFIXES", "TIME_LIMIT_S", "offline_browser", "print_pdf"]
+__all__ = [
+    "SUFFIXES",
+    "TIME_LIMIT_S",
+    "converter_of",
+    "is_current",
+    "offline_browser",
+    "print_pdf",
+]
 
 logger = logging.getLogger(__name__)
 
 MARKDOWN = frozenset({".md", ".markdown"})
 SUFFIXES = MARKDOWN | {".html", ".htm"}
-CONVERTER = "chromium"
+_CONVERTER = "chromium"
+#: What prints a Markdown file. It has a name of its own since the reading view draws it: a PDF
+#: kept from before is another rendering of the same bytes.
+_MARKDOWN_CONVERTER = "chromium-reading-view"
 
 #: The seconds one document may take, its scripts included.
 TIME_LIMIT_S = 120.0
@@ -65,21 +81,31 @@ _KINDS = {
     "media": "video or sound",
 }
 
-_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{title}</title><style>
-@page {{ margin: 20mm 18mm; }}
-body {{ font: 11pt/1.5 system-ui, "Liberation Sans", Arial, sans-serif; color: #1a1a1a; margin: 0;
-  overflow-wrap: break-word; }}
-h1, h2, h3, h4 {{ line-height: 1.25; break-after: avoid; }}
-h1 {{ font-size: 20pt; }} h2 {{ font-size: 15pt; }} h3 {{ font-size: 12.5pt; }}
-img, svg {{ max-width: 100%; }}
-code, pre {{ font-family: ui-monospace, "Liberation Mono", Menlo, Consolas, monospace;
-  font-size: 9.5pt; }}
-pre {{ background: #f5f5f4; border: 1px solid #e2e2e0; padding: 8pt; white-space: pre-wrap; }}
-table {{ border-collapse: collapse; margin: 8pt 0; }}
-th, td {{ border: 1px solid #c9c9c6; padding: 4pt 7pt; text-align: left; vertical-align: top; }}
-th {{ background: #f0f0ee; }} tr, pre, img {{ break-inside: avoid; }}
-blockquote {{ margin: 8pt 0; padding-left: 10pt; border-left: 3px solid #c9c9c6; color: #555; }}
-</style></head><body>{body}</body></html>"""
+#: Where the page of a Markdown file has the view kit from: an address of its own, so that no
+#: name in the document's folder is taken, and no script in it is one of the page.
+_KIT = "https://kit.clio.invalid"
+_KIT_TYPES = {".js": "text/javascript", ".css": "text/css"}
+_MARKDOWN_POLICY = "; ".join(
+    [
+        "default-src 'none'",
+        # The code's colours are WebAssembly.
+        f"script-src {_KIT} 'wasm-unsafe-eval'",
+        f"style-src {_KIT} 'unsafe-inline'",
+        f"font-src {_KIT} data:",
+        "img-src * data: blob:",
+        "media-src *",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ]
+)
+_MARKDOWN_PAGE = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{_MARKDOWN_POLICY}"><title>{{title}}</title>
+<link rel="stylesheet" href="{_KIT}/view-kit-markdown.css"></head><body></body></html>"""
+#: Draws the document and answers, when all of it is drawn, with what could not be.
+_DRAW_MARKDOWN = f"""async ({{content, theme}}) => {{
+  const {{ printMarkdown }} = await import('{_KIT}/view-kit-markdown.js');
+  return printMarkdown(document.body, content, {{ theme, locale: 'en' }});
+}}"""
 
 
 @dataclass
@@ -87,16 +113,20 @@ class _Document:
     """One document being printed: where it lies, and what was refused to it.
 
     Attributes:
-        markup: Its HTML.
+        markup: Its HTML; for a Markdown file, the page it is drawn on.
         folder: The workspace it may name files of; its own folder outside a workspace.
         address: Its path in ``folder``, from which its links are read.
+        markdown: The text of a Markdown file; ``None`` for HTML, which is printed as it is.
         refused: What it named and did not get, once each: the kind, the address, the reason.
+        undrawn: What of it is shown as source, and why.
     """
 
     markup: str
     folder: Path
     address: str
+    markdown: str | None = None
     refused: dict[str, tuple[str, str]] = field(default_factory=dict)
+    undrawn: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def url(self) -> str:
@@ -107,6 +137,9 @@ class _Document:
         request = route.request
         if request.is_navigation_request() and request.url == self.url:
             await route.fulfill(body=self.markup, content_type="text/html; charset=utf-8")
+            return
+        if self.markdown is not None and request.url.startswith(f"{_KIT}/"):
+            await _answer_kit(route)
             return
         kind = _KINDS.get(request.resource_type)
         found: Path | str = "a printed document only gets the files it names"
@@ -139,15 +172,43 @@ class _Document:
 
     def omitted(self) -> tuple[Omission, ...]:
         """What is missing from the PDF, for the person who reads it."""
+        missing = [(kind, f"{_shown(url)}: {why}") for url, (kind, why) in self.refused.items()]
+        drawn_as_source = [(kind, f"it is shown as source: {why}") for kind, why in self.undrawn]
         return tuple(
-            Omission(kind, f"{_shown(url)}: {why}", OmissionPlace.PAGE, ())
-            for url, (kind, why) in self.refused.items()
+            Omission(kind, why, OmissionPlace.PAGE, ()) for kind, why in missing + drawn_as_source
         )
+
+
+async def _answer_kit(route: Any) -> None:
+    """Give the page a file of the view kit."""
+    from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file  # noqa: PLC0415
+
+    file = kit_file(KIT_FOLDER + urlsplit(route.request.url).path.lstrip("/"))
+    if file is None:
+        await route.abort()
+        return
+    await route.fulfill(
+        path=file,
+        content_type=_KIT_TYPES.get(file.suffix, "application/octet-stream"),
+        # A module is only read from another address when that address allows it.
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
 
 
 def _shown(url: str) -> str:
     named = unquote(url.removeprefix(f"{_ORIGIN}/"))
     return named if len(named) <= 200 else f"{named[:199]}…"
+
+
+def converter_of(name: str) -> str:
+    """What makes the PDF of the Markdown or HTML file ``name``."""
+    markdown = Path(name).suffix.lower() in MARKDOWN
+    return _MARKDOWN_CONVERTER if markdown else _CONVERTER
+
+
+def is_current(name: str, converter: str) -> bool:
+    """Whether a PDF of ``name`` that ``converter`` made shows what a new one would."""
+    return Path(name).suffix.lower() not in MARKDOWN or converter == _MARKDOWN_CONVERTER
 
 
 def print_pdf(
@@ -178,25 +239,24 @@ def print_pdf(
     text = source.read_text(encoding="utf-8", errors="replace")
     markdown = source.suffix.lower() in MARKDOWN
     document = _Document(
-        markup=_from_markdown(text, place.stem) if markdown else text,
+        markup=_MARKDOWN_PAGE.format(title=html.escape(place.stem)) if markdown else text,
         folder=folder,
         address=place.relative_to(folder).as_posix(),
+        markdown=text if markdown else None,
     )
-    output.write_bytes(_in_own_thread(document, scripts=not markdown, then=then))
-    if document.refused:
-        logger.info("printed without parts source=%s refused=%s", place.name, document.refused)
+    output.write_bytes(_in_own_thread(document, then=then))
+    if document.refused or document.undrawn:
+        logger.info(
+            "printed without parts source=%s refused=%s undrawn=%s",
+            place.name,
+            document.refused,
+            document.undrawn,
+        )
     return document.omitted()
 
 
-def _from_markdown(text: str, title: str) -> str:
-    from markdown_it import MarkdownIt  # noqa: PLC0415 - only for a Markdown file
-
-    parser = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
-    return _PAGE.format(title=html.escape(title), body=parser.render(text))
-
-
 def _in_own_thread(
-    document: _Document, *, scripts: bool, then: Callable[[Any], Awaitable[None]] | None
+    document: _Document, *, then: Callable[[Any], Awaitable[None]] | None
 ) -> bytes:
     """Run the browser on a loop of its own, whatever loop the caller is on."""
     from clio_agent.runtime.fresh_loop import run_in_new_loop  # noqa: PLC0415
@@ -206,7 +266,7 @@ def _in_own_thread(
 
     def work() -> None:
         try:
-            made.append(run_in_new_loop(_watched(document, scripts=scripts, then=then)))
+            made.append(run_in_new_loop(_watched(document, then=then)))
         except BaseException as exc:  # noqa: BLE001 - forwards: raised again by the caller
             failed.append(exc)
 
@@ -221,10 +281,10 @@ def _in_own_thread(
 
 
 async def _watched(
-    document: _Document, *, scripts: bool, then: Callable[[Any], Awaitable[None]] | None
+    document: _Document, *, then: Callable[[Any], Awaitable[None]] | None
 ) -> bytes:
     """Print it, and end the browser when the person stops or the time is over."""
-    task = asyncio.create_task(_print(document, scripts=scripts, then=then))
+    task = asyncio.create_task(_print(document, then=then))
     ends = time.monotonic() + TIME_LIMIT_S
     try:
         while not task.done():
@@ -245,15 +305,18 @@ async def _watched(
 
 
 async def _print(
-    document: _Document, *, scripts: bool, then: Callable[[Any], Awaitable[None]] | None
+    document: _Document, *, then: Callable[[Any], Awaitable[None]] | None
 ) -> bytes:
     async with offline_browser() as browser:
-        context = await browser.new_context(java_script_enabled=scripts, service_workers="block")
+        context = await browser.new_context(service_workers="block")
         await context.route("**/*", document.answer)
         page = await context.new_page()
         try:
             await page.goto(document.url, wait_until="load", timeout=TIME_LIMIT_S * 1000)
-            await page.wait_for_timeout(_SETTLE_MS)
+            if document.markdown is None:
+                await page.wait_for_timeout(_SETTLE_MS)
+            else:
+                await _draw_markdown(page, document)
             pdf = bytes(
                 await page.pdf(format="Letter", print_background=True, prefer_css_page_size=True)
             )
@@ -266,6 +329,15 @@ async def _print(
             raise HtmlRenderError(
                 "print_failed", f"The browser could not print the document: {str(exc)[-600:]}"
             ) from exc
+
+
+async def _draw_markdown(page: Any, document: _Document) -> None:
+    """Draw the document on its page, in the app's light look."""
+    from clio_agent.gact.views.look import theme_of  # noqa: PLC0415
+
+    theme = {"mode": "light", "variables": dict(theme_of("light").variables)}
+    gaps = await page.evaluate(_DRAW_MARKDOWN, {"content": document.markdown, "theme": theme})
+    document.undrawn.extend((str(gap["kind"]), str(gap["reason"])) for gap in gaps)
 
 
 @contextlib.asynccontextmanager

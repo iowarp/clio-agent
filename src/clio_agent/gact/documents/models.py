@@ -294,6 +294,8 @@ class DocumentManifest(BaseModel):
     native_open: bool
     rendition_formats: list[str] = Field(default_factory=list)
     pdf_rendition_artifact_id: str = ""
+    #: Its file, from the workspace's folder: the pictures it names lie beside it.
+    path: str = ""
     #: For a PDF CLIO made: the characters no font has, a question mark each on its pages.
     missing_characters: list[str] = Field(default_factory=list)
     #: The scripts they are of: ``script``, how many ``characters``, and a free ``font`` that has it.
