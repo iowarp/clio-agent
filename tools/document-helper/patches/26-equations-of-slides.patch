@@ -1,5 +1,5 @@
 Subject: fix(math): keep the order, the colours and the values of an equation
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 26-equations-of-slides, not filed yet
 Test: test/slides.test.mjs
 Needs: 21
 

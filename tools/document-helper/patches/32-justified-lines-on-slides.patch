@@ -1,15 +1,15 @@
 Subject: feat(pptx): stretch justified lines
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 32-justified-lines-on-slides, not filed yet
 Test: test/slides.test.mjs
 
 A justified paragraph on a slide was set flush left. The spaces of every line but the last, and of none
 that ends at a break by hand, are widened to the edge of the box.
 ---
 diff --git a/src/core/pptx/converter/SvgExporter.ts b/src/core/pptx/converter/SvgExporter.ts
-index 9620d88..2b2ebd3 100644
+index 3672151..920cac1 100644
 --- a/src/core/pptx/converter/SvgExporter.ts
 +++ b/src/core/pptx/converter/SvgExporter.ts
-@@ -905,7 +905,13 @@ function renderText(
+@@ -910,7 +910,13 @@ function renderText(
  	}
  
  	// In right-to-left text the start of a line is its right end.
@@ -24,7 +24,7 @@ index 9620d88..2b2ebd3 100644
  		`<text${attrs(
  			{
  				x,
-@@ -915,6 +921,7 @@ function renderText(
+@@ -920,6 +926,7 @@ function renderText(
  				'font-family': fontStack(fontFamily),
  				'font-size': fontSize,
  				fill: color,
@@ -32,7 +32,7 @@ index 9620d88..2b2ebd3 100644
  			},
  			true,
  		)}>`;
-@@ -1093,6 +1100,7 @@ function renderText(
+@@ -1098,6 +1105,7 @@ function renderText(
  			anchor: string,
  			baseline: number,
  			rtl: boolean,
@@ -40,7 +40,7 @@ index 9620d88..2b2ebd3 100644
  		) => {
  			let shift = 0;
  			const spans = runs.map((run) => {
-@@ -1101,11 +1109,11 @@ function renderText(
+@@ -1106,11 +1114,11 @@ function renderText(
  				shift = next;
  				return markup;
  			});
@@ -55,7 +55,7 @@ index 9620d88..2b2ebd3 100644
  			if (!host) return draw(runs);
  			const line = {
  				box: { width, height },
-@@ -1129,7 +1137,7 @@ function renderText(
+@@ -1134,7 +1142,7 @@ function renderText(
  			return defaults.placedLine &&
  				runs.some((run) => run.style.highlightColor || (run as SvgTextSegment).drawing)
  				? defaults.placedLine(placed, measureRun, drawRuns)

@@ -1,5 +1,5 @@
 Subject: feat(pptx): draw an SVG picture that has no PNG beside it
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 15-svg-pictures, not filed yet
 Test: test/slides.test.mjs
 
 PowerPoint saves some icons as SVG alone. They were grey boxes in a PDF, and are drawn as vectors.

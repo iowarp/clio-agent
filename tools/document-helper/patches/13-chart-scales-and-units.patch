@@ -1,5 +1,5 @@
 Subject: fix(chart): scale, label and unit chart axes as Excel does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 13-chart-scales-and-units, not filed yet
 Test: test/charts.test.mjs
 Needs: 06, 09
 
@@ -838,10 +838,10 @@ index b3aafa1..8a2a339 100644
  		const inherited = view.stroke?.width ? view.stroke : { color, width: 1 };
  		view.pointStrokes = Object.fromEntries(
 diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
-index 3aba3ad..7552b41 100644
+index 6fde6ed..7b32f26 100644
 --- a/src/core/chart/render/chart-view.ts
 +++ b/src/core/chart/render/chart-view.ts
-@@ -336,8 +336,10 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+@@ -349,8 +349,10 @@ export function chartSummaryView<S extends ChartSummarySeries>(
  	const appearance = chartAppearance(chart, theme, (fill) => ctx.picture(fill));
  	if (appearance) model.appearance = appearance;
  
@@ -915,10 +915,10 @@ index 0000000..8bda28d
 +	return runs;
 +}
 diff --git a/src/core/chart/render/summary-from-space.ts b/src/core/chart/render/summary-from-space.ts
-index a1fdb53..966631f 100644
+index 4ea816b..fc8eed6 100644
 --- a/src/core/chart/render/summary-from-space.ts
 +++ b/src/core/chart/render/summary-from-space.ts
-@@ -170,11 +170,19 @@ function stockStyle(group: ChartSpace['plotArea']['groups'][number]): StockSumma
+@@ -195,11 +195,19 @@ function stockStyle(group: ChartSpace['plotArea']['groups'][number]): StockSumma
  /**
   * The groups after the first that a combination chart layers over it. Bar, column, line and area
   * groups are kept (bar groups only over a vertical first group); a group on another value axis is
@@ -941,10 +941,10 @@ index a1fdb53..966631f 100644
  	const primary = valueAxisId(chartSpace, first.axisIds);
  	const out: ChartSummaryGroup[] = [];
 diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
-index b5c5c58..a0da4ac 100644
+index 1d3b89d..f86a632 100644
 --- a/src/core/chart/render/summary.ts
 +++ b/src/core/chart/render/summary.ts
-@@ -154,7 +154,7 @@ export interface ChartSummaryErrorBars extends ChartErrorAmountOptions {
+@@ -156,7 +156,7 @@ export interface ChartSummaryErrorBars extends ChartErrorAmountOptions {
  }
  
  /** Chart families a combination chart can layer over its first group. */
@@ -953,7 +953,7 @@ index b5c5c58..a0da4ac 100644
  
  /** The formatting of a stock group: its `c:hiLowLines`, `c:upBars`, `c:downBars` and bar gap. */
  export interface StockSummaryStyle {
-@@ -222,6 +222,8 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
+@@ -224,6 +224,8 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
  	title?: string;
  	/** The chart has no title of its own and shows the name of its only series. */
  	titledBySeries?: boolean;

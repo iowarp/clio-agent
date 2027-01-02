@@ -1,5 +1,5 @@
 Subject: fix(pptx): size line ends, empty table rows and paragraph spacing as PowerPoint does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 30-slide-text-and-line-details, not filed yet
 Test: test/slides.test.mjs
 Needs: 27
 
@@ -9,10 +9,10 @@ text size. Text without a font has the font of its slide's own master, and a fir
 begin before its box begins at its edge.
 ---
 diff --git a/src/core/pptx/converter/SvgExporter.ts b/src/core/pptx/converter/SvgExporter.ts
-index 5085162..9620d88 100644
+index bc90bcc..3672151 100644
 --- a/src/core/pptx/converter/SvgExporter.ts
 +++ b/src/core/pptx/converter/SvgExporter.ts
-@@ -1744,7 +1744,18 @@ function renderTable(
+@@ -1750,7 +1750,18 @@ function renderTable(
  	if (defaults.physicalTextSize) {
  		const lastRow = ({ row, rows: count }: CellSpan) => row + count - 1;
  		for (const { cell, span, width } of [...cells].sort((a, b) => a.span.rows - b.span.rows)) {
@@ -109,10 +109,10 @@ index 735f8e8..4c6ad02 100644
  					spacing = {};
  				}
 diff --git a/src/core/pptx/core/services/PptxSlideLoaderService.ts b/src/core/pptx/core/services/PptxSlideLoaderService.ts
-index fbc1de0..de522ba 100644
+index 818632a..b56dad3 100644
 --- a/src/core/pptx/core/services/PptxSlideLoaderService.ts
 +++ b/src/core/pptx/core/services/PptxSlideLoaderService.ts
-@@ -160,6 +160,7 @@ export class PptxSlideLoaderService implements IPptxSlideLoaderService {
+@@ -161,6 +161,7 @@ export class PptxSlideLoaderService implements IPptxSlideLoaderService {
  		// decks resolve scheme colours against this slide's own master.
  		// Phase 2 Stream B / C-H4.
  		await params.setActiveMasterForSlide?.(path);
@@ -120,7 +120,7 @@ index fbc1de0..de522ba 100644
  
  		// Use try/finally to ensure theme override state is always restored.
  		// Restores run in reverse order of application (slide first, then
-@@ -412,6 +413,7 @@ export class PptxSlideLoaderService implements IPptxSlideLoaderService {
+@@ -420,6 +421,7 @@ export class PptxSlideLoaderService implements IPptxSlideLoaderService {
  				slideId: slideId || undefined,
  				slideNumber: slideIndex + 1,
  				layoutPath: layoutPathForOverride,

@@ -1,5 +1,5 @@
 Subject: fix(pptx): inherit bullets, indents and links from the paragraph's own level
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 27-inherited-slide-text, not filed yet
 Test: test/slides.test.mjs
 
 A placeholder that names no type took the title's style, a paragraph took the indent of the first one
@@ -7,10 +7,10 @@ that names any, a bullet did not have the inherited colour, and a link with a co
 underlined.
 ---
 diff --git a/src/core/pptx/converter/SvgExporter.ts b/src/core/pptx/converter/SvgExporter.ts
-index d73af48..5085162 100644
+index 1911766..bc90bcc 100644
 --- a/src/core/pptx/converter/SvgExporter.ts
 +++ b/src/core/pptx/converter/SvgExporter.ts
-@@ -959,7 +959,7 @@ function renderText(
+@@ -964,7 +964,7 @@ function renderText(
  			if (link && linkColor(segStyle)) {
  				segAttrs.fill = defaults.hyperlinkColor;
  				underline = !(seg as SvgTextSegment).cells;

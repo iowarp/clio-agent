@@ -1,5 +1,5 @@
 Subject: fix(pdf): draw text beside a character no font has
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 01-missing-characters, not filed yet
 Test: test/characters.test.mjs
 
 A character that none of the given fonts has made the whole drawing around it throw, so a
@@ -269,25 +269,25 @@ index e3f5d48..bb97a6e 100644
  		encodedRun(
  			text,
 diff --git a/src/core/pdf/write/pdf-svg-letters.ts b/src/core/pdf/write/pdf-svg-letters.ts
-index 2592b10..3e370fc 100644
+index 2ac8402..a24618e 100644
 --- a/src/core/pdf/write/pdf-svg-letters.ts
 +++ b/src/core/pdf/write/pdf-svg-letters.ts
 @@ -4,7 +4,7 @@
   * one colour (`paintPdfText`).
   */
  import { paintPdfText, type PdfPaintedText } from './pdf-drawing';
--import { resolvePdfTextFont } from './pdf-drawing-font';
-+import { pdfTextPieces, type PdfTextPiece } from './pdf-drawing-font';
+-import { resolvePdfTextFont, type PdfTextFont } from './pdf-drawing-font';
++import { pdfTextPieces, type PdfTextFont, type PdfTextPiece } from './pdf-drawing-font';
  import type { PdfFontSet } from './pdf-embedded-font';
  import { pdfTextWidth } from './pdf-fonts';
  import { parsePath } from './pdf-path';
-@@ -104,8 +104,10 @@ export function drawSvgTextOnPath(
+@@ -112,8 +112,10 @@ export function drawSvgTextOnPath(
  	const italic = attribute('font-style') === 'italic';
  	const written = attribute('font-family');
  	const family = familyOf?.(written) ?? written;
--	const letters = [...(line.textContent ?? '')].flatMap((char) => {
+-	const letterOf = (char: string) => {
 -		const font = resolvePdfTextFont(char, family, bold, italic, fonts);
-+	const letters = [...(line.textContent ?? '')].flatMap((source) => {
++	const letterOf = (source: string) => {
 +		const [{ text: char, font }] = pdfTextPieces(source, family, bold, italic, fonts) as [
 +			PdfTextPiece,
 +		];
@@ -295,7 +295,7 @@ index 2592b10..3e370fc 100644
  		const em =
  			font.kind === 'embedded' ? font.font.width(char) : pdfTextWidth(font.encoded, font.baseFont);
 diff --git a/src/core/pdf/write/pdf-svg-text.ts b/src/core/pdf/write/pdf-svg-text.ts
-index 3d6d839..24633b8 100644
+index 3b0d396..41a5bc5 100644
 --- a/src/core/pdf/write/pdf-svg-text.ts
 +++ b/src/core/pdf/write/pdf-svg-text.ts
 @@ -4,7 +4,7 @@ import type { PdfVectorPage } from './pdf-vector';
@@ -307,7 +307,7 @@ index 3d6d839..24633b8 100644
  import { paintPdfText, type PdfPaintedText } from './pdf-drawing';
  import { childElements, descendantElements } from './pdf-svg-dom';
  import {
-@@ -297,70 +297,77 @@ function drawRow(
+@@ -300,70 +300,77 @@ function drawRow(
  		const italic = (inherited(span, 'font-style') ?? '') === 'italic';
  		const symbols = symbolFont(span);
  		const shaped = shapedSpans.get(span);

@@ -1,5 +1,5 @@
 Subject: fix(chart): draw markers, titles and colours that a chart leaves to its defaults
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 06-charts, not filed yet
 Test: test/charts.test.mjs
 
 Charts on slides are drawn from their own part, not from a shorter model of it. A line has its
@@ -375,10 +375,10 @@ index ce45036..b3aafa1 100644
  	const view: ChartSeriesView = {
  		name: seriesName(s, index, evaluateRef),
 diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
-index 8878a7f..3aba3ad 100644
+index 5b6e798..6fde6ed 100644
 --- a/src/core/chart/render/chart-view.ts
 +++ b/src/core/chart/render/chart-view.ts
-@@ -39,6 +39,7 @@ import {
+@@ -40,6 +40,7 @@ import {
  	type WaterfallView,
  } from './chart-view-ex';
  import {
@@ -386,7 +386,7 @@ index 8878a7f..3aba3ad 100644
  	seriesContext,
  	seriesView,
  	toNumber,
-@@ -120,6 +121,8 @@ export interface ChartViewModel {
+@@ -121,6 +122,8 @@ export interface ChartViewModel {
  	legendLayout?: ChartManualLayout;
  	legendOverlay?: boolean;
  	titleLayout?: ChartManualLayout;
@@ -395,7 +395,7 @@ index 8878a7f..3aba3ad 100644
  	titleOverlay?: boolean;
  	titleText?: ChartTitleText;
  	/** The chart title's authored turn; absent for a level title. */
-@@ -211,7 +214,13 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+@@ -212,7 +215,13 @@ export function chartSummaryView<S extends ChartSummarySeries>(
  	const type = chart.chartType;
  	const radial = type === 'pie' || type === 'doughnut';
  	// Pie, treemap and sunburst colour by point (branch) and have no value axis.
@@ -410,7 +410,7 @@ index 8878a7f..3aba3ad 100644
  	const ctx = seriesContext(chart, theme, options);
  	const { palette, scheme, drawingColor } = ctx;
  	const grouping =
-@@ -248,7 +257,7 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+@@ -261,7 +270,7 @@ export function chartSummaryView<S extends ChartSummarySeries>(
  					authoredPieColor ??
  					(palette
  						? chartPaletteSeriesColor(palette, i, s.values.length, scheme)
@@ -419,7 +419,7 @@ index 8878a7f..3aba3ad 100644
  				);
  			});
  		});
-@@ -266,7 +275,10 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+@@ -279,7 +288,10 @@ export function chartSummaryView<S extends ChartSummarySeries>(
  		}
  		for (const [key, fill] of Object.entries(source.pointFills ?? {})) {
  			if (fill.kind === 'none') (s.pointColors ??= [])[Number(key)] = 'none';
@@ -431,7 +431,7 @@ index 8878a7f..3aba3ad 100644
  				const paint = drawingColor(fill.color);
  				if (paint) (s.pointColors ??= [])[Number(key)] = paint;
  			}
-@@ -309,6 +321,8 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+@@ -322,6 +334,8 @@ export function chartSummaryView<S extends ChartSummarySeries>(
  	if (type === 'boxWhisker')
  		model.categories = [...new Set(model.series.flatMap((s) => s.boxCategories ?? []))];
  	if (chart.title) model.title = chart.title;
@@ -441,10 +441,10 @@ index 8878a7f..3aba3ad 100644
  	if (titleFormatting?.layout) model.titleLayout = titleFormatting.layout;
  	if (titleFormatting?.overlay !== undefined) model.titleOverlay = titleFormatting.overlay;
 diff --git a/src/core/chart/render/summary-from-space.ts b/src/core/chart/render/summary-from-space.ts
-index 82095b5..a1fdb53 100644
+index 2d629ce..4ea816b 100644
 --- a/src/core/chart/render/summary-from-space.ts
 +++ b/src/core/chart/render/summary-from-space.ts
-@@ -134,7 +134,13 @@ function groupSeries(
+@@ -153,7 +153,13 @@ function groupSeries(
  ): ChartSummarySeries[] {
  	const scatterStyle = group.scatterStyle;
  	const smooth =
@@ -457,9 +457,9 @@ index 82095b5..a1fdb53 100644
 +				? true
 +				: undefined);
  	return group.series.map((source, index) => ({
- 		...chartSummarySeries(source, type, group.dataLabels, smooth),
- 		...summaryMarkers(source, group, index),
-@@ -296,6 +302,13 @@ export function chartSummaryFromSpace(
+ 		...chartSummarySeries(
+ 			source,
+@@ -325,6 +331,13 @@ export function chartSummaryFromSpace(
  		const orientation = chartTitleOrientation(chartSpace.title);
  		if (orientation) summary.titleOrientation = orientation;
  	}
@@ -474,10 +474,10 @@ index 82095b5..a1fdb53 100644
  	if (legendPos && ['r', 'l', 't', 'b', 'tr'].includes(legendPos))
  		summary.legendPosition = legendPos as NonNullable<ChartSummary['legendPosition']>;
 diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
-index f01bee1..b5c5c58 100644
+index c294ddc..1d3b89d 100644
 --- a/src/core/chart/render/summary.ts
 +++ b/src/core/chart/render/summary.ts
-@@ -220,6 +220,10 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
+@@ -222,6 +222,10 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
  	/** Overlap of adjacent series, in percent (-100..100). */
  	barOverlap?: number;
  	title?: string;
@@ -597,10 +597,10 @@ index b01887e..7879e73 100644
  							if (markup) notes.add('Chart layout and formatting can differ from PowerPoint.');
  							return markup;
 diff --git a/src/core/xlsx/read/chart.ts b/src/core/xlsx/read/chart.ts
-index f358b0d..9655ad2 100644
+index 6e508d1..60d0c22 100644
 --- a/src/core/xlsx/read/chart.ts
 +++ b/src/core/xlsx/read/chart.ts
-@@ -137,6 +137,8 @@ export function chartObjectFromSpace(
+@@ -102,6 +102,8 @@ export function chartObjectFromSpace(
  	if (summary.barOverlap !== undefined) object.barOverlap = summary.barOverlap;
  	if (summary.title !== undefined) object.title = summary.title;
  	if (summary.titleOrientation) object.titleOrientation = summary.titleOrientation;
@@ -608,4 +608,4 @@ index f358b0d..9655ad2 100644
 +	if (summary.variesByPoint) object.variesByPoint = true;
  	if (summary.legendPosition) object.legendPosition = summary.legendPosition;
  	if (summary.extraGroups) object.extraGroups = summary.extraGroups;
- 	const levels = space.pivotSource && pivotLevels(space);
+ 	if (summary.categoryLevels) object.categoryLevels = summary.categoryLevels;

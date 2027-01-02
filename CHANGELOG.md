@@ -126,6 +126,8 @@ TUI/HTTP surface aren't tracked here.
   the document has and its pages do not, beside `missing_characters`. A failed conversion names
   its cause in `details.reason` (`password_protected`, `damaged_file`, `timed_out`, ...).
   `prepare_document` recalculates `.xlsm` workbooks too.
+  The helper is built from `ooxml-core` 3.11.0 with 33 patches. Each waits on an issue for the library
+  (`tools/document-helper/patches/README.md`; none is filed yet) and goes when a release corrects it.
 - `PUT` and `POST /v1/policies` refuse a rule with a field no rule has (422, `policy_errors`
   names the field and the one that was probably meant). `pattern` on a `domain` rule was
   saved and matched nothing.

@@ -1,5 +1,5 @@
 Subject: fix: open .odt, .rtf, .odp, .ods, .xls and .ppt files as they are
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 08-legacy-and-opendocument, not filed yet
 Test: test/legacy.test.mjs
 
 .odt and .rtf: a section that ends in a table no longer refuses the file, and tables have their
@@ -3673,10 +3673,10 @@ index 0000000..8935b18
 +	]);
 +}
 diff --git a/src/core/xlsx/model.ts b/src/core/xlsx/model.ts
-index 7bddb19..9bc28d4 100644
+index 2f19bfb..ba8bc03 100644
 --- a/src/core/xlsx/model.ts
 +++ b/src/core/xlsx/model.ts
-@@ -1417,6 +1417,10 @@ export interface Workbook {
+@@ -1419,6 +1419,10 @@ export interface Workbook {
  	 * (charts' full detail, VBA, pivot caches, custom XML) survive a save. Absent for new workbooks.
  	 */
  	source?: SourcePackage;

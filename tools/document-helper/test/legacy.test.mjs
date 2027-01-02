@@ -68,6 +68,9 @@ test('an .xls of a newer Excel has the text boxes and the display units of its c
 	// Places of Excel's own PDF of the workbook.
 	assert.ok(Math.abs(at(drawn, 'Lane Miles')[4] - 507) < 5);
 	assert.ok(Math.abs(at(drawn, 'Trillions')[4] - 688) < 5);
+	const turned = ([{ items }]) => items.find(({ str }) => str === '1900').transform[1];
+	assert.ok(turned(drawn) > 4);
 	const without = await pages(chart, { helper: await helperWithout('25') });
+	assert.equal(turned(without), 0);
 	assert.ok(Math.abs(at(without, 'Lane Miles')[4] - 507) > 50);
 });

@@ -1,5 +1,5 @@
 Subject: fix(chart): lay data labels out as boxes
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 24-chart-label-boxes, not filed yet
 Test: test/charts.test.mjs
 Needs: 22
 
@@ -319,10 +319,10 @@ index 4e754a8..69d2a36 100644
  			...(layout ? { layout } : {}),
  			...(showLeaderLines !== undefined ? { showLeaderLines } : {}),
 diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
-index 1fa86fe..43f31a7 100644
+index 4d0db2e..73c689a 100644
 --- a/src/core/chart/render/chart-view.ts
 +++ b/src/core/chart/render/chart-view.ts
-@@ -118,6 +118,8 @@ export interface ChartViewModel {
+@@ -119,6 +119,8 @@ export interface ChartViewModel {
  	dateCategories?: (number | null)[];
  	date1904?: boolean;
  	frameSize?: import('../manual-layout').ChartFrameSize;
@@ -354,7 +354,7 @@ index ba8022f..33c1a0f 100644
  }
  
 diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
-index ae1fbcd..52956f4 100644
+index c366f4f..d0011a2 100644
 --- a/src/core/chart/render/summary.ts
 +++ b/src/core/chart/render/summary.ts
 @@ -60,6 +60,8 @@ export interface ChartSummaryLabelLevel extends DataLabelFlagLevel {

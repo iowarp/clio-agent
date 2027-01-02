@@ -1,5 +1,5 @@
 Subject: fix(xlsx): place axis labels, turned labels and tick marks where Excel prints them
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 22-excel-axis-labels-and-marks, not filed yet
 Test: test/charts.test.mjs
 Needs: 06, 09, 13
 

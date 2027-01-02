@@ -1,5 +1,5 @@
 Subject: feat(xls): read print areas, text boxes and the looks of charts
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 14-legacy-worksheet-drawings, not filed yet
 Test: test/legacy.test.mjs
 Needs: 08
 

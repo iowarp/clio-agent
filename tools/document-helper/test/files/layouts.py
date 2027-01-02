@@ -21,6 +21,8 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from metafiles import W as EMF_WIDTH
 from metafiles import emf, rec
 from openpyxl.chart import LineChart, Reference
+from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.drawing.line import LineProperties
 from openpyxl.styles import Alignment, Font
 from openpyxl.workbook.defined_name import DefinedName
 from PIL import Image
@@ -203,6 +205,26 @@ def sheets() -> None:
             if part == "xl/charts/chart1.xml":
                 data = data.replace(b"</valAx>", units.encode() + b"</valAx>")
             target.writestr(part, data)
+
+    # Two series that name no colour, and a value axis with a thick red line and its marks.
+    file = openpyxl.Workbook()
+    sheet = file.active
+    for row in ([None, "One", "Two"], ["a", 2, 5], ["b", 4, 3], ["c", 6, 4]):
+        sheet.append(row)
+    chart = LineChart()
+    chart.add_data(
+        Reference(sheet, min_col=2, max_col=3, min_row=1, max_row=4), titles_from_data=True
+    )
+    chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=4))
+    for series in chart.series:
+        series.graphicalProperties = None
+    chart.x_axis.delete = chart.y_axis.delete = False
+    chart.y_axis.majorTickMark = "out"
+    chart.y_axis.graphicalProperties = GraphicalProperties(
+        ln=LineProperties(solidFill="FF0000", w=38100)
+    )
+    sheet.add_chart(chart, "A6")
+    file.save(HERE / "marks.xlsx")
 
     file = openpyxl.Workbook()
     sheet = file.active
