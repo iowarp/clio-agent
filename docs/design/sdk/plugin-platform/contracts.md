@@ -690,6 +690,15 @@ starts it once the person has used the app, and WebKit, and so probably Safari, 
 pressed inside that page. So a page calls `play()`, catches the refusal, and shows a button that starts
 it (for an `AudioContext`, which stays `suspended`, the button calls `resume()`).
 
+**A Copy button needs none either, and Paste has no button.** `navigator.clipboard.writeText` works in
+the moments after the person clicked or typed in the page, and the browser refuses it at any other
+time (measured in Chromium: refused at load and 8 seconds after a click). A hostile page can use such a
+click to put other text in the clipboard than the person meant to copy, such as a command they then
+paste into a terminal. It could before: `document.execCommand('copy')` is under no policy. It learns
+nothing by it and sends nothing out. Reading would give it whatever the person copied last in any
+program, a password included, so no frame allows it, nothing asks for it, and no setting opens it:
+Ctrl+V in the page gives the page what the person pastes, and that is the way.
+
 **What is listed, or asked for** (`gact/views/capabilities.py`). `clio.host.FOR_PAGES` are the members of
 `Capability` for a plugin's pages; they are no attribute of `PluginHost`. The class lists them in
 `capabilities`, beside `network`, and each is a `uses` line of the card.

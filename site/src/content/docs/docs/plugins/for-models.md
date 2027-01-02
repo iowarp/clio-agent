@@ -573,6 +573,10 @@ startSound.onclick = speak;
 An `AudioContext` is not refused but `suspended`: show the button then, and call `context.resume()` in
 its click. A `<video autoplay muted>` starts by itself, its sound with the same button.
 
+A Copy button calls `navigator.clipboard.writeText(text)` in its click; nothing is listed for it. It is
+a button of the page: a click on one of `view.controls` is not in the page, and the browser refuses. No page can
+read the clipboard: the person presses Ctrl+V in it.
+
 For the rest, list what the page uses in `capabilities` on the class; what is left out is asked about
 when the page first needs it.
 

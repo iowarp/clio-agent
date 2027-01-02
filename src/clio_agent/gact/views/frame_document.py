@@ -16,10 +16,12 @@ from html import escape
 __all__ = ["FRAME_ALLOWS", "SCRIPT_SOURCE", "STYLE_SOURCE", "frame_document"]
 
 #: What every page may do that a browser keeps from a document of another origin: start sound and
-#: video by itself, show its video on the whole screen, or in a small window of its own. The app's
-#: frame around this one passes on the same. The microphone and the camera are not here: a browser
+#: video by itself, show its video on the whole screen or in a small window of its own, and put text
+#: in the clipboard just after the person clicked or typed in it, which ``execCommand("copy")`` gives
+#: any frame anyway. What is in the clipboard no page may read. The app's frame around this one
+#: passes on the same. The microphone and the camera are not here: a browser
 #: gives neither to a document without an origin, so CLIO opens them for a page (``clio/media``).
-FRAME_ALLOWS = "autoplay *; fullscreen *; picture-in-picture *"
+FRAME_ALLOWS = "autoplay *; fullscreen *; picture-in-picture *; clipboard-write *"
 
 _STYLE = (
     "html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;"

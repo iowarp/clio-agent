@@ -18,8 +18,9 @@ those in Chromium; the desktop app closes them in WebKitGTK by turning the featu
 whose plugin may open live connections has them in both. Which engine keeps what in is
 :mod:`clio_agent.gact.views.containment`.
 
-Sound that starts by itself, video, fullscreen and a video in a window of its own are open to every
-page (:data:`~clio_agent.gact.views.frame_document.FRAME_ALLOWS`): they carry nothing out.
+Sound that starts by itself, video, fullscreen, a video in a window of its own and writing to the
+clipboard on the person's click are open to every page
+(:data:`~clio_agent.gact.views.frame_document.FRAME_ALLOWS`): they carry nothing out.
 
 Both have an opaque origin: the ``sandbox`` directive applies however the document is opened,
 so an address opened in a browser tab has no authority over CLIO's origin either.
