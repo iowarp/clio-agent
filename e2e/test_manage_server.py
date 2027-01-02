@@ -142,13 +142,14 @@ def test_a_script_manages_a_server(clio: Clio, tmp_path: Path) -> None:
                 "shell_bash",
                 {"command": f"ls '{tmp_path}'"},
                 say="Looking.",
-                then="That is all.",
+                then="There is: {{tool_result}}",
             )
         )
         looked = agent.run("Say what is there.", workspace=tmp_path / "study")
         assert looked.status == "completed", f"{looked.error}{clio.explain()}"
-        listed = json.dumps(clio.model.requests()[-1]["messages"])
-        assert "lab-plugins" in listed and "measured" not in listed, clio.explain()
+        # The answer repeats the whole listing: the model's journal keeps the start of each text.
+        assert "lab-plugins" in looked.text, f"{looked.text}{clio.explain()}"
+        assert "measured" not in looked.text and not data.parent.exists(), looked.text
         client.sessions.delete(result.session_id)
         shared_client(target).close()
 

@@ -105,7 +105,7 @@ def synthesize_codex_profile(
     if read_spec is not None:
         denied = read_spec.closes(denied)
     masked = platform.startswith("linux") and not mxc
-    if masked:
+    if platform != "darwin":  # Seatbelt rules on paths, whether or not anything is there
         read_only, denied = there(read_only), there(denied)
     # A nested write grant must not override a protected parent. Denials also
     # remove nested read grants before the final profile is handed to Codex.
@@ -158,12 +158,14 @@ def synthesize_codex_profile(
 
 
 def there(paths: Iterable[Path]) -> tuple[Path, ...]:
-    """Those of ``paths`` where something is: all that Codex's fence on Linux may be told to close.
+    """Those of ``paths`` where something is: all that Codex's fence may be told to close on
+    Linux and Windows, where it makes what is missing to close it.
 
-    To close a path where nothing is, such as a connected folder the person has deleted, it puts
-    an empty file in the place of the first folder that is missing. Another command that starts
-    meanwhile finds that file where it expects a folder and cannot start, and when a command is
-    ended hard the file stays, so that no later one can.
+    On Linux it puts an empty file in the place of the first folder that is missing, such as a
+    connected folder the person has deleted. Another command that starts meanwhile finds that file
+    where it expects a folder and cannot start, and when a command is ended hard the file stays, so
+    that no later one can. On Windows it makes each folder that is closed to reads, and so the
+    deleted vault around it, and leaves them.
     """
     return tuple(path for path in paths if path.exists())
 
