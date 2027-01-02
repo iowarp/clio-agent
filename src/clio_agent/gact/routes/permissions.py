@@ -50,6 +50,7 @@ from clio_agent.gact.plugin_questions import QuestionMoved
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.runtime.grant_resolver import migrate_priorities
 from clio_agent.gact.runtime.grants import GRANTOR_USER
+from clio_agent.gact.runtime.newer_rules import not_applied_views
 from clio_agent.gact.runtime.permission_actions import STANDARD_ANSWERS, offered
 from clio_agent.gact.runtime.permission_policies import (
     _PERMISSION_POLICY_ACTIONS,
@@ -232,9 +233,17 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
     # boundary. PUT replaces the whole list (matches the
     # gact-tui client's PutPolicies shape) and persists it locally.
 
+    async def policies_view() -> dict[str, Any]:
+        """The rules in force, and those stored that are not in force here, with why."""
+        rows = await run_off_loop(not_applied_views, app.state.permission_policies_path)
+        return {
+            "policies": [rule_view(row) for row in app.state.permission_policies],
+            "not_applied": rows,
+        }
+
     @app.get("/v1/policies")
     async def list_policies() -> dict[str, Any]:
-        return {"policies": [rule_view(row) for row in app.state.permission_policies]}
+        return await policies_view()
 
     @app.put("/v1/policies")
     async def put_policies(request: Request) -> dict[str, Any]:
@@ -268,7 +277,7 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
             app.state.permission_policies = clean
             _flush_permission_policies(app)
         _read_rules_changed(before, clean)
-        return {"policies": [rule_view(row) for row in clean]}
+        return await policies_view()
 
     @app.post("/v1/policies", status_code=201)
     async def add_policy(request: Request, response: Response) -> dict[str, Any]:

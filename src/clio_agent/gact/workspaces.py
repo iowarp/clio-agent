@@ -29,6 +29,7 @@ from clio_agent.gact.workspace_roots import (
     same_root,
 )
 from clio_agent.gact.workspace_scope import resolve_workspace_storage_root
+from clio_agent.unreadable_files import read_object
 
 _WORKSPACE_ID_PREFIX = "ws_"
 DEFAULT_WORKSPACE_ID = "ws_default"
@@ -256,11 +257,8 @@ class WorkspaceStore:
     def _load(self) -> None:
         if self._path is None or not self._path.exists():
             return
-        try:
-            import json
-
-            data = json.loads(self._path.read_text(encoding="utf-8-sig"))
-        except Exception:  # noqa: BLE001 - unreadable workspaces store ignored
+        data = read_object(self._path)
+        if data is None:
             return
         repaired = False
         for row in data.get("workspaces", []):

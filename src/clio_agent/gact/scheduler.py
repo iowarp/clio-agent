@@ -49,6 +49,7 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from clio_agent import conf
+from clio_agent.unreadable_files import read_object
 
 logger = logging.getLogger(__name__)
 
@@ -426,17 +427,8 @@ class ScheduleStore:
     def _load(self) -> None:
         if self._path is None or not self._path.exists():
             return
-        try:
-            import json  # noqa: PLC0415
-
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception as exc:  # noqa: BLE001 - corrupt store restarts empty, but say so
-            logger.warning(
-                "schedule store: unreadable persistence restarted empty "
-                "reason=schedule_store_corrupt path=%s error=%s",
-                self._path,
-                exc,
-            )
+        data = read_object(self._path)
+        if data is None:
             return
         for row in data.get("schedules", []):
             try:
