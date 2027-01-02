@@ -147,6 +147,10 @@ def completed_presentation(
         if presentation is None:
             presentation = present_mcp_result(name, args, result)
         presentation = ToolPresentation.model_validate(presentation).model_dump(exclude_none=True)
+        if error:  # why there is no result is said below
+            presentation["blocks"] = [
+                block for block in presentation["blocks"] if block["id"] != "missing"
+            ]
         if error and outcome in {"cancelled", "denied"}:
             presentation["status"] = outcome
             presentation["summary"] = ""

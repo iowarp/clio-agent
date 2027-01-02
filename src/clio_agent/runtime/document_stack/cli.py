@@ -270,6 +270,11 @@ def prepare(
                     conversion=conversion,
                 )
             )
+            if named := manifest.get("sheet"):  # what was said of the sheets that are not drawn
+                others = [f"{row['name']}: " for row in manifest["sheets"] if row["name"] != named]
+                manifest["notes"] = [
+                    note for note in manifest["notes"] if not note.startswith(tuple(others))
+                ]
             manifest["status"] = "complete"
         else:
             manifest.update(recalculate(run_dir, conversion or {}))

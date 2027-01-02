@@ -35,7 +35,14 @@ _LABELS = {
     "font_warning": "Font substitution",
     "warning": "Warning",
 }
-_SEVERITY = {"overfull_box": "warning", "font_warning": "info", "warning": "warning"}
+_SEVERITY = {
+    # A ``?`` on the page of a paper that builds.
+    "undefined_reference": "warning",
+    "undefined_citation": "warning",
+    "overfull_box": "warning",
+    "font_warning": "info",
+    "warning": "warning",
+}
 _ORDER = list(_LABELS)
 
 
