@@ -479,7 +479,7 @@ class TurnRunner:
             )
 
     async def settle_admission(
-        self, sid: str, timeout: float = 10.0, *, replace_transcript: bool = False
+        self, sid: str, timeout: float | None = 10.0, *, replace_transcript: bool = False
     ) -> None:
         """Wait (app loop only) until no admission check holds ``sid``'s slot.
 
@@ -488,9 +488,11 @@ class TurnRunner:
         leaves the slot reserved; the caller then sees real work. A transcript
         replacement refuses immediately while an input commit owns ``sid``, so
         it does not wait behind a probe that is itself blocked on that commit.
+        ``timeout`` ``None`` waits as long as the check takes: it queues behind other
+        clio-core work, which on a busy server is longer than any fixed limit.
         """
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
+        deadline = None if timeout is None else loop.time() + timeout
         while True:
             with self._lock:
                 if replace_transcript and sid in self._input_commits:
@@ -498,8 +500,8 @@ class TurnRunner:
                 resources = self._turns.get(sid)
                 if resources is None or not resources.probing:
                     return
-            remaining = deadline - loop.time()
-            if remaining <= 0:
+            remaining = None if deadline is None else deadline - loop.time()
+            if remaining is not None and remaining <= 0:
                 return
             try:
                 await asyncio.wait_for(resources.probed.wait(), remaining)

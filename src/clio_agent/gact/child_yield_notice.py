@@ -124,15 +124,16 @@ def report_yield(conversations: Conversations, task: TaskSnapshot, turn_id: str)
 
     async def report() -> None:
         # The runner's pump reserves the released slot again at once to look for pending
-        # input; that check is not work, so wait for it before reading the child. A check
-        # that admits a turn keeps the slot, and that turn reports its own end.
-        await conversations.runner.settle_admission(sid)
+        # input; that check is not work, so wait for it, however long it queues, before
+        # reading the child. A check that admits a turn keeps the slot, and that turn
+        # reports its own end.
+        await conversations.runner.settle_admission(sid, None)
         told = await conversations.history.io.run(tell_owner, conversations.app, task, turn_id)
         if told == "published":
             logger.info("Subagent yield reported handle=%s turn=%s", handle, turn_id)
         elif told == "retiring":
-            logger.warning(
-                "Subagent yield not reported reason=child_slot_still_reserved handle=%s turn=%s",
+            logger.info(
+                "Subagent yield not reported reason=child_turn_admitted handle=%s turn=%s",
                 handle,
                 turn_id,
             )
