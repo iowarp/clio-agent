@@ -13,7 +13,7 @@ TUI/HTTP surface aren't tracked here.
   `chromium-reading-view`; one kept from before is made again. `omitted` names a diagram or formula
   that is shown as source. `GET /v1/artifacts/{id}/document` has the file's `path` in the workspace.
 - A plugin's page can draw a Markdown document as CLIO does, with `@clio/view-kit-markdown.js`.
-- `clio/look` says what its picture lacks with more reasons: `picture_not_readable`,
+- `clio/look` says what its picture lacks with more reasons: `page_empty`, `picture_not_readable`,
   `video_not_readable`, `media_not_drawn`, `font_not_readable` and `scroll_not_kept`.
 - A folder that was connected as a source and then deleted no longer stops commands, plugins and MCP
   servers from starting on Linux. Where the sandbox does not start at all, a plugin's failure and the
