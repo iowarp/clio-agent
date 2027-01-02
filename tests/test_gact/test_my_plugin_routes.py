@@ -105,7 +105,7 @@ def test_a_plugin_is_started_from_an_example_undone_as_one_row_and_removed(
     server: TestClient,
 ) -> None:
     examples = server.get("/v1/plugins/examples").json()["examples"]
-    assert {row["id"] for row in examples} == {"tab", "viewer", "tool", "behavior"}
+    assert {row["id"] for row in examples} == {"tab", "viewer", "tool", "behavior", "npm"}
     assert all(row["description"] for row in examples)
     body = {"name": "lab-guard", "example": "behavior"}
     row = server.post("/v1/plugins/mine", json=body).json()

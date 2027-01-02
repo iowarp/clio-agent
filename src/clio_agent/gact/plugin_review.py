@@ -3,7 +3,8 @@
 The person presses it on the plugin's card, while the question stays open. It is one request to
 the model of their conversation, with the plugin's own files, what the card says and nothing
 else: no tools, no history, no prompt of an agent. The files are those of exactly the version
-asked about. The model says what the code does against what the card says, and its words are put
+asked about. The packages it installs are not read, and the review says which they are
+(:mod:`clio_agent.gact.unread_packages`). The model says what the code does against what the card says, and its words are put
 on the question as :attr:`~clio_agent.gact.trust_question.PluginQuestion.review` as they arrive,
 named as the model's. Nothing is decided from them: the buttons stay the person's. Once the
 question is answered, or is about a newer version, the request is given up.
@@ -26,7 +27,13 @@ from typing import TYPE_CHECKING, Any
 from clio_agent.gact import plugin_questions
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.trust_question import PluginReview, ReviewState
+from clio_agent.gact.unread_packages import (
+    UnreadPackage,
+    told_to_the_model,
+    unread_packages,
+)
 from clio_agent.plugins import authored
+from clio_agent.plugins.npm_lock import NPM_LOCK_FILE
 from clio_agent.plugins.package_files import package_files
 from clio_agent.plugins.source import CLASS_FILE, SOURCE_FOLDER
 from clio_agent.runtime import trace
@@ -78,7 +85,7 @@ The person was asked whether to use the plugin {plugin}.
 CLIO's card says:
 {card}
 
-{files}"""
+{packages}{files}"""
 _CHANGE = """\
 It is a change to a version they use now. Say first what changed:
 
@@ -125,12 +132,13 @@ def _start(app: Any, question_id: str) -> PluginReview:
     session = app.state.sessions.get(str(row["session_id"]))
     if session is None:
         raise ReviewUnavailable("question_closed", "The conversation is gone.")
-    text = _request_text(app, row)
+    text, unread = _request_text(app, row)
     model = caller_model(app, session)
     review = PluginReview(
         state=ReviewState.running,
         model="/".join(filter(None, (model["provider_id"], model["model_id"]))),
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        unread=unread,
     )
     content = str(row["tool_call"]["input"]["content"])
     _put(app, row, review, content)
@@ -146,8 +154,9 @@ def _start(app: Any, question_id: str) -> PluginReview:
 # ------------------------------------------------------------------ what is sent
 
 
-def _request_text(app: Any, row: dict[str, Any]) -> str:
-    """The files and the card, for exactly the version of the question."""
+def _request_text(app: Any, row: dict[str, Any]) -> tuple[str, tuple[UnreadPackage, ...]]:
+    """The files and the card, for exactly the version of the question, and the packages it
+    installs."""
 
     from clio_agent.gact.authored_trust import find_record  # noqa: PLC0415
     from clio_agent.gact.project_plugins import session_plugins  # noqa: PLC0415
@@ -162,11 +171,15 @@ def _request_text(app: Any, row: dict[str, Any]) -> str:
     if runs is not None:
         written = authored.changes(Path(runs.root), Path(record.root))
         files = f"{_CHANGE.format(unified=written['unified'] or 'No text changed.')}\n\n{files}"
-    return _ASKED.format(
+    unread = unread_packages(record)
+    packages = told_to_the_model(unread)
+    text = _ASKED.format(
         plugin=record.id,
         card="\n".join(question.get("text") or ["(it states nothing)"]),
+        packages=f"{packages}\n\n" if packages else "",
         files=files,
     )
+    return text, unread
 
 
 def _in_use(store: Any, record: PluginRecord) -> PluginRecord | None:
@@ -204,6 +217,8 @@ def _files_text(root: Path) -> str:
     shown: list[str] = []
     left = _MOST_CHARS
     for path in sorted(package_files(root), key=place):
+        if path.name == NPM_LOCK_FILE:
+            continue  # the list of what is not read, which is long
         name, raw = path.relative_to(root).as_posix(), path.read_bytes()
         if b"\0" in raw[:8192]:
             shown.append(f"=== {name} ===\n(not text, {len(raw)} bytes: not shown to you)")

@@ -30,6 +30,7 @@ One row is enough, the closest to what they asked for: what another example show
 | What is wanted | Part | Load |
 | --- | --- | --- |
 | Something that stays on screen beside the conversation, or a page of its own | Tab, page | `references/view.md`, `examples/notes-tab/plugin.py`, `examples/notes-tab/views/notes.html`, `examples/notes-tab/views/notes.js` |
+| A page that needs a library: typeset formulas, a code editor, 3D | Tab | `references/view.md`, `examples/formula-tab/plugin.py`, `examples/formula-tab/views/formula.html`, `examples/formula-tab/views/formula.js` |
 | A chart that fills as the work goes on | Tab | `references/view.md`, `examples/live-plot/plugin.py`, `examples/live-plot/views/plot.html`, `examples/live-plot/views/plot.js`, `examples/live-plot/views/plot.css` |
 | Something several agents write to while the person watches: a board, a shared list, claims | Tab, tools | `references/records.md`, `references/view.md`, `examples/task-board/plugin.py`, `examples/task-board/views/board.html`, `examples/task-board/views/board.js` |
 | Seeing or editing a kind of file | Viewer | `references/view.md`, `examples/table-viewer/plugin.py`, `examples/table-viewer/views/table.html`, `examples/table-viewer/views/table.js` |

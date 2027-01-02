@@ -39,9 +39,12 @@ from clio_agent.hooks._workers import end_leftovers, end_unwanted, run_in_worker
 from clio_agent.plugin_host import ServerHost, host_for
 from clio_agent.plugins import installations
 from clio_agent.plugins.declaration import PartKind
+from clio_agent.plugins.npm_packages import NpmPackages
+from clio_agent.plugins.npm_resolve import resolve
 from clio_agent.plugins.running import run_part
 from clio_agent.runtime import sandbox, sandbox_conformance
 from clio_agent.server_port import claimed_port
+from tests.fixtures.npm_registry import Registry
 
 from ._host_worlds import HEADERS, ServerWorld
 
@@ -192,6 +195,28 @@ async def test_a_process_reads_writes_and_sees_only_what_the_card_says(
     tried, *own = (await world.tool("look", write=[str(kept), *places])).values()
     assert tried.startswith("refused") and not kept.exists(), "a tool that only reads wrote a file"
     assert set(own) == {"written"}, own
+
+
+async def test_python_code_does_not_wait_for_the_plugins_npm_packages(
+    world: World, fence: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = Registry()
+    monkeypatch.setenv("npm_config_registry", registry.url)
+    registry.publish("plot", "3.1.0", {"index.js": "export const plot = 42;"}, type="module")
+    registry.open.clear()
+    host = host_for("probe", None, world.main, app=world.app)
+    scope = host.scope
+    assert scope.declaration is not None and scope.root is not None
+    (scope.root / "npm-lock.json").write_text(resolve(["plot@3.1.0"]).text, encoding="utf-8")
+    stated = scope.declaration.model_copy(update={"npm_requirements": ("plot@3.1.0",)})
+    object.__setattr__(scope, "declaration", stated)
+    said = await run_in_worker(
+        host, Kind.tool, "try_out", {"read": [], "write": []}, module="plugin.py", attr="try_out"
+    )
+    assert said["limit"] == 3
+    registry.open.set()
+    NpmPackages().remove(f"{world.market}/probe")
+    registry.close()
 
 
 #: A service of another program: a port CLIO itself listens on is closed to every plugin.

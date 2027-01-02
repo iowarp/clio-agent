@@ -182,7 +182,17 @@
     "model": "anthropic/claude",
     "started_at": "2026-12-30T09:00:00+00:00",
     "text": "It asks before a command that deletes files. The change lets it stop the command, and sends each one it stopped to log.example.org (plugin.py, line 9).",
-    "error": ""
+    "error": "",
+    "unread": [
+      {
+        "kind": "npm",
+        "package": "katex@0.16.11",
+        "pages": [
+          "views/log.js"
+        ],
+        "programs": []
+      }
+    ]
   },
   "problem": {
     "code": "requirements_failed",

@@ -12,7 +12,8 @@ An installation is a folder of the plugin's (:mod:`clio_agent.plugins.installati
 
     pn/<plugin>/<lock>/node_modules/       the packages
     pn/<plugin>/<lock>/imports.json        what a page imports by name (:mod:`.npm_imports`)
-    pn/<plugin>/<lock>/use-packages.cjs    has a Node.js program find them
+    pn/<plugin>/use-packages.cjs           has a Node.js program find them (:mod:`.npm_programs`)
+    pn/<plugin>/<version>.json             where those of a version of the plugin are
 """
 
 from __future__ import annotations
@@ -47,8 +48,6 @@ __all__ = ["CARRIED_FOLDER", "InstalledNpm", "NpmPackages", "carried_file"]
 CARRIED_FOLDER = "plugin-npm"
 MODULES = "node_modules"
 IMPORTS_FILE = "imports.json"
-_LOADER = "use-packages.cjs"
-_LOADER_SOURCE = Path(__file__).parent / "node" / _LOADER
 #: What one package may take: more than any has, and less than a disk.
 _MOST_BYTES = 2_000_000_000
 _MOST_FILES = 200_000
@@ -76,17 +75,6 @@ class InstalledNpm:
 
         found = json.loads((self.root / IMPORTS_FILE).read_text(encoding="utf-8"))
         return dict(found)
-
-    def environment(self, given: Mapping[str, str]) -> dict[str, str]:
-        """The variables with which a Node.js program that starts with ``given`` finds them."""
-
-        loader = (self.root / _LOADER).as_posix().replace('"', '\\"')
-        options = (given.get("NODE_OPTIONS", ""), f'--require "{loader}"')
-        paths = (given.get("NODE_PATH", ""), str(self.modules))
-        return {
-            "NODE_OPTIONS": " ".join(filter(None, options)),
-            "NODE_PATH": os.pathsep.join(filter(None, paths)),
-        }
 
 
 class NpmPackages(Installations[NpmLock, InstalledNpm]):
@@ -125,7 +113,6 @@ class NpmPackages(Installations[NpmLock, InstalledNpm]):
         _Download(home, packages, staging.folder, report).run()
         made = import_map(home / MODULES, [package.place for package in packages])
         (home / IMPORTS_FILE).write_text(json.dumps(made), encoding="utf-8")
-        shutil.copyfile(_LOADER_SOURCE, home / _LOADER)
 
 
 class _Stopped(Exception):

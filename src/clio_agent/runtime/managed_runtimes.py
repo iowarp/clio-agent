@@ -34,6 +34,7 @@ __all__ = [
     "Program",
     "download_bytes",
     "named",
+    "packages_off",
     "program",
     "runtime_of",
     "wait",
@@ -258,7 +259,9 @@ def _documents_preparing() -> dict[str, Any]:
 SKIP_ENV = "CLIO_SKIP_BACKGROUND_PACKAGE_PREP"
 
 
-def _packages_off() -> str:
+def packages_off() -> str:
+    """Why packages are not prepared before their first use (``""``: they are)."""
+
     skipped = os.environ.get(SKIP_ENV, "").strip() == "1"
     return "managed_packages_prepare_at_start_off" if skipped else ""
 
@@ -299,13 +302,13 @@ RUNTIMES: Mapping[str, ManagedRuntime] = {
             name,
             program.prepare,
             program.preparing,
-            _chromium_off if name == Runtime.chromium else _packages_off,
+            _chromium_off if name == Runtime.chromium else packages_off,
             partial(_program_bytes, name),
         )
         for name, program in PROGRAMS.items()
     },
     Runtime.documents: ManagedRuntime(
-        Runtime.documents, _documents, _documents_preparing, _packages_off
+        Runtime.documents, _documents, _documents_preparing, packages_off
     ),
 }
 
@@ -334,7 +337,7 @@ def runtime_of(name: str) -> ManagedRuntime:
     if name in RUNTIMES:
         return RUNTIMES[name]
     packages = program(name)
-    return ManagedRuntime(name, packages.prepare, packages.preparing, _packages_off)
+    return ManagedRuntime(name, packages.prepare, packages.preparing, packages_off)
 
 
 def named(names: Iterable[str]) -> list[ManagedRuntime]:

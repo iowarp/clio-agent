@@ -31,6 +31,7 @@ from clio_agent.hooks._reasons import record_hook_reason
 from clio_agent.hooks._wire import envelope, read_answer
 
 if TYPE_CHECKING:
+    from clio_agent.plugins.npm_programs import NpmForPrograms
     from clio_agent.runtime.task_process_tree import TaskProcessTree
 
 _POLL_S = 0.05
@@ -52,7 +53,13 @@ class CommandTransport:
                 HookFailure.hook_missing_binary, f"there is no program {hook.run.command!r}"
             )
         argv = [program, *hook.run.args]
-        spawn = fence.confine(hook, event, argv, env=env, cwd=self.working_folder(event))
+        packages = None
+        if hook.npm:
+            # Before its time limit begins: the first use of a plugin fetches them.
+            npm = _npm(hook)
+            env, packages = {**env, **npm.environment(env)}, npm.folder
+        folder = self.working_folder(event)
+        spawn = fence.confine(hook, event, argv, env=env, cwd=folder, packages=packages)
         try:
             code, stdout, stderr = _run(hook, spawn, given, cancel)
         finally:
@@ -111,6 +118,20 @@ class CommandTransport:
 
         del hook, event
         return given
+
+
+def _npm(hook: Hook) -> NpmForPrograms:
+    """The npm packages of the plugin whose hook it is."""
+
+    from clio_agent.plugins.environment_errors import PluginPackagesError  # noqa: PLC0415
+    from clio_agent.tools.plugin_npm import npm_of_program  # noqa: PLC0415 - heavy
+
+    try:
+        return npm_of_program(hook.npm, hook.run.command)
+    except (PluginPackagesError, OSError) as exc:
+        raise HookFailed(
+            HookFailure.hook_packages_missing, f"its npm packages are not there: {exc}"
+        ) from exc
 
 
 def _run(

@@ -25,6 +25,7 @@ from clio_agent.plugins import npm_ranges
 from clio_agent.plugins.environment_errors import PackageProblem, PluginPackagesError
 from clio_agent.plugins.npm_lock import NpmLock, sha512_of
 from clio_agent.plugins.npm_registry import NpmRegistry, registry
+from clio_agent.runtime import trace
 
 __all__ = ["resolve"]
 
@@ -165,10 +166,12 @@ class _Tree:
             for node in level:
                 for need in _needs(node):
                     waiting.extend(self._place(node, need))
+        stated = {need.name for need in needs}
+        strict = self._with_peers(stated)
         for node in list(self.root.all()):
             if node.parent is not None:
-                self._check(node)
-        self._mark_optional({need.name for need in needs})
+                self._check(node, strict=id(node) in strict)
+        self._mark_optional(stated)
 
     def _place(self, node: _Node, need: _Need) -> list[_Node]:
         """Have ``node`` find what it needs; the packages that took."""
@@ -205,7 +208,24 @@ class _Tree:
         except ValueError:
             return need.range == "latest" or need.range == there.version
 
-    def _check(self, node: _Node) -> None:
+    def _with_peers(self, stated: set[str]) -> set[int]:
+        """The stated packages and those they want beside them, which are the author's to choose."""
+
+        found: set[int] = set()
+        waiting = [self.root.inside[name] for name in stated]
+        while waiting:
+            node = waiting.pop()
+            if id(node) in found or node.parent is None:
+                continue
+            found.add(id(node))
+            peers = (node.parent.found(need.name) for need in _needs(node) if need.peer)
+            waiting.extend(peer for peer in peers if peer is not None)
+        return found
+
+    def _check(self, node: _Node, *, strict: bool) -> None:
+        """Refuse what does not fit together. Without ``strict`` a peer of another version is
+        used as it is, as npm does: the plugin's author cannot correct it here."""
+
         for need in _needs(node):
             start = node.parent if need.peer and node.parent is not None else node
             there = start.found(need.name)
@@ -213,8 +233,13 @@ class _Tree:
                 if need.optional:
                     continue
                 raise _conflict(node, need, None)
-            if not self._meets(there, need) and not need.optional:
+            if self._meets(there, need) or need.optional:
+                continue
+            if strict or not need.peer:
                 raise _conflict(node, need, there)
+            trace.event(
+                "PLUGIN-ENV", "npm peer_overridden: %s", _conflict(node, need, there).detail
+            )
 
     def _mark_optional(self, stated: set[str]) -> None:
         """Mark what nothing needs but optional packages: a computer may go without it."""

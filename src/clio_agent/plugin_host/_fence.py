@@ -31,7 +31,7 @@ from clio_agent.plugin_host._scope import HostScope
 from clio_agent.plugin_host.paths import scratch_of
 
 if TYPE_CHECKING:
-    from clio_agent.plugins.npm_packages import InstalledNpm
+    from clio_agent.plugins.npm_programs import NpmForPrograms
 
 logger = logging.getLogger(__name__)
 
@@ -170,22 +170,25 @@ class PluginFence:
                 found += [(host, port)] if port else [(host, 80), (host, 443)]
         return tuple(found)
 
-    def npm(self) -> InstalledNpm | None:
-        """The plugin's npm packages, waiting for them; ``None`` for a plugin that needs none.
+    def npm(self, command: str = "") -> NpmForPrograms | None:
+        """The plugin's npm packages for what it starts; ``None`` for a plugin that needs none.
+
+        Only ``node`` as the ``command`` is waited for: anything else waits by itself, if it turns
+        out to need one.
 
         Raises:
             PluginPackagesError: They cannot be installed.
         """
 
         from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-        from clio_agent.plugins.npm_locks import npm_for  # noqa: PLC0415
+        from clio_agent.plugins.npm_programs import ready_for  # noqa: PLC0415
 
         scope = self._scope
         needs = scope.declaration.npm_requirements if scope.declaration is not None else ()
         if not needs or scope.root is None:
             return None
         store = plugin_service(scope.app).store
-        return npm_for(store, scope.marketplace, scope.plugin, scope.root, needs)
+        return ready_for(command, store, scope.marketplace, scope.plugin, scope.root, needs)
 
     # ---- starting one ---------------------------------------------------------------
 
@@ -198,7 +201,7 @@ class PluginFence:
         writes: Sequence[Path] | None = None,
         environment: Path | None = None,
         reads: Sequence[Path] = (),
-        npm: InstalledNpm | None = None,
+        npm: NpmForPrograms | None = None,
     ) -> tuple[FencedProcess, Any]:
         """Start ``argv`` with pipes for its input and output.
 
@@ -228,7 +231,7 @@ class PluginFence:
 
         root, ended = self._scope.workspace, threading.Event()
         if npm is not None:
-            env, reads = {**env, **npm.environment(env)}, (*reads, npm.root)
+            env, reads = {**env, **npm.environment(env)}, (*reads, npm.folder)
         reads_only = self._scope.access is not HostAccess.full
         try:
             with self._conversation():

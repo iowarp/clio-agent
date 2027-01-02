@@ -66,6 +66,19 @@ def environment_for(
     return PluginEnvironments().prepare(f"{marketplace}/{plugin}", version_id(root), lock)
 
 
+def start_environment(
+    store: PluginStore, marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
+) -> None:
+    """Start installing the environment of a plugin's version in the background.
+
+    Raises:
+        PluginPackagesError: Its packages cannot be had.
+    """
+
+    lock = lock_for(store, marketplace, plugin, root, requirements)
+    PluginEnvironments().start(f"{marketplace}/{plugin}", version_id(root), lock)
+
+
 def packages_installed(
     store: PluginStore, marketplace: str, plugin: str, root: Path, requirements: Sequence[str]
 ) -> bool:
@@ -95,4 +108,5 @@ __all__ = [
     "environment_for",
     "lock_for",
     "packages_installed",
+    "start_environment",
 ]

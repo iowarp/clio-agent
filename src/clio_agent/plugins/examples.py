@@ -29,6 +29,8 @@ class Example(StrEnum):
     viewer = "table-viewer"
     tool = "beam_profile.py"
     behavior = "ask_first.py"
+    #: A tab whose page imports an npm package.
+    npm = "formula-tab"
 
 
 def example_files(example: Example) -> dict[str, str]:
