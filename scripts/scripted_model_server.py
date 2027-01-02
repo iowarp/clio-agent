@@ -460,7 +460,9 @@ def _tokens(value: Any) -> int:
     def without_media(item: Any) -> Any:
         nonlocal media
         if isinstance(item, dict):
-            if item.get("type") in _MEDIA_TYPES:
+            kind = item.get("type")
+            # A tool's schema also has "type", and there it can be a list of types.
+            if isinstance(kind, str) and kind in _MEDIA_TYPES:
                 media += 1
                 return {}
             return {key: without_media(held) for key, held in item.items()}
