@@ -205,17 +205,33 @@ def window_share_tokens() -> int | None:
     return int(window * result_share()) if window > 0 else None
 
 
+#: The conversations whose unknown window was traced.
+_said_unknown: set[str] = set()
+
+
+def _say_window_unknown(tokens: int) -> None:
+    """Trace :data:`TOOL_RESULT_WINDOW_UNKNOWN`, once for each conversation."""
+    from clio_agent.gact.context import active_session_id  # noqa: PLC0415
+
+    session = active_session_id()
+    if session in _said_unknown:
+        return
+    _said_unknown.add(session)
+    trace.event(
+        "TOOLS",
+        "%s session=%s: one result is shown up to %d tokens (tools.unknown_window_result_tokens)",
+        TOOL_RESULT_WINDOW_UNKNOWN,
+        session,
+        tokens,
+    )
+
+
 def _measure() -> ResultRoom:
     window = _window()
     inline_cap = max_inline_result_tokens()
     if window <= 0:
         tokens = min(unknown_window_result_tokens(), inline_cap)
-        trace.event(
-            "TOOLS",
-            "%s: one result is shown up to %d tokens (tools.unknown_window_result_tokens)",
-            TOOL_RESULT_WINDOW_UNKNOWN,
-            tokens,
-        )
+        _say_window_unknown(tokens)
         return _from_tokens(tokens, TOOL_RESULT_WINDOW_UNKNOWN, 0)
     share = min(int(window * result_share()), inline_cap)
     left = room_left()
