@@ -32,5 +32,5 @@ async function show() {
   }
 }
 formula.oninput = show;
-await show();
+show(); // the formula is there at once, and its mass when the data function has answered
 view.ready();

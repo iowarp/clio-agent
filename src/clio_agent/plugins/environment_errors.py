@@ -101,8 +101,7 @@ _FIXES: Mapping[PackageProblem, str] = {
         "again. CLIO keeps the packages, so later uses need no network."
     ),
     PackageProblem.npm_package_hash_mismatch: (
-        "Do not use the plugin until its author, or who runs the registry, says why the file "
-        "changed."
+        "Ask the plugin's author, or who runs the registry, why the file changed."
     ),
     PackageProblem.npm_lock_missing: (
         "Who publishes the plugin makes it again with `clio-agent plugin export`, which writes "
