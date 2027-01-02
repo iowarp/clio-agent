@@ -10,19 +10,20 @@ from pathlib import Path
 
 import pytest
 
-from clio_agent.runtime.old_formats import MODERN_SUFFIXES
+from clio_agent.runtime.old_formats import MODERN_SUFFIXES, OLD_SUFFIXES
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.fs_edit import write_file
 from clio_agent.tools.fs_write import write_bytes_with_policy
 
 
 def test_an_old_format_is_refused_with_the_modern_file_to_write(tmp_path: Path) -> None:
-    """All eleven, in any case of letters; the modern three pass, and so does what Undo restores."""
+    """All seven, in any case of letters; every other passes, and so does what Undo restores."""
     policy = FileAccessPolicy(allowed_roots=(tmp_path,))
-    assert set(MODERN_SUFFIXES) == set(
-        ".doc .dot .rtf .odt .xls .xlt .ods .ppt .pot .pps .odp".split()
-    )
-    for old, modern in MODERN_SUFFIXES.items():
+    assert OLD_SUFFIXES == {".doc", ".dot", ".xls", ".xlt", ".ppt", ".pot", ".pps"}
+    for suffix in MODERN_SUFFIXES.keys() - OLD_SUFFIXES:  # living formats, which CLIO writes
+        assert policy.validate_write(str(tmp_path / f"Report{suffix}"))
+    for old in OLD_SUFFIXES:
+        modern = MODERN_SUFFIXES[old]
         for suffix in (old, old.upper()):
             with pytest.raises(FilePolicyError) as raised:
                 policy.validate_write(str(tmp_path / f"Report{suffix}"))

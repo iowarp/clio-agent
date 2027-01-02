@@ -220,7 +220,7 @@ def build_prepare_document_tool() -> Any:
         width: int = 0,
     ) -> dict[str, Any]:
         """Inspect or render a workspace document, recalculate a copy of a workbook, or make a
-        modern copy of an old file.
+        modern copy of an old or OpenDocument file.
 
         Source files remain unchanged. Read the returned manifest and bounded content
         derivative. Rendering draws Office files, PDF, LaTeX and Markdown as pages: full
@@ -234,10 +234,12 @@ def build_prepare_document_tool() -> Any:
         pages of that sheet, and a cell_range such as 'A1:D20' that part of it; inspecting
         a large workbook requires both.
         Recalculation checks cached formulas and errors, not business correctness.
-        modernize is how an old file (.doc, .xls, .ppt, .rtf, .odt, .ods, .odp) is changed:
-        it makes a .docx, .xlsx or .pptx beside it with its pages, styles and objects, and
-        returns the path of that new file, which is the one to edit. not_carried_over lists
-        what of this file is not in the copy; it is empty when nothing is missing.
+        modernize makes a .docx, .xlsx or .pptx beside a file, with its pages, styles and
+        objects, and returns the path of that new file. It is how an old .doc, .xls or .ppt is
+        changed, which CLIO only reads. An .rtf, .odt, .ods or .odp can be changed as it is,
+        and gets such a copy when the person wants to go on in Word, Excel, PowerPoint or the
+        editor. not_carried_over lists what of this file is not in the copy; it is empty when
+        nothing is missing.
         """
         if action not in {"inspect", "render", "recalculate", "modernize"}:
             raise ValueError("action must be inspect, render, recalculate or modernize")

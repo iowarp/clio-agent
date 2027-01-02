@@ -19,7 +19,7 @@ __all__ = ["CreateModernCopyRequest", "register_modern_copy_routes"]
 
 #: The status of a refusal; what the file itself is refused for is 422.
 _STATUS = {
-    "not_old_format": 415,
+    "no_modern_copy": 415,
     "policy_denied": 403,
     "outside_allowed_roots": 403,
     DocumentHelperReason.HELPER_MISSING.value: 501,

@@ -63,8 +63,8 @@ def _an_old_file_has_a_modern_copy(clio: Clio, session_id: str, workspace_id: st
     assert "CLIO reads .doc files and writes .docx" in asked
     listed = clio.get(f"/v1/sessions/{session_id}/artifacts")["artifacts"]
     assert "wrong.doc" not in {row["name"] for row in listed}, answers
-    assert not (clio.workspace / "wrong.rtf").exists()
-    assert "CLIO reads .rtf files and writes .docx" in asked
+    assert not (clio.workspace / "wrong.xls").exists()
+    assert "CLIO reads .xls files and writes .xlsx" in asked
     agents = clio.workspace / "everything.docx"
     assert agents.is_file(), clio.explain()
     assert "2 tracked changes were accepted" in asked
@@ -73,7 +73,7 @@ def _an_old_file_has_a_modern_copy(clio: Clio, session_id: str, workspace_id: st
     preview = clio.post(
         f"/v1/workspaces/{workspace_id}/file-previews", {"path": "everything.doc"}, timeout=120
     )
-    assert (preview["profile"], preview["old_file"]) == ("old-word", "everything.doc")
+    assert (preview["profile"], preview["copy_source"]) == ("old-word", "everything.doc")
     assert [row["kind"] for row in preview["omitted"]] == ["tracked_changes"]
     copies = f"/v1/workspaces/{workspace_id}/modern-copies"
     copy = clio.post(copies, {"path": "everything.doc", "session_id": session_id}, timeout=120)
@@ -135,7 +135,7 @@ def test_a_word_file_the_agent_made_opens_as_pages(
             _call(1, "shell_bash", {"command": f"{python} make.py"}),
             _call(2, "create_artifact", {"path": "report.docx", "kind": "report"}),
             _call(3, "create_artifact", {"path": "wrong.doc", "kind": "report"}),
-            _call(4, "fs_write_file", {"path": "wrong.rtf", "content": "text"}),
+            _call(4, "fs_write_file", {"path": "wrong.xls", "content": "text"}),
             _call(5, "prepare_document", {"path": "everything.doc", "action": "modernize"}),
         ],
         default={"text": "The report is ready."},

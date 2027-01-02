@@ -164,18 +164,21 @@ and original-byte downloads support extended Windows paths under deep workspaces
 
 ## Old formats
 
-CLIO reads `.doc`, `.xls`, `.ppt`, `.rtf` and the OpenDocument formats, with the old templates and
-shows (`.dot`, `.xlt`, `.pot`, `.pps`), and writes none of them. One table says what each becomes:
-`clio_agent/runtime/old_formats.py`.
+CLIO reads the binary formats of before Office 2007 (`.doc`, `.xls`, `.ppt`, with `.dot`, `.xlt`,
+`.pot` and `.pps`) and never writes them. OpenDocument and `.rtf` files are written as any other; a
+modern copy can be made of them too, for Word, Excel, PowerPoint and CLIO's editor, which opens
+neither. `clio_agent/runtime/old_formats.py` has the rule and what each copy becomes.
 
 - **Writing.** `FileAccessPolicy.validate_write`, which every CLIO writer passes, refuses such a file
   with the reason `old_format` and the modern file to write. Undo may put back the bytes an old file
   had; uploads and copies are not writing. A file a command left in an old format is named in that
-  call's result (`old_format_files`, the same reason) and stays; `create_artifact` refuses it.
-- **Changing one.** `prepare_document(path, action="modernize")`, and the button above an old file in
+  call's result (`old_format_files`, the same reason) and stays; `create_artifact` refuses it. Every
+  folder of the workspace is looked at for files changed since the call began. What a background
+  command left is on the record of the turn it ended in, and is told with the next call's result.
+- **The modern copy.** `prepare_document(path, action="modernize")`, and the button above such a file in
   the app (`POST /v1/workspaces/{id}/modern-copies`), make a modern copy beside it: `Report.docx`, or
-  `Report (2).docx` when that is taken, and a `.docm` or `.xlsm` when the macros can be kept. The old
-  file is only read. The copy's history says what it was made from.
+  `Report (2).docx` when that is taken, and a `.docm` or `.xlsm` when the macros can be kept. The
+  file itself is only read. The copy's history says what it was made from.
 - **What is not carried over.** The helper counts each thing in the old file and in the new one, and
   `not_carried_over` names what is missing of this file, with its sheets or slides. It is empty when
   nothing is.

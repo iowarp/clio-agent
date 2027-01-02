@@ -37,7 +37,7 @@ from clio_agent.gact.documents.renditions import (
 )
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime.document_stack.process import scratch_root
-from clio_agent.runtime.old_formats import is_old_format
+from clio_agent.runtime.old_formats import has_modern_copy
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -79,7 +79,7 @@ class FilePreview:
     converter: str
     reused: bool
     lacks: Mapping[str, object]
-    #: Where an old file is that a modern copy can be made of, or what a copy lacks
+    #: Where a file is that a modern copy can be made of, or what a copy lacks
     #: (:func:`clio_agent.gact.documents.modern_copy.copy_facts`).
     copy: Mapping[str, object]
 
@@ -260,8 +260,8 @@ def _copy_facts(
     from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
     from clio_agent.gact.documents.modern_copy import copy_facts  # noqa: PLC0415
 
-    if is_old_format(file):
-        return {"old_file": relative}
+    if has_modern_copy(file):
+        return {"copy_source": relative}
     found = get_registry(app).find_version_by_path(workspace_id, str(file))
     same = found is not None and found[1].sha256 == sha256
     return copy_facts(app, workspace_id, found[1]) if found is not None and same else {}

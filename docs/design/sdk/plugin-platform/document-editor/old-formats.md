@@ -115,7 +115,8 @@ new file beside the old one harms nothing. Once both exist, a later request goes
 
 **Where the rule lives.** One table, old suffix to modern suffix, and one check in `FileAccessPolicy.validate_write`, which
 every CLIO writer passes. The refusal: code `old_format`, "CLIO reads .doc files and writes .docx", next step "Write Report.docx".
-- It covers the seven formats and the old templates and shows (`.dot`, `.xlt`, `.pot`, `.pps`).
+- It covers `.doc`, `.xls` and `.ppt` with their templates and shows (`.dot`, `.xlt`, `.pot`, `.pps`). Not OpenDocument and
+  `.rtf`, as this said first: they are living formats that CLIO writes. A modern copy can be made of them all.
 - Undo may still put an old file's earlier bytes back. Uploads and copies of existing files are not writing.
 - **Scripts cannot be stopped there.** `change_tracking.finish_call` sees their files: an old-format file a call made or changed is named in that
   call's result with the same reason, and `create_artifact` refuses to present it. CLIO does not delete or rename it.

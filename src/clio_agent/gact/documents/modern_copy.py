@@ -1,4 +1,4 @@
-"""A modern copy of an old file, which is how an old file is changed.
+"""A modern copy of an old, an OpenDocument or an ``.rtf`` file, to go on with in today's formats.
 
 The documents helper makes it (``action: modernize``) and says what of the old file is not in it. The
 copy goes beside the old file, under its name with the modern extension, and never over a file that
@@ -189,7 +189,7 @@ def copy_for_person(app: FastAPI, workspace_id: str, path: str, session_id: str 
 
 
 def copy_facts(app: FastAPI | None, workspace_id: str, version: ArtifactVersion) -> dict[str, Any]:
-    """What a viewer of ``version`` says of old files: where the old one is that a copy can be
+    """What a viewer of ``version`` says of modern copies: where the file is that one can be
     made of, or what a copy was made from and lacks. Empty for any other version."""
     from clio_agent.gact.artifacts.minting import _workspace_root  # noqa: PLC0415
 
@@ -199,12 +199,12 @@ def copy_facts(app: FastAPI | None, workspace_id: str, version: ArtifactVersion)
             "made_from": producer["made_from"]["name"],
             "not_carried_over": producer["not_carried_over"],
         }
-    if app is None or not version.path or not old_formats.is_old_format(version.path):
+    if app is None or not version.path or not old_formats.has_modern_copy(version.path):
         return {}
     root, path = _workspace_root(app, workspace_id), Path(version.path)
     if root is None or not path.is_relative_to(root) or not path.is_file():
         return {}
-    return {"old_file": path.relative_to(root).as_posix()}
+    return {"copy_source": path.relative_to(root).as_posix()}
 
 
 def _make(
@@ -216,10 +216,10 @@ def _make(
     *,
     mode: str = "",
 ) -> ModernCopy:
-    if not old_formats.is_old_format(source):
+    if not old_formats.has_modern_copy(source):
         raise ModernCopyError(
-            "not_old_format",
-            f"{source.name} is not of an old format, so it can be changed as it is.",
+            "no_modern_copy",
+            f"{source.name} is a modern file already, or of a format no copy is made of.",
         )
     folder = source.parent if source.is_relative_to(root) else root
     with tempfile.TemporaryDirectory(prefix="modern-", dir=scratch_root(root)) as raw:

@@ -147,7 +147,9 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
                 format_row = document_format(record.name)
                 if "pdf" not in format_row.rendition_formats:
                     continue
-                if preview_option is None and not format_row.profile.startswith("ooxml-"):
+                if preview_option is None and not format_row.profile.startswith(
+                    ("ooxml-", "odf-", "old-")
+                ):
                     continue
                 try:
                     try:
@@ -225,7 +227,7 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
             "pdf_preview": {
                 "type": ["boolean", "null"],
                 "default": None,
-                "description": "Word, Excel and PowerPoint files get a PDF preview for the viewer automatically, kept in lineage rather than as a deliverable; false omits it, true requests one for another supported format.",
+                "description": "Word, Excel, PowerPoint, OpenDocument and RTF files get a PDF preview for the viewer automatically, kept in lineage rather than as a deliverable; false omits it, true requests one for another supported format.",
             },
             "name": {
                 "type": "string",

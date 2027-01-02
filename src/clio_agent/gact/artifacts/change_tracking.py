@@ -50,6 +50,7 @@ from clio_agent.gact.artifacts.external_inputs import (
     is_non_writing_file_consumer,
 )
 from clio_agent.gact.artifacts.hashing import compute_identity, metadata_hash
+from clio_agent.gact.artifacts.old_format_outputs import OldFormatLook
 from clio_agent.gact.artifacts.records import ArtifactVersion, Custody, IdentityEvidence, Mechanism
 from clio_agent.gact.artifacts.shell_command_paths import (
     command_named_paths,
@@ -231,6 +232,8 @@ class SessionFiles:
     calls: dict[str, _Call] = field(default_factory=dict)
     background: list[_Background] = field(default_factory=list)
     loaded: bool = False
+    #: The folders looked at for files a command left in an old format.
+    old_formats: OldFormatLook = field(default_factory=OldFormatLook)
     #: Held while files are read, so two calls that end together report a change once.
     lock: threading.RLock = field(default_factory=threading.RLock)
 

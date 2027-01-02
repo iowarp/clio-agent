@@ -588,7 +588,7 @@
         "null"
        ],
        "default": null,
-       "description": "Word, Excel and PowerPoint files get a PDF preview for the viewer automatically, kept in lineage rather than as a deliverable; false omits it, true requests one for another supported format."
+       "description": "Word, Excel, PowerPoint, OpenDocument and RTF files get a PDF preview for the viewer automatically, kept in lineage rather than as a deliverable; false omits it, true requests one for another supported format."
       },
       "name": {
        "type": "string",

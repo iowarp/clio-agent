@@ -411,7 +411,7 @@ class DocumentManifest(_WireModel):
     missing_scripts: list[dict[str, Any]] = Field(default_factory=list)
     can_render_again: bool = False
     omitted: list[dict[str, Any]] = Field(default_factory=list)
-    old_file: str = ""
+    copy_source: str = ""
     made_from: str = ""
     not_carried_over: list[dict[str, Any]] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)

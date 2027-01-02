@@ -1,10 +1,12 @@
-"""The old document formats: CLIO reads them and writes the modern one.
+"""The old Microsoft formats, which CLIO reads and never writes, and what a modern copy becomes.
 
-The table is the one place that says which formats are old and what each becomes. The write policy
-(:meth:`clio_agent.tools.file_policy.FileAccessPolicy.validate_write`), the copy of an old file
-(:mod:`clio_agent.gact.documents.modern_copy`) and what a command left behind
-(:mod:`clio_agent.gact.artifacts.call_changes`) all read it. The documents helper has the same table
-in ``tools/document-helper/src/request.mjs``.
+Two things are said here. :data:`OLD_SUFFIXES` is the rule: the binary formats of before Office 2007,
+with their templates and shows. The write policy
+(:meth:`clio_agent.tools.file_policy.FileAccessPolicy.validate_write`), ``create_artifact`` and what a
+command left behind (:mod:`clio_agent.gact.artifacts.call_changes`) keep to it. :data:`MODERN_SUFFIXES`
+is what a modern copy (:mod:`clio_agent.gact.documents.modern_copy`) can be made of: those, and the
+OpenDocument and rich text files that CLIO writes too and its editor does not open. The documents
+helper has the same table in ``tools/document-helper/src/request.mjs``.
 """
 
 from __future__ import annotations
@@ -13,13 +15,25 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["MODERN_SUFFIXES", "REASON", "is_old_format", "modern_name", "rule", "written_old"]
+__all__ = [
+    "MODERN_SUFFIXES",
+    "OLD_SUFFIXES",
+    "REASON",
+    "has_modern_copy",
+    "is_old_format",
+    "modern_name",
+    "rule",
+    "written_old",
+]
 
 #: The typed reason of every refusal and notice about an old format.
 REASON = "old_format"
 
-#: What each old format becomes. Templates and shows are the same files by another name, and become
-#: the document, workbook or deck a person edits.
+#: The formats CLIO only reads.
+OLD_SUFFIXES = frozenset({".doc", ".dot", ".xls", ".xlt", ".ppt", ".pot", ".pps"})
+
+#: What the modern copy of each format is. Templates and shows are the same files by another name,
+#: and become the document, workbook or deck a person edits.
 MODERN_SUFFIXES = MappingProxyType(
     {
         **dict.fromkeys((".doc", ".dot", ".rtf", ".odt"), ".docx"),
@@ -29,9 +43,14 @@ MODERN_SUFFIXES = MappingProxyType(
 )
 
 
+def has_modern_copy(path: str | Path) -> bool:
+    """Whether a modern copy can be made of ``path``."""
+    return Path(path).suffix.lower() in MODERN_SUFFIXES
+
+
 def is_old_format(path: str | Path) -> bool:
     """Whether ``path`` names a file of a format CLIO only reads."""
-    return Path(path).suffix.lower() in MODERN_SUFFIXES
+    return Path(path).suffix.lower() in OLD_SUFFIXES
 
 
 def modern_name(path: str | Path) -> Path:
