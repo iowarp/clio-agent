@@ -4,7 +4,9 @@ The person selects text in a file's viewer and adds it to their message. The ``c
 part is of kind ``file-passage``: each mark is a ``text-quote`` anchor whose ``source`` names the
 file (``path``, ``workspace_id``), its lines when the viewer numbers them (``lines``) and the
 file's revision when the passage was marked (``file_revision``, the ``stat:`` revision of the
-reference list). The agent reads which file, which revision and which words.
+reference list). The agent reads which file, which revision and which words. A passage kept by
+a release that did not record the revision says ``file_revision_unknown``, and so does the agent's
+text: the file's revision now is not passed off as the one the person read.
 
 A session that does not name one file is refused with a typed reason (``invalid_comment_session``
 422 naming it): ``file_passage_file_missing``, ``file_passage_mixed_files`` or
@@ -86,8 +88,10 @@ def render_file_passage_comments(
     workspace_id, path = _passage_file(attachment)
     now = _revision_now(app, session_id, workspace_id, path)
     for mark in attachment.marks:
-        if now and not mark.anchor.source.get("file_revision"):
-            mark.anchor.source["file_revision"] = now
+        source = mark.anchor.source
+        if now and not source.get("file_revision") and not source.get("file_revision_unknown"):
+            source["file_revision"] = now
+    unknown = any(mark.anchor.source.get("file_revision_unknown") for mark in attachment.marks)
     marked = sorted({str(m.anchor.source.get("file_revision") or "") for m in attachment.marks})
     shared = marked[0] if len(marked) == 1 else ""
     header = [
@@ -95,6 +99,11 @@ def render_file_passage_comments(
     ]
     if not now:
         header.append("The file is not in its workspace now (file_passage_file_gone).")
+    elif unknown:
+        header.append(
+            "The revision the person marked was not recorded (file_passage_revision_unknown). "
+            f"The file is at revision {now} now, so its text may differ from the words quoted."
+        )
     elif shared and shared != now:
         header.append(f"The file has changed since: it is at revision {now} now.")
     blocks = ["\n".join(header)]
