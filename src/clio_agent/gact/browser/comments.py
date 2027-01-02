@@ -71,6 +71,12 @@ async def _ax(page: Any, cdp: Any, selector: str) -> tuple[int, list[float] | No
     return count, rect, role, name
 
 
+def _address(url: object) -> str:
+    """A page's address without its fragment, which moves within one page."""
+
+    return str(url or "").split("#", 1)[0]
+
+
 def _marked_view(attachment: "CommentAttachment") -> dict[str, int] | None:
     """The view size the person made the marks at (a region's or a pick's page view)."""
 
@@ -200,12 +206,18 @@ def render_page_comments(
     if page_info.get("title"):
         header += f" ({page_info['title']})"
     svc = service()
+    marked_at = _address(page_info.get("url"))
+    captured: dict[str, Any] | None = None
     try:
         record = svc.owned(session_id, page_id)
-        captured = svc.run(record, "screenshot", _capture(attachment))
+        shown_at = _address(record.page.url)
+        if marked_at and shown_at != marked_at:
+            # A comment that waited in a draft: the page moved on, or the id is another page's.
+            note = f"page_changed: page {page_id} shows {shown_at} now"
+        else:
+            captured = svc.run(record, "screenshot", _capture(attachment))
     except BrowserError as exc:
-        captured = None
-        note = f"{exc.reason}: {exc.message}"
+        note = f"page_unavailable: {exc.reason}: {exc.message}"
     screenshot = Image.open(io.BytesIO(captured["png"])).convert("RGB") if captured else None
     view = captured["view"] if captured else {"width": 1280, "height": 800}
     pictures: list[tuple[str, bytes]] = []
@@ -215,7 +227,7 @@ def render_page_comments(
         anchor = mark.anchor
         found = ResolvedMark(mode=mark_mode(anchor))
         if screenshot is None:
-            found.notes.append(f"page_unavailable: {note}")
+            found.notes.append(note)
         if anchor.profile == "text-quote":
             width = context_chars()
             found.lines.append(("Selected", f'"{anchor.exact}"'))
