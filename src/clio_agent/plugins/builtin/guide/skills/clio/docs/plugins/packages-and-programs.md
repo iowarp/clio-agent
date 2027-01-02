@@ -1,12 +1,12 @@
 ---
-title: "Use Python packages and programs"
-description: "Name the Python packages your plugin needs, and CLIO installs them for this plugin alone. What is refused, how versions stay fixed, and the programs CLIO can bring."
+title: "Use packages and programs"
+description: "Name the Python and npm packages your plugin needs, and CLIO installs them for this plugin alone. What is refused, how versions stay fixed, and the programs CLIO can bring."
 source: https://clio.iowarp.ai/docs/plugins/packages-and-programs/
 ---
 
-# Use Python packages and programs
+# Use packages and programs
 
-Name the Python packages your plugin needs, and CLIO installs them for this plugin alone. What is refused, how versions stay fixed, and the programs CLIO can bring.
+Name the Python and npm packages your plugin needs, and CLIO installs them for this plugin alone. What is refused, how versions stay fixed, and the programs CLIO can bring.
 
 ## Python packages
 
@@ -41,6 +41,59 @@ The card says **Installs** for each. When the person accepts, CLIO looks the pac
 CLIO runs Python 3.14. If a package has no wheel for it on your system, the message says so.
 
 A [flow](docs/sdk/flows.md) runs in CLIO's own process and cannot use these packages. Let the flow call a tool of your plugin that does.
+
+## npm packages
+
+List what your pages and your Node.js programs import in `npm_requirements`, each with one exact version. This plugin has one package of each kind: its tab sets a formula with KaTeX, and its tool and tab work out the mass with `periodictable`.
+
+```python title="formula-sheet/plugin.py"
+class FormulaSheet(Plugin):
+    """Sets a chemical formula as a textbook does, and works out its molar mass."""
+
+    title = "Formula sheet"
+    tabs = [Tab("sheet", title="Formula sheet", icon="calculator", page="views/sheet.html")]
+    tools = [molar_mass]
+    data = [mass]
+    requirements = ["periodictable>=2.0"]
+    npm_requirements = ["katex@0.16.11"]
+```
+
+In the page's script, import the package by its name. What it needs comes along, each in the version it asks for:
+
+```js title="formula-sheet/views/sheet.js"
+
+```
+
+Its other files, such as a style sheet, are under `@packages/`, counted from the page:
+
+```html title="formula-sheet/views/sheet.html"
+    <link rel="stylesheet" href="@packages/katex/dist/katex.min.css" />
+```
+
+The whole plugin is in [`examples/plugins/formula-sheet`](https://github.com/iowarp/clio-agent/tree/develop/examples/plugins/formula-sheet). Copy the folder to your plugins folder, and it works in the next message.
+
+- **The card lists them.** It has the packages you name, and how many they bring along, from which registry, and about how large they are. Nothing is fetched before the person accepts.
+- **You need no Node.js and no build step.** CLIO fetches each file itself, compares it with the SHA-512 the registry states, and unpacks it. It runs no script of a package, so one that compiles something when it is installed does not work.
+- **The page waits.** The first time, the tab says how many packages are there, and opens by itself.
+- **Your registry is used.** CLIO reads `registry`, the registries of scopes and their sign-ins from `.npmrc`, and `npm_config_registry`. A company's mirror works for plugins as it does for npm.
+
+### Which packages work in a page
+
+A page has no bundler, so a package needs a module a browser can run: `"type": "module"`, or `module` or `import` in its `package.json`. KaTeX, CodeMirror, three.js and D3 have one. React and lodash have only CommonJS (`require`), and a package for Node.js needs what no browser has. The browser then says `Failed to resolve module specifier`.
+
+For such a package, or to load one file in place of hundreds, build the page yourself, with esbuild or Vite, and put the output beside the page. It is a file of your plugin like any other.
+
+### In a Node.js program
+
+An MCP server of your plugin that is a Node.js program, and a program your code starts with `host.processes`, import the same packages by name. They run in the sandbox, and need no network to find the packages. Node.js itself must be on the computer, or come with `Runtime.documents`. It must be version 20.6 or newer.
+
+### In a package
+
+`clio-agent plugin export` writes `npm-lock.json` beside `plugin.json`: every package with its version, address and SHA-512, in npm's own format. Who installs your plugin gets exactly those. Commit the file. `clio-agent plugin check` says when it is missing or is for other packages.
+
+### What a package can do
+
+A package runs as your plugin does, with what your card says and no more. In a page it reads what the page shows and the data the page asks for, and it reaches the hosts you list. In a Node.js program it has the sandbox of your plugin's other programs, which can read most files of the person's. CLIO compares files with what was accepted. It does not judge what is in them: choose packages you trust.
 
 ## Programs
 
