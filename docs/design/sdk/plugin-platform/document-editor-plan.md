@@ -4,7 +4,7 @@
 `7841e5e`. Engine: the `ooxml` project at commit `e85f8b8d`.
 
 Marks: **[code]** read in CLIO's or the project's source; **[ran]** run for this plan; **[study]** from
-`ooxml-study/STUDY.md`; **[spike]** from ED1's `SPIKE.md` (its first version, read at 03:03; nothing had run in the real app yet);
+[document-editor/engine-study.md](document-editor/engine-study.md); **[spike]** from ED1's `SPIKE.md` (its first version, read at 03:03; nothing had run in the real app yet);
 **[unverified]** believed, and named in the package that must check it first.
 
 ## 0. The plan in one page
@@ -35,7 +35,7 @@ Marks: **[code]** read in CLIO's or the project's source; **[ran]** run for this
 4. **`runWordAction` can be imported from the source**, and inserted a table even in `surfaceOnly`. Most controls the study
    marked "not public" are therefore typed imports that fail our build when they change, not objects reached at run time.
 
-Scripts and pictures of 2 to 4: `/tmp/claude-0/s/916673350983/scratchpad/ED0/keep/`.
+Scripts and pictures of 2 to 4: [document-editor/scripts/revisions-in-order/](document-editor/scripts/revisions-in-order/) and `document-editor/images/walk-*.jpg`. Every study and test of this work is listed in [document-editor/README.md](document-editor/README.md).
 
 ## 1. Where the editor lives
 
@@ -136,7 +136,7 @@ After a crash in an open run the words are on disk; only the author of that last
 
 > **On hold, 2 January 2027.** Registering the project's 114 tools breaks CLIO's own rule (five to seven curated tools for an
 > expert, none generated from a schema), and the study of what others do
-> ([document-editor-tooling-research.md](document-editor-tooling-research.md)) found no product that gives one agent a flat list of
+> ([document-editor/agent-tooling.md](document-editor/agent-tooling.md)) found no product that gives one agent a flat list of
 > that size, and evidence that a flat list does worse. The direction is six tools at most: `document_read`, one edit tool for each
 > format that carries a list of typed edits as one guarded save (`docx_edit`, `xlsx_edit`, `pptx_edit`), the existing
 > `prepare_document` to render and look, and scripts for new documents and large rework. A measured comparison of the three ways
@@ -206,7 +206,7 @@ the told facts name the draft's path for that reason.
 
 ## 4. The agent knows what the person changed
 
-Checked against how 21 other products and systems handle this: [document-editor-research.md](document-editor-research.md).
+Checked against how 21 other products and systems handle this: [document-editor/how-the-agent-learns-of-edits.md](document-editor/how-the-agent-learns-of-edits.md).
 The design below includes the ten corrections that study proposed. What it keeps as it was: the note before each step, the
 changed-since read, the merge on the server, and no way to force an edit.
 
@@ -352,7 +352,7 @@ the project. **S** is imported from its source: typed, not promised, and the bui
 - **Words in a slide's box:** `TextActions` is in the source with font, size, colour, highlight and lists [code]. Whether it
   acts on selected words inside an open box is [unverified] and the first thing E7 tries. If it does, the "Whole box" group of the design
   shrinks to what really is of the box; if not, the design stays as drawn.
-- **Keyboard, `/` menu, folding toolbox, phone bar:** ours, as `PRINCIPLES.md` says, built once in `document-editor/viewer/src/controls/` from view-kit parts.
+- **Keyboard, `/` menu, folding toolbox, phone bar:** ours, as [the principles](document-editor/interface-principles.md) say, built once in `document-editor/viewer/src/controls/` from view-kit parts.
 - **The requests to the author**, filed beside the written issues: (1) a public `runAction`; (2) live storage without the title bar; (3) display colours, display
   font and a colour function; (4) page layout and commands on Excel's bare surface; (5) text actions on selected words. Three more: (6) the merge conflict of an edited paragraph with a new one after it, with our script;
   (7) `update_element` appending text; (8) Excel's emptied undo list. None blocks the work, as building from source covers 1, 4 and 5.

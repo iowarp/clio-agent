@@ -1,0 +1,3 @@
+import {serve} from './serve.mjs';import {open} from './browser.mjs';import {path} from './files.mjs';
+const s=await serve();for(const q of ['','?full']){const {b,p}=await open(`${s.url}/xlsx/index.html${q}`);await p.evaluate(async u=>{const x=new Uint8Array(await(await fetch(u)).arrayBuffer());await ed.load(x,'d.xlsx');ed.select('C13:D15');},`/f${path('vehicle-miles.xlsx')}`);await p.waitForTimeout(1200);
+console.log(q||'surface',await p.evaluate(()=>{const c=ed.core.commands,l=c.list();return [l.length,l.filter(x=>/^(home|insert|data|view)\./.test(x.id)).map(x=>x.id+(c.isEnabled(x.id)?'':'(off)')).join(' ')]}));await b.close();}s.close();

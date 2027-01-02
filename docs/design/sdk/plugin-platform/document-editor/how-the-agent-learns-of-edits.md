@@ -1,6 +1,6 @@
 # How an agent comes to know what the person changed: what other products do
 
-Checked 2 January 2027 against sections 3 to 5 of [document-editor-plan.md](document-editor-plan.md) as first written; the plan now includes its corrections.
+Checked 2 January 2027 against sections 3 to 5 of [the plan](../document-editor-plan.md) as first written; the plan now includes its corrections.
 
 Labels on evidence: **[doc]** the maker's documentation or blog. **[code]** open source, read at the commit named. **[tool]** tool instructions I read directly. **[extract]** prompts taken out of a product by third parties. **[user]** a user's report. **[3rd]** another party's account. **[snippet]** seen only in search results; the page did not open. **[inferred]** my conclusion. "Not stated" means the source is silent, not that the product does nothing.
 

@@ -1,0 +1,1 @@
+import {createViewerBuildingBlocks} from '../src/viewers/pptx/packages/vanilla/src/building-blocks';import {createStorageSession} from 'ooxml-core/embedding';(window as any).lib={createViewerBuildingBlocks,createStorageSession};
