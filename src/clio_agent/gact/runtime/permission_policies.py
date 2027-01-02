@@ -380,6 +380,35 @@ def _without_unknown_fields(rows: list[Any]) -> list[Any]:
     return kept
 
 
+def _unknown_to_this_clio(path: Path) -> list[dict[str, Any]]:
+    """The stored rules of a scope, action or kind this CLIO does not have: a newer one's.
+
+    None of them is in force here. A save writes them back, for the CLIO that knows them.
+    """
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = data.get("policies") if isinstance(data, Mapping) else None
+
+    def unknown(row: dict[str, Any]) -> bool:
+        scope, action, kind = (row.get(name) for name in ("scope", "action", "kind"))
+        return (
+            (isinstance(scope, str) and scope.strip().lower() not in _PERMISSION_POLICY_SCOPES)
+            or (
+                isinstance(action, str) and action.strip().lower() not in _PERMISSION_POLICY_ACTIONS
+            )
+            or (isinstance(kind, str) and kind.strip() not in VALID_KINDS)
+        )
+
+    return [
+        row
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict) and unknown(row)
+    ]
+
+
 def _load_permission_policies(path: Path | None) -> list[dict[str, Any]]:
     """Load persisted permission policies, ignoring invalid rows."""
 
@@ -402,6 +431,11 @@ def _load_permission_policies(path: Path | None) -> list[dict[str, Any]]:
                 "host_pattern=%s",
                 dropped.get("host_pattern") if isinstance(dropped, Mapping) else "",
             )
+    for row in _unknown_to_this_clio(path):
+        logger.warning(
+            "permission rule not in force reason=policy_of_a_newer_clio rule=%s",
+            json.dumps(row, sort_keys=True, default=str),
+        )
     # Migrate on load: legacy rows without a priority gain a unique descending priority by
     # insertion index (first row highest), so the priority-banded resolver reproduces this
     # store's historical first-match order exactly (P0.1 #1059).
@@ -421,7 +455,8 @@ def _flush_permission_policies(app: "FastAPI") -> None:
         seeded = getattr(app.state, "seeded_default_rules", None)
         if seeded is None:
             seeded = read_seeded(path) or {}
-        body: dict[str, Any] = {"policies": app.state.permission_policies}
+        rules = [*app.state.permission_policies, *_unknown_to_this_clio(path)]
+        body: dict[str, Any] = {"policies": rules}
         if seeded:
             body[SEEDED_KEY] = seeded
         tmp = path.with_suffix(path.suffix + ".tmp")

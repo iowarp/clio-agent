@@ -165,6 +165,14 @@ def normalize_stored_status(status: str) -> str:
     return status if status in SESSION_STATUSES else UNKNOWN_STATUS_FALLBACK
 
 
+def known_setting(name: str, value: str) -> str:
+    """``value`` of the setting ``name``, or its default where a newer CLIO stored a word this one
+    does not have. The default of ``approval_mode`` asks, which is what the gate does then."""
+
+    field_info = _WireSession.model_fields[name]
+    return value if value in get_args(field_info.annotation) else str(field_info.default)
+
+
 #: Server-owned session metadata keys persisted for internal restart/history
 #: machinery that must never appear in public wire views, exports, or snapshots.
 PRIVATE_WIRE_METADATA_KEYS: frozenset[str] = frozenset(
@@ -280,6 +288,8 @@ class Session:
         wire["mode"] = normalize_stored_mode(self.mode)
         wire["conversation_mode"] = normalize_conversation_mode(self.conversation_mode)
         wire["status"] = normalize_stored_status(self.status)
+        for name in ("approval_mode", "edit_mode", "routing_mode"):
+            wire[name] = known_setting(name, wire[name])
         wire.pop("approval_profile", None)
         wire.pop("creation_digest", None)
         wire.pop("creation_lifecycle_confirmed", None)
