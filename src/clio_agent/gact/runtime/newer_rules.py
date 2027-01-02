@@ -10,6 +10,7 @@ does not have is not in force either. Each stays in the file as it was written
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -28,19 +29,35 @@ def _word(row: Mapping[str, Any], name: str) -> str | None:
     return value.strip().lower() if isinstance(value, str) else None
 
 
+def keeps_from_applying(row: Mapping[str, Any]) -> list[str]:
+    """The fields of the stored rule ``row`` that this CLIO does not know enough of to apply it."""
+
+    found = [
+        name
+        for name, words in (("scope", SCOPES), ("action", POLICY_ACTIONS))
+        if (word := _word(row, name)) is not None and word not in words
+    ]
+    kind = row.get("kind")
+    if isinstance(kind, str) and kind.strip() not in VALID_KINDS:
+        found.append("kind")
+    if _word(row, "action") in POLICY_ALLOWING:
+        found += unknown_fields(row)
+    return found
+
+
 def why_not_applied(row: Mapping[str, Any]) -> str:
     """Why the stored rule ``row`` is not in force because of what is not known of it; else empty."""
 
-    for name, words in (("scope", SCOPES), ("action", POLICY_ACTIONS)):
-        if (word := _word(row, name)) is not None and word not in words:
-            return f"{NOT_APPLIED}: its {name} {word!r} is not known"
-    kind = row.get("kind")
-    if isinstance(kind, str) and kind.strip() not in VALID_KINDS:
-        return f"{NOT_APPLIED}: its kind {kind!r} is not known"
-    unknown = unknown_fields(row)
-    if unknown and _word(row, "action") in POLICY_ALLOWING:
-        return f"{NOT_APPLIED}: it allows only under {', '.join(unknown)}, which is not known"
-    return ""
+    found = [f"{name} {json.dumps(row[name], default=str)}" for name in keeps_from_applying(row)]
+    return f"{NOT_APPLIED}: this one does not know {', '.join(found)}" if found else ""
+
+
+def stored_id(row: Mapping[str, Any]) -> str:
+    """The id of a rule that is not in force: never that of a rule that is, which may say the
+    same but for what is not known."""
+
+    said = json.dumps(row, sort_keys=True, default=str)
+    return "stored_" + hashlib.sha256(said.encode()).hexdigest()[:20]
 
 
 def known_part(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -68,11 +85,18 @@ def not_applied(path: Path | None) -> list[dict[str, Any]]:
 
 
 def not_applied_views(path: Path | None) -> list[dict[str, Any]]:
-    """:func:`not_applied` as the list of rules shows them: each with its id and why."""
+    """:func:`not_applied` as the list of rules shows them: each with its id, why, and the names
+    of the fields that are why."""
 
-    from clio_agent.gact.runtime.policy_rules import rule_view  # noqa: PLC0415 - import cycle
-
-    return [{**rule_view(row), "not_applied": why_not_applied(row)} for row in not_applied(path)]
+    return [
+        {
+            **row,
+            "id": stored_id(row),
+            "not_applied": why_not_applied(row),
+            "unknown": keeps_from_applying(row),
+        }
+        for row in not_applied(path)
+    ]
 
 
 def for_the_file(
@@ -92,7 +116,7 @@ def for_the_file(
     more: dict[str, list[dict[str, Any]]] = {}
     for row in stored_rows(path):
         if why_not_applied(row):
-            if rule_id(row) != without:
+            if stored_id(row) != without:
                 kept.append(row)
         elif unknown := unknown_fields(row):
             more.setdefault(rule_id(known_part(row)), []).append({k: row[k] for k in unknown})
@@ -106,9 +130,11 @@ def for_the_file(
 __all__ = [
     "NOT_APPLIED",
     "for_the_file",
+    "keeps_from_applying",
     "known_part",
     "not_applied",
     "not_applied_views",
+    "stored_id",
     "stored_rows",
     "why_not_applied",
 ]
