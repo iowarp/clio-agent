@@ -255,9 +255,7 @@ def print_pdf(
     return document.omitted()
 
 
-def _in_own_thread(
-    document: _Document, *, then: Callable[[Any], Awaitable[None]] | None
-) -> bytes:
+def _in_own_thread(document: _Document, *, then: Callable[[Any], Awaitable[None]] | None) -> bytes:
     """Run the browser on a loop of its own, whatever loop the caller is on."""
     from clio_agent.runtime.fresh_loop import run_in_new_loop  # noqa: PLC0415
 
@@ -280,9 +278,7 @@ def _in_own_thread(
     return made[0]
 
 
-async def _watched(
-    document: _Document, *, then: Callable[[Any], Awaitable[None]] | None
-) -> bytes:
+async def _watched(document: _Document, *, then: Callable[[Any], Awaitable[None]] | None) -> bytes:
     """Print it, and end the browser when the person stops or the time is over."""
     task = asyncio.create_task(_print(document, then=then))
     ends = time.monotonic() + TIME_LIMIT_S
@@ -304,9 +300,7 @@ async def _watched(
             await task
 
 
-async def _print(
-    document: _Document, *, then: Callable[[Any], Awaitable[None]] | None
-) -> bytes:
+async def _print(document: _Document, *, then: Callable[[Any], Awaitable[None]] | None) -> bytes:
     async with offline_browser() as browser:
         context = await browser.new_context(service_workers="block")
         await context.route("**/*", document.answer)
