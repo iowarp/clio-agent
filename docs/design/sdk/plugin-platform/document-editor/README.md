@@ -20,6 +20,9 @@ documentation was read; nothing here was run with a real model unless the row sa
 | 2 Jan 2027 | Plain-text files (LaTeX, Markdown, code) are considered in the same backend; the three office formats may come first. |
 | 2 Jan 2027 | The core keeps only the format-neutral shared file. Everything that knows Word, Excel or PowerPoint, and the engine itself, comes with the document plugin through the plugin system, so a CLIO without that plugin installs none of it. |
 | 2 Jan 2027 | The agent looks at what is a visual thing: Word, Excel, PowerPoint, the PDF a LaTeX project builds, and an HTML report (the whole page, also when it scrolls). Markdown is not one and need not be looked at; its export to PDF must still match what the app shows. |
+| 2 Jan 2027 | A plugin can require npm packages as it can require Python ones; that is a gap of the plugin engine, patched for every author (work-plan row F18). A CLIO installed for the SDK or a terminal carries no document engine, PDF helper or document environment. |
+| 2 Jan 2027 | The 33 patches stay and CLIO works on the engine's latest release; sending them upstream is the owner's to do. |
+| 2 Jan 2027 | Old formats (.doc, .xls, .ppt and the like) are read. CLIO and its agent never write one: changing an old file makes a modern .docx, .xlsx or .pptx. |
 | 2 Jan 2027 | The Markdown editor is built on an established project, not on a package two weeks old: row 12's choice is rejected and the established editors are being tried by the same tests. |
 | 2 Jan 2027 | A person can type directly in rendered Markdown. The text study had ruled it out because one component rewrote the file; the way that does not rewrite untouched text is being found (row 10, second part). |
 | 2 Jan 2027 | Reports CLIO writes have no subtitle line under the title and no header or footer unless asked (the Word skill in the marketplace). |
