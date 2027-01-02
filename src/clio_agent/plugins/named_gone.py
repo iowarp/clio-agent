@@ -7,6 +7,9 @@ says so: ``peer_removed`` or ``plugin_uninstalled``. What required it leaves too
 (``cascade``). It comes back when it is there again. The plugins a conversation added are
 treated the same way.
 
+An installed plugin that this CLIO cannot use (:mod:`clio_agent.plugins.not_read`) is treated as
+one that left, and its row says what is wrong with it.
+
 A name given for the first time is not one that left: that is refused with
 ``plugin_not_installed``, as a misspelled one must be.
 
@@ -23,8 +26,9 @@ from typing import TYPE_CHECKING, Any
 from clio.versions import PluginRef
 from clio_agent.connectors import follow
 from clio_agent.connectors.state import all_entries
+from clio_agent.plugins import not_read
 from clio_agent.plugins.person_peers import PEER_MARKETPLACE, PEER_REMOVED
-from clio_agent.plugins.records import SCRIPT_MARKETPLACE
+from clio_agent.plugins.records import SCRIPT_MARKETPLACE, Diagnostic
 
 if TYPE_CHECKING:
     from clio_agent.plugins.resolve import Catalog
@@ -32,12 +36,26 @@ if TYPE_CHECKING:
 #: Typed ``removed`` reason of a plugin a definition names that is not installed any more.
 PLUGIN_UNINSTALLED = "plugin_uninstalled"
 #: The reasons a definition goes without something it names although nobody changed it.
-REASONS = frozenset({PEER_REMOVED, PLUGIN_UNINSTALLED})
+REASONS = frozenset({PEER_REMOVED, PLUGIN_UNINSTALLED, *not_read.REASONS})
+#: Those of them after which the plugin comes back by itself once it is there.
+_RETURNS = frozenset({PLUGIN_UNINSTALLED, *not_read.REASONS})
 
 
 def _there(ref: PluginRef, records: Iterable[Any]) -> bool:
     return any(
-        record.id == ref.id and ref.marketplace in ("", record.marketplace) for record in records
+        record.id == ref.id and record.valid and ref.marketplace in ("", record.marketplace)
+        for record in records
+    )
+
+
+def _set_aside(ref: PluginRef, catalog: Catalog) -> tuple[tuple[str, str], Diagnostic] | None:
+    return next(
+        (
+            (key, why)
+            for key, why in catalog.not_read.items()
+            if key[1] == ref.id and ref.marketplace in ("", key[0])
+        ),
+        None,
     )
 
 
@@ -65,6 +83,8 @@ def gone(refs: Iterable[str], catalog: Catalog, *, new: Iterable[str] = ()) -> l
             connector = ref.id.removeprefix(follow.CARRIER_PREFIX)
             reason = follow.CONNECTOR_OFF if connector in all_entries() else follow.CONNECTOR_GONE
             rows[ref.id] = {"id": ref.id, "reason": reason, "because": connector}
+        elif found := _set_aside(ref, catalog):
+            rows[ref.id] = not_read.removed_row(*found)
         else:
             name = str(PluginRef(ref.id, marketplace=ref.marketplace))
             rows[ref.id] = {
@@ -77,9 +97,10 @@ def gone(refs: Iterable[str], catalog: Catalog, *, new: Iterable[str] = ()) -> l
 
 
 def back(resolution: Any, records: Iterable[Any]) -> list[str]:
-    """The uninstalled plugins ``resolution`` goes without that are installed again."""
+    """The plugins ``resolution`` goes without because they were uninstalled or could not be
+    used, that are there again."""
 
-    lost = [row for row in resolution.removed if row.get("reason") == PLUGIN_UNINSTALLED]
+    lost = [row for row in resolution.removed if row.get("reason") in _RETURNS]
     if not lost:
         return []
     installed = list(records)
