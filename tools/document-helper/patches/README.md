@@ -10,7 +10,8 @@ new patch is added only together with its issue.
 
 Every fault below was checked on 3.11.0 without its patch and is still there. The issues are written, each
 with a small example file, pictures and the change as a suggestion, but **none has been filed yet**. They
-have the names in the table; the address takes the name's place when an issue is filed.
+are in `../upstream-issues/`, one folder for each name in the table; the address takes the name's place
+when an issue is filed.
 
 | Patch | Waits on the issue | Severity | The issue's title |
 | --- | --- | --- | --- |
