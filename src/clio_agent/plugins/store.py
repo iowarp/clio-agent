@@ -1276,6 +1276,8 @@ class PluginStore:
             else:
                 run_holds.person_trusted(state, market, plugins)
             self._write_state(state)
+        if own_reading.read_by_newer(entry):
+            self._read_for_itself(market)
         summary.pop("federated_pins", None)
         found.start()
         return summary

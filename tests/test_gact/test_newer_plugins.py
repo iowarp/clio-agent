@@ -126,6 +126,7 @@ def test_a_marketplace_newer_than_the_server_sets_aside_only_what_it_cannot_read
 
     # The CLIO that can read the plugin does so at its start, and the conversation gets it.
     monkeypatch.setattr(marketplace_updates, "current_clio_version", lambda: "99.1")
+    assert store.withdraw_host("clio", "good", "tiles.example.org")
     plugin(Path(store.marketplaces()["clio"]["snapshot"]) / "plugins", "newer", ext={})
     start()
     has, without, _root = agent(sid)

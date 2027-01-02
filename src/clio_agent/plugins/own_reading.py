@@ -22,6 +22,10 @@ State = dict[str, Any]
 _TABLES = ("plugins", "pending", "agents")
 #: What of a marketplace's entry says how it was read.
 _READING = frozenset({"reader", "read_by", "diagnostics", "snapshot", "updated_at"})
+#: What of an entry a reading is made from, and what of it the reading has its own of. The rest,
+#: as what the person set, is as the store has it now.
+_MADE_FROM = ("snapshot", "trusted", "trusted_digests", "agents_pending_trust")
+_OWN = ("diagnostics", "trusted_digests", "agents_pending_trust")
 _lock = threading.Lock()
 _one_at_a_time = threading.Lock()
 #: By the store's file and the marketplace: what it was made from, and the reading.
@@ -46,7 +50,11 @@ def _rows(table: Mapping[str, Any], market: str) -> State:
 def _source(state: State, market: str) -> str:
     """What a reading of ``market`` is made from: another one is needed when it differs."""
 
-    parts = [state["marketplaces"][market], *(_rows(state[table], market) for table in _TABLES)]
+    entry = state["marketplaces"][market]
+    parts = [
+        [entry.get(name) for name in _MADE_FROM],
+        *(_rows(state[table], market) for table in _TABLES),
+    ]
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
@@ -68,7 +76,8 @@ def keep(store: str, state: State, market: str, read: Callable[[State, str], obj
         mine: State = json.loads(json.dumps(state))
         read(mine, market)
         reading = {table: _rows(mine[table], market) for table in _TABLES}
-        reading["entry"] = mine["marketplaces"][market]
+        own = mine["marketplaces"][market]
+        reading["entry"] = {name: own[name] for name in _OWN if name in own}
         with _lock:
             _readings[store, market] = (source, reading)
             _times[store] = times(store) + 1
@@ -78,7 +87,7 @@ def over(store: str, state: State, read_soon: Callable[[str], None]) -> State:
     """``state`` with this CLIO's own reading of the marketplaces a newer one read.
 
     ``read_soon`` is called, once at a time, for one that is not read yet as it is now. Until it
-    is, it is as the newer CLIO has it.
+    is, it is as this CLIO read it last, or as the newer one has it when it never did.
     """
 
     newer = [name for name, entry in state["marketplaces"].items() if read_by_newer(entry)]
@@ -89,20 +98,20 @@ def over(store: str, state: State, read_soon: Callable[[str], None]) -> State:
         source = _source(state, market)
         with _lock:
             found = _readings.get((store, market))
-            if found is None or found[0] != source:
-                if (store, market) in _reading_now:
-                    continue
+            due = found is None or found[0] != source
+            ask = due and (store, market) not in _reading_now
+            if ask:
                 _reading_now.add((store, market))
-                found = None
-        if found is None:
+        if ask:
             read_soon(market)
+        if found is None:
             continue
         for table in _TABLES:
             others = {
                 key: row for key, row in state[table].items() if key.split("/", 1)[0] != market
             }
             state[table] = others | found[1][table]
-        state["marketplaces"][market] = found[1]["entry"]
+        state["marketplaces"][market] = state["marketplaces"][market] | found[1]["entry"]
     return state
 
 
