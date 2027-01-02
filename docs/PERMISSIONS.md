@@ -443,12 +443,26 @@ The gate decides in this order:
 
    **No yes opens what CLIO keeps.** With Landlock alone and a workspace that
    holds CLIO's folders, no program starts there while one could read a stored
-   secret: a vault kept in plain files (a server with no system keyring and no
-   passphrase), a `credentials.json` of a plugin or a service, or, where the handed
-   folder cannot be used, what would be in it. The reason is
-   `stored_secrets_unprotected`, and the message says what helps: a folder inside
-   the home folder as the workspace, the stronger sandbox, or for the vault alone
-   a passphrase or a system keyring.
+   secret. The reason is `stored_secrets_unprotected`. What still causes it, and
+   why it is not kept in `/var/tmp` like the handed folder:
+
+   | What | Why it stays |
+   | --- | --- |
+   | A vault in plain files: `storage-auth`, a site's vault (a server with no system keyring and no passphrase) | It is the only copy. `/var/tmp` is of one computer, is not kept with a container, and a system may empty it, while a home folder, its vault included, is often shared by the nodes of a cluster |
+   | A `credentials.json` of a plugin or a service | The program that owns it keeps it there, and nothing can make it again |
+   | The handed folder and the server's access token, where `/var/tmp` cannot be used or `CLIO_RUNTIME_STATE_DIR` names a folder | That setting, or that computer, says where |
+
+   The command waits (`stored_secrets_open`), and its card has the command itself
+   to copy or, in CLIO Desktop, to run in the terminal as the person, and each
+   thing that helps on this computer with its control: another workspace, the
+   encrypted vault, or the command that gives the stronger sandbox
+   (`runtime/stronger_sandbox.py` reads which setting of Linux is in the way and
+   names only that one). **Try again** looks at the workspace and at the sandbox
+   anew and lets the same call go on once nothing is open; nothing else does. A no
+   is for the conversation. Where nobody is there the command is refused at once.
+   The facts are typed (`secrets`, `elsewhere`, `encrypt`, `stronger`,
+   `stronger_settings`, `stronger_command`) and the app writes the sentences.
+   macOS and Windows have no such case: their fences close a path wherever it is.
 
    **Kerberos.** A ticket in the kernel's keyring is closed by refusing the
    keyring's system calls, where Kerberos is set to keep it there, and the KCM
@@ -941,7 +955,7 @@ stronger), `text`, and the `reason`:
 | `sandbox_check_failed` | The check failed, and nothing says that this computer cannot have it. | warning |
 | `sandbox_weaker_than_before` | This computer cannot have it now, and an earlier start had it. | warning |
 | `sandbox_proxy_failed` | The network proxy could not open a port for the last program that needed one. | warning |
-| `sandbox_stronger_unavailable` | This computer has nothing stronger: no user namespaces, no Codex, an old kernel. | details |
+| `sandbox_stronger_unavailable` | This computer has nothing stronger: no user namespaces, no Codex, an old kernel, a Windows without MXC (`codex_mxc_not_on_this_computer`, which is what Codex says before it starts anything). | details |
 
 A warning makes the row `degraded` with that reason while `active` stays true. It is one
 `sandbox weaker` line at warning level in the server's log, a notice in Desktop and Web, and a line

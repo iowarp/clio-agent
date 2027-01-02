@@ -258,7 +258,9 @@ def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
     own_clio: Callable[..., Clio], tmp_path: Path
 ) -> None:
     """Linux's second fence cannot close a folder inside one a command may change. Each such
-    workspace has its own question: the conversations there share it, and no other waits for it."""
+    workspace has its own question: the conversations there share it, and no other waits for it.
+    No yes opens a vault of CLIO's that is in plain files there: the command waits until it is
+    closed, and then the same call runs."""
     if not sys.platform.startswith("linux"):
         pytest.skip("Linux alone has that fence")
     clio = own_clio(
@@ -317,3 +319,20 @@ def test_with_the_home_folder_as_workspace_a_command_waits_for_a_yes(
     clio.post(f"/v1/permissions/{shown['id']}", {"action": "allow"})  # in either of the two
     assert "the-key" in other.told() and "the-key" in agent.told() and not question(agent)
     assert "the-key" in stopped.does("Please look.") and not question(stopped)
+
+    def secrets_open() -> dict[str, Any]:
+        rows = clio.get(f"/v1/permissions?session_id={agent.sid}&status=pending")["permissions"]
+        return next((r for r in rows if r["consent"]["scope"] == "stored_secrets_open"), {})
+
+    secret = home / ".config" / "clio" / "vault" / "entries" / "one.json"
+    secret.parent.mkdir(parents=True)
+    secret.write_text("{}")
+    agent.begin("Please look.")
+    row = wait_for(secrets_open, 60, "the question about CLIO's own secrets")
+    assert row["tool_call"]["input"] == command and row["actions"] == ["allow", "deny"], row
+    assert row["consent"]["secrets"] == ["vault"] and row["consent"]["elsewhere"] is True, row
+    clio.post(f"/v1/permissions/{row['id']}", {"action": "allow"})
+    wait_for(lambda: secrets_open().get("consent", {}).get("again"), 120, "the same, still open")
+    secret.unlink()
+    clio.post(f"/v1/permissions/{secrets_open()['id']}", {"action": "allow"})
+    assert "the-key" in agent.told()
