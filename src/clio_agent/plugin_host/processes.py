@@ -65,7 +65,9 @@ class HostProcesses:
         fence = PluginFence(self._scope)
         given = {name: str(value) for name, value in (env or {}).items()}
         try:
-            owned, _ = fence.start(argv, folder=fence.folder(cwd), env=given, npm=fence.npm())
+            owned, _ = fence.start(
+                argv, folder=fence.folder(cwd), env=given, npm=fence.npm(argv[0])
+            )
         except (NotFencedError, PluginPackagesError, OSError) as exc:
             raise not_started(argv, exc) from exc
         self._record(argv, owned.process.pid)

@@ -200,17 +200,12 @@ def _started(
             environment = (
                 bare_environment(*whose) if bare else environment_for(store, *whose, needs)
             )
-        except (PluginPackagesError, OSError) as exc:
-            raise WorkerUnavailable(
-                WorkerProblem.plugin_worker_packages,
-                f"{_needed(scope.plugin, needs)}: {exc}",
-            ) from exc
-        try:
+            # Its Python code does not wait for npm packages: a Node.js program it starts does.
             npm = None if bare else PluginFence(scope).npm()
         except (PluginPackagesError, OSError) as exc:
             raise WorkerUnavailable(
                 WorkerProblem.plugin_worker_packages,
-                f"{scope.plugin} needs npm packages that are not ready on this computer: {exc}",
+                f"{_needed(scope.plugin, needs)}: {exc}",
             ) from exc
         worker = PluginWorker.start(
             host, environment, folder=shape.folder, writes=shape.writes, npm=npm

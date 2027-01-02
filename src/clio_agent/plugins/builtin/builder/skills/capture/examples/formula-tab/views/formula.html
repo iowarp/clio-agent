@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Formula</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <link rel="stylesheet" href="@packages/katex/dist/katex.min.css" />
+    <script type="module" src="formula.js"></script>
+    <style>
+      main { padding: var(--space-4); display: grid; gap: var(--space-4); }
+      #set { font-size: 1.5rem; overflow-x: auto; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <input id="formula" aria-label="A formula in TeX" value="E = mc^2" />
+      <div id="set"></div>
+    </main>
+  </body>
+</html>

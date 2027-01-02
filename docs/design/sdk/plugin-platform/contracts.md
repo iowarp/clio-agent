@@ -1709,6 +1709,15 @@ it is part of. Failures are `PluginPackagesError` with a `PackageProblem` that s
 {"packages": [{"name": "katex", "version": "0.16.11"}], "hosts": ["registry.npmjs.org"], "size_bytes": 4113682}
 ```
 
+**A review** ("Have CLIO review it") has `unread`, the packages the plugin states, whose code nobody
+read: `{"kind": "npm", "package": "katex@0.16.11", "pages": ["views/sheet.js"], "programs": []}`, with
+the plugin's files that import each. CLIO finds them itself, and the app says what such a package can
+do. `kind` is `npm` or `python`; the files are for npm alone.
+
+**A program** of the plugin (an MCP server, a command of `hooks.json`, what its code starts) gets
+`NODE_OPTIONS` and `CLIO_NPM_PACKAGES`, from `npm_programs.py`. Node.js itself waits for the packages
+when a name is asked for that is not there, so nothing else waits. CLIO waits before it starts `node`.
+
 **Opening a page** whose packages are not there is refused with 409 `view_packages_preparing` and
 `details` `{done, total}`, in packages; the request starts them, and the app asks again in a second.
 502 `view_packages_failed` has the reason in its message; asking again tries again.

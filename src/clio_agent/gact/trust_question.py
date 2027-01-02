@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from clio_agent.gact.unread_packages import UnreadPackage
 from clio_agent.gact.views.contract import Containment, ViewEngine
 from clio_agent.gact.views.made_viewers import OpensFiles, OpensNow, offered
 from clio_agent.plugins import authored
@@ -121,6 +122,8 @@ class PluginReview(_Payload):
     text: str = ""
     #: Why it failed.
     error: str = ""
+    #: The packages the plugin installs, whose code was not read.
+    unread: tuple[UnreadPackage, ...] = ()
 
 
 class PluginQuestion(_Payload):

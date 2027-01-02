@@ -138,12 +138,16 @@ def plugin_program_profile(
 
 
 def plugin_hook_profile(
-    plugin_root: Path | None, argv: Sequence[str], writes: Sequence[Path], project: Path
+    plugin_root: Path | None,
+    argv: Sequence[str],
+    writes: Sequence[Path],
+    project: Path,
+    prepared: Sequence[Path] = (),
 ) -> ReadProfile:
     """What a plugin's hook command has in a Windows container: :func:`plugin_program_profile`.
 
     It reads the ``project`` it is about, also where it may not write there."""
-    profile = plugin_program_profile(plugin_root, argv[0], argv[1:], writes)
+    profile = plugin_program_profile(plugin_root, argv[0], argv[1:], writes, prepared)
     return replace(profile, roots=(*profile.roots, project))
 
 

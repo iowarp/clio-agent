@@ -123,20 +123,45 @@ def test_packages_are_unpacked_as_they_are_and_none_of_their_code_runs(
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="this computer has no Node.js")
-def test_a_node_program_elsewhere_finds_them(npm: Registry, tmp_path: Path) -> None:
-    lock = resolve(["plot@3.1.0"])
-    there = NpmPackages(tmp_path / "with space" / "pn").install(PLUGIN, "v1", lock)
-    program = tmp_path / "plugin" / "server.mjs"
-    program.parent.mkdir()
-    program.write_text(
+@pytest.mark.parametrize("there", ["already", "later", "never"])
+def test_a_node_program_finds_them_and_waits_only_when_it_asks_for_one(
+    npm: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, there: str
+) -> None:
+    from clio_agent.plugins import installations, npm_programs
+    from clio_agent.plugins.store import PluginStore
+
+    monkeypatch.setattr(installations.paths, "user_data_dir", lambda: tmp_path / "with space")
+    plugin, needs = tmp_path / "v1", ["plot@3.1.0"]
+    plugin.mkdir()
+    (plugin / "npm-lock.json").write_text(resolve(needs).text, encoding="utf-8")
+    whose = (PluginStore(tmp_path / "store"), "lab", "plots", plugin, needs)
+    if there == "already":
+        npm_programs.ready_for("node", *whose)
+    if there == "never":
+        npm.files.clear()
+    npm.slow_s = 1.0
+    (plugin / "plain.mjs").write_text("import fs from 'node:fs';\nconsole.log(!!fs);\n")
+    (plugin / "server.mjs").write_text(
         "import { createRequire } from 'node:module';\nimport { plot } from 'plot';\n"
         "const { old } = createRequire(import.meta.url)('old-style');\nconsole.log(plot, old);\n"
     )
-    environment = {"PATH": f"{Path(shutil.which('node') or '').parent}", **there.environment({})}
-    ran = subprocess.run(
-        ["node", str(program)], env=environment, capture_output=True, text=True, timeout=60
-    )
-    assert ran.stdout.strip() == "42 true", ran.stderr
+    given = npm_programs.for_programs(*whose)
+    environment = {"PATH": str(Path(shutil.which("node") or "").parent), **given.environment({})}
+
+    def run(name: str) -> tuple[str, str]:
+        ran = subprocess.run(
+            ["node", name], cwd=plugin, env=environment, capture_output=True, text=True, timeout=90
+        )
+        return ran.stdout.strip(), ran.stderr
+
+    assert run("plain.mjs") == ("true", "")
+    if there == "later":
+        assert not given.where.exists(), "a program without packages waited for them"
+    said, wrong = run("server.mjs")
+    if there == "never":
+        assert "The registry has no" in wrong
+    else:
+        assert said == "42 true", wrong
 
 
 def test_a_file_that_is_not_the_accepted_one_is_refused(npm: Registry, tmp_path: Path) -> None:
@@ -162,3 +187,18 @@ def test_nothing_is_written_outside_a_package(tmp_path: Path, name: str) -> None
     with pytest.raises(PluginPackagesError, match="outside"):
         unpack(file, tmp_path / "in" / "it", "it 1.0.0")
     assert not (tmp_path / "outside.js").exists()
+
+
+def test_peers_that_do_not_fit_are_refused_where_the_author_can_choose_others(
+    npm: Registry,
+) -> None:
+    """A peer of what the plugin states has to fit; deeper in the tree npm uses what is there."""
+
+    npm.publish("frame", "1.0.0", {"index.js": ""})
+    npm.publish("frame", "2.0.0", {"index.js": ""})
+    npm.publish("old-part", "1.0.0", {"index.js": ""}, peerDependencies={"frame": "^1"})
+    npm.publish("kit", "1.0.0", {"index.js": ""}, dependencies={"old-part": "1.0.0"})
+    with pytest.raises(PluginPackagesError, match=r"old-part 1.0.0 needs frame \^1"):
+        resolve(["old-part@1.0.0", "frame@2.0.0"])
+    rows = json.loads(resolve(["kit@1.0.0", "frame@2.0.0"]).text)["packages"]
+    assert rows["node_modules/frame"]["version"] == "2.0.0" and "node_modules/old-part" in rows

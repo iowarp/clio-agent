@@ -691,7 +691,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
         if spec.npm:
             from clio_agent.tools.plugin_npm import npm_of_server  # noqa: PLC0415
 
-            npm = npm_of_server(spec.npm, starting=starting)
+            npm = npm_of_server(spec.npm, resolved, starting=starting)
             if npm is not None:
                 env.update(npm.environment(env))
         # A desktop connector's server outside the session CLIO found gets its variables.
@@ -796,7 +796,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
                     source=spec.source or "",
                     handed=spec.handed,
                     kit=Path(spec.command).stem == "clio-kit",
-                    packages=npm.root if npm is not None else None,
+                    packages=npm.folder if npm is not None else None,
                 )
             except (NotAnsweredError, SandboxCompositionError) as exc:
                 asked = isinstance(exc, NotAnsweredError) or isinstance(
