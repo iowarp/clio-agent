@@ -48,6 +48,7 @@ __all__ = [
     "NetworkHost",
     "OpenedFile",
     "PageTabRow",
+    "PageSaved",
     "ProposalReview",
     "ProposedChange",
     "SaveOutcome",
@@ -79,13 +80,16 @@ _AGENT_REQUESTS = ("clio/state", "clio/selection", "clio/draft", "clio/answer", 
 #: follow yet, and what the person says to the tab becomes that message.
 _BEFORE_FIRST_MESSAGE = ("clio/answer", "clio/listen")
 #: Requests about the file a viewer was opened on.
-_FILE_REQUESTS = ("clio/file/propose", "clio/unsupported")
+_FILE_REQUESTS = ("clio/file/propose", "clio/file/save", "clio/unsupported")
+#: Of those, what writes it.
+_EDIT_REQUESTS = ("clio/file/propose", "clio/file/save")
 #: What needs CLIO, its agent or the person there: an exported conversation has none of them.
 _LIVE_REQUESTS = (
     "tools/call",
     *_AGENT_REQUESTS,
     "clio/a2ui/action",
     "clio/file/propose",
+    "clio/file/save",
     "clio/media",
 )
 
@@ -593,6 +597,14 @@ class SaveOutcome(_Row):
         return self
 
 
+class PageSaved(_Row):
+    """What a page's own save wrote, as ``PUT .../file`` answers it."""
+
+    file: OpenedFile
+    #: What the person should know of it all the same, such as a version that was not recorded.
+    message: str
+
+
 class ViewOpeningRefusal(StrEnum):
     """The error codes of the opening route."""
 
@@ -623,6 +635,7 @@ def requests_off(
     edits: bool,
     file_writable: bool,
     carried: bool = True,
+    fixed: bool = False,
     for_export: bool = False,
 ) -> list[OffRequest]:
     """The requests an opening does not offer, for :attr:`ViewOpening.off`.
@@ -641,6 +654,8 @@ def requests_off(
         file_writable: Whether CLIO may write the open file, or what it is saved as.
         carried: Whether the conversation has the plugin. A viewer opens without that, and
             the plugin's tools and behaviors are then not the conversation's.
+        fixed: Whether the open file is a version that was kept, or an attached file. Saving it
+            makes another file or version, so a page cannot go on saving over it by itself.
         for_export: Whether it is shown for an exported conversation. What works only in CLIO
             is off, there and here alike, so the page draws once what it draws in the export.
     """
@@ -667,7 +682,9 @@ def requests_off(
     if placement is not ViewPlacement.viewer:
         off += [(request, ViewOffReason.no_file) for request in _FILE_REQUESTS]
     elif not edits:
-        off.append(("clio/file/propose", ViewOffReason.edits_not_declared))
+        off += [(request, ViewOffReason.edits_not_declared) for request in _EDIT_REQUESTS]
     elif not file_writable:
-        off.append(("clio/file/propose", ViewOffReason.file_read_only))
+        off += [(request, ViewOffReason.file_read_only) for request in _EDIT_REQUESTS]
+    elif fixed:
+        off.append(("clio/file/save", ViewOffReason.fixed_version))
     return [OffRequest(request=request, reason=reason) for request, reason in off]

@@ -53,7 +53,7 @@
       "name": "offers",
       "call": "view.offers(request)",
       "answers": "boolean",
-      "does": "Whether it works in this opening, so that its control can be left out if not: `'tools/call'`, `'clio/file/propose'`, `'clio/draft'` and `'clio/listen'` can be off."
+      "does": "Whether it works in this opening, so that its control can be left out if not: `'tools/call'`, `'clio/file/propose'`, `'clio/file/save'`, `'clio/draft'` and `'clio/listen'` can be off."
     },
     {
       "name": "ready",
@@ -90,6 +90,12 @@
       "call": "await view.propose(files: EditedFile[], summary, { signal?: AbortSignal })",
       "answers": "ProposalOutcome",
       "does": "Offers edited files to the person's Save, with one sentence that says what changed, and answers once that is over: see \"An editor\"."
+    },
+    {
+      "name": "save",
+      "call": "await view.save(file: { version, target?: ViewFileTarget, bytes: ArrayBuffer }, summary, { signal?: AbortSignal })",
+      "answers": "ViewFileFacts",
+      "does": "Saves one edited file now, for an editor that saves as the person works. Answers what the file is from then on: its `version` is the one you edit next. The person is the author, and the version before stays."
     },
     {
       "name": "callTool",
@@ -277,7 +283,7 @@
     },
     {
       "name": "PageCapability",
-      "type": "'live_connections' | 'microphone' | 'camera' | 'answer' | 'thinking' | 'send_messages'"
+      "type": "'live_connections' | 'microphone' | 'camera' | 'answer' | 'thinking' | 'send_messages' | 'save_changes'"
     },
     {
       "name": "ViewPicture",
@@ -387,6 +393,7 @@
     "crosshair",
     "eye",
     "eye-off",
+    "file-text",
     "filter",
     "flask-conical",
     "gem",
@@ -410,9 +417,11 @@
     "play",
     "plus",
     "refresh-cw",
+    "redo",
     "rotate-3d",
     "rotate-ccw",
     "ruler",
+    "save",
     "scan",
     "scissors",
     "search",

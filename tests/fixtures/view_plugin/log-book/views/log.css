@@ -1,0 +1,11 @@
+body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+textarea {
+  flex: 1;
+  resize: none;
+}

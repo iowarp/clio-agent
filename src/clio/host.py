@@ -82,6 +82,8 @@ class Capability(StrEnum):
     thinking = "thinking"
     #: In a page: send what the person said to CLIO as their message, when they stop talking.
     send_messages = "send_messages"
+    #: In a viewer's page: save what the person changes in it without them pressing Save.
+    save_changes = "save_changes"
 
 
 #: What a plugin's pages use, and not its code. A page that needs one its plugin does not list
@@ -94,6 +96,7 @@ FOR_PAGES = frozenset(
         Capability.answer,
         Capability.thinking,
         Capability.send_messages,
+        Capability.save_changes,
     }
 )
 

@@ -49,6 +49,14 @@
       "params": {
         "capability": "send_messages"
       }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/allow",
+      "params": {
+        "capability": "save_changes"
+      }
     }
   ],
   "results": [

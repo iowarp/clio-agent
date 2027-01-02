@@ -61,6 +61,10 @@ _WORDS = {
         "send what you say as your message",
         "Without it, what CLIO heard waits in the message box until you send it.",
     ),
+    Capability.save_changes: (
+        "save what you change in it without pressing Save",
+        "Each save keeps the version before it. Without it, CLIO asks you to save the changes.",
+    ),
 }
 
 

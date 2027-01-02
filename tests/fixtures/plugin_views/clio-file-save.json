@@ -1,0 +1,126 @@
+{
+  "method": "clio/file/save",
+  "from": "page",
+  "messages": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/file/save",
+      "params": {
+        "target": {
+          "kind": "open"
+        },
+        "version": "18f3a-1400",
+        "bytes": {
+          "$bytes": "UEsDBAo="
+        },
+        "summary": "Edited “Results”."
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clio/file/save",
+      "params": {
+        "target": {
+          "kind": "companion",
+          "name": "notes.txt"
+        },
+        "version": "",
+        "bytes": {
+          "$bytes": "UEsDBAo="
+        },
+        "summary": "Notes added."
+      }
+    }
+  ],
+  "results": [
+    {
+      "file": {
+        "name": "report.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "size": 4,
+        "version": "18f3b-4"
+      }
+    }
+  ],
+  "refused": [
+    {
+      "why": "it does not say what was edited",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/save",
+        "params": {
+          "target": {
+            "kind": "open"
+          },
+          "bytes": {
+            "$bytes": "UEsDBAo="
+          },
+          "summary": "Edited."
+        }
+      }
+    },
+    {
+      "why": "no sentence",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/save",
+        "params": {
+          "target": {
+            "kind": "open"
+          },
+          "version": "1-1",
+          "bytes": {
+            "$bytes": "UEsDBAo="
+          },
+          "summary": ""
+        }
+      }
+    },
+    {
+      "why": "a path where a companion name is required",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/save",
+        "params": {
+          "target": {
+            "kind": "companion",
+            "name": "../x"
+          },
+          "version": "1-1",
+          "bytes": {
+            "$bytes": "UEsDBAo="
+          },
+          "summary": "No."
+        }
+      }
+    },
+    {
+      "why": "a choice only the person makes",
+      "reason": "invalid_request",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "clio/file/save",
+        "params": {
+          "target": {
+            "kind": "open"
+          },
+          "version": "1-1",
+          "bytes": {
+            "$bytes": "UEsDBAo="
+          },
+          "summary": "Over it.",
+          "keep": "mine"
+        }
+      }
+    }
+  ]
+}

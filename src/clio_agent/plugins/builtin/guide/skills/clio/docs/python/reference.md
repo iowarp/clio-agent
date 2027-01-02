@@ -605,7 +605,7 @@ What a plugin's code can use of CLIO: one attribute per capability its class lis
 
 What a plugin uses of CLIO, for `capabilities` on its class.
 
-One of `Capability.session`, `Capability.context`, `Capability.records`, `Capability.calls`, `Capability.tools`, `Capability.processes`, `Capability.questions`, `Capability.models`, `Capability.artifacts`, `Capability.tasks`, `Capability.settings`, `Capability.paths`, `Capability.web`, `Capability.file`, `Capability.live_connections`, `Capability.microphone`, `Capability.camera`, `Capability.answer`, `Capability.thinking`, `Capability.send_messages`.
+One of `Capability.session`, `Capability.context`, `Capability.records`, `Capability.calls`, `Capability.tools`, `Capability.processes`, `Capability.questions`, `Capability.models`, `Capability.artifacts`, `Capability.tasks`, `Capability.settings`, `Capability.paths`, `Capability.web`, `Capability.file`, `Capability.live_connections`, `Capability.microphone`, `Capability.camera`, `Capability.answer`, `Capability.thinking`, `Capability.send_messages`, `Capability.save_changes`.
 
 ## Models
 

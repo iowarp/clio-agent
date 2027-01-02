@@ -131,6 +131,7 @@ def test_what_an_opening_does_not_offer() -> None:
             edits=case["edits"],
             file_writable=case["file_writable"],
             carried=case.get("carried", True),
+            fixed=case.get("fixed", False),
             for_export=case.get("for_export", False),
         )
         got = [[row.request, row.reason.value] for row in off]

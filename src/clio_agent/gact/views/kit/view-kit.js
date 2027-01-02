@@ -974,6 +974,15 @@ async function ot(t = {}) {
 				});
 			});
 		},
+		save: async ({ target: e = { kind: "open" }, bytes: t, version: n }, r, i) => {
+			let { file: a } = await _("clio/file/save", {
+				target: e,
+				bytes: t,
+				version: n,
+				summary: r
+			}, i).answer;
+			return e.kind === "open" && (d = a), a;
+		},
 		callTool: (e, t = {}, n = {}) => v(n, (n, r) => _("tools/call", {
 			name: e,
 			arguments: t,

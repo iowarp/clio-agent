@@ -46,7 +46,8 @@ def media_type(path: Path) -> str:
     )
 
 
-@lru_cache(maxsize=128)
+# An editor's page is hundreds of files: fewer than that here, and each opening compresses anew.
+@lru_cache(maxsize=1024)
 def _compressed(path: Path, version: tuple[int, int]) -> bytes:
     """The file as gzip. ``version`` is its time and size, so an edited one is read again.
 

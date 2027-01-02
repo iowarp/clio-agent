@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
     from clio_agent.gact.views.openings import OpenView
 
-__all__ = ["Proposal", "Proposals", "proposals", "register_proposal_routes"]
+__all__ = ["Proposal", "Proposals", "proposals", "receive", "register_proposal_routes"]
 
 #: How much of a file is in memory while it arrives.
 _PIECE = 4 * 1024 * 1024
@@ -165,7 +165,7 @@ def _propose(app: Any, view: OpenView, asked: ViewProposalRequest) -> Proposal:
     return Proposal(asked.summary, files)
 
 
-async def _receive(file: _File, body: AsyncIterator[bytes]) -> None:
+async def receive(file: _File, body: AsyncIterator[bytes]) -> None:
     """Write one file's bytes as they come, and no more than were announced."""
     received, piece = 0, bytearray()
 
@@ -231,7 +231,7 @@ def register_proposal_routes(
                 raise ViewProtocolError(
                     ViewErrorReason.not_found, f"The proposal has {len(files)} files."
                 )
-            await _receive(files[index], request.stream())
+            await receive(files[index], request.stream())
         except ViewProtocolError as exc:
             raise failure(exc) from exc
         return Response(status_code=204)

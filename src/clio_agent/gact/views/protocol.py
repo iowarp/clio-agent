@@ -134,6 +134,7 @@ class PageCapability(StrEnum):
     answer = "answer"
     thinking = "thinking"
     send_messages = "send_messages"
+    save_changes = "save_changes"
 
 
 class MediaKind(StrEnum):
@@ -164,6 +165,8 @@ class ViewOffReason(StrEnum):
     edits_not_declared = "edits_not_declared"
     #: A file CLIO may not write.
     file_read_only = "file_read_only"
+    #: A version that was kept, or an attached file: a save makes another of it.
+    fixed_version = "fixed_version"
     #: The page is shown in an exported conversation, or for one: it is a saved copy.
     saved_copy = "saved_copy"
 
@@ -503,6 +506,25 @@ class ProposeParams(_FromPage):
 
 class ProposeResult(_FromClio):
     proposal: Text
+
+
+class FileSaveParams(_FromPage):
+    """The person's edits of one file, saved by the page itself (``save_changes``). It is written
+    only while the file is still ``version``: for another, ``file_changed`` says so, and the page
+    puts the edits into the newer one and saves again."""
+
+    target: FileTarget
+    #: The version that was edited; empty for a companion the page found none of.
+    version: Annotated[str, Field(max_length=200)]
+    data: Annotated[ProposalBytes, Field(alias="bytes")]
+    #: One sentence for the agent: what changed.
+    summary: Summary
+
+
+class FileSaveResult(_FromClio):
+    """The file as it is now: what the page edits next is this version."""
+
+    file: FileFacts
 
 
 class ToolCallParams(_FromPage):
@@ -985,6 +1007,7 @@ VIEW_METHODS: Mapping[str, ViewMethod] = {
     "clio/data": ViewMethod(_PAGE, DataParams, DataResult),
     "clio/file/read": ViewMethod(_PAGE, FileReadParams, FileReadResult),
     "clio/file/propose": ViewMethod(_PAGE, ProposeParams, ProposeResult),
+    "clio/file/save": ViewMethod(_PAGE, FileSaveParams, FileSaveResult),
     "tools/call": ViewMethod(_PAGE, ToolCallParams, ToolCallResult),
     "clio/controls": ViewMethod(_PAGE, ControlsParams, Nothing),
     "clio/state": ViewMethod(_PAGE, StateParams, Nothing),

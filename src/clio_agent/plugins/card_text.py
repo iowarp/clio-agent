@@ -239,6 +239,8 @@ def _line(line: CardLine) -> str:
             return "Its pages can read the agent's visible thinking as it is written"
         case UsesLine(capability=Capability.send_messages):
             return "Its pages can send what you say to CLIO as your message, when you stop talking"
+        case UsesLine(capability=Capability.save_changes):
+            return "Its pages can save what you change in them without you pressing Save"
         case UsesLine(capability=Capability.records):
             return f"Keeps records of its own in {_CONTEXT_ENGINE}"
         case UsesLine(capability=Capability.context):

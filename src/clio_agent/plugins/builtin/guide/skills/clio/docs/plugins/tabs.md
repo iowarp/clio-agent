@@ -266,6 +266,7 @@ Your class lists the rest in `capabilities`, and the card shows it. When a page 
 |---|---|
 | `answer`, `thinking` | Read the agent's answer, or its visible thinking, as it is written, with `view.followAnswer(changed, { thinking: true })`. `changed` gets `text`, and in `added` only what is new, to speak it |
 | `send_messages` | Send what the person says to CLIO as their message. Without it, the words wait in the message box |
+| `save_changes` | In a viewer: save what the person changes without them pressing Save. Without it, CLIO asks |
 | `live_connections` | Open live audio and video connections (WebRTC), such as to a service with a talking face. No browser can limit where these go, and the card says so |
 | `microphone`, `camera` | Get the person's microphone or camera from `view.media('microphone')`, or from a library that calls `getUserMedia` |
 
