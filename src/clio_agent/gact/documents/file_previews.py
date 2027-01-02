@@ -29,9 +29,11 @@ from clio_agent.gact.documents.renditions import (
     ConvertedPdf,
     PreparedPdf,
     RenditionError,
+    can_render_again,
     convert_staged,
     copy_with_time,
     find_prepared_pdf,
+    lacks_of,
 )
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime.document_stack.process import scratch_root
@@ -98,7 +100,7 @@ class FilePreview:
         }
 
 
-def _lock(root: Path, source_sha256: str) -> threading.Lock:
+def conversion_lock(root: Path, source_sha256: str) -> threading.Lock:
     # Two viewers opening the same bytes wait for one conversion instead of running two.
     with _LOCKS_GUARD:
         return _LOCKS.setdefault((str(root), source_sha256), threading.Lock())
@@ -113,9 +115,10 @@ def _resolve(app: "FastAPI", workspace_id: str, path: str) -> tuple[Path, Path]:
         raise FilePreviewError(exc.status, exc.code, str(exc)) from exc
 
 
-def _publish(
+def publish(
     root: Path, source: Path, staged: Path, converted: ConvertedPdf, sha: str
 ) -> PreparedPdf:
+    """Keep a conversion of the bytes ``sha`` as the newest one, for every later reader."""
     if sha256_file(staged) != sha:
         raise RenditionError("source changed during PDF conversion")
     output = scratch_root(root) / "output"
@@ -125,6 +128,7 @@ def _publish(
     pdf = run_dir / f"{source.stem}.pdf"
     shutil.copyfile(win_extended_path(converted.pdf), win_extended_path(pdf))
     pdf_sha256 = sha256_file(pdf)
+    lacks = converted.lacks()
     manifest = {
         "schema": "clio.document-preparation.v1",
         "action": "render",
@@ -136,7 +140,7 @@ def _publish(
         "pdf": str(pdf),
         "pdf_sha256": pdf_sha256,
         "converter": converted.converter,
-        **converted.lacks(),
+        **lacks,
         "visual_review": "not performed",
         "run_directory": str(run_dir),
         "manifest": str(run_dir / "manifest.json"),
@@ -150,7 +154,7 @@ def _publish(
         pdf_sha256,
         converted.converter,
         run_dir / "manifest.json",
-        converted.lacks(),
+        lacks,
     )
 
 
@@ -172,14 +176,22 @@ def _preview_cache_root(workspace_id: str, resolved_root: Path, *, create: bool 
     return target
 
 
-def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
+def preview_file(
+    app: "FastAPI", workspace_id: str, path: str, *, again: bool = False
+) -> FilePreview:
     """Render ``path`` in ``workspace_id`` to PDF, reusing an existing render of its bytes.
+
+    ``again`` makes a new one where a font has come since that the kept one lacked, and
+    carries the file's comments to it.
 
     Raises:
         FilePreviewError: the file is missing, outside the workspace, or not previewable.
         RenditionUnavailableError: no converter can run now (typed ``reason``).
         RenditionError: the conversion failed.
     """
+    # render_again also renders for a conversation, and keeps what it makes here.
+    from clio_agent.gact.documents.render_again import keep_earlier, renew_file  # noqa: PLC0415
+
     root, absolute = _resolve(app, workspace_id, path)
     cache_root = _preview_cache_root(workspace_id, root, create=True)
     name = absolute.name
@@ -196,10 +208,12 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
             "LaTeX projects build their PDF inside a conversation",
         )
     sha = sha256_file(absolute)
-    with _lock(cache_root, sha):
+    with conversion_lock(cache_root, sha):
         prepared = find_prepared_pdf(cache_root, sha)
-        reused = prepared is not None
-        if prepared is None:
+        reused = prepared is not None and not (again and can_render_again(prepared.lacks))
+        if prepared is not None and not reused:
+            keep_earlier(app, workspace_id, absolute, sha)
+        if prepared is None or not reused:
 
             def stage(temporary_root: Path) -> Path:
                 staged = temporary_root / name
@@ -209,10 +223,12 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
             prepared = convert_staged(
                 cache_root,
                 stage,
-                lambda staged, converted: _publish(cache_root, absolute, staged, converted, sha),
+                lambda staged, converted: publish(cache_root, absolute, staged, converted, sha),
                 original=absolute,
                 workspace=root,
             )
+    if again and not reused:
+        renew_file(app, workspace_id, absolute, sha, prepared)
     relative = absolute.relative_to(root).as_posix()
     return FilePreview(
         workspace_id=workspace_id,
@@ -226,7 +242,7 @@ def preview_file(app: "FastAPI", workspace_id: str, path: str) -> FilePreview:
         pdf_bytes=prepared.pdf.stat().st_size,
         converter=prepared.converter,
         reused=reused,
-        lacks=prepared.lacks,
+        lacks=lacks_of(prepared.lacks),
     )
 
 

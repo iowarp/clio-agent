@@ -407,6 +407,7 @@ class DocumentManifest(_WireModel):
     rendition_formats: list[str] = Field(default_factory=list)
     missing_characters: list[str] = Field(default_factory=list)
     missing_scripts: list[dict[str, Any]] = Field(default_factory=list)
+    can_render_again: bool = False
     omitted: list[dict[str, Any]] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)
 

@@ -36,7 +36,7 @@ from clio_agent.gact.documents.latex.rendition import (
 )
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import document_helper
-from clio_agent.runtime.document_fonts import missing_scripts
+from clio_agent.runtime.document_fonts import families_for, missing_scripts
 from clio_agent.runtime.document_helper_contract import (
     DocumentHelperError,
     DocumentHelperReason,
@@ -57,6 +57,11 @@ if TYPE_CHECKING:
 MISSING_CHARACTERS = "missing_characters"
 #: Their scripts, as a person is told of them: ``script``, ``characters`` and ``font``.
 MISSING_SCRIPTS = "missing_scripts"
+#: The installed fonts of those scripts that lack the characters all the same. A font that is not
+#: among them came later, so a new PDF can have what this one does not.
+FONTS_TRIED = "fonts_tried"
+#: In an answer: whether such a font is on this computer now.
+CAN_RENDER_AGAIN = "can_render_again"
 #: Where they keep what else of the document is not in its PDF.
 OMITTED = "omitted"
 
@@ -122,17 +127,19 @@ class ConvertedPdf:
 
     def lacks(self) -> dict[str, Any]:
         """What the PDF does not show, as a manifest and a producer keep it."""
-        return lacks_of(
-            {
-                MISSING_CHARACTERS: list(self.missing_characters),
-                OMITTED: [entry.to_json() for entry in self.omitted],
-            }
-        )
+        return {
+            MISSING_CHARACTERS: list(self.missing_characters),
+            FONTS_TRIED: list(families_for(self.missing_characters)),
+            OMITTED: [entry.to_json() for entry in self.omitted],
+        }
 
 
 @dataclass(frozen=True)
 class PreparedPdf:
-    """A complete render manifest whose PDF still matches its recorded checksum."""
+    """A complete render manifest whose PDF still matches its recorded checksum.
+
+    ``lacks`` is what the manifest keeps of it; :func:`lacks_of` makes an answer of that.
+    """
 
     pdf: Path
     pdf_sha256: str
@@ -177,12 +184,13 @@ def copy_with_time(source: Path, target: Path) -> None:
     os.utime(win_extended_path(target), ns=(changed.st_atime_ns, changed.st_mtime_ns))
 
 
-def _source_path(
+def source_copy(
     workspace_root: Path,
     version: ArtifactVersion,
     temporary_root: Path,
     name: str,
 ) -> Path:
+    """Copy the version's own bytes into ``temporary_root``, under the file's name."""
     if version.sha256:
         from clio_agent.gact.artifacts.cas import CASStore
 
@@ -336,10 +344,16 @@ def render_pdf(
     session_id: str,
     record: ArtifactRecord,
     version: ArtifactVersion,
+    *,
+    renewed: PreparedPdf | None = None,
 ) -> RenditionResult:
-    """Render an immutable source version to a derived immutable PDF artifact."""
+    """Render an immutable source version to a derived immutable PDF artifact.
+
+    ``renewed`` is a PDF made again of the same bytes: it becomes the newest version of the
+    rendition, where a kept one is otherwise used again.
+    """
     try:
-        return _render_pdf(app, session_id, record, version)
+        return _render_pdf(app, session_id, record, version, renewed)
     except (OSError, DocumentError) as exc:
         raise RenditionError(str(exc)) from exc
 
@@ -349,13 +363,29 @@ def lacks_of(record: Mapping[str, Any]) -> dict[str, Any]:
 
     One made before this was kept lacks nothing that is known.
     """
-    kept = {key: record.get(key) for key in (MISSING_CHARACTERS, OMITTED)}
-    lacks: dict[str, Any] = {
-        key: list(value) if isinstance(value, list) else [] for key, value in kept.items()
-    }
+    kept = kept_lacks(record)
+    lacks: dict[str, Any] = {key: kept[key] for key in (MISSING_CHARACTERS, OMITTED)}
     # Worked out from the characters, so that a PDF made before has it too.
     lacks[MISSING_SCRIPTS] = [asdict(found) for found in missing_scripts(lacks[MISSING_CHARACTERS])]
+    lacks[CAN_RENDER_AGAIN] = can_render_again(record)
     return lacks
+
+
+def kept_lacks(record: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """What a render's manifest or a rendition's producer keeps of what its PDF lacks."""
+    values = {key: record.get(key) for key in (MISSING_CHARACTERS, FONTS_TRIED, OMITTED)}
+    return {key: list(value) if isinstance(value, list) else [] for key, value in values.items()}
+
+
+def unseen_characters(record: Mapping[str, Any]) -> str:
+    """The characters the PDF shows a question mark for, as one string."""
+    return "".join(str(character) for character in kept_lacks(record)[MISSING_CHARACTERS])
+
+
+def can_render_again(record: Mapping[str, Any]) -> bool:
+    """Whether this computer has got a font since for a script the kept PDF lacks."""
+    kept = kept_lacks(record)
+    return bool(set(families_for(kept[MISSING_CHARACTERS])) - set(kept[FONTS_TRIED]))
 
 
 def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> PreparedPdf | None:
@@ -412,7 +442,7 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
                 manifest["pdf_sha256"],
                 str(manifest.get("converter") or "prepared document"),
                 manifest_path,
-                lacks_of(manifest),
+                kept_lacks(manifest),
             )
         except (OSError, ValueError, TypeError) as exc:
             _LOGGER.debug("Ignoring unavailable prepared PDF manifest %s: %s", candidate, exc)
@@ -451,7 +481,11 @@ def convert_staged(
 
 
 def _render_pdf(
-    app: "FastAPI", session_id: str, record: ArtifactRecord, version: ArtifactVersion
+    app: "FastAPI",
+    session_id: str,
+    record: ArtifactRecord,
+    version: ArtifactVersion,
+    renewed: PreparedPdf | None,
 ) -> RenditionResult:
     workspace_root = _workspace_root(app, record.workspace_id)
     rendition_root = (
@@ -464,7 +498,7 @@ def _render_pdf(
     target = rendition_root / f"{Path(record.name).stem}.pdf"
     if not target.resolve().is_relative_to(workspace_root):
         raise RenditionError("PDF preview output escapes the active workspace")
-    existing = find_pdf_rendition(app, record, version)
+    existing = None if renewed else find_pdf_rendition(app, record, version)
     if existing is not None:
         retained_hash = existing.version.sha256 or ""
         if not retained_hash:
@@ -479,7 +513,7 @@ def _render_pdf(
         return RenditionResult(
             existing.record, existing.version, existing.converter, workspace_path=target
         )
-    prepared = None if is_latex(record.name) else _prepared_pdf(workspace_root, version)
+    prepared = None if is_latex(record.name) else renewed or _prepared_pdf(workspace_root, version)
     if is_latex(record.name):
         try:
             converter, latex_producer = build_rendition(
@@ -505,11 +539,11 @@ def _render_pdf(
         )
     if prepared is not None:
         _copy_preview(prepared.pdf, target, prepared.pdf_sha256)
-        converter, lacks = prepared.converter, prepared.lacks
+        converter, lacks = prepared.converter, dict(prepared.lacks)
     else:
 
         def stage(temporary_root: Path) -> Path:
-            return _source_path(workspace_root, version, temporary_root, record.name)
+            return source_copy(workspace_root, version, temporary_root, record.name)
 
         def publish(source: Path, converted: ConvertedPdf) -> ConvertedPdf:
             if version.sha256 and sha256_file(source) != version.sha256:
@@ -602,6 +636,8 @@ def _copy_preview(source: Path, target: Path, expected_sha256: str = "") -> None
 
 
 __all__ = [
+    "CAN_RENDER_AGAIN",
+    "FONTS_TRIED",
     "MISSING_CHARACTERS",
     "OMITTED",
     "ConvertedPdf",
@@ -610,9 +646,13 @@ __all__ = [
     "RenditionPreparingError",
     "RenditionResult",
     "RenditionUnavailableError",
+    "can_render_again",
     "convert_staged",
     "copy_with_time",
     "find_prepared_pdf",
+    "kept_lacks",
     "lacks_of",
     "render_pdf",
+    "source_copy",
+    "unseen_characters",
 ]

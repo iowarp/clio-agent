@@ -110,6 +110,9 @@ class MarkTarget:
     session_id: str = ""
     cache: dict[str, Any] = field(default_factory=dict)
     shown: "tuple[ArtifactRecord, ArtifactVersion] | None" = None
+    #: Characters the rendition had no font for. Its pages show, and a person selects, a question
+    #: mark for each, while its text has the character.
+    unseen: str = ""
 
     @property
     def name(self) -> str:

@@ -259,6 +259,8 @@ class CreateRenditionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     format: Literal["pdf"] = "pdf"
+    #: Make a new PDF where a font has come since that the kept one lacked.
+    again: bool = False
 
 
 class DocumentManifest(BaseModel):
@@ -280,6 +282,9 @@ class DocumentManifest(BaseModel):
     missing_characters: list[str] = Field(default_factory=list)
     #: The scripts they are of: ``script``, how many ``characters``, and a free ``font`` that has it.
     missing_scripts: list[dict[str, Any]] = Field(default_factory=list)
+    #: Whether a font for one of them was installed since: a new PDF, asked for with ``again``,
+    #: has what this one does not.
+    can_render_again: bool = False
     #: What else of the document its PDF does not show: ``kind``, ``reason``, and the ``places``
     #: it is on, counted in ``unit`` (``page``, ``sheet`` or ``slide``).
     omitted: list[dict[str, Any]] = Field(default_factory=list)

@@ -184,6 +184,10 @@ Asian or Indic font: one weight of Noto Sans SC is about 11 MB, and the whole pa
 `reason`, and the `places` it is on, counted in `unit`. It is in the answer of a preview, in
 the PDF's own document manifest, in `pdf_previews` of `create_artifact` and in a render's
 `manifest.json`. PDFs made before stay as they were made, since comments point at their pages.
+A font installed later is noticed, not applied: an answer about a PDF then has
+`can_render_again`, and the person's Render again (`again: true`, `render_again.py`) makes a
+new version of it and re-anchors the document's comments. `fonts_tried` in the record are the
+fonts that name the script and lack the characters, so one of those is not offered again.
 
 **The same bytes.** The time in a PDF is the time its source was changed, so one file with the
 same fonts gives the same PDF.

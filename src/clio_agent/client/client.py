@@ -740,13 +740,19 @@ class DocumentsAPI:
         response = self._client._request("GET", f"/v1/artifacts/{artifact_id}/document/content")
         return response.content
 
-    def render_pdf(self, artifact_id: str, *, session_id: str) -> DocumentManifest:
-        """Create a derived PDF rendition."""
+    def render_pdf(
+        self, artifact_id: str, *, session_id: str, again: bool = False
+    ) -> DocumentManifest:
+        """Create a derived PDF rendition.
+
+        A kept one is used again. With ``again`` a new one is made where the kept one's
+        ``can_render_again`` says that the computer has got a font it lacked.
+        """
 
         response = self._client._request(
             "POST",
             f"/v1/artifacts/{artifact_id}/renditions",
-            json={"format": "pdf"},
+            json={"format": "pdf", "again": again},
             params={"session_id": session_id},
         )
         return DocumentManifest.model_validate(response.json()["artifact"])

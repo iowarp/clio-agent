@@ -316,6 +316,21 @@ def missing_scripts(characters: Iterable[str]) -> tuple[MissingScript, ...]:
     return tuple(MissingScript(script, count, font) for (script, font), count in ordered)
 
 
+def families_for(
+    characters: Iterable[str], installed: Iterable[InstalledFace] | None = None
+) -> tuple[str, ...]:
+    """The installed font families that say they have a script of these characters.
+
+    Nothing is read from the disk when there are no characters, or when they are of no script
+    that a font names.
+    """
+    scripts = scripts_of("".join(characters))
+    if not scripts:
+        return ()
+    faces = installed_fonts() if installed is None else installed
+    return tuple(sorted({face.family for face in faces if face.scripts & scripts}))
+
+
 def missing_note(characters: Sequence[str]) -> str:
     """One sentence for each script a PDF lacks, for whoever reads the result; else nothing."""
     return " ".join(
