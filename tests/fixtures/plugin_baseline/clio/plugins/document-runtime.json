@@ -66,7 +66,7 @@
    "name": "prepare_document",
    "kind": "native",
    "title": "Prepare Document",
-   "description": "Inspect or render a workspace document, or recalculate a copy of a workbook.\n\nSource files remain unchanged. Read the returned manifest and bounded content\nderivative. Rendering draws Office files, PDF, LaTeX and Markdown as pages: full\nPNG pages and labelled six-page contact sheets. An .html page is pictured\nwhole as a screen shows it, from its top to its end, in pieces of 1500 pixels,\n1280 wide or as wide as width says; its printed form is the pdf. Inspect the overviews for consistency and full pages for fine detail\nwith view_image or view_pdf; rendering alone does not perform visual review.\nA .tex file is the paper's main one, built with the files beside it; its\nproblems come with the pages, or in their place when no PDF was made.\nLong documents require pages such as '1-5,8'. A sheet of a workbook draws the\npages of that sheet, and a cell_range such as 'A1:D20' that part of it; inspecting\na large workbook requires both.\nRecalculation checks cached formulas and errors, not business correctness.\n",
+   "description": "Inspect or render a workspace document, recalculate a copy of a workbook, or make a\nmodern copy of an old or OpenDocument file.\n\nSource files remain unchanged. Read the returned manifest and bounded content\nderivative. Rendering draws Office files, PDF, LaTeX and Markdown as pages: full\nPNG pages and labelled six-page contact sheets. An .html page is pictured\nwhole as a screen shows it, from its top to its end, in pieces of 1500 pixels,\n1280 wide or as wide as width says; its printed form is the pdf. Inspect the overviews for consistency and full pages for fine detail\nwith view_image or view_pdf; rendering alone does not perform visual review.\nA .tex file is the paper's main one, built with the files beside it; its\nproblems come with the pages, or in their place when no PDF was made.\nLong documents require pages such as '1-5,8'. A sheet of a workbook draws the\npages of that sheet, and a cell_range such as 'A1:D20' that part of it; inspecting\na large workbook requires both.\nRecalculation checks cached formulas and errors, not business correctness.\nmodernize makes a .docx, .xlsx or .pptx beside a file, with its pages, styles and\nobjects, and returns the path of that new file. It is how an old .doc, .xls or .ppt is\nchanged, which CLIO only reads. An .rtf, .odt, .ods or .odp can be changed as it is,\nand gets such a copy when the person wants to go on in Word, Excel, PowerPoint or the\neditor. not_carried_over lists what of this file is not in the copy; it is empty when\nnothing is missing.\n",
    "read_only": false,
    "bookkeeping": false,
    "subject": "",
@@ -86,7 +86,8 @@
       "enum": [
        "inspect",
        "render",
-       "recalculate"
+       "recalculate",
+       "modernize"
       ],
       "default": "inspect"
      },
