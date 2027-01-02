@@ -113,7 +113,9 @@ _SKIP_SCAN_DIRS = frozenset(
 )
 _GENERIC_DOC_STEMS = frozenset({"document", "source", "input", "file", "manuscript", "article"})
 _DERIVED_DOC_PREFIXES = ("annotated", "highlighted", "marked", "redacted")
-_BROWSER_COMMENT_KINDS = frozenset({"browser-page", "a2ui-surface", "mcp-app", "agent-answer"})
+_BROWSER_COMMENT_KINDS = frozenset(
+    {"browser-page", "a2ui-surface", "mcp-app", "agent-answer", "file-passage"}
+)
 _WRITE_TOOL_NAMES = frozenset(
     {
         "fs_write_file",

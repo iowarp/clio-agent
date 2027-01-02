@@ -53,7 +53,8 @@ class DocumentAnchor(BaseModel):
     ``source`` names a target that is not an artifact: a browser page (``page``:
     ``{id, url, title}``, ``captured_at``, and for a picked element its accessibility
     target ``ax``: ``{role, name}``), an agent answer (``message_id``) or an A2UI
-    surface (``surface``, ``component_id``, ``revision``, and the data under the mark).
+    surface (``surface``, ``component_id``, ``revision``, and the data under the mark), or
+    the workspace file a quoted passage is in (``path``, ``lines``, ``file_revision``).
     """
 
     model_config = ConfigDict(extra="forbid")

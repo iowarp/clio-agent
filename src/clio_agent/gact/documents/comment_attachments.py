@@ -47,7 +47,9 @@ __all__ = [
     "register_surface",
 ]
 
-SurfaceKind = Literal["agent-answer", "a2ui-surface", "browser-page", "mcp-app", "file-view"]
+SurfaceKind = Literal[
+    "agent-answer", "a2ui-surface", "browser-page", "mcp-app", "file-view", "file-passage"
+]
 _MAX_IMAGE_BASE64 = 12 * 1024 * 1024
 
 
@@ -275,6 +277,12 @@ def render_attachment(
         )
 
         register_surface("file-view", render_file_view_comments)
+    if attachment.kind == "file-passage" and attachment.kind not in _SURFACES:
+        from clio_agent.gact.documents.file_passage_comments import (  # noqa: PLC0415
+            render_file_passage_comments,
+        )
+
+        register_surface("file-passage", render_file_passage_comments)
     handler = _SURFACES.get(attachment.kind)
     if handler is None:
         text = (
@@ -291,6 +299,7 @@ _KIND_WORDS = {
     "browser-page": "a page",
     "mcp-app": "an app view",
     "file-view": "a file view",
+    "file-passage": "a file",
 }
 
 
