@@ -951,6 +951,12 @@ def wrap_confined(
             )
             env_overlay.update(github_env)
             net_env = {**net_env, **github_env}
+        for_node: dict[str, str] = {}
+        if sys.platform == "darwin" and not reads.anywhere:
+            from clio_agent.runtime import sandbox_macos  # noqa: PLC0415 - only there
+
+            cmd, arg_list = sandbox_macos.by_its_file(cmd, arg_list, cwd)
+            for_node = sandbox_macos.node_settings()
         # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
         # The Landlock rung lets a held child make no UDP socket, so it is given none.
         held = resolved_state.mechanism == MECHANISM_LANDLOCK and no_way_around_proxy(
@@ -970,7 +976,7 @@ def wrap_confined(
         if container_env or (firewalled and contained is None):
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
         if resolved_state.mechanism == MECHANISM_CODEX and sys.platform == "darwin":
-            cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env)
+            cmd, arg_list = sandbox_net.with_channel_env(cmd, arg_list, net_env, for_node)
         if contained is not None:
             cmd, arg_list = windows_containers.command(
                 contained.capabilities, [cmd, *arg_list], ports=(proxy_port or 0, *ports)

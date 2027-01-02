@@ -66,10 +66,10 @@ from .sandbox_codex_profile import (
     CodexProfileError,
     _render_layer_toml,  # noqa: F401 - re-exported for callers and tests
     codex_layer_name,
-    macos_links,
     synthesize_codex_profile,
     validate_codex_profile,
 )
+from .sandbox_macos import start_reads
 
 logger = logging.getLogger(__name__)
 
@@ -567,8 +567,9 @@ def compose_codex_spawn(
         if windows_sandbox == "elevated":
             mxc = False
     if platform == "darwin" and read_spec is not None and not read_spec.anywhere:
-        passed = macos_links((*read_spec.roots, command, *args))
-        read_spec = replace(read_spec, roots=(*read_spec.roots, *passed))
+        # What macOS asks for to follow the way to a program: see :mod:`.sandbox_macos`.
+        needed = start_reads(read_spec.roots, (command, *args))
+        read_spec = replace(read_spec, roots=(*read_spec.roots, *needed))
     profile = synthesize_codex_profile(
         roots,
         platform=platform,

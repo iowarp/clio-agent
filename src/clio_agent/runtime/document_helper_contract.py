@@ -262,11 +262,6 @@ class DocumentHelperResult:
         return f"document-helper {self.helper_version}"
 
 
-#: Node.js otherwise looks at every folder above the program to follow links, which the helper's
-#: sandbox refuses on a Mac. The program is one file, so there is nothing to follow.
-_AS_NAMED = ("--preserve-symlinks-main", "--preserve-symlinks")
-
-
 def helper_command(node: Path, program: Path) -> list[str]:
     """The command of one run, which then reads its request from standard input.
 
@@ -282,7 +277,7 @@ def helper_command(node: Path, program: Path) -> list[str]:
             raise DocumentHelperError(
                 DocumentHelperReason.HELPER_MISSING, f"{name} is not installed at {path}."
             )
-    return [str(node), *_AS_NAMED, str(program)]
+    return [str(node), str(program)]
 
 
 #: What ``env``, a shell, ``sandbox-exec`` and CLIO's launchers end with when they cannot start the

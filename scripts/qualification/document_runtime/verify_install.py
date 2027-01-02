@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from helper_chain import explain
+from strict_starts import check as strict_starts
 
 from clio_agent.runtime import sandbox
 from clio_agent.runtime.document_runtime import (
@@ -56,7 +57,7 @@ def main() -> None:
             if source.suffix == ".xlsx":
                 _convert(result, "recalculate", source, root)
         if sys.platform == "darwin":
-            explain(Path(made[0]), root / "smoke" / "helper-chain", links_only=True)
+            strict_starts(root / "smoke" / "strict starts")
     script = Path(result["javascript"]["workspace"]) / "verify-installed.cjs"
     script.write_text(
         "require('docx'); require('pptxgenjs'); require('sharp'); "
