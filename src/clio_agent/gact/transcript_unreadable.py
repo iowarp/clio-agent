@@ -12,7 +12,9 @@ existing :class:`~clio_agent.gact.messages.LedgerReadError` with one of two caus
   will not help;
 * ``arc_store_format_old`` -- a message chunk is in the format of CLIO 0.9.5.1 or older
   (``arc_chunk_format_unsupported``), which this CLIO cannot open: the message says
-  how to move the old data aside (:mod:`clio_agent.gact.store_format_boot`).
+  how to move the old data aside (:mod:`clio_agent.gact.store_format_boot`);
+* ``stored_by_newer_clio`` -- the conversation's tasks are in a format of a later CLIO: it goes
+  on once this one is updated.
 
 :func:`install_unreadable_transcript_handler` answers ``503 messages_unavailable``
 with that cause on every route that reads a transcript. Blob and tag names stay in
@@ -46,6 +48,8 @@ STORAGE_UNREACHABLE = "storage_unreachable"
 TRANSCRIPT_CORRUPT = "transcript_corrupt"
 #: The stored transcript is in the format of CLIO 0.9.5.1 or older (not readable here).
 STORE_FORMAT_OLD = ARC_STORE_FORMAT_OLD
+#: A newer CLIO stored the conversation in a format this one does not know.
+STORED_BY_NEWER_CLIO = "stored_by_newer_clio"
 #: The GACT error code a client sees.
 MESSAGES_UNAVAILABLE = "messages_unavailable"
 
@@ -60,6 +64,14 @@ def _unreadable(session_id: str, cause: str, exc: Exception) -> LedgerReadError:
     )
     error = LedgerReadError(f"session {session_id} transcript is unreadable ({cause})")
     error.cause = cause
+    return error
+
+
+def stored_by_newer_clio(session_id: str) -> LedgerReadError:
+    """The error of a conversation that only a newer CLIO can go on with."""
+
+    error = LedgerReadError(f"session {session_id} was stored by a newer CLIO")
+    error.cause = STORED_BY_NEWER_CLIO
     return error
 
 
@@ -99,6 +111,10 @@ def install_unreadable_transcript_handler(app: "FastAPI") -> None:
         messages = {
             TRANSCRIPT_CORRUPT: "This conversation's stored messages are damaged and cannot be read.",
             STORE_FORMAT_OLD: conversation_message(),
+            STORED_BY_NEWER_CLIO: (
+                "A newer CLIO wrote this conversation in a form that this one cannot read. Update "
+                "CLIO to go on with it. Nothing of it was changed."
+            ),
         }
         corrupt = exc.cause in messages  # retrying will not help
         info = ErrorInfo(
@@ -120,8 +136,10 @@ def install_unreadable_transcript_handler(app: "FastAPI") -> None:
 __all__ = [
     "MESSAGES_UNAVAILABLE",
     "STORAGE_UNREACHABLE",
+    "STORED_BY_NEWER_CLIO",
     "STORE_FORMAT_OLD",
     "TRANSCRIPT_CORRUPT",
     "install_unreadable_transcript_handler",
+    "stored_by_newer_clio",
     "typed_transcript_read",
 ]

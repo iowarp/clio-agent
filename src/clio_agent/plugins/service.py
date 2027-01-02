@@ -225,6 +225,8 @@ class PluginService:
         self._ready = False
         self._background_sync_active = False
         self.ready_error: dict[str, Any] | None = None
+        #: The pinned resolutions read so far, by digest.
+        self._pinned: dict[str, Resolution] = {}
 
     def mark_background_sync_started(self) -> None:
         """Record that server boot is running :meth:`ready` in the background.
@@ -359,6 +361,7 @@ class PluginService:
             else native_tool_names(),
             default_marketplace=DEFAULT_MARKETPLACE,
             generators={"ui_catalog": ui_catalog_text},
+            not_read=self.store.not_read(),
         )
 
     def brought(
@@ -722,7 +725,7 @@ class PluginService:
                 "extends": entry.variation.extends,
             }
         if pin:
-            self.store.save_resolution(resolution.digest, resolution.to_dict())
+            self._pin(resolution)
         return resolution
 
     def _resolve_entry(
@@ -769,6 +772,11 @@ class PluginService:
         first = delta.add if new is None else new
         if syncing:
             first = named  # the plugins are not here yet, which is not that they left
+        # One that is named now is refused with what is wrong with it, not left out.
+        asked = {PluginRef.parse(ref).id for ref in first}
+        catalog.not_read = {
+            key: why for key, why in catalog.not_read.items() if key[1] not in asked
+        }
         gone = named_gone.gone(named, catalog, new=first)
         dropped = [*dropped, *gone]
         left = {row["id"] for row in gone}
@@ -844,12 +852,21 @@ class PluginService:
         if gate(resolution):
             resolution.digest = resolution_digest(resolution.body())
         if pin:
-            self.store.save_resolution(resolution.digest, resolution.to_dict())
+            self._pin(resolution)
         return resolution
 
+    def _pin(self, resolution: Resolution) -> None:
+        self.store.save_resolution(resolution.digest, resolution.to_dict())
+        # What was read before may name copies that are not the installed ones any more.
+        self._pinned.pop(resolution.digest, None)
+
     def pinned(self, digest: str) -> Resolution | None:
-        data = self.store.load_resolution(digest)
-        return Resolution.from_dict(data) if data is not None else None
+        """The stored resolution with ``digest``, read once; ``None`` when it is not stored."""
+
+        found = self._pinned.get(digest)
+        if found is None and (data := self.store.load_resolution(digest)) is not None:
+            found = self._pinned[digest] = Resolution.from_dict(data)
+        return found
 
     def preview_removal(
         self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA, mode: str | None = None

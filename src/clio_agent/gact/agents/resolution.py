@@ -320,12 +320,12 @@ def apply_session_conversation_mode(
 
 
 def pinned_resolution(app: Any, digest: str, ref: str = "") -> Resolution:
-    """The stored resolution with ``digest`` (cached per app)."""
+    """The stored resolution with ``digest``.
 
-    cache = per_app_dict("pinned_resolutions", app=app)
-    cached = cache.get(digest)
-    if cached is not None:
-        return cached
+    Raises:
+        SessionAgentUnavailable: ``agent_resolution_missing``.
+    """
+
     pinned = plugin_service(app).pinned(digest)
     if pinned is None:
         raise SessionAgentUnavailable(
@@ -338,7 +338,6 @@ def pinned_resolution(app: Any, digest: str, ref: str = "") -> Resolution:
                 }
             ],
         )
-    cache[digest] = pinned
     return pinned
 
 

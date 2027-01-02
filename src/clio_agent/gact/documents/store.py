@@ -588,7 +588,16 @@ class DocumentStore:
                 for raw in ledger.read_text(encoding="utf-8").splitlines():
                     if not raw.strip():
                         continue
-                    review = ArtifactReview.model_validate_json(raw)
+                    try:
+                        review = ArtifactReview.model_validate_json(raw)
+                    except ValueError as exc:
+                        # One a newer CLIO wrote in a form this one does not know. It stays in
+                        # the ledger, and the workspace's other comments are listed.
+                        logger.warning(
+                            "comment not listed reason=comment_unreadable ledger=%s: %s",
+                            *(ledger, exc),
+                        )
+                        continue
                     self._reviews[review.id] = review
                     if review.idempotency_key:
                         self._idempotency[(review.session_id, review.idempotency_key)] = review.id

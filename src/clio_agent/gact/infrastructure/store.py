@@ -51,6 +51,10 @@ class InfrastructureStore:
         self._model_acquisitions: dict[str, ModelAcquisition] = {}
         self._removed_deployments: dict[str, dict[str, str]] = {}
         self._saved_ssh_text: str | None = None
+        #: The stored rows this CLIO cannot read, by table and id.
+        self._unread: dict[str, dict[str, Any]] = {}
+        #: A newer CLIO keeps the file in a format this one does not know.
+        self._read_only = False
         self._load()
         self._interrupt_unfinished_operations()
         self._reset_ssh_transport_state()
@@ -419,9 +423,21 @@ class InfrastructureStore:
             payload = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return
-        if not isinstance(payload, dict) or payload.get("schema_version") != _SCHEMA_VERSION:
+        if not isinstance(payload, dict):
             return
-        self._load_rows(payload.get("targets"), InfrastructureTarget, self._targets)
+        version = payload.get("schema_version")
+        if isinstance(version, int) and version > _SCHEMA_VERSION:
+            # Not read, so a save would empty it: what changes here is not kept.
+            logger.error(
+                "computers and services not read reason=stored_by_newer_clio path=%s format=%s: "
+                "update CLIO; the file stays as it is",
+                *(self._path, version),
+            )
+            self._read_only = True
+            return
+        if version != _SCHEMA_VERSION:
+            return
+        self._load_rows(payload, "targets", InfrastructureTarget, self._targets)
         local_storage = self._targets["local"].storage
         self._targets["local"] = InfrastructureTarget(
             id="local",
@@ -431,12 +447,10 @@ class InfrastructureStore:
             transport_state="connected",
             storage=local_storage,
         )
-        self._load_rows(payload.get("services"), ServiceRecord, self._services)
-        self._load_rows(payload.get("connections"), ExternalServiceConnection, self._connections)
-        self._load_rows(payload.get("operations"), InfrastructureOperation, self._operations)
-        self._load_rows(
-            payload.get("model_acquisitions"), ModelAcquisition, self._model_acquisitions
-        )
+        self._load_rows(payload, "services", ServiceRecord, self._services)
+        self._load_rows(payload, "connections", ExternalServiceConnection, self._connections)
+        self._load_rows(payload, "operations", InfrastructureOperation, self._operations)
+        self._load_rows(payload, "model_acquisitions", ModelAcquisition, self._model_acquisitions)
         removed = payload.get("removed_deployments", {})
         if isinstance(removed, dict):
             self._removed_deployments = {
@@ -453,9 +467,14 @@ class InfrastructureStore:
                 and isinstance(value, list)
                 and all(isinstance(root, str) for root in value)
             }
+            unread = self._unread.get("targets", {})
+            if kept := {key: value for key, value in roots.items() if key in unread}:
+                self._unread["model_roots"] = kept
 
-    @staticmethod
-    def _load_rows(raw: Any, model: type[Any], destination: dict[str, Any]) -> None:
+    def _load_rows(
+        self, payload: dict[str, Any], table: str, model: type[Any], destination: dict[str, Any]
+    ) -> None:
+        raw = payload.get(table)
         if not isinstance(raw, dict):
             return
         for key, value in raw.items():
@@ -463,14 +482,18 @@ class InfrastructureStore:
                 continue
             try:
                 destination[key] = model.model_validate(value)
-            except (TypeError, ValueError):
-                continue
+            except (TypeError, ValueError) as exc:
+                # A newer CLIO's, most often. Every save writes it back as it is.
+                logger.warning(
+                    "stored row not read reason=row_unreadable table=%s id=%s: %s", table, key, exc
+                )
+                self._unread.setdefault(table, {})[key] = value
 
     def _flush(self) -> None:
-        if self._path is None:
+        if self._path is None or self._read_only:
             return
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+        payload: dict[str, Any] = {
             "schema_version": _SCHEMA_VERSION,
             "targets": {key: value.model_dump(mode="json") for key, value in self._targets.items()},
             "services": {
@@ -489,6 +512,8 @@ class InfrastructureStore:
                 for key, value in self._model_acquisitions.items()
             },
         }
+        for table, rows in self._unread.items():
+            payload[table] = rows | payload[table]
         # Retries while another process (antivirus, an indexer, a monitoring
         # script) holds the file open, then fails typed; never a partial file.
         atomic_write_text(self._path, json.dumps(payload, indent=2, sort_keys=True))

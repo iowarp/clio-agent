@@ -69,8 +69,14 @@ def _session(app: Any, session_id: str) -> Any:
     return sessions.get(session_id) if sessions is not None and session_id else None
 
 
-def session_agent(app: Any, session_id: str) -> tuple[tuple[str, ...], str, str]:
-    """``(refs, ref, name)`` of the session's agent, as the card names it."""
+def session_agent(
+    app: Any, session_id: str, resolution: Any = None
+) -> tuple[tuple[str, ...], str, str]:
+    """``(refs, ref, name)`` of the session's agent, as the card names it.
+
+    ``resolution`` is the agent's, for a caller that has it. One that pins it must pass it:
+    reading it here brings the conversation up to date first, which pins it again.
+    """
 
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         AGENT_REF_KEY,
@@ -81,7 +87,9 @@ def session_agent(app: Any, session_id: str) -> tuple[tuple[str, ...], str, str]
     session = _session(app, session_id)
     ref = str(((getattr(session, "metadata", None) or {}).get(AGENT_REF_KEY)) or "")
     try:
-        agent = session_resolution(app, session_id).agent if session is not None else {}
+        if resolution is None and session is not None:
+            resolution = session_resolution(app, session_id)
+        agent = resolution.agent if resolution is not None else {}
     except (SessionAgentUnavailable, RuntimeError) as exc:
         trace.event("TOOLS", "connector_offer_agent_unresolved session=%s (%s)", session_id, exc)
         agent = {}

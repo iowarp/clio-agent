@@ -13,15 +13,19 @@ import logging
 from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from clio_agent.arc.task_types import (
     CoreReference,
     MailItem,
     RecipientInput,
     TaskAlias,
     TaskSnapshot,
+    newer_record,
 )
 from clio_agent.gact.task_index_writes import needs_record
 from clio_agent.gact.task_tree_state import TreeState, load_tree
+from clio_agent.gact.transcript_unreadable import stored_by_newer_clio
 
 if TYPE_CHECKING:
     from clio_agent.gact.task_history import TaskHistory
@@ -42,6 +46,8 @@ def load_session_tree(self: TaskHistory, root: str) -> TreeState:
             root,
             type(error).__name__,
         )
+        if isinstance(error, ValidationError) and newer_record(error):
+            raise stored_by_newer_clio(root) from error
         raise
 
 

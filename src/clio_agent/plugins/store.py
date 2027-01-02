@@ -50,7 +50,7 @@ from clio_agent.platform_paths import (
     _replace_with_backoff,
     remove_tree,
 )
-from clio_agent.plugins import marketplace_updates, peer_names, personal_state, run_holds
+from clio_agent.plugins import marketplace_updates, not_read, peer_names, personal_state, run_holds
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.environment_errors import PluginPackagesError
@@ -76,6 +76,7 @@ from clio_agent.plugins.personal_versions import write_version
 from clio_agent.plugins.plugin_secrets import forget_plugin_secrets
 from clio_agent.plugins.records import (
     DEFAULT_MARKETPLACE,
+    NEEDS_NEWER_CLIO,
     SCRIPT_MARKETPLACE,
     Diagnostic,
     PluginRecord,
@@ -136,6 +137,14 @@ def _now() -> str:
 
 
 from .snapshot import _copy_tree, _Prefetch  # noqa: E402, F401 - re-exported for callers/tests
+
+
+def _runs_from_another_copy(row: dict[str, Any] | None, copies: list[Path]) -> bool:
+    """Whether the stored plugin ``row`` is usable, and is in none of ``copies``."""
+
+    if row is None or not PluginRecord.from_dict(row).valid:
+        return False
+    return not any(Path(row["root"]).is_relative_to(copy) for copy in copies)
 
 
 @dataclass
@@ -242,7 +251,10 @@ class PluginStore:
                 raise StoreError("plugin_state_unreadable", f"{self.state_path}: {exc}") from exc
         if data.get("version") != STATE_VERSION:
             raise StoreError(
-                "plugin_state_version", f"{self.state_path}: unsupported state version"
+                "plugin_state_version",
+                f"{self.state_path} is in format {data.get('version')}, and CLIO "
+                f"{marketplace_updates.current_clio_version()} reads format {STATE_VERSION}. A newer "
+                "CLIO wrote it: update CLIO. Nothing of it was changed.",
             )
         return data
 
@@ -342,8 +354,10 @@ class PluginStore:
     def pending(self, project: str | Path | None = None) -> list[PluginRecord]:
         """The versions that wait for trust; ``project`` as in :meth:`records`."""
 
-        rows = [PluginRecord.from_dict(row) for row in self._view().state["pending"].values()]
-        return self._there(rows, project)
+        return self._there(self._every_pending_record(), project)
+
+    def _every_pending_record(self) -> list[PluginRecord]:
+        return [PluginRecord.from_dict(row) for row in self._view().state["pending"].values()]
 
     def _there(self, records: list[PluginRecord], project: str | Path | None) -> list[PluginRecord]:
         entries = self._view().state["marketplaces"]
@@ -461,10 +475,14 @@ class PluginStore:
         view = self._view()
         specs = view.specs
         if specs is None:
-            specs = view.specs = {
-                key: AgentSpec.from_dict(value) for key, value in view.state["agents"].items()
-            }
+            specs = view.specs = not_read.readable_specs(view.state["agents"])
         return dict(specs)
+
+    def not_read(self) -> dict[tuple[str, str], Diagnostic]:
+        """Why each installed plugin this CLIO cannot use is set aside, by marketplace and id
+        (:mod:`clio_agent.plugins.not_read`)."""
+
+        return not_read.not_read(self._view().state, self.every_installed_record())
 
     def user_agents(self) -> dict[str, UserAgent]:
         base = self.root / "user-agents"
@@ -707,7 +725,11 @@ class PluginStore:
 
     def _git_plugins(
         self, pins: list[GitPin], market: str, prefetch: _Prefetch | None = None
-    ) -> tuple[list[PluginRecord], list[Diagnostic], list[str]]:
+    ) -> tuple[list[PluginRecord], list[Diagnostic], list[str], list[Path]]:
+        """The plugins ``pins`` name, what is wrong with them, the fetched checkouts and the
+        copies they were read from."""
+
+        copies: list[Path] = []
         records: list[PluginRecord] = []
         diagnostics: list[Diagnostic] = []
         cached: list[str] = []
@@ -734,6 +756,7 @@ class PluginStore:
                 )
                 continue
             snapshot = self._snapshot(market, path)
+            copies.append(snapshot)
             if (snapshot / "plugin.json").is_file() or (snapshot / "plugin.py").is_file():
                 try:
                     records.append(load_plugin(snapshot, marketplace=market, trusted=False))
@@ -741,7 +764,7 @@ class PluginStore:
                     diagnostics.append(exc.diagnostic(pin.name))
             else:
                 records.append(import_claude_plugin(snapshot, entry=pin.entry, marketplace=market))
-        return records, diagnostics, cached
+        return records, diagnostics, cached, copies
 
     def _prepare_apply(
         self,
@@ -758,10 +781,11 @@ class PluginStore:
         trusted = bool(entry["trusted"])
         approve = trusted and approve
         digests: dict[str, str] = dict(entry["trusted_digests"])
+        before = dict(digests)
         if approve and not only:
             digests.clear()
         contents = self._read(snapshot, trusted=False, name=market)
-        git_records, git_diags, git_cached = self._git_plugins(
+        git_records, git_diags, git_cached, git_copies = self._git_plugins(
             contents.git_plugins, market, prefetch
         )
         diagnostics = [*contents.diagnostics, *git_diags]
@@ -797,14 +821,21 @@ class PluginStore:
         agent_specs, failed_agents = self._prepare_agents(
             market, snapshot, entry, digests, agents, diagnostics
         )
+        needs = str(entry.get("min_clio_version") or "")
+        diagnostics = not_read.explained(diagnostics, needs)
+        record_error_diags = not_read.explained(record_error_diags, needs)
+        records = [not_read.explained_record(record, needs) for record in records]
         loaded_valid_ids = {r.id for r in records if r.id not in failed_record_ids}
         failed_plugins = (
             {d.plugin for d in diagnostics if d.severity == "error" and d.plugin} - loaded_valid_ids
         ) | failed_record_ids
+        for plugin in failed_plugins & set(before):
+            digests.setdefault(plugin, before[plugin])  # the version before is still trusted
         return {
             "trusted": trusted,
             "digests": digests,
             "git_cached": git_cached,
+            "copies": [snapshot, *git_copies],
             "diagnostics": diagnostics,
             "record_error_diags": record_error_diags,
             "records": records,
@@ -894,9 +925,11 @@ class PluginStore:
     ) -> None:
         """Abort an existing marketplace reload if it only produced errors and no valid progress."""
 
+        # What needs a newer CLIO is set aside alone (:mod:`.not_read`): no mistake in the rest.
         error_diags = [
-            *(d for d in prepared["diagnostics"] if d.severity == "error"),
-            *(prepared.get("record_error_diags") or ()),
+            d
+            for d in (*prepared["diagnostics"], *(prepared.get("record_error_diags") or ()))
+            if d.severity == "error" and d.code != NEEDS_NEWER_CLIO
         ]
         if not error_diags:
             return
@@ -920,27 +953,34 @@ class PluginStore:
         *,
         preserve_failed: bool = False,
     ) -> dict[str, Any]:
-        """Merge a prepared apply into ``state`` (fast, in-memory, under ``self.lock``)."""
+        """Merge a prepared apply into ``state`` (fast, in-memory, under ``self.lock``).
+
+        A plugin that could not be read keeps the version before with ``preserve_failed``;
+        without, only when that is another copy than the one that was read now.
+        """
 
         entry["trusted_digests"] = prepared["digests"]
         entry["fetch_cache"] = sorted({*(entry.get("fetch_cache") or []), *prepared["git_cached"]})
         records: list[PluginRecord] = prepared["records"]
         held: list[str] = prepared["held"]
-        failed_plugins: set[str] = (
-            set(prepared.get("failed_plugins") or ()) if preserve_failed else set()
-        )
-        failed_record_ids: set[str] = (
-            set(prepared.get("failed_record_ids") or ()) if preserve_failed else set()
-        )
-        agents_failed = bool(prepared.get("failed_agents"))
-        failed_agents = agents_failed if preserve_failed else False
+        failed: set[str] = set(prepared["failed_plugins"])
+        failed_plugins = {
+            pid
+            for pid in failed
+            if preserve_failed
+            or _runs_from_another_copy(state["plugins"].get(f"{market}/{pid}"), prepared["copies"])
+        }
+        failed_record_ids = failed_plugins & set(prepared["failed_record_ids"])
+        agents_failed = bool(prepared["failed_agents"])
         for key, value in prepared["pending_updates"].items():
             state["pending"][key] = value
         for key in [k for k in state["plugins"] if k.split("/", 1)[0] == market]:
             pid = key.split("/", 1)[1]
             if pid not in {record.id for record in records} | set(held) | failed_plugins:
                 del state["plugins"][key]
-                personal_state.forget_settings(entry, pid)
+                # One that is set aside is still installed: what the person set for it stays.
+                if pid not in failed:
+                    personal_state.forget_settings(entry, pid)
         held_now = {f"{market}/{rid}" for rid in held}
         for key in [k for k in state["pending"] if k.split("/", 1)[0] == market]:
             if key not in held_now:
@@ -960,9 +1000,10 @@ class PluginStore:
             agents = None
         else:
             loaded_agent_ids = {spec.id for spec in agent_specs}
+            usable = not_read.readable_specs(state["agents"]) if agents_failed else {}
             for key in [k for k in state["agents"] if k.split("/", 1)[0] == market]:
                 aid = key.split("/", 1)[1]
-                if failed_agents and aid not in loaded_agent_ids:
+                if key in usable and aid not in loaded_agent_ids:
                     # Preserve previously working agents when agent import failed on reload.
                     continue
                 del state["agents"][key]
@@ -982,6 +1023,7 @@ class PluginStore:
         entry["agents_pending_trust"] = agents_pending
         # Read by this reader: the next start does not re-read it (B4, nothing rescanned).
         entry["reader"] = READER_VERSION
+        entry["read_by"] = marketplace_updates.current_clio_version()
         entry["federated"] = [
             {"name": pin.name, "url": pin.url, "commit": pin.commit} for pin in federated
         ]
@@ -1167,7 +1209,11 @@ class PluginStore:
         return summary
 
     def reread_installed(self) -> list[dict[str, Any]]:
-        """Re-read every installed marketplace from its snapshot when the reader changed.
+        """Re-read from its snapshot each installed marketplace that another reader read.
+
+        That is every one when this CLIO reads plugins in another way than the one that wrote
+        the store, and those a newer CLIO read, or an older one could not read in full
+        (:func:`.not_read.must_read_again`).
 
         Trust carries over through the executable digests: content that has not
         changed keeps its trust, and a record whose executable parts now read
@@ -1180,10 +1226,18 @@ class PluginStore:
             # A marketplace records the reader that last read it. A store written before
             # that record existed has the store-wide stamp, which covers every entry.
             current = state.get("reader") == READER_VERSION
+            records = [*self.every_installed_record(), *self._every_pending_record()]
+            specs = self.agent_specs()
             stale = {
                 market: entry
                 for market, entry in state["marketplaces"].items()
                 if entry.get("reader", READER_VERSION if current else None) != READER_VERSION
+                or not_read.must_read_again(
+                    entry,
+                    unknown=not_read.unknown_to_this_clio(
+                        market, records, stored=state["agents"], specs=specs
+                    ),
+                )
             }
             if not stale:
                 return []
@@ -1203,6 +1257,7 @@ class PluginStore:
                         ).to_dict(),
                     ]
                     entry["reader"] = READER_VERSION  # reported once, not on every start
+                    entry["read_by"] = marketplace_updates.current_clio_version()
                     continue
                 try:
                     results.append(self.reapply(state, market, entry))
@@ -1331,17 +1386,24 @@ class PluginStore:
 
     # ------------------------------------------------------------------ pins
     def save_resolution(self, digest: str, payload: dict[str, Any]) -> Path:
-        """Pin a resolution atomically, with staging owned by this writer."""
+        """Pin a resolution atomically, with staging owned by this writer.
+
+        A digest leaves out where the plugins are, so the same one is resolved again after a
+        marketplace update that changed other plugins, and by a CLIO installed somewhere else.
+        The pin then follows to the copies that are installed now: one that kept naming the old
+        ones would differ from what is installed after every resolution.
+        """
         base = self.root / "resolved"
         base.mkdir(parents=True, exist_ok=True)
         path = base / f"{digest}.json"
-        if not path.is_file():
+        text = json.dumps(payload, sort_keys=True)
+        with self.lock:
+            if path.is_file() and path.read_text(encoding="utf-8") == text:
+                return path
             temporary = path.parent / f".{uuid.uuid4().hex[:16]}.tmp"
             try:
-                temporary.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
-                with self.lock:
-                    if not path.is_file():
-                        os.replace(temporary, path)
+                temporary.write_text(text, encoding="utf-8")
+                _replace_with_backoff(temporary, path)
             finally:
                 temporary.unlink(missing_ok=True)
         return path
