@@ -23,7 +23,8 @@ from clio_agent.gact.artifacts.records import ArtifactKind, Mechanism
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.artifacts.storage import ingest_artifact_identity, resolve_owned_artifact_path
 from clio_agent.gact.dashboard_identity import dashboard_artifact_name
-from clio_agent.platform_paths import win_extended_path
+from clio_agent.gact.storage.adapters import staged_file
+from clio_agent.platform_paths import atomic_replace, win_extended_path
 
 
 def _store(
@@ -48,10 +49,12 @@ def _store(
     if not _contained(target, root):
         raise ValueError("The report storage directory resolves outside the workspace.")
     target.parent.mkdir(parents=True, exist_ok=True)
-    if source is not None:
-        shutil.copyfile(source, target)
-    else:
-        target.write_bytes(payload or b"")
+    with staged_file(target) as stage:  # a page may be reading the version before
+        if source is not None:
+            shutil.copyfile(source, stage)
+        else:
+            stage.write_bytes(payload or b"")
+        atomic_replace(stage, target)
     ingested = ingest_artifact_identity(app, target, workspace_root=root)
     outcome = mint_artifact_outcome(
         app,

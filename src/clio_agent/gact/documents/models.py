@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Literal, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -34,6 +35,17 @@ AnchorProfile = Literal[
 #: advertised in the ``x_clio_document_artifacts`` capability.
 DOCUMENT_PROFILES: tuple[str, ...] = tuple(p for p in get_args(DocumentProfile) if p != "binary")
 ANCHOR_PROFILES: tuple[str, ...] = get_args(AnchorProfile)
+
+
+class QuotedText(StrEnum):
+    """Which text of a file a quote was selected in."""
+
+    #: The file as it is written, its markup included.
+    source = "source"
+    #: The file as a page shows it, without its markup.
+    rendered = "rendered"
+
+
 ReviewStatus = Literal[
     "draft", "queued", "dispatched", "human-note", "failed", "stale", "discarded"
 ]
@@ -45,7 +57,9 @@ class DocumentAnchor(BaseModel):
     """What one comment points at, in the coordinates of the thing it was made on.
 
     The one selection model for comments, reviews and attachments (comments plan rule 1).
-    ``text-quote`` and ``pdf-quad`` carry text; ``region`` a normalized rectangle (``rect``
+    ``text-quote`` and ``pdf-quad`` carry text, and a ``text-quote`` says in ``quoted_from``
+    which text of the file ``exact``, ``prefix``, ``suffix``, ``start`` and ``end`` are of
+    (``None``: whoever made it did not say); ``region`` a normalized rectangle (``rect``
     as x, y, width, height in 0..1 of the page or image shown, with ``page_index`` when
     paged and the natural size of what was shown); ``dom`` a picked element (``selector``,
     ``tag``, excerpts, and its ``rect`` in CSS pixels of a ``viewport_width`` wide view; an
@@ -63,6 +77,7 @@ class DocumentAnchor(BaseModel):
     exact: str = ""
     prefix: str = ""
     suffix: str = ""
+    quoted_from: Optional[QuotedText] = None
     source_path: str = ""
     start: Optional[int] = Field(default=None, ge=0)
     end: Optional[int] = Field(default=None, ge=0)

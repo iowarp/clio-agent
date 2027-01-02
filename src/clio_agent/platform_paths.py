@@ -249,7 +249,7 @@ def atomic_write_text(
     """
 
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs(win_extended_path(target.parent), exist_ok=True)
     staged = target.parent / short_stage_name(prefix=target.name)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     try:
