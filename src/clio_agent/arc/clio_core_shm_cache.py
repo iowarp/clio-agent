@@ -35,6 +35,7 @@ import logging
 from pathlib import Path
 
 from clio_agent import conf
+from clio_agent.platform_paths import atomic_write_text
 
 __all__ = ["MD_ONLY", "OFF", "SHM_CACHE_POOL_ID", "apply_shm_cache", "mode"]
 
@@ -100,7 +101,7 @@ def apply_shm_cache(path: Path) -> None:
     upgraded = _with_cache(text) if wanted == MD_ONLY else _without_cache(text)
     if upgraded is None:
         return
-    path.write_text(upgraded, encoding="utf-8")
+    atomic_write_text(path, upgraded)
     from clio_agent.arc.clio_core_growth import rekey_managed_capacity  # noqa: PLC0415 - cycle
 
     rekey_managed_capacity(path, text, upgraded)  # CLIO's own edit keeps growth

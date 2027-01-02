@@ -191,6 +191,9 @@ class Change:
     status: str = "applied"
     #: Why the server can not undo it, when it can not.
     undo_unavailable_reason: str = ""
+    #: What is worth knowing of the write, each with its ``reason`` and a ``message``:
+    #: ``written_in_place``, or ``other_names_unchanged`` for a file with hard links.
+    notes: list[dict[str, str]] = field(default_factory=list)
     _client: ClioClient | None = field(default=None, repr=False, compare=False)
 
     def revert(self) -> None:
@@ -428,6 +431,7 @@ def _change(row: dict[str, Any], session_id: str, client: ClioClient) -> Change:
         lines_added=int(row.get("lines_added") or 0),
         lines_removed=int(row.get("lines_removed") or 0),
         detected_by=str(row.get("detected_by") or ""),
+        notes=list(row.get("notes") or []),
         tool=str(row.get("tool_name") or ""),
         status=str(row.get("status") or "applied"),
         undo_unavailable_reason=str(row.get("undo_unavailable_reason") or ""),

@@ -276,14 +276,17 @@ def _gate_content_write(
 
 def _write_inline_content(
     proposal: "Proposal", root: Path
-) -> tuple[Optional[Path], Optional[IdentityEvidence], Optional["ProposalOutcome"]]:
-    """Write inline ``content`` as a workspace file; return (path, evidence, reject).
+) -> tuple[
+    Optional[Path], Optional[IdentityEvidence], Optional["ProposalOutcome"], list[dict[str, str]]
+]:
+    """Write inline ``content`` as a workspace file; return (path, evidence, reject, notes).
 
     The target is ``root/name`` (name may nest); it MUST resolve inside the
     workspace root (owner decision 10) before any write. The policy-checked writer
     (mechanism ``harness``) returns the on-disk sha256 — the harness hash, used
     directly as ``hashed-at-use`` evidence. Returns a typed rejection outcome
-    (third slot) on containment or policy failure; never raises.
+    (third slot) on containment or policy failure; never raises. ``notes`` is what is
+    worth knowing of a write that went through (``fs_replace.WriteNote``).
     """
     from clio_agent.gact.artifacts.proposals import RejectionReason, _rejected  # noqa: PLC0415
     from clio_agent.tools.file_policy import FilePolicyError  # noqa: PLC0415
@@ -296,6 +299,7 @@ def _write_inline_content(
             _rejected(
                 proposal.name, RejectionReason.MISSING_INPUT, "inline content requires a name"
             ),
+            [],
         )
     target = (root / proposal.name).resolve(strict=False)
     if not _contained(target, root):
@@ -307,6 +311,7 @@ def _write_inline_content(
                 RejectionReason.ESCAPES_ROOT,
                 f"{proposal.name!r} escapes the workspace",
             ),
+            [],
         )
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -316,12 +321,13 @@ def _write_inline_content(
             None,
             None,
             _rejected(proposal.name, RejectionReason.WRITE_FAILED, f"write refused: {exc}"),
+            [],
         )
     evidence = IdentityEvidence.hashed_at_use(
         sha256=str(result.get("sha256") or ""),
         size_bytes=int(result.get("size_bytes") or 0),
     )
-    return target, evidence, None
+    return target, evidence, None, list(result.get("notes") or [])
 
 
 def _mint_producer(sid: str, turn_id: str, agent_id: str) -> dict[str, Any]:

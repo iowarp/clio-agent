@@ -29,6 +29,8 @@ import logging
 import re
 from pathlib import Path
 
+from clio_agent.platform_paths import atomic_write_text
+
 __all__ = [
     "MAIN_SEGMENT_SIZE",
     "METADATA_SEGMENT_SIZE",
@@ -58,7 +60,7 @@ def ensure_seeded_segments(path: Path) -> None:
     if _SEGMENT_KEY.search(text) or len(_SEEDED_RUNTIME.findall(text)) != 1:
         return
     upgraded = _SEEDED_RUNTIME.sub(lambda m: m.group(1) + SEGMENT_LINES + m.group(2), text)
-    path.write_text(upgraded, encoding="utf-8")
+    atomic_write_text(path, upgraded)
     from clio_agent.arc.clio_core_growth import rekey_managed_capacity  # noqa: PLC0415 - cycle
 
     # CLIO's own edit: it keeps owning the config's growth.

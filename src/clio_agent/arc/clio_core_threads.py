@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 
 from clio_agent import conf
+from clio_agent.platform_paths import atomic_write_text
 
 __all__ = ["SEEDED_THREADS", "core_threads", "ensure_seeded_threads"]
 
@@ -53,7 +54,7 @@ def ensure_seeded_threads(path: Path) -> None:
     if len(found) != 1 or int(found[0][1]) != SEEDED_THREADS or wanted == SEEDED_THREADS:
         return
     upgraded = _LINE.sub(rf"\g<1>{wanted}", text)
-    path.write_text(upgraded, encoding="utf-8")
+    atomic_write_text(path, upgraded)
     from clio_agent.arc.clio_core_growth import rekey_managed_capacity  # noqa: PLC0415 - cycle
 
     # CLIO's own edit: it keeps owning the config's growth.

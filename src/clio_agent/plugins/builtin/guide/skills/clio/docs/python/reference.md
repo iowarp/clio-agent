@@ -1079,6 +1079,7 @@ One change the run's agents made to a file, whichever tool or command made it.
 | `tool` | The tool whose call made it, such as `fs_edit_file` or `shell_bash`. |
 | `status` | `applied`, or `reverted` once undone. |
 | `undo_unavailable_reason` | Why the server can not undo it, when it can not. |
+| `notes` | What is worth knowing of the write, each with its `reason` and a `message`: `written_in_place`, or `other_names_unchanged` for a file with hard links. |
 
 Also: `id`, `path`, `lines_added`, `lines_removed`.
 
