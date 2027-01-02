@@ -73,7 +73,7 @@ def _an_old_file_has_a_modern_copy(clio: Clio, session_id: str, workspace_id: st
     preview = clio.post(
         f"/v1/workspaces/{workspace_id}/file-previews", {"path": "everything.doc"}, timeout=120
     )
-    assert preview["profile"] == "old-word"
+    assert (preview["profile"], preview["old_file"]) == ("old-word", "everything.doc")
     assert [row["kind"] for row in preview["omitted"]] == ["tracked_changes"]
     copies = f"/v1/workspaces/{workspace_id}/modern-copies"
     copy = clio.post(copies, {"path": "everything.doc", "session_id": session_id}, timeout=120)
@@ -89,6 +89,9 @@ def _an_old_file_has_a_modern_copy(clio: Clio, session_id: str, workspace_id: st
         found = clio.get(where)["artifact"]
         history = clio.get(f"/v1/artifacts/{found['artifact_id']}/lineage")
         assert "everything.doc" in str(history), name
+        manifest = clio.get(f"/v1/artifacts/{found['artifact_id']}/document")
+        assert manifest["made_from"] == "everything.doc", name
+        assert manifest["not_carried_over"] == copy["not_carried_over"], name
 
 
 @pytest.mark.skipif(

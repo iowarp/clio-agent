@@ -38,7 +38,7 @@ __all__ = ["Conversion", "conversion_of", "not_ready", "refused_selection"]
 type Conversion = Callable[[Path], dict[str, Any]]
 
 #: The workbooks whose sheets a render can choose among.
-_BOOKS = RANGED_SUFFIXES | {".xls", ".ods"}
+_BOOKS = RANGED_SUFFIXES | {".xls", ".xlt", ".ods"}
 #: A build's problems kept beside its pages; ``latex_build`` has them all.
 _PROBLEMS = 50
 #: What a screen shows by scrolling, and not in pages.

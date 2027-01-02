@@ -139,6 +139,22 @@ def runtime_inventory(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
     return _view(summary, blocks, row, **({"status": "degraded"} if missing else {}))
 
 
+#: The sheets or slides a line names before it only counts them; the result has them all.
+_NAMED_PLACES = 8
+
+
+def _loss_line(item: Mapping[str, Any]) -> str:
+    """One thing a modern copy lacks, and the sheets or slides it was on."""
+    message = str(item.get("message") or item.get("kind") or "")
+    places, unit = item.get("places") or [], item.get("unit")
+    if not places:
+        return message[:1].upper() + message[1:]
+    noun = f"{unit}{'' if len(places) == 1 else 's'}"
+    named = ", ".join(map(str, places))
+    where = f"{noun} {named}" if len(places) <= _NAMED_PLACES else f"on {len(places)} {noun}"
+    return f"{message[:1].upper()}{message[1:]} ({where})"
+
+
 def _modern_copy(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     """The old file, the new one, and what of the old one is not in it."""
     path = str(args.get("path") or "")
@@ -148,11 +164,7 @@ def _modern_copy(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, A
     if made:
         blocks.append(_link("copy", "file", made, PureWindowsPath(made).name))
     if lost:
-        text = "\n".join(
-            str(item.get("message"))
-            + (f" ({item.get('unit')} {', '.join(item['places'])})" if item.get("places") else "")
-            for item in lost
-        )
+        text = "\n".join(_loss_line(item) for item in lost)
         blocks.append(_text("not-carried-over", "Not carried over", text))
     elif made:
         blocks.append(_text("not-carried-over", "Not carried over", "Nothing is missing."))

@@ -31,7 +31,14 @@ from clio_agent.tools.file_policy import FilePolicyError
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-__all__ = ["DESIGNATION", "ModernCopy", "ModernCopyError", "copy_for_agent", "copy_for_person"]
+__all__ = [
+    "DESIGNATION",
+    "ModernCopy",
+    "ModernCopyError",
+    "copy_facts",
+    "copy_for_agent",
+    "copy_for_person",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +188,25 @@ def copy_for_person(app: FastAPI, workspace_id: str, path: str, session_id: str 
     return kept
 
 
+def copy_facts(app: FastAPI | None, workspace_id: str, version: ArtifactVersion) -> dict[str, Any]:
+    """What a viewer of ``version`` says of old files: where the old one is that a copy can be
+    made of, or what a copy was made from and lacks. Empty for any other version."""
+    from clio_agent.gact.artifacts.minting import _workspace_root  # noqa: PLC0415
+
+    producer = version.producer
+    if producer.get("designation") == DESIGNATION:
+        return {
+            "made_from": producer["made_from"]["name"],
+            "not_carried_over": producer["not_carried_over"],
+        }
+    if app is None or not version.path or not old_formats.is_old_format(version.path):
+        return {}
+    root, path = _workspace_root(app, workspace_id), Path(version.path)
+    if root is None or not path.is_relative_to(root) or not path.is_file():
+        return {}
+    return {"old_file": path.relative_to(root).as_posix()}
+
+
 def _make(
     app: FastAPI | None,
     source: Path,
@@ -286,6 +312,7 @@ def _registered(
                 "designation": DESIGNATION,
                 "session_id": session_id,
                 "converter": made.converter,
+                "not_carried_over": [entry.to_json() for entry in made.not_carried_over],
                 "made_from": {
                     "name": made.source.name,
                     "path": str(made.source),
