@@ -18,6 +18,7 @@ documentation was read; nothing here was run with a real model unless the row sa
 | 2 Jan 2027 | The engine's own agent tools are never in the agent's list by default. Whether they are used at all is being measured (row 8). |
 | 2 Jan 2027 | The order of work: finish the tooling measurement, write the backend plan, close the plugin platform's backend, then build the editor. The interface is approved. |
 | 2 Jan 2027 | Plain-text files (LaTeX, Markdown, code) are considered in the same backend; the three office formats may come first. |
+| 2 Jan 2027 | A person can type directly in rendered Markdown. The text study had ruled it out because one component rewrote the file; the way that does not rewrite untouched text is being found (row 10, second part). |
 | 2 Jan 2027 | Reports CLIO writes have no subtitle line under the title and no header or footer unless asked (the Word skill in the marketplace). |
 | Open | Which view opens first, Text or Page. Reviewing CLIO's changes on the page or in a list. The slide strip below or at the left when docked. |
 
