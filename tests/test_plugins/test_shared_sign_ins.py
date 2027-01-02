@@ -67,7 +67,7 @@ def test_the_question_is_asked_until_it_is_answered(
     store.trust("lab")
     monkeypatch.setattr(own_access, "outside_containers", lambda _argv: True)
     (record,) = store.installed_records()
-    app = SimpleNamespace(state=SimpleNamespace(sessions={}))
+    app = SimpleNamespace(state=SimpleNamespace(permissions={}, sessions={}))
     monkeypatch.setattr(question, "_may_need", lambda: True)
     monkeypatch.setattr(resolution, "plugin_service", lambda _app: SimpleNamespace(store=store))
     monkeypatch.setattr(question.unattended_trust, "answer_alone", lambda *_: None)
@@ -96,7 +96,11 @@ def test_a_connector_shares_its_key_only_after_a_yes(
     monkeypatch.setattr(shared_sandbox, "_WAITING", set())
     monkeypatch.setattr(sandbox, "fence_enforced", lambda: True)
     monkeypatch.setattr(question.unattended_trust, "answer_alone", lambda *_: None)
-    app = SimpleNamespace(state=SimpleNamespace(sessions={"one": SimpleNamespace()}))
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            permissions={}, sessions={"one": SimpleNamespace(parent_session_id="", metadata={})}
+        )
+    )
     asked: list[str] = []
     answers = iter(["deny", "allow"])
 
@@ -143,9 +147,11 @@ def test_a_server_of_mcp_yaml_shares_its_values_only_after_a_yes(
         return "allow"
 
     monkeypatch.setattr(permission_gate, "_ask_person", person)
-    session = SimpleNamespace(workspace_id="", working_directory=str(tmp_path))
+    session = SimpleNamespace(
+        workspace_id="", working_directory=str(tmp_path), parent_session_id="", metadata={}
+    )
     monkeypatch.setattr(question, "session_workspace_root", lambda *_: str(tmp_path))
-    app = SimpleNamespace(state=SimpleNamespace(sessions={"one": session}))
+    app = SimpleNamespace(state=SimpleNamespace(permissions={}, sessions={"one": session}))
     lab = shared_sandbox.served(write(LAB_LOGIN="sesame", LEVEL="2"))
     with pytest.raises(shared_sign_ins.NotAnsweredError, match="LAB_LOGIN, LEVEL"):
         shared_sandbox.check(lab)
