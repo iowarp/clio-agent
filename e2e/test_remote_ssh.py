@@ -24,7 +24,16 @@ from pathlib import Path
 
 import psutil
 import pytest
-from conftest import MODEL_ID, REPO, Model, _free_core_port_block, _free_port, tool_turn, wait_for
+from conftest import (
+    MODEL_ID,
+    REPO,
+    Model,
+    _free_core_port_block,
+    _free_port,
+    failed_journeys,
+    tool_turn,
+    wait_for,
+)
 
 from clio.deploy import Remote, Ssh, connect, shared_client
 from clio_agent.client import ssh as ssh_target
@@ -186,11 +195,14 @@ def listening(port: int) -> bool:
 def machine(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Machine]:
     if os.getuid() == 0:
         Path("/run/sshd").mkdir(exist_ok=True)  # a root sshd's privilege separation folder
-    served = Machine(tmp_path_factory.mktemp("ssh"), model)
+    folder, before = tmp_path_factory.mktemp("ssh"), failed_journeys()
+    served = Machine(folder, model)
     try:
         yield served
     finally:
         served.close()
+        if failed_journeys() == before:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)

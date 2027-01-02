@@ -8,6 +8,10 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- CLIO says when its sandbox is weaker than it could be: the `sandbox` row of `/v1/health`,
+  `/v1/system/sandbox` and the doctor has `weaker`, and is `degraded` with `sandbox_check_failed`,
+  `sandbox_weaker_than_before` or `sandbox_proxy_failed` while `active` stays true. `clio-agent
+  doctor` checks the sandbox itself in place of `skipped`.
 - `POST /v1/sessions/{sid}/comment-sessions` answers a send that failed with the error envelope in
   place of 503 and the threads: 403 with the refusal's code and `details.facts` when the sandbox
   refused it, else the status of what failed. The failed threads are in `details.threads`.

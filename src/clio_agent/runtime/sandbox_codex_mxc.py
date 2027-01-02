@@ -42,7 +42,8 @@ PACKAGED_PYTHON_ACTION = (
     "checkout run `uv sync --managed-python` (or set UV_MANAGED_PYTHON=1) to rebuild "
     "its environment, then retry Set up protected execution."
 )
-_UNAVAILABLE_REASONS = (
+#: Why MXC is not used though this Codex has it: its check ran, and did not come out.
+CHECKS_THAT_FAILED = (
     REASON_MXC_UNVERIFIED,
     REASON_MXC_LAUNCH_FAILED,
     REASON_MXC_PROBE_TIMEOUT,
@@ -202,7 +203,7 @@ def _matching_receipt(binary: str, version: str = "") -> dict[str, Any]:
         or not isinstance(recorded_identity.get("version"), str)
         or receipt.get("status") not in ("verified", "unavailable")
         or receipt.get("reason")
-        not in ((REASON_MXC_VERIFIED,) if receipt["status"] == "verified" else _UNAVAILABLE_REASONS)
+        not in ((REASON_MXC_VERIFIED,) if receipt["status"] == "verified" else CHECKS_THAT_FAILED)
     ):
         return {}
     try:
@@ -217,6 +218,12 @@ def mxc_ready(binary: str, *, version: str = "") -> bool:
     if packaged_python():
         return False
     return _matching_receipt(binary, version).get("status") == "verified"
+
+
+def last_outcome(binary: str, version: str) -> dict[str, Any]:
+    """What the last check of MXC here came to; empty where it never ran for this Codex."""
+    receipt = _matching_receipt(binary, version)
+    return _outcome(receipt) if receipt else {}
 
 
 def _outcome(receipt: dict[str, Any]) -> dict[str, Any]:

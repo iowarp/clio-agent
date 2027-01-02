@@ -445,6 +445,11 @@ if not resolved:
     print("retry")
     sys.exit()
 print("warn" if required else "ok")
+if not required:
+    for part in row.get("weaker") or ():
+        if part.get("warns"):
+            print(" ".join(str(part.get("text") or "").split()))
+    sys.exit()
 for value in (row.get("reason"), row.get("warning") or row.get("summary"), row.get("next_action")):
     print(" ".join(str(value or "").split()))
 ' 2>/dev/null || echo retry)"
@@ -453,7 +458,12 @@ for value in (row.get("reason"), row.get("warning") or row.get("summary"), row.g
     sleep 0.5
   done
   case "$state" in
-    ok) return 0 ;;
+    ok)
+      # Protected, but by less than this computer could: a check failed, or CLIO had more before.
+      while IFS= read -r warning; do [[ -n "$warning" ]] && warn "$warning"; done \
+        < <(tail -n +2 <<<"$verdict")
+      return 0
+      ;;
     warn) ;;
     *)
       warn "could not read the sandbox (protected execution) state from the server; run 'clio sandbox status'"

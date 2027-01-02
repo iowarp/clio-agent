@@ -61,6 +61,9 @@ class Integration(BaseModel):
     warning: Optional[str] = None
     # Stable message key of ``warning`` (sandbox row only; no params).
     warning_key: Optional[str] = None
+    # Sandbox row only: each part that is weaker than it could be on this computer, with the
+    # reason, the check that settled it and what that said (``runtime/sandbox_weaker.py``).
+    weaker: Optional[list[dict[str, Any]]] = None
     # managed_packages row only, while background preparation is running (None elsewhere).
     progress: Optional[IntegrationProgress] = None
 

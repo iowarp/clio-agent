@@ -63,7 +63,7 @@ async def prepare_protection(app: FastAPI, *, windows: bool) -> None:
     from clio_agent.runtime.sandbox import install_sandbox  # noqa: PLC0415
 
     if not windows:
-        app.state.sandbox = install_sandbox()
+        app.state.sandbox = install_sandbox(serving=True)
         app.state.orphan_reap_task = asyncio.create_task(
             boot_timing.timed(app, "orphans", reap_orphans(app))
         )

@@ -12,10 +12,12 @@ fallback keeps CLIO usable, but it does not make OS confinement optional. Re-exp
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any
 
 from clio_agent.runtime import sandbox as sb
-from clio_agent.runtime import windows_own_memory
+from clio_agent.runtime import sandbox_weaker
+from clio_agent.runtime.health_remedies import next_step
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 logger = logging.getLogger(__name__)
@@ -119,14 +121,16 @@ def probe_sandbox(
             if isinstance(resolved.details, dict)
             else ""
         )
-        exposed = windows_own_memory.is_open(resolved.details)
+        weaker = sandbox_weaker.of(resolved.details)
+        details[sandbox_weaker.KEY] = [one.to_dict() for one in weaker]
+        warnings = [one for one in weaker if one.warns]
         notes = [
-            *([windows_own_memory.OPEN_NOTE] if exposed else []),
             *([LANDLOCK_NOTE] if resolved.mechanism == sb.MECHANISM_LANDLOCK else []),
+            *(one.text() for one in weaker),
         ]
-        return IntegrationStatus(
+        row = IntegrationStatus(
             name="sandbox",
-            state=IntegrationState.READY,
+            state=IntegrationState.DEGRADED if warnings else IntegrationState.READY,
             summary=(
                 f"OS write-confinement active (mechanism={resolved.mechanism}"
                 f"{f', network={net}' if net else ''})."
@@ -134,11 +138,16 @@ def probe_sandbox(
             ),
             config_source="runtime:sandbox",
             next_action="No action required.",
+            fallback="weaker-fence" if warnings else None,
             capabilities=["write-fence"],
-            details=details,
+            details={**details, "reason": warnings[0].reason} if warnings else details,
             required=True,
         )
+        return replace(row, next_action=next_step(row).text) if warnings else row
 
+    details[sandbox_weaker.KEY] = [
+        one.to_dict() for one in sandbox_weaker.of(resolved.details) if one.before
+    ]
     from clio_agent.runtime import sandbox_codex as sc  # noqa: PLC0415
     from clio_agent.runtime.execution_environment import bundled_root  # noqa: PLC0415
     from clio_agent.runtime.sandbox_codex_mxc import (  # noqa: PLC0415
@@ -146,6 +155,7 @@ def probe_sandbox(
         REASON_MXC_PACKAGED_PYTHON,
     )
     from clio_agent.runtime.sandbox_codex_probe import (  # noqa: PLC0415
+        REASON_CODEX_LINUX_CHECK_FAILED,
         REASON_CODEX_LINUX_FENCE_UNAVAILABLE,
     )
 
@@ -196,6 +206,12 @@ def probe_sandbox(
             "container, a seccomp profile that permits them), or use a Landlock-capable "
             "kernel (>=5.13), then restart CLIO."
         )
+    elif resolved.reason == REASON_CODEX_LINUX_CHECK_FAILED:
+        detail = (resolved.details.get("codex_probe") or {}).get("detail") or "no detail"
+        next_action = (
+            f"The check of Codex's fence failed here ({detail}), though this computer allows what "
+            "it needs. Restart CLIO to check again; if it stays, report it."
+        )
     elif resolved.reason == REASON_MXC_PACKAGED_PYTHON:
         next_action = PACKAGED_PYTHON_ACTION
     elif resolved.reason == sb.REASON_DISABLED:
@@ -243,19 +259,20 @@ SANDBOX_PENDING_RESTART_WARNING_KEY = "health.sandbox.warning.pending_restart"
 def sandbox_acknowledgement(row: IntegrationStatus) -> dict[str, Any]:
     """The client-facing verdict for the start-up "protected execution is off" banner.
 
-    ``active`` is True only when agent tools run inside an OS write fence right now (a READY
-    row). ``resolved`` is False until boot has picked a backend and finished any automatic
+    ``active`` is True only when agent tools run inside an OS write fence right now. ``resolved`` is False until boot has picked a backend and finished any automatic
     recheck of an unverified Windows fence. ``acknowledgement_required`` is
     ``resolved and not active``; ``warning`` is the banner text exactly when it is True, and
-    ``warning_key`` its stable message key (no params).
+    ``warning_key`` its stable message key (no params). ``weaker`` lists the parts of the sandbox
+    that are weaker than they could be (:mod:`clio_agent.runtime.sandbox_weaker`); those with
+    ``warns`` are shown to the person whether or not a fence is active.
     """
     details = row.details if isinstance(row.details, dict) else {}
     resolved = row.state is not IntegrationState.SKIPPED and not details.get("verification_pending")
-    active = row.state is IntegrationState.READY
+    pending = details.get("reason") == sb.REASON_FENCE_PENDING_RESTART
+    active = bool(details.get("active")) and not pending
     required = resolved and not active
     warning = warning_key = None
     if required:
-        pending = details.get("reason") == sb.REASON_FENCE_PENDING_RESTART
         warning = SANDBOX_PENDING_RESTART_WARNING if pending else SANDBOX_OFF_WARNING
         warning_key = SANDBOX_PENDING_RESTART_WARNING_KEY if pending else SANDBOX_OFF_WARNING_KEY
     mechanism = details.get("mechanism")
@@ -266,4 +283,5 @@ def sandbox_acknowledgement(row: IntegrationStatus) -> dict[str, Any]:
         "acknowledgement_required": required,
         "warning": warning,
         "warning_key": warning_key,
+        "weaker": details.get(sandbox_weaker.KEY) or [],
     }

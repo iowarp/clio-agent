@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -288,7 +288,8 @@ def _resolve_backend(
     On Linux a detected codex must also launch a confined child (``codex_linux_probe``, default
     :func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_linux_fence` when detection is
     real): bubblewrap needs unprivileged user namespaces, which containers and hardened hosts
-    often refuse. A refusal is ``codex_linux_fence_unavailable`` with codex's own explanation in
+    often refuse. A refusal is ``codex_linux_fence_unavailable``, and any other failure
+    ``codex_linux_fence_check_failed``, with codex's own explanation in
     ``details["codex_probe"]``, and the ladder continues to Landlock. On macOS the probe
     (:func:`~clio_agent.runtime.sandbox_codex_probe.probe_codex_macos_net`) only decides what is
     said about the network.
@@ -349,18 +350,17 @@ def _resolve_backend(
         if verdict[0]:
             # Only the real probes report a network verdict.
             if isinstance(isolated := getattr(verdict, "net_isolated", None), bool):
-                base_details["codex_net"] = {"isolated": isolated, "reason": verdict[1]}
+                base_details["codex_net"] = {
+                    "isolated": isolated,
+                    "reason": verdict[1],
+                    "detail": getattr(verdict, "detail", ""),
+                }
             return _activate_codex(cdet, base_details)
         codex_probe_failure = {"reason": verdict[1], "detail": getattr(verdict, "detail", "")}
         base_details["codex_probe"] = codex_probe_failure
-        logger.warning(
-            "codex fence unusable on this host reason=%s detail=%s",
-            verdict[1],
-            codex_probe_failure["detail"],
-        )
 
     # Codex not viable → the typed skip reason (codex_not_installed / codex_version_unsupported,
-    # or codex_linux_fence_unavailable when it is installed but cannot confine a child here).
+    # or the probe's reason when it is installed but cannot confine a child here).
     codex_skip = codex_probe_failure["reason"] if codex_probe_failure else cdet.reason
     base_details["codex_skip_reason"] = codex_skip
 
@@ -1060,14 +1060,22 @@ def wrap_confined(
 _STATE: SandboxResult | None = None
 
 
-def install_sandbox(*, env: Optional[Mapping[str, str]] = None) -> SandboxResult:
+def install_sandbox(
+    *, env: Optional[Mapping[str, str]] = None, serving: bool = False
+) -> SandboxResult:
     """Resolve + cache the confinement backend for this process (call at server boot).
 
     Mirrors :func:`clio_agent.runtime.process_tree.install_child_reaper`. Recomputes the ladder
     each call (cheap probes) and caches it for :func:`current_state`. Missing/broken host tooling
     never raises (a locked-down host still boots), but a *malformed config value* DOES raise, like
     every config knob (a typo fails boot loud).
+
+    What is weaker than it could be is in ``details["weaker"]``
+    (:mod:`clio_agent.runtime.sandbox_weaker`). ``serving`` says that this is the sandbox a server
+    runs with: what is weaker is logged, and the strongest one is remembered for later starts.
     """
+    from clio_agent.runtime import sandbox_weaker  # noqa: PLC0415 - import cycle
+
     global _STATE
     if sys.platform == "win32":
         from clio_agent.runtime.sandbox_codex import (
@@ -1083,6 +1091,10 @@ def install_sandbox(*, env: Optional[Mapping[str, str]] = None) -> SandboxResult
             windows_containers.KEY: windows_containers.check(),
         }
         result = replace(result, details={**result.details, **own})
+    weaker = [asdict(one) for one in sandbox_weaker.find(result)]
+    result = replace(result, details={**result.details, sandbox_weaker.KEY: weaker})
+    if serving:
+        sandbox_weaker.announce(result)
     _STATE = result
     logger.info(
         "sandbox resolved mechanism=%s active=%s reason=%s target=%s",
@@ -1122,7 +1134,7 @@ def reresolve_after_setup(*, env: Optional[Mapping[str, str]] = None) -> Sandbox
     callers reaching for ``install_sandbox`` directly) so a setup-triggered re-resolve is
     distinguishable from the boot resolve in the log via :data:`REASON_RERESOLVED_AFTER_SETUP`.
     """
-    result = install_sandbox(env=env)
+    result = install_sandbox(env=env, serving=True)
     logger.info(
         "sandbox re-resolved reason=%s mechanism=%s active=%s row_reason=%s",
         REASON_RERESOLVED_AFTER_SETUP,

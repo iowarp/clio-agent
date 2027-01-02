@@ -190,6 +190,15 @@ _RUNNING: list[Clio] = []
 _LOGS: dict[Path, int] = {}
 #: What that was for each journey: ``[milliseconds, access entries, children]``.
 _READS: dict[str, list[float]] = {}
+#: How many journeys of this run failed: what a failed one left is kept to look at.
+_FAILED = [0]
+
+
+def failed_journeys() -> int:
+    """How many journeys of this run failed so far."""
+    return _FAILED[0]
+
+
 _READS_LINE = re.compile(rb"sandbox reads (opened|closed) entries=(\d+) ms=([\d.]+)")
 #: The client's port in a line of the access log: it differs for the same request.
 _ACCESS_PORT_LINE = re.compile(r"^(INFO: +[\d.]+):\d+(?= - )")
@@ -230,8 +239,9 @@ def _what_opening_reads_took(request: pytest.FixtureRequest) -> Iterator[None]:
 
 
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
-    """In CI, print a failure when it happens: a job cancelled at its limit prints no summary."""
+    """Count a failure, and in CI print it when it happens: a job cancelled at its limit prints no summary."""
 
+    _FAILED[0] += report.failed
     if report.failed and os.environ.get("CI"):
         text = report.longreprtext[-8000:]
         sys.__stderr__.write(f"\n--- failed: {report.nodeid} ({report.when}) ---\n{text}\n")
@@ -291,6 +301,7 @@ class Clio:
         self.process: subprocess.Popen[bytes] | None = None
         self.starts = 0
         self._known: dict[int, float] = {}
+        self._failed_before = failed_journeys()
 
     # -- process ---------------------------------------------------------- #
 
@@ -305,7 +316,8 @@ class Clio:
             "CLIO_AGENT_HOME": str(self.home),
             "CLIO_RUNTIME_STATE_DIR": str(self.runtime),
             "CLIO_CORE_PORT": str(self.core_port),
-            "CLIO_ARC_CTE_FILE_CAPACITY": "256MB",
+            # clio-core takes this much of the disk at once, whatever a journey stores.
+            "CLIO_ARC_CTE_FILE_CAPACITY": "64MB",
             # The UI's default workspace is the journey's folder too.
             "CLIO_DEFAULT_WORKSPACE": str(self.workspace),
             "CLIO_LM_PROVIDER": "lm_studio",
@@ -468,12 +480,33 @@ class Clio:
         if self.process is not None:
             self.stop()
         self._end_leftovers(grace_s=0.0)
+        self._remove()
+
+    def _remove(self) -> None:
+        """Remove the home, the store and the logs, unless a journey failed since this was made.
+
+        A server's home is 0.5 to 1.5 GB. On Windows :func:`folder_for` removes them.
+        """
+        shared = any(other.root == self.root for other in _RUNNING)
+        if os.name == "nt" or shared or failed_journeys() != self._failed_before:
+            return
+        if not self.env()["CLIO_RUNTIME_STATE_DIR"]:  # then plugins keep their data elsewhere
+            where = "from clio_agent.runtime.clear_secrets import plugin_folders_root as root; "
+            found = subprocess.run(  # noqa: S603 - fixed argv
+                [self.python, "-c", where + "print(root())"],
+                env=self.env(),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            shutil.rmtree(found.stdout.strip(), ignore_errors=True)
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def core_pid(self) -> int | None:
-        try:
-            return int((self.runtime / "clio-runtime.pid").read_text(encoding="utf-8").split()[0])
-        except (OSError, ValueError, IndexError):
-            return None
+        for pidfile in self.runtime.rglob("clio-runtime.pid"):
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                return int(pidfile.read_text(encoding="utf-8").split()[0])
+        return None
 
     def _remember(self, pid: int) -> None:
         with contextlib.suppress(psutil.Error):
@@ -645,6 +678,7 @@ def clio(
     # A conversation that rested for 30 minutes is read for memories. All the journeys take longer,
     # so one would find the request about an earlier one's conversation among its own.
     env["CLIO_MEMORY_IDLE_MINUTES"] = "1440"
+    env["CLIO_ARC_CTE_FILE_CAPACITY"] = "256MB"  # every such journey stores in this one
     server = Clio(root, model, workspace=workspace_for(root), extra_env=env)
     try:
         server.start()

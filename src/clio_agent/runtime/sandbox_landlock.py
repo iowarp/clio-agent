@@ -49,6 +49,8 @@ REASON_KERNEL_TOO_OLD = "kernel_too_old"
 #: This computer cannot hold a child's connections (a kernel before 5.9, or a container whose
 #: own rules forbid it), so on this rung a child that ignores the proxy goes around it.
 REASON_NET_UNSUPPORTED = "landlock_net_unsupported"
+#: The check of it did not come out, for another reason.
+REASON_NET_CHECK_FAILED = "landlock_net_check_failed"
 REASON_NET_HELD = "landlock_net_held"
 _NET_PROBE_TIMEOUT_S = 20
 
@@ -278,13 +280,15 @@ def probe_landlock_net() -> tuple[bool, str, str]:
         if done.returncode == 42:
             return True, REASON_NET_HELD, ""
         detail = f"exit {done.returncode}: {done.stderr.strip()[-300:]}"
-    logger.warning("landlock network not held reason=%s detail=%s", REASON_NET_UNSUPPORTED, detail)
-    return False, REASON_NET_UNSUPPORTED, detail
+    # The shim says so itself when the kernel or the host refuses it the filter.
+    refused = "reason=landlock_net_failed" in detail
+    return False, REASON_NET_UNSUPPORTED if refused else REASON_NET_CHECK_FAILED, detail
 
 
 __all__ = [
     "REASON_KERNEL_TOO_OLD",
     "REASON_NET_HELD",
+    "REASON_NET_CHECK_FAILED",
     "REASON_NET_UNSUPPORTED",
     "network_policy",
     "REASON_LANDLOCK_UNAVAILABLE",

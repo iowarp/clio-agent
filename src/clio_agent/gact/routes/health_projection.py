@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from clio_agent.gact.providers.boot_selection import LM_PROVIDER_UNCONFIGURED
 from clio_agent.gact.types import (
@@ -34,6 +34,7 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
     acknowledgement_required: bool | None = None
     warning: str | None = None
     warning_key: str | None = None
+    weaker: list[dict[str, Any]] | None = None
     if item.name == "sandbox":
         from clio_agent.runtime.sandbox_doctor import sandbox_acknowledgement  # noqa: PLC0415
 
@@ -42,12 +43,14 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
         acknowledgement_required = bool(verdict["acknowledgement_required"])
         warning = verdict["warning"]
         warning_key = verdict["warning_key"]
+        weaker = verdict["weaker"]
     step = health_wording.next_step(item)
     return Integration(
         active=active,
         acknowledgement_required=acknowledgement_required,
         warning=warning,
         warning_key=warning_key,
+        weaker=weaker,
         name=item.name,
         status=_PROBE_STATE_TO_WIRE.get(item.state.value, "degraded"),
         detail=health_wording.technical_detail(item),

@@ -29,11 +29,6 @@ logger = logging.getLogger(__name__)
 
 #: Where the sandbox's state keeps it. Absent on a fence whose programs never had the session.
 KEY = "own_memory"
-#: What the sandbox's status row says where it is open.
-OPEN_NOTE = (
-    "On this computer the agent's commands can read the memory of the running CLIO, with the keys "
-    "it holds: closing it failed."
-)
 
 
 class OwnMemory(StrEnum):
@@ -291,7 +286,6 @@ class _Native:
 
 __all__ = [
     "KEY",
-    "OPEN_NOTE",
     "OwnMemory",
     "OwnMemoryState",
     "Windows",
