@@ -22,6 +22,7 @@ from clio_agent.gact.protocol.v3.tool_reference import (
     TOOL_INLINE_CHARS,
     _bounded_input,
     approximate_chars,
+    inline_boundary,
 )
 
 #: An injection's text or metadata field larger than this is deferred by reference.
@@ -186,7 +187,11 @@ def _bound_v2_part(part: Mapping[str, Any], session_id: str, message_id: str) ->
             structured is not None
             and approximate_chars(structured, TOOL_INLINE_CHARS) > TOOL_INLINE_CHARS
         ):
-            row.pop("structured_content", None)
+            # What the sandbox did is said on the call's row, before anyone opens it.
+            if boundary := inline_boundary(structured):
+                row["structured_content"] = {"boundary": boundary}
+            else:
+                row.pop("structured_content", None)
             row["structured_content_truncated"] = True
             deferred = True
         metadata = row.get("metadata")

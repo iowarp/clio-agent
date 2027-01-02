@@ -92,7 +92,8 @@ Verification uses file witnesses. Codex's stderr goes to a temporary file, not a
 pipe, so waiting never depends on handles inherited by Codex's background ACL
 helpers. A failed check keeps the end of that stderr: the MXC receipt stores it
 as `detail`, and the setup result and installer message quote it with each
-backend's reason (`codex_mxc_launch_failed`, `codex_mxc_probe_timeout`,
+backend's reason (`codex_mxc_not_on_this_computer`, which is no failure: Codex says
+that this Windows has no MXC; `codex_mxc_launch_failed`, `codex_mxc_probe_timeout`,
 `codex_mxc_unverified`, `codex_enforcement_unverified`). At the deadline (30 s for
 MXC, 60 s for the legacy check) the whole probe process tree is killed before its
 temporary folders are removed, so the timeout is what gets reported. A failed
