@@ -55,8 +55,8 @@ The owner's decisions that bind this plan:
   recorded on the run, and a script or the person can set it to refuse or to ask. Two
   things stay closed whatever it says: the vault and CLIO's own server.
 - The comparison of documents with Microsoft Office's own PDFs runs when the documents
-  helper changes, not on every release; the fixes to the library are kept as patches to
-  be contributed back to it.
+  helper changes, not on every release; faults of the library are reported to it, and a
+  patch corrects each one only until CLIO moves to a release that does.
 
 Four read-only studies mapped the plans onto the code (clio-agent `0a28603f2`, gact-tui
 `122003bc5`, marketplace `61d88f5`). What they found changes the plans in places, listed

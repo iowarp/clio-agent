@@ -54,7 +54,7 @@ HTML, text and image resolvers stay with `document-runtime`, since every format 
 | PDF of `.doc`, `.xls`, `.ppt`, `.rtf` and OpenDocument | The readers in `docx/load`, `xlsx/load` and `pptx/pdf-export` | Most open |
 | Recalculating a workbook (`recalculate` in `document_stack/cli.py`) | `createCalcEngine` | 1,014 of 1,015 results equal; the other was a formula only the new engine calculated |
 
-**What has to be fixed for the output to hold.** The comparison found nine faults in `ooxml-core`. Each is fixed in its code, proposed to the project, and carried as a patch in the plugin until a release has it:
+**What has to be fixed for the output to hold.** The comparison found nine faults in `ooxml-core`. Each is reported to the project as an issue, and carried as a patch of the helper until CLIO moves to a release that corrects it. The issues are written and none is filed yet; `tools/document-helper/patches/README.md` has the list, which has grown to 33 patches:
 
 1. A character no given font has removes the whole table, chart or title around it.
 2. Font collections (`.ttc`) are not used, and Windows and macOS keep most Asian fonts in them.
