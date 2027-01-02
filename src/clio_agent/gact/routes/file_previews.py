@@ -71,9 +71,13 @@ def register_file_preview_routes(app: FastAPI, deps: "GactDeps") -> None:
         return preview.to_json()
 
     @app.get("/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf")
-    async def get_file_preview_pdf(workspace_id: str, source_sha256: str) -> FileResponse:
+    async def get_file_preview_pdf(
+        workspace_id: str, source_sha256: str, pdf_sha256: str
+    ) -> FileResponse:
         try:
-            prepared = await asyncio.to_thread(preview_pdf, app, workspace_id, source_sha256)
+            prepared = await asyncio.to_thread(
+                preview_pdf, app, workspace_id, source_sha256, pdf_sha256
+            )
         except FilePreviewError as exc:
             raise _error(exc.status, exc.code, str(exc)) from exc
         except RenditionError as exc:

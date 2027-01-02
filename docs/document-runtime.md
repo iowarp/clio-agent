@@ -115,9 +115,11 @@ A workspace file opened outside a conversation is previewed without registering
 an artifact: `POST /v1/workspaces/{workspace_id}/file-previews` with
 `{"path": "...", "format": "pdf"}` converts the current bytes and returns their
 `source_sha256` and a `content_url`
-(`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf`) serving the
+(`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf?pdf_sha256=...`) serving the
 PDF. Previews share the prepared-document cache keyed by source checksum, so the
 same bytes are converted once whether a preview or a conversation asks first.
+The PDF of a Markdown or HTML file is used again only while the pictures, styles and other files it
+read are as they were too.
 While the converter is still being prepared both `renditions` and `file-previews` answer
 503 `managed_packages_preparing` (`Retry-After: 5`, `recoverable: true`, plus preparation
 progress fields). `details.reason` says what is prepared: `managed_packages_preparing` for

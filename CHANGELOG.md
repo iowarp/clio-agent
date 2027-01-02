@@ -10,7 +10,9 @@ TUI/HTTP surface aren't tracked here.
 
 - The PDF of a Markdown file is the rendering of the app's reading view: formulas, diagrams, ticked
   tasks, footnotes and coloured code are drawn and the front matter is left out. Its `converter` is
-  `chromium-reading-view`; one kept from before is made again. `omitted` names a diagram or formula
+  `chromium-reading-view`. A kept PDF of a Markdown or HTML file is used again only while the
+  pictures and other files it read, and CLIO's own rendering, are as they were. The `content_url` of
+  a file preview names its PDF with `pdf_sha256`, which the route now needs. `omitted` names a diagram or formula
   that is shown as source. `GET /v1/artifacts/{id}/document` has the file's `path` in the workspace.
 - A plugin's page can draw a Markdown document as CLIO does, with `@clio/view-kit-markdown.js`.
 - `clio/look` says what its picture lacks with more reasons: `page_empty`, `picture_not_readable`,

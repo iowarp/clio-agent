@@ -54,8 +54,8 @@ def render_again(
     root = root.resolve()
     original = Path(version.path) if version.path else Path(record.name)
     with conversion_lock(root, sha):
-        prepared = find_prepared_pdf(root, sha)
-        if prepared is None or can_render_again(prepared.lacks):
+        prepared = find_prepared_pdf(root, sha, source=original)
+        if prepared is None or can_render_again(prepared.facts):
             prepared = convert_staged(
                 root,
                 lambda folder: source_copy(root, version, folder, record.name),

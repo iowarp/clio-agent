@@ -323,6 +323,13 @@ def test_markdown_and_html_are_printed_without_a_network(
     assert set(missing) == {"picture", "diagram"}
     assert f"{address}/remote.png" in missing["picture"]
 
+    # The PDF is kept while the picture beside the file is, too.
+    assert preview(client, "notes/week.md")[0]["reused"]
+    Image.new("RGB", (50, 50), (30, 30, 200)).save(root / "figures" / "plot.png")
+    made, pdf = preview(client, "notes/week.md")
+    assert not made["reused"]
+    assert (50, 50) in [image.image.size for page in pdf.pages for image in page.images]
+
     (root / "page.html").write_text(
         "<p id=said>not run</p><script>document.getElementById('said').textContent = 'script ran';"
         f"fetch('{address}/fetch'); new WebSocket('{address.replace('http', 'ws')}/socket');"
