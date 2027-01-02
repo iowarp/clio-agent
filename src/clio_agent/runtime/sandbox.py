@@ -695,13 +695,14 @@ def _compose_fence_prefix(
                 )
                 if inner:
                     command, args = inner[0], [*inner[1:], command, *args]
-                # Nor what a connected source excludes, where nothing is yet (`there`).
-                excluded = reads.closes(storage_access.storage_access_roots()[1])
-                absent = tuple(path for path in excluded if not path.exists())
-                reads = replace(reads, later=(*reads.later, *absent))
             elif sys.platform == "darwin":
                 # Seatbelt rules on paths, whether or not anything is there.
                 reads = replace(reads, denied=(*reads.denied, *reads.later), later=())
+            if sys.platform != "darwin":
+                # What a connected source excludes is closed only where it is there already.
+                excluded = reads.closes(storage_access.storage_access_roots()[1])
+                absent = tuple(path for path in excluded if not path.exists())
+                reads = replace(reads, later=(*reads.later, *absent))
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
             fenced = sandbox_codex.compose_codex_spawn(
                 roots,
