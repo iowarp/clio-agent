@@ -29,6 +29,7 @@ from clio_agent.gact.documents.models import (
     ResolveWorkingCopyConflictRequest,
 )
 from clio_agent.gact.documents.profiles import document_format
+from clio_agent.gact.documents.render_again import render_again
 from clio_agent.gact.documents.renditions import (
     RenditionError,
     RenditionPreparingError,
@@ -83,8 +84,11 @@ async def _render_while_connected(
     session_id: str,
     record: ArtifactRecord,
     version: ArtifactVersion,
+    *,
+    again: bool,
 ) -> RenditionResult:
-    return await run_while_connected(http, lambda: render_pdf(app, session_id, record, version))
+    render = render_again if again else render_pdf
+    return await run_while_connected(http, lambda: render(app, session_id, record, version))
 
 
 def preparing_error(exc: RenditionPreparingError) -> HTTPException:
@@ -242,7 +246,8 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.get("/v1/artifacts/{artifact_id}/document", response_model=DocumentManifest)
     async def get_document_manifest(artifact_id: str) -> DocumentManifest:
         record, version = await _artifact(app, artifact_id)
-        return _manifest(record, version, app)
+        # A PDF that lacks characters is compared with the fonts there are now.
+        return await asyncio.to_thread(_manifest, record, version, app)
 
     @app.get("/v1/artifacts/{artifact_id}/document/content")
     async def get_document_content(artifact_id: str) -> FileResponse:
@@ -275,17 +280,20 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
         if record.workspace_id != session.workspace_id:
             raise _error(403, "artifact_workspace_mismatch", "artifact is outside this session")
         try:
-            result = await _render_while_connected(http, app, session_id, record, version)
+            result = await _render_while_connected(
+                http, app, session_id, record, version, again=request.again
+            )
         except RenditionPreparingError as exc:
             raise preparing_error(exc) from exc
         except RenditionUnavailableError as exc:
             raise unavailable_error(exc) from exc
         except RenditionError as exc:
             raise _error(422, "rendition_failed", str(exc), reason=exc.reason) from exc
+        made = await asyncio.to_thread(_manifest, result.record, result.version)
         return {
             "source_artifact_id": artifact_id,
             "converter": result.converter,
-            "artifact": _manifest(result.record, result.version).model_dump(mode="json"),
+            "artifact": made.model_dump(mode="json"),
         }
 
     @app.post(

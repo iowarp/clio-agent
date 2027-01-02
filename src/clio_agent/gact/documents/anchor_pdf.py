@@ -228,6 +228,62 @@ def _find_text(
     return None
 
 
+#: Characters on each side that tell a selection from other places with the same words.
+_BESIDE = 32
+#: How many pages the same words may have moved while their surroundings still tell them apart.
+_NEAR = 2
+
+
+def _selected(target: MarkTarget, anchor: DocumentAnchor) -> tuple[str, str, str]:
+    """(before, words, after): the selection in the document's own text, with what is beside it.
+
+    A character without a font is drawn as a question mark (``target.unseen``) and selected as
+    one, while the page's text keeps the character. Of several places that read the same, the
+    selection's own place on the page tells. With no such place, what is beside it is empty.
+    """
+    needle, was = _collapse(anchor.exact), _quads_rect(anchor.quads)
+    page = anchor.page_index
+    if not needle or was is None or page is None or page >= _page_count(target):
+        return "", needle, ""
+    text, places = "", list[tuple[float, float]]()
+    for word in _page_words(target, page) or []:
+        if text:
+            text += " "
+            places.append((word.x0, word.y0))
+        step = (word.x1 - word.x0) / max(1, len(word.text))
+        places.extend((word.x0 + step * index, word.y0) for index in range(len(word.text)))
+        text += word.text
+    shown = text
+    if "?" in needle:
+        shown = text.translate(dict.fromkeys(map(ord, target.unseen), "?"))
+    starts = [at for at in range(len(shown)) if shown.startswith(needle, at)]
+    if not starts:
+        return "", needle, ""
+    at = min(starts, key=lambda at: abs(places[at][0] - was[0]) + abs(places[at][1] - was[1]))
+    end = at + len(needle)
+    before, after = text[max(0, at - _BESIDE) : at], text[end : end + _BESIDE]
+    return before.lstrip(), text[at:end], after.rstrip()
+
+
+def _find_again(
+    target: MarkTarget, before: str, words: str, after: str, page_index: int | None
+) -> tuple[int, int, int, list[PdfWord]] | None:
+    """Where a selection is on other pages: with what was beside it when that is found near by,
+    else as :func:`_find_text` finds the words alone."""
+    if page_index is not None:
+        last = _page_count(target) - 1
+        near = [page_index + step * side for step in range(_NEAR + 1) for side in (1, -1)]
+        for lead, tail in ((before, after), (before, ""), ("", after)):
+            if not lead and not tail:
+                continue
+            for page in dict.fromkeys(page for page in near if 0 <= page <= last):
+                found = _page_words(target, page) or []
+                at = _joined(found)[0].find(f"{lead}{words}{tail}")
+                if at != -1:
+                    return page, at + len(lead), at + len(lead) + len(words), found
+    return _find_text(target, words, page_index)
+
+
 class PdfResolver:
     """Resolve PDF and rendition anchors; text moves with its text, regions stay put."""
 
@@ -247,7 +303,7 @@ class PdfResolver:
 
     def _text(self, target: MarkTarget, anchor: DocumentAnchor) -> ResolvedMark:
         mark = ResolvedMark(mode="text")
-        exact = _collapse(anchor.exact)
+        exact = _selected(target, anchor)[1]
         found = _find_text(target, exact, anchor.page_index)
         page = anchor.page_index
         rect = _quads_rect(anchor.quads)
@@ -313,14 +369,23 @@ class PdfResolver:
     ) -> tuple[AnchorState, DocumentAnchor]:
         if anchor.profile == "region":
             return "current", anchor
-        found = _find_text(new, anchor.exact, anchor.page_index)
+        before, exact, after = _selected(old, anchor)
+        found = _find_again(new, before, exact, after, anchor.page_index)
         if found is None:
             return "outdated", anchor
         page, start, end, words = found
-        text, owner = _joined(words)
-        picked = [words[i] for i in sorted(set(owner[start:end]))]
-        quads = [[w.x0, w.y0, w.x1, w.y0, w.x1, w.y1, w.x0, w.y1] for w in picked]
-        return "moved", anchor.model_copy(update={"page_index": page, "quads": quads})
+        _text, owner = _joined(words)
+        quads = []
+        for index in sorted(set(owner[start:end])):
+            # The part of the word that was selected: a line of Chinese is one word. The space
+            # before a word is its own in ``owner``.
+            word, first = words[index], owner.index(index) + (index > 0)
+            step = (word.x1 - word.x0) / max(1, len(word.text))
+            x0 = word.x0 + step * max(0, start - first)
+            x1 = word.x0 + step * max(0, min(len(word.text), end - first))
+            quads.append([x0, word.y0, x1, word.y0, x1, word.y1, x0, word.y1])
+        where = {"page_index": page, "quads": quads, "exact": exact}
+        return "moved", anchor.model_copy(update=where)
 
 
 def register_builtin() -> None:

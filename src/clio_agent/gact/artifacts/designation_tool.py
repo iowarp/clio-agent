@@ -123,6 +123,7 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
             from clio_agent.gact.artifacts.registry import get_registry
             from clio_agent.gact.documents.profiles import document_format
             from clio_agent.gact.documents.renditions import (
+                CAN_RENDER_AGAIN,
                 RenditionError,
                 RenditionPreparingError,
                 lacks_of,
@@ -177,7 +178,8 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
                             **{
                                 key: value
                                 for key, value in lacks_of(rendered.version.producer).items()
-                                if value
+                                # Rendering again is for the person, in the viewer.
+                                if value and key != CAN_RENDER_AGAIN
                             },
                             "note": PREVIEW_NOTE,
                         }

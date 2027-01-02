@@ -172,6 +172,7 @@ def mark_target(
         raise CommentSessionError(409, exc.code, str(exc)) from exc
     profile = document_format(record.name).profile
     view = path
+    unseen = ""
     if shown is not None:
         try:
             view = artifact_bytes_path(app, *shown)
@@ -182,6 +183,7 @@ def mark_target(
             RenditionError,
             find_pdf_rendition,
             render_pdf,
+            unseen_characters,
         )
 
         try:
@@ -189,6 +191,7 @@ def mark_target(
                 app, session_id, record, version
             )
             view = artifact_bytes_path(app, rendition.record, rendition.version)
+            unseen = unseen_characters(rendition.version.producer)
         except (RenditionError, ArtifactBytesError) as exc:
             # Native comments resolve against the file; marks on the rendition say why not.
             logger.info(
@@ -203,6 +206,7 @@ def mark_target(
         view_path=view,
         session_id=session_id,
         shown=shown,
+        unseen=unseen,
     )
 
 

@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 from clio_agent.gact.artifacts.records import ArtifactRecord, ArtifactVersion
 from clio_agent.gact.artifacts.registry import get_registry
@@ -32,10 +33,11 @@ from clio_agent.gact.documents.store import get_document_store
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-__all__ = ["ThreadList", "list_threads", "thread_crop"]
+__all__ = ["ThreadList", "carry_to_rendition", "list_threads", "thread_crop"]
 
 logger = logging.getLogger(__name__)
 
+_T = TypeVar("_T")
 _OPEN = {"queued", "dispatched", "human-note", "failed"}
 _REANCHOR_LOCK = threading.Lock()
 
@@ -115,6 +117,50 @@ def _reanchor(
                 current_artifact_id=head.artifact_id,
                 updated_at=_now(),
             )
+
+
+def carry_to_rendition(
+    app: "FastAPI",
+    record: ArtifactRecord,
+    version: ArtifactVersion,
+    session_id: str,
+    render: Callable[[], _T],
+) -> _T:
+    """Run ``render``, which makes the PDF of ``version`` again, and re-anchor its threads.
+
+    The document is the same, so a thread is still on the version it was made on: where its
+    words are now replaces where they were. One whose words are not found keeps its anchor, and
+    a region keeps its rectangle, as on a new version. A draft is carried like a sent thread.
+    """
+    store = get_document_store(app)
+    with _REANCHOR_LOCK:
+        rows = [
+            row
+            for row in store.list_reviews(record.workspace_id, record.name)
+            if row.status not in {"discarded", "stale"}
+            and version.artifact_id in {row.artifact_id, row.current_artifact_id}
+        ]
+        if not rows:
+            return render()
+        earlier = mark_target(app, record, version, session_id)
+        moves = []
+        rendered = render()
+        target = mark_target(app, record, version, session_id)
+        for row in rows:
+            resolver = resolver_for(target.profile, row.anchor.profile)
+            if resolver is not None:
+                moves.append((row, *resolver.reanchor(earlier, target, row.anchor)))
+        for row, state, anchor in moves:
+            if row.artifact_id != version.artifact_id:
+                store.update_review(
+                    row.id,
+                    anchor_state=state,
+                    current_anchor=anchor if state == "moved" else None,
+                    updated_at=_now(),
+                )
+            elif state == "moved":
+                store.update_review(row.id, anchor=anchor, updated_at=_now())
+    return rendered
 
 
 def list_threads(app: "FastAPI", artifact_id: str, *, session_id: str = "") -> ThreadList:

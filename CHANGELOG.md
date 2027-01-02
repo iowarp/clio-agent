@@ -27,6 +27,11 @@ TUI/HTTP surface aren't tracked here.
 
 ### Added
 
+- A PDF kept of a document says in its manifest and its file preview whether it can be bettered:
+  `can_render_again` is true once the computer has a font for a script the PDF shows as question
+  marks. `POST /v1/artifacts/{id}/renditions` and `POST /v1/workspaces/{id}/file-previews` take
+  `again: true`, which makes the PDF anew in that case and moves the document's comments to where
+  their words are on the new pages; otherwise they answer the kept one. Nothing renders by itself.
 - `clio.tool(subject="path")`: the parameter whose value follows a call's title in the conversation.
 - `GET /v1/plugin-tabs?workspace_id=&agent_ref=&add=&remove=`: the tabs a new conversation will
   have, before its first message. `POST .../views/openings` takes a tab without a `session_id`,
@@ -150,6 +155,9 @@ TUI/HTTP surface aren't tracked here.
 
 ### Fixed
 
+- A comment on words that stand several times on a PDF's pages is carried to the same place in a new
+  version, by what is beside them, not to the first. One that quotes question marks drawn for
+  letters without a font is about those letters, for the agent and on a new version.
 - `POST /v1/artifacts/{id}/table-query`: the rows of files with the same content are kept once, but
   the answer names the artifact that was asked for, so a chart, a map or a table opens when another
   workspace holds the same file.

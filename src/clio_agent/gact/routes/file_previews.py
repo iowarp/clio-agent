@@ -37,6 +37,8 @@ class CreateFilePreviewRequest(BaseModel):
 
     path: str = Field(min_length=1)
     format: Literal["pdf"] = "pdf"
+    #: Make a new PDF where a font has come since that the kept one lacked.
+    again: bool = False
 
 
 def register_file_preview_routes(app: FastAPI, deps: "GactDeps") -> None:
@@ -52,7 +54,7 @@ def register_file_preview_routes(app: FastAPI, deps: "GactDeps") -> None:
     ) -> dict[str, object]:
         try:
             preview = await run_while_connected(
-                http, lambda: preview_file(app, workspace_id, request.path)
+                http, lambda: preview_file(app, workspace_id, request.path, again=request.again)
             )
         except FilePreviewError as exc:
             raise _error(exc.status, exc.code, str(exc), path=request.path) from exc
