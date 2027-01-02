@@ -1,7 +1,7 @@
 """A plugin's npm packages: the lock the registry gives, and what is unpacked from it.
 
 The boundary is the registry's HTTP protocol, npm's lock format and its package files. The registry
-is served here (:mod:`tests.test_plugins.npm_registry_fixture`).
+is served here (:mod:`tests.fixtures.npm_registry`).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from clio_agent.plugins.npm_lock import NpmLock
 from clio_agent.plugins.npm_packages import NpmPackages
 from clio_agent.plugins.npm_registry import registry
 from clio_agent.plugins.npm_resolve import resolve
-from tests.test_plugins.npm_registry_fixture import Registry, tarball
+from tests.fixtures.npm_registry import Registry, tarball
 
 PLUGIN = "lab/plots"
 

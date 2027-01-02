@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Formula sheet</title>
+    <link rel="stylesheet" href="@clio/view-kit.css" />
+    <link rel="stylesheet" href="@packages/katex/dist/katex.min.css" />
+    <script type="module" src="sheet.js"></script>
+    <style>
+      main { padding: var(--space-4); display: grid; gap: var(--space-4); }
+      #set { font-size: 2rem; overflow-x: auto; }
+      td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <input id="formula" aria-label="A formula" value="CuSO4(H2O)5" />
+      <div id="set"></div>
+      <p id="status" role="status"></p>
+      <table aria-label="Share of each element by mass"><tbody id="shares"></tbody></table>
+    </main>
+  </body>
+</html>

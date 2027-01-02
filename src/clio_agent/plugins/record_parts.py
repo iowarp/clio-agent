@@ -40,9 +40,10 @@ from clio_agent.plugins.declaration import (
     ToolPart,
     ViewerPart,
 )
-from clio_agent.plugins.findings import Finding, FindingCode, ManifestError
+from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.manifest import host_semantics, within
+from clio_agent.plugins.packager import MCP_FILE, packaged_entry
 from clio_agent.plugins.records import (
     CatalogRecord,
     CommandRecord,
@@ -106,11 +107,20 @@ class _Rows:
         self.plugin = declaration.id
         self.diagnostics: list[Diagnostic] = []
 
+    def _server(self, part: McpServerPart) -> dict[str, Any]:
+        """A server's entry, its files named from the folder that is its ``PLUGIN_ROOT``: that of
+        the package, where a class in it names them from its own."""
+
+        of_class = part.file not in (MCP_FILE, MANIFEST_FILE)
+        if of_class and self.source.form is SourceForm.package:
+            return packaged_entry(part.entry)
+        return dict(part.entry)
+
     def rows(self) -> RecordParts:
         """Every row, in the order the author listed the parts."""
 
         said = self.declaration
-        servers = {part.name: dict(part.entry) for part in said.of(McpServerPart)}
+        servers = {part.name: self._server(part) for part in said.of(McpServerPart)}
         fields: dict[str, Any] = {
             "tools": tuple(map(self._tool, said.of(ToolPart))),
             # A command of ``hooks.json`` is that file's own row.
