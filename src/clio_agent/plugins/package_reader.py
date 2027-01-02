@@ -81,7 +81,7 @@ ATTRIBUTES = frozenset(
     {*FACTS, "id", "instructions", "keywords", "platforms", "requires", "model", "prefers"}
     | {"tools", "hooks", "commands", "data", "skills", "reminders", "subagents", "flows"}
     | {"peers", "mcp", "tabs", "viewers", "mentions", "settings", "sign_ins", "roles", "catalogs"}
-    | {"capabilities", "network", "requirements", "runtimes"}
+    | {"capabilities", "network", "requirements", "npm_requirements", "runtimes"}
 )
 #: What a class in a released package's ``ai.iowarp.clio/plugin.py`` says.
 _IDENTITY = ("id", "version", "requires", "members", "model", "prefers", "kind")
@@ -277,6 +277,7 @@ class Reader:
             "network": parts.network,
             "capabilities": parts.capabilities,
             "requirements": parts.requirements,
+            "npm_requirements": parts.npm_requirements,
             "runtimes": parts.runtimes,
             "accounts": parts.accounts,
         }

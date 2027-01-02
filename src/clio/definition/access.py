@@ -1,5 +1,5 @@
 """What a plugin's code reaches and needs: ``network``, ``capabilities``, ``requirements``,
-``runtimes`` and ``catalogs``. A person sees each before the plugin runs."""
+``npm_requirements``, ``runtimes`` and ``catalogs``. A person sees each before the plugin runs."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import re
 from enum import StrEnum
 from typing import Any
 
+from clio._npm import parse_npm
 from clio.definition import PLUGIN, declared, refuse
 from clio.definition._lists import a_list, inside, unique
 from clio.host import Capability
@@ -18,6 +19,9 @@ ATTRIBUTES = {
     "network": 'the hosts its code and pages reach: `["api.example.org"]`',
     "capabilities": "what its code uses of `PluginHost` (`Capability`)",
     "requirements": 'the Python packages it needs: `["pymatgen>=2026.1"]`',
+    "npm_requirements": (
+        'the npm packages its pages and Node.js programs import: `["katex@0.16.11"]`'
+    ),
     "runtimes": "the programs its tools run on, which CLIO installs (`Runtime`)",
     "catalogs": "folders with A2UI catalogs",
 }
@@ -43,6 +47,8 @@ def check(owner: type, name: str, value: Any) -> None:
             if not isinstance(entry, str) or not entry.strip():
                 raise refuse(owner, f"{where} holds {entry!r}, which is not text")
             _TEXTS[name](owner, name, entry)
+    if name == "npm_requirements":
+        entries = [parse_npm(entry).name for entry in entries]  # one version of each
     unique(owner, name, (str(entry).lower() for entry in entries), "entries for")
 
 
@@ -65,7 +71,24 @@ def _requirement(owner: type, name: str, text: str) -> None:
         )
 
 
-_TEXTS = {"network": _host, "requirements": _requirement, "catalogs": inside}
+def _npm_requirement(owner: type, name: str, text: str) -> None:
+    try:
+        parse_npm(text)
+    except ValueError as exc:
+        raise refuse(
+            owner,
+            f"{owner.__name__}.{name}: {text!r} {exc}.",
+            fix="Write its name and the exact version, such as katex@0.16.11 or "
+            "@codemirror/view@6.34.1.",
+        ) from exc
+
+
+_TEXTS = {
+    "network": _host,
+    "requirements": _requirement,
+    "npm_requirements": _npm_requirement,
+    "catalogs": inside,
+}
 
 
 def declare(owner: type, name: str) -> dict[str, Any]:
@@ -74,6 +97,6 @@ def declare(owner: type, name: str) -> dict[str, Any]:
     found = [str(entry) for _klass, entries in declared(owner, name) for entry in entries]
     if name == "network":
         found = [host.lower() for host in found]
-    elif name == "requirements":
+    elif name in ("requirements", "npm_requirements"):
         found = [text.strip() for text in found]
     return {name: list(dict.fromkeys(found))}

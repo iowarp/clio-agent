@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -46,6 +46,9 @@ from clio_agent.gact.views.page_source import (
 from clio_agent.gact.views.protocol import PageCapability
 from clio_agent.gact.views.selection import matches_file_pattern
 from clio_agent.plugin_host._caller import CallingPage
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.npm_packages import InstalledNpm
 
 __all__ = [
     "LEASE_SECONDS",
@@ -76,6 +79,8 @@ class OpenView:
     loaded: set[str] | None = field(default=None, compare=False)
     #: The app shows it, so a person can be asked above it. CLIO also opens views for itself alone.
     on_screen: bool = True
+    #: The npm packages of its plugin, as they were when it was opened.
+    npm: InstalledNpm | None = None
 
     @property
     def page(self) -> CallingPage:
@@ -346,8 +351,12 @@ async def open_file(
     return opened, companions, writable
 
 
-async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) -> OpenView:
+async def open_view(
+    app: Any, workspace_id: str, request: ViewOpeningRequest, *, wait: bool = False
+) -> OpenView:
     """Open a view and keep it for one lease.
+
+    ``wait``: for the npm packages of its plugin, where they are not there yet.
 
     Raises:
         PageSourceError: The view cannot be opened; it carries the reason.
@@ -362,6 +371,9 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
     opened, companions, writable = (
         (None, [], False) if file is None else await open_file(app, workspace_id, file, source)
     )
+    from clio_agent.gact.views.page_packages import page_packages  # noqa: PLC0415 - needs this
+
+    npm = await asyncio.to_thread(page_packages, app, source, wait=wait)
     from clio_agent.gact.views.capabilities import page_capabilities  # noqa: PLC0415
     from clio_agent.gact.views.catalog import carried_plugins  # noqa: PLC0415
     from clio_agent.gact.views.hosts import approved_hosts  # noqa: PLC0415 - hosts needs this
@@ -416,6 +428,7 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
         source,
         file,
         set() if saved else None,
+        npm=npm,
     )
     view_openings(app).add(view)
     return view

@@ -177,6 +177,7 @@ def _started(
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.gact.approval_wait_timing import track_startup  # noqa: PLC0415
     from clio_agent.gact.code_mode.kernels import start_timeout_s  # noqa: PLC0415
+    from clio_agent.plugin_host._fence import PluginFence  # noqa: PLC0415
     from clio_agent.plugins.own_access import NotAllowedError, allow_start  # noqa: PLC0415
     from clio_agent.plugins.worker_environment import (  # noqa: PLC0415
         PluginPackagesError,
@@ -204,7 +205,16 @@ def _started(
                 WorkerProblem.plugin_worker_packages,
                 f"{_needed(scope.plugin, needs)}: {exc}",
             ) from exc
-        worker = PluginWorker.start(host, environment, folder=shape.folder, writes=shape.writes)
+        try:
+            npm = None if bare else PluginFence(scope).npm()
+        except (PluginPackagesError, OSError) as exc:
+            raise WorkerUnavailable(
+                WorkerProblem.plugin_worker_packages,
+                f"{scope.plugin} needs npm packages that are not ready on this computer: {exc}",
+            ) from exc
+        worker = PluginWorker.start(
+            host, environment, folder=shape.folder, writes=shape.writes, npm=npm
+        )
         worker.until_ready(start_timeout_s(), stopped)
     return worker
 

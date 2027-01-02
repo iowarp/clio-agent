@@ -23,7 +23,7 @@ class LabChecks(Plugin):          # its id is lab-checks
 | `subagents`, `flows` | `Subagent(...)`, `Flow` classes | `subagent.md`, `flow.md` |
 | `mcp` | `McpServer.http(...)`, `McpServer.stdio(...)` | `app.md`, `connection.md` |
 | `settings` | `Setting("limit", "Most rows", 20)`, read with `await host.settings.get("limit")` | |
-| `roles`, `sign_ins`, `network`, `capabilities`, `requirements`, `runtimes` | What its code reaches | `access.md` |
+| `roles`, `sign_ins`, `network`, `capabilities`, `requirements`, `npm_requirements`, `runtimes` | What its code reaches | `access.md` |
 | `requires` | Plugins it needs: `["pdf"]`, or `from clio.marketplace.default import pdf` and `[pdf]` | |
 
 ## The class is read, not run

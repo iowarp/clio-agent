@@ -108,6 +108,7 @@ CLASS_KEYS = (
     "network",
     "capabilities",
     "requirements",
+    "npm_requirements",
     "runtimes",
 )
 #: What the class says of a server in its manifest row (``McpServer.limits``).
@@ -296,7 +297,9 @@ def _made(
     for skill in stated.of(SkillPart):
         files |= _skill(skill, theirs)
     servers = {
-        part.name: _entry(part.entry) for part in stated.of(McpServerPart) if not part.connection
+        part.name: packaged_entry(part.entry)
+        for part in stated.of(McpServerPart)
+        if not part.connection
     }
     if servers:
         files[MCP_FILE] = _json({"$schema": MCP_SCHEMA, "mcpServers": servers})
@@ -387,8 +390,8 @@ def _for_claude(entry: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[s
     return row
 
 
-def _entry(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """A server's entry, with its files where the package has them."""
+def packaged_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """A server's entry of a class, with its files where the package has them."""
 
     row = dict(entry)
     for key in ("command", "cwd"):
@@ -519,6 +522,7 @@ def _extension(
         "network": list(stated.network),
         "capabilities": [word.value for word in stated.capabilities],
         "requirements": list(stated.requirements),
+        "npm_requirements": list(stated.npm_requirements),
         "runtimes": [word.value for word in stated.runtimes],
     }
     found = {key: value for key, value in ext.items() if key not in CLASS_KEYS or values[key]}
@@ -632,6 +636,7 @@ __all__ = [
     "needs_no_clio",
     "pack",
     "package",
+    "packaged_entry",
     "read_file",
     "same",
     "tree",

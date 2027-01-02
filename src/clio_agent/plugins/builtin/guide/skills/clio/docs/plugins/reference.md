@@ -21,6 +21,7 @@ What it brings:
 | `network` | The hosts its code and pages reach: `["api.example.org"]` |
 | `capabilities` | What its code uses of `PluginHost` (`Capability`) |
 | `requirements` | The Python packages it needs: `["pymatgen>=2026.1"]` |
+| `npm_requirements` | The npm packages its pages and Node.js programs import: `["katex@0.16.11"]` |
 | `runtimes` | The programs its tools run on, which CLIO installs (`Runtime`) |
 | `catalogs` | Folders with A2UI catalogs |
 | `commands` | Functions a person runs by typing a name, such as `/read-log` |
@@ -893,6 +894,7 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `connection` | Uses | `connections` in `plugin.json` | Uses a connection the person has saved. |
 | `sign_in` | Uses | `sign_ins` | Sends one of the two along with requests of its code, which never has it. |
 | `installs` | Installs | `requirements` | Installs a Python package. |
+| `installs_npm` | Installs | `npm_requirements` | Installs an npm package, for its pages and its Node.js programs. |
 | `downloads` | Downloads | `runtimes` | Downloads a program. |
 | `requires` | Needs, Contains | `requires`, and `members` of a pack | Needs another plugin, or holds it. |
 | `uses` | Works with CLIO to | `capabilities` | Uses a part of CLIO from its code, and the context engine (clio-core) where its data is. |
@@ -921,7 +923,7 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `plugin_part_missing` | A listed function was not there after the import, or is another kind of part. | Define the function, or put the file, where the class says it is. |
 | `plugin_names_credential` | The plugin uses a file that looks like a credential, which no package holds. | Take the file out of the plugin. Use `SignIn`, or `Secret.env` for a server. |
 | `plugin_path_outside` | A path or link leaves the plugin's folder. | Copy the file into the plugin's folder, and write its path from there. |
-| `requirements_failed` | A package the plugin needs could not be installed. | Name a package that exists and has a wheel for your system, with a version that does. |
+| `requirements_failed` | A package the plugin needs could not be installed. | Name a package that exists, with a version that does: of Python, one with a wheel for your system. A plugin package without its `npm-lock.json` is exported again. |
 | `manifest_out_of_date` | A package's manifest differs from its class. | Export the plugin again. Do not edit what the export wrote. |
 | `capability_not_listed` | The code uses `host.<name>` and `capabilities` does not list it. | Add the capability: `capabilities = [Capability.records]`. |
 | `part_needs_own_module` | A flow, launcher or `@host_call` function shares a module with other parts, or its module imports the plugin's packages. | Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages. |
@@ -933,6 +935,6 @@ In the order the card has them. `clio-agent plugin check --json` gives each with
 | `manifest_invalid` | `plugin.json` has a value that is not valid. | Correct the value the message names in `plugin.json`, `mcp.json` or `hooks/hooks.json`. |
 | `page_script_inline` | A script is inside the page, or an element has `onclick`. Neither ever runs. | Put the code in a file: `<script type="module" src="page.js">`. |
 | `page_file_missing` | The page loads a file that is not in its folder. | Correct the path, counted from the page, or add the file to the page's folder. |
-| `page_import_unresolved` | A script imports a package by its name, which a browser cannot find. | Import the kit from `./@clio/view-kit.js`. Put a library's own file beside the page. |
+| `page_import_unresolved` | A script imports a package by its name, and the class does not state it. | Add it to [`npm_requirements`](docs/plugins/packages-and-programs.md#npm-packages) with its version. Import the kit from `./@clio/view-kit.js`. |
 | `page_host_not_listed` | A warning: the page loads from a host the class does not list, so the person will be asked. | Add the host to `network`, or put the file beside the page. |
 | `plugin_name_differs` | The name given to `make_plugin` is not the plugin's id. | Name the class for it: `BeamNotes` is `beam-notes`. |

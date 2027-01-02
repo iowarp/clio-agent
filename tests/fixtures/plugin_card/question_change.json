@@ -142,6 +142,7 @@
   "changed_since_trusted": null,
   "packages": [],
   "packages_bytes": null,
+  "npm": null,
   "approved_hosts": [
     "rules.example.org"
   ],

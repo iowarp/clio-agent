@@ -44,6 +44,7 @@ What it brings:
 | `network` | The hosts its code and pages reach: `["api.example.org"]` |
 | `capabilities` | What its code uses of `PluginHost` (`Capability`) |
 | `requirements` | The Python packages it needs: `["pymatgen>=2026.1"]` |
+| `npm_requirements` | The npm packages its pages and Node.js programs import: `["katex@0.16.11"]` |
 | `runtimes` | The programs its tools run on, which CLIO installs (`Runtime`) |
 | `catalogs` | Folders with A2UI catalogs |
 | `commands` | Functions a person runs by typing a name, such as `/read-log` |
@@ -107,7 +108,7 @@ class LabChecks(Plugin):          # its id is lab-checks
 | `subagents`, `flows` | `Subagent(...)`, `Flow` classes | [Subagent](#subagent), [Flow](#flow) |
 | `mcp` | `McpServer.http(...)`, `McpServer.stdio(...)` | an MCP App, [Named connection](#named-connection) |
 | `settings` | `Setting("limit", "Most rows", 20)`, read with `await host.settings.get("limit")` | |
-| `roles`, `sign_ins`, `network`, `capabilities`, `requirements`, `runtimes` | What its code reaches | [What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card) |
+| `roles`, `sign_ins`, `network`, `capabilities`, `requirements`, `npm_requirements`, `runtimes` | What its code reaches | [What a plugin reaches, and its card](#what-a-plugin-reaches-and-its-card) |
 | `requires` | Plugins it needs: `["pdf"]`, or `from clio.marketplace.default import pdf` and `[pdf]` | |
 
 ### The class is read, not run
@@ -317,7 +318,28 @@ Plain HTML with a stylesheet and a script of its own. No framework and no build 
 - It fits a narrow pane and a phone, and says so when it is empty or something failed.
 - There is no `alert`, form submit, download, `localStorage`, cookie or `target="_blank"`: use
   a button's click, `controls` with `exports`, `remember` and `link`.
-- A library is a file beside the page, or is loaded from a host in the class's `network`.
+- A library is an npm package of the class's `npm_requirements` ("A library", below), a file beside
+  the page, or is loaded from a host in the class's `network`.
+
+### A library
+
+State it with one exact version and import it by its name. CLIO fetches it once, when the person
+accepts the plugin, and the page opens when it is there:
+
+```text
+npm_requirements = ["katex@0.16.11"]                    # in the class; what it needs comes along
+import katex from 'katex';                              // in the page's script
+<link rel="stylesheet" href="@packages/katex/dist/katex.min.css" />    <!-- its other files -->
+```
+
+- No range and no `latest`. `https://registry.npmjs.org/<name>/latest` says the present version.
+- It must have a module for browsers (`"type": "module"`, `"module"` or `"import"` in its
+  `package.json`): KaTeX, CodeMirror, three, D3 do. One with `require` alone (React, lodash) or for
+  Node.js does not work in a page. CLIO's own kit has React and three.js: use those.
+- There is no build step and no TypeScript. Nothing a package would run when it is installed runs.
+- A worker of the page has no names: import from `@packages/...` there.
+- `try_plugin_page` cannot show such a page before the person accepts the plugin: ask them, then
+  look with `look_at_view`.
 
 The variables, all of them (`-secondary` stands for the name before it with that end):
 
@@ -718,6 +740,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |
 | `requirements = ["pymatgen>=2026.1"]` | Python packages, as wheels, in an environment of its own | Installs |
+| `npm_requirements = ["katex@0.16.11"]` | npm packages for its pages and its Node.js programs, by exact version ([Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer), "A library") | Installs |
 | `runtimes = [Runtime.tectonic]` | A program CLIO installs: `chromium`, `tectonic`, `documents`, `ripgrep`, `github_cli` | Downloads |
 | `@tool(read_only=True)` or `permission=Action.allow` | The tool runs without asking | Runs without asking. It says "can only read" with `read_only=True`, "can change files" with `read_only=False`, and neither when you leave it out |
 | `@hook(..., may=[...])` | What the behavior may do | Can see, change, stop or ask |
@@ -1224,7 +1247,7 @@ await load();
 | `plugin_part_missing` | A listed function was not there after the import, or is another kind of part. | Define the function, or put the file, where the class says it is. |
 | `plugin_names_credential` | The plugin uses a file that looks like a credential, which no package holds. | Take the file out of the plugin. Use `SignIn`, or `Secret.env` for a server. |
 | `plugin_path_outside` | A path or link leaves the plugin's folder. | Copy the file into the plugin's folder, and write its path from there. |
-| `requirements_failed` | A package the plugin needs could not be installed. | Name a package that exists and has a wheel for your system, with a version that does. |
+| `requirements_failed` | A package the plugin needs could not be installed. | Name a package that exists, with a version that does: of Python, one with a wheel for your system. A plugin package without its `npm-lock.json` is exported again. |
 | `manifest_out_of_date` | A package's manifest differs from its class. | Export the plugin again. Do not edit what the export wrote. |
 | `capability_not_listed` | The code uses `host.<name>` and `capabilities` does not list it. | Add the capability: `capabilities = [Capability.records]`. |
 | `part_needs_own_module` | A flow, launcher or `@host_call` function shares a module with other parts, or its module imports the plugin's packages. | Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages. |
@@ -1236,6 +1259,6 @@ await load();
 | `manifest_invalid` | `plugin.json` has a value that is not valid. | Correct the value the message names in `plugin.json`, `mcp.json` or `hooks/hooks.json`. |
 | `page_script_inline` | A script is inside the page, or an element has `onclick`. Neither ever runs. | Put the code in a file: `<script type="module" src="page.js">`. |
 | `page_file_missing` | The page loads a file that is not in its folder. | Correct the path, counted from the page, or add the file to the page's folder. |
-| `page_import_unresolved` | A script imports a package by its name, which a browser cannot find. | Import the kit from `./@clio/view-kit.js`. Put a library's own file beside the page. |
+| `page_import_unresolved` | A script imports a package by its name, and the class does not state it. | Add it to [`npm_requirements`](/docs/plugins/packages-and-programs/#npm-packages) with its version. Import the kit from `./@clio/view-kit.js`. |
 | `page_host_not_listed` | A warning: the page loads from a host the class does not list, so the person will be asked. | Add the host to `network`, or put the file beside the page. |
 | `plugin_name_differs` | The name given to `make_plugin` is not the plugin's id. | Name the class for it: `BeamNotes` is `beam-notes`. |

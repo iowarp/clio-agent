@@ -15,6 +15,7 @@ from clio.host import ProcessResult
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.plugin_host._fence import NotFencedError, PluginFence, close_programs
 from clio_agent.plugin_host._scope import HostScope
+from clio_agent.plugins.environment_errors import PluginPackagesError
 
 #: The semantic event of a program a plugin started.
 EVENT_TYPE = "plugin.process.started"
@@ -64,8 +65,8 @@ class HostProcesses:
         fence = PluginFence(self._scope)
         given = {name: str(value) for name, value in (env or {}).items()}
         try:
-            owned, _ = fence.start(argv, folder=fence.folder(cwd), env=given)
-        except (NotFencedError, OSError) as exc:
+            owned, _ = fence.start(argv, folder=fence.folder(cwd), env=given, npm=fence.npm())
+        except (NotFencedError, PluginPackagesError, OSError) as exc:
             raise not_started(argv, exc) from exc
         self._record(argv, owned.process.pid)
         return ProgramRun(owned.process, owned.end)

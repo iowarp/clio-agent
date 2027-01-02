@@ -311,7 +311,7 @@ RUNTIMES: Mapping[str, ManagedRuntime] = {
 
 
 def program(name: str) -> Program:
-    """The program called ``name``: one of :data:`PROGRAMS`, or a plugin's Python packages.
+    """The program called ``name``: one of :data:`PROGRAMS`, or a plugin's packages.
 
     Raises:
         KeyError: Nothing has that name.
@@ -319,13 +319,13 @@ def program(name: str) -> Program:
 
     if name in PROGRAMS:
         return PROGRAMS[name]
-    from clio_agent.plugins import environments  # noqa: PLC0415 - it uses this module
+    from clio_agent.plugins import installations  # noqa: PLC0415 - it uses this module
 
-    return environments.program(name)
+    return installations.program(name)
 
 
 def runtime_of(name: str) -> ManagedRuntime:
-    """What :data:`RUNTIMES` has as ``name``, or a plugin's Python packages.
+    """What :data:`RUNTIMES` has as ``name``, or a plugin's packages.
 
     Raises:
         KeyError: Nothing has that name.

@@ -141,6 +141,7 @@ it uses. Sizes: S under 500 changed lines, M to 1,500, L to 4,000, XL more.
 | F15 | `plugin new`, `check`, `export`; builder and `make_plugin` write the new form | `plugins/cli.py`, `gact/plugin_authoring.py` | M |
 | F16 | App: My plugins, the card's new lines, mistakes with their line | the `private-local-*` and `extension-library*` files, `packages/core/.../plugin-*` | L |
 | F17 | Docs: `build-a-plugin` starts with one file | `site/.../sdk/`, guide export | M |
+| F18 | npm packages (`npm_requirements`): locked with the registry's SHA-512, fetched and unpacked without Node.js, served to the plugin's pages with an import map, found by its Node.js programs, on the card, in the exported package and in the desktop bundle | `clio/_npm.py`, `plugins/npm_*.py`, `plugins/installations.py`, `gact/views/page_packages.py`, `install/build_plugin_npm.py`; gact-tui: the card, `use-view-opening.ts`, `saved-page.ts` | L |
 
 ### Views (views plan)
 

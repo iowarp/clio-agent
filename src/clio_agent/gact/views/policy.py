@@ -147,12 +147,12 @@ def _schemes(host: str, plain: str) -> list[str]:
 
 
 def page_headers(
-    address: str, network: Sequence[str], *, report: str, live: bool = False
+    address: str, network: Sequence[str], *, report: str, live: bool = False, imports: str = ""
 ) -> dict[str, str]:
     """The headers of every file of a page.
 
     Code built from strings is allowed: it adds no reach to a document without an origin,
-    and h5web and WebAssembly need it. Inline script is not: the browser reads speculation
+    and h5web and WebAssembly need it. Inline script is not, but for an import map of CLIO's own: the browser reads speculation
     rules, which fetch other addresses, from inline script only.
 
     Args:
@@ -162,12 +162,25 @@ def page_headers(
         report: Where to report, from :func:`report_address`.
         live: It may open live connections (WebRTC), which go anywhere: neither header can hold
             one to ``network``.
+        imports: The ``sha256-`` source of the import map CLIO wrote into the document
+            (:mod:`clio_agent.gact.views.page_packages`); empty for none.
     """
     hosts = [f"{scheme}://{host}" for host in network for scheme in _schemes(host, "http")]
     sockets = [f"{scheme}://{host}" for host in network for scheme in _schemes(host, "ws")]
     policy = [
         "default-src 'none'",
-        " ".join(["script-src", address, "blob: 'unsafe-eval' 'wasm-unsafe-eval'", *hosts]),
+        " ".join(
+            filter(
+                None,
+                [
+                    "script-src",
+                    address,
+                    "blob: 'unsafe-eval' 'wasm-unsafe-eval'",
+                    imports,
+                    *hosts,
+                ],
+            )
+        ),
         " ".join(["style-src", address, "blob: 'unsafe-inline'", *hosts]),
         " ".join(["img-src", address, "blob: data:", *hosts]),
         " ".join(["font-src", address, "blob: data:", *hosts]),

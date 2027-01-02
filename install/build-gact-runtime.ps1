@@ -423,6 +423,7 @@ Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-m', 'clio_agent.plugins.prebuilt
 # (clio_agent/plugins/bundled_packages.py). It reads the marketplace installed above.
 Write-Host "[build-gact-runtime] preparing the wheels of the plugins that work without a network"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_plugin_wheels.py'), 'build', '--runtime', $Out)
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_plugin_npm.py'), '--runtime', $Out)
 
 # --- 4. generic runtime manifest ----------------------------------------
 # env reaches every child the server starts from this runtime: a helper that runs

@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import Request, Response
 from fastapi.responses import FileResponse
 
-__all__ = ["file_response", "media_type"]
+__all__ = ["content_response", "file_response", "media_type"]
 
 #: What a browser checks before it runs or applies a file; the computer's own table may
 #: call these something else.
@@ -54,6 +54,17 @@ def _compressed(path: Path, version: tuple[int, int]) -> bytes:
     """
 
     return gzip.compress(path.read_bytes(), 6, mtime=0)
+
+
+def content_response(
+    request: Request, content: bytes, kind: str, headers: dict[str, str]
+) -> Response:
+    """Answer with what was made for this request, compressed where the browser allows it."""
+
+    if "gzip" in request.headers.get("accept-encoding", "") and len(content) >= _LEAST_BYTES:
+        content = gzip.compress(content, 6, mtime=0)
+        headers = {**headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+    return Response(content, media_type=kind, headers=headers)
 
 
 def file_response(request: Request, target: Path, headers: dict[str, str]) -> Response:

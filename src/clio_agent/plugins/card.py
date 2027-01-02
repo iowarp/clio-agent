@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from packaging.requirements import Requirement
 from pydantic import BaseModel, ConfigDict, Field
 
+from clio._npm import parse_npm
 from clio.versions import PluginRef
 from clio_agent.client.names import Action
 from clio_agent.plugins.declaration import (
@@ -79,6 +80,8 @@ class LineKind(StrEnum):
     sign_in = "sign_in"
     #: Installs a Python package.
     installs = "installs"
+    #: Installs an npm package, for its pages and its Node.js programs.
+    installs_npm = "installs_npm"
     #: Downloads a program.
     downloads = "downloads"
     #: Needs another plugin, or holds it.
@@ -340,6 +343,17 @@ class InstallsLine(_Line):
         return (self.kind, self.requirement)
 
 
+class InstallsNpmLine(_Line):
+    """**Installs** an npm package, and with it those it needs."""
+
+    kind: Literal[LineKind.installs_npm] = LineKind.installs_npm
+    package: str
+    version: str
+
+    def key(self) -> tuple[Any, ...]:
+        return (self.kind, self.package)
+
+
 class DownloadsLine(_Line):
     """**Downloads** a program the first time it is needed."""
 
@@ -490,6 +504,7 @@ CardLine = Annotated[
     | ConnectionLine
     | SignInLine
     | InstallsLine
+    | InstallsNpmLine
     | DownloadsLine
     | RequiresLine
     | UsesLine
@@ -745,6 +760,8 @@ def _access(declaration: PluginDeclaration, setting: CardSetting) -> Iterable[Ca
         yield OnlineLine(host=host, port=port, place=place_of(entry))
     for text in declaration.requirements:
         yield InstallsLine(package=Requirement(text).name, requirement=text)
+    for npm in map(parse_npm, declaration.npm_requirements):
+        yield InstallsNpmLine(package=npm.name, version=npm.version)
     for runtime in declaration.runtimes:
         yield DownloadsLine(runtime=runtime, size_bytes=setting.download_bytes.get(runtime))
     for refs, member in ((declaration.requires, False), (declaration.members, True)):

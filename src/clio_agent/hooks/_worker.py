@@ -49,6 +49,7 @@ from clio_agent.runtime import trace
 if TYPE_CHECKING:
     from clio_agent.plugin_host import ServerHost
     from clio_agent.plugins.environments import Environment
+    from clio_agent.plugins.npm_packages import InstalledNpm
 
 #: Seconds a stopped call has to end before its process is ended.
 GRACE_S = 2.0
@@ -149,7 +150,13 @@ class PluginWorker:
 
     @classmethod
     def start(
-        cls, host: ServerHost, environment: Environment, *, folder: Path, writes: tuple[Path, ...]
+        cls,
+        host: ServerHost,
+        environment: Environment,
+        *,
+        folder: Path,
+        writes: tuple[Path, ...],
+        npm: InstalledNpm | None = None,
     ) -> PluginWorker:
         """Start the process of ``host``'s plugin. It takes calls after :meth:`until_ready`.
 
@@ -177,6 +184,7 @@ class PluginWorker:
                 writes=writes,
                 environment=environment.root,
                 reads=(environment.authoring,),
+                npm=npm,
             )
         except (NotFencedError, OSError) as exc:
             raise WorkerUnavailable(

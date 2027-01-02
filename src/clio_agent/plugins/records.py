@@ -379,6 +379,8 @@ class PluginRecord:
     #: programs CLIO installs for its tools.
     capabilities: tuple[str, ...] = ()
     requirements: tuple[str, ...] = ()
+    #: The npm packages its pages and Node.js programs need, as ``name@version``.
+    npm_requirements: tuple[str, ...] = ()
     runtimes: tuple[str, ...] = ()
     workflow_state: dict[str, Any] | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
@@ -527,6 +529,7 @@ class PluginRecord:
             network=tuple(data.get("network") or ()),
             capabilities=tuple(data.get("capabilities") or ()),
             requirements=tuple(data.get("requirements") or ()),
+            npm_requirements=tuple(data.get("npm_requirements") or ()),
             runtimes=tuple(data.get("runtimes") or ()),
             workflow_state=data.get("workflow_state"),
             diagnostics=rows("diagnostics", Diagnostic),
