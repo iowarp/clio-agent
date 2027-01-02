@@ -290,6 +290,8 @@ class Chokepoint:
         self._carried_lock = threading.Lock()
         self._channels: dict[str, _Channel] = {}
         self._channels_lock = threading.Lock()
+        #: ``(reason, detail)`` of the last channel that could not be opened; empty once one was.
+        self.failure: tuple[str, str] | None = None
 
     @staticmethod
     def _bind_listener() -> socket.socket:
@@ -332,6 +334,7 @@ class Chokepoint:
                     "net chokepoint child channel refused reason=channel_cap_reached child=%s",
                     child_id,
                 )
+                self.failure = ("channel_cap_reached", f"{len(self._channels)} are open")
                 return 0
             try:
                 listener = self._bind_listener()
@@ -342,7 +345,9 @@ class Chokepoint:
                     child_id,
                     exc,
                 )
+                self.failure = (exc.reason, str(exc))
                 return 0
+            self.failure = None
             port = int(listener.getsockname()[1])
             thread = threading.Thread(
                 target=self._accept_loop,
@@ -946,6 +951,11 @@ def open_child_channel(
     )
 
 
+def channel_failure() -> tuple[str, str] | None:
+    """Why the last program that needed a channel got none; ``None`` when it got one."""
+    return _CHOKEPOINT.failure if _CHOKEPOINT is not None else None
+
+
 def channel_credentials(child_id: str) -> tuple[str, str]:
     """The user and password a client of ``child_id``'s channel gives (empty without one)."""
     chokepoint = _CHOKEPOINT
@@ -992,6 +1002,7 @@ __all__ = [
     "EgressRecord",
     "EgressRefused",
     "channel_credentials",
+    "channel_failure",
     "channel_url",
     "close_child_channel",
     "current_chokepoint",

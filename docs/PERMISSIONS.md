@@ -918,6 +918,7 @@ before the other `/v1` routes stop returning 503:
 | `reason` | string | Typed reason token, for example `codex_not_installed` or `sandbox_fence_pending_restart`. |
 | `acknowledgement_required` | bool | `resolved and not active`: show the warning and require acknowledgement. |
 | `warning` | string or null | Banner text, present exactly when `acknowledgement_required` is true. |
+| `weaker` | list | The parts of the sandbox that are weaker than they could be (below). |
 | `summary` | string | Technical one-line description of the row. |
 | `next_action` | string | The step that turns protection on, for example reinstalling CLIO Desktop. |
 | `status` | `ready`, `degraded` or `unavailable` | The doctor row's state, as in `/v1/health`. |
@@ -926,6 +927,38 @@ The same row in `GET /v1/health` `integrations[]` (`name: "sandbox"`) carries
 `active`, `acknowledgement_required`, `warning`, `reason`, `summary` and
 `next_action`. When present, the sandbox row reflects current verification and
 setup state even if the rest of the doctor report is cached.
+
+### A sandbox that is weaker than it could be
+
+CLIO goes on with less when the check of something stronger does not come out, and says so
+(`runtime/sandbox_weaker.py`). Each such part is an entry of `weaker`, in the row above and in the
+row's `details` in the doctor: `part`, `check` (the typed reason of the check), `detail` (what it
+said), `before` (what an earlier start of this home used on this computer, when that was
+stronger), `text`, and the `reason`:
+
+| `reason` | Meaning | Shown |
+|---|---|---|
+| `sandbox_check_failed` | The check failed, and nothing says that this computer cannot have it. | warning |
+| `sandbox_weaker_than_before` | This computer cannot have it now, and an earlier start had it. | warning |
+| `sandbox_proxy_failed` | The network proxy could not open a port for the last program that needed one. | warning |
+| `sandbox_stronger_unavailable` | This computer has nothing stronger: no user namespaces, no Codex, an old kernel. | details |
+
+A warning makes the row `degraded` with that reason while `active` stays true. It is one
+`sandbox weaker` line at warning level in the server's log, a notice in Desktop and Web, and a line
+of `clio start`. The parts:
+
+| `part` | Weaker when |
+|---|---|
+| `fence` | Linux uses Landlock in place of Codex; Windows the restricted accounts in place of MXC |
+| `network` | a program that ignores the proxy variables is not stopped |
+| `plugins` | Windows' containers do not start |
+| `own_memory` | on Windows, CLIO's own processes could not be closed to commands |
+| `proxy` | the proxy gave a program no port |
+
+On Linux `codex_linux_fence_unavailable` is the check's reason only where a program may not make
+user namespaces, which CLIO tries by itself; any other failure is
+`codex_linux_fence_check_failed`. The strongest sandbox of a home's starts is in
+`state/sandbox-strongest.json`, for each computer that uses the home.
 
 ### Windows preparation and progress
 

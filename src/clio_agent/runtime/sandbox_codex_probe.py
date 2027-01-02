@@ -145,6 +145,16 @@ def kill_tree(pid: int) -> None:
 #: Codex is installed on Linux but its bubblewrap fence cannot start a confined child here
 #: (typically: unprivileged user namespaces are disabled or blocked by seccomp/AppArmor).
 REASON_CODEX_LINUX_FENCE_UNAVAILABLE = "codex_linux_fence_unavailable"
+#: Codex's fence did not start a confined child here, though this computer lets a program make
+#: the namespaces it needs: something is wrong with the check or with what CLIO asked for.
+REASON_CODEX_LINUX_CHECK_FAILED = "codex_linux_fence_check_failed"
+#: The first two steps of bubblewrap. AppArmor's restriction allows the first alone.
+_NAMESPACES = (
+    "import ctypes, os, sys\n"
+    "os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)\n"
+    "mount = ctypes.CDLL(None, use_errno=True).mount\n"
+    "sys.exit(mount(b'none', b'/', None, 0x4000 | 0x40000, None) != 0)\n"  # MS_REC | MS_PRIVATE
+)
 #: The fence started a child, but that child still shared the host network: it reached a
 #: host loopback listener directly, or Codex's managed proxy was not active. Egress through
 #: CLIO's proxy is then only cooperative and is recorded as such.
@@ -188,6 +198,11 @@ def _run_witness(
         release_codex_layer(composed_layer(args))
 
 
+def namespaces_allowed() -> bool:
+    """Whether a program here may make the user and mount namespaces that bubblewrap needs."""
+    return run_probe([sys.executable, "-I", "-S", "-c", _NAMESPACES], timeout=10).returncode == 0
+
+
 def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
     """Prove Codex can launch a confined child on this Linux host (never raises).
 
@@ -220,17 +235,13 @@ def probe_codex_linux_fence(binary: str) -> EnforcementVerdict:
                     if reached
                     else "Codex's managed network proxy was not active in the fenced child"
                 )
-                logger.warning(
-                    "codex fence shares the host network reason=%s detail=%s",
-                    REASON_CODEX_LINUX_NET_UNISOLATED,
-                    detail,
-                )
                 return EnforcementVerdict(True, REASON_CODEX_LINUX_NET_UNISOLATED, detail)
-            return EnforcementVerdict(False, REASON_CODEX_LINUX_FENCE_UNAVAILABLE, run.describe())
+            detail = run.describe()
+        possible = namespaces_allowed()
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        return EnforcementVerdict(
-            False, REASON_CODEX_LINUX_FENCE_UNAVAILABLE, f"the check could not run: {exc!r}"
-        )
+        possible, detail = True, f"the check could not run: {exc!r}"
+    reason = REASON_CODEX_LINUX_CHECK_FAILED if possible else REASON_CODEX_LINUX_FENCE_UNAVAILABLE
+    return EnforcementVerdict(False, reason, detail)
 
 
 #: Codex's fence did not show on this Mac that a child cannot leave the computer directly, so
@@ -267,9 +278,6 @@ def probe_codex_macos_net(binary: str) -> EnforcementVerdict:
             detail = f"a direct connection was not refused by the fence ({run.describe()})"
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         detail = f"the check could not run: {exc!r}"
-    logger.warning(
-        "codex fence network unproven reason=%s detail=%s", REASON_CODEX_MACOS_NET_UNPROVEN, detail
-    )
     return EnforcementVerdict(True, REASON_CODEX_MACOS_NET_UNPROVEN, detail)
 
 
@@ -403,6 +411,7 @@ def _tail(raw: bytes) -> str:
 
 
 __all__ = [
+    "REASON_CODEX_LINUX_CHECK_FAILED",
     "REASON_CODEX_LINUX_FENCE_UNAVAILABLE",
     "REASON_CODEX_LINUX_NET_UNISOLATED",
     "REASON_CODEX_MACOS_NET_UNPROVEN",
@@ -417,6 +426,7 @@ __all__ = [
     "codex_helper_folders",
     "kill_tree",
     "mxc_summary",
+    "namespaces_allowed",
     "probe_codex_linux_fence",
     "probe_codex_macos_net",
     "probe_codex_windows_net",

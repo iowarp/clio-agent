@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping
+from typing import Any, Mapping
 
 from clio_agent.runtime.package_preparation import (
     HEALTH_PYTHON_MISSING_REPAIR_ACTION,
@@ -331,6 +331,20 @@ def _codex_step(item: IntegrationStatus) -> Remedy:
     return SANDBOX_REINSTALL_DESKTOP if bundled else SANDBOX_INSTALL_CODEX
 
 
+def _weaker_step(item: IntegrationStatus) -> Remedy:
+    """What helps against the first warning about a sandbox that is weaker than it could be."""
+    details = item.details or {}
+    warning: Mapping[str, Any] = next(
+        (one for one in details.get("weaker") or () if one.get("warns")), {}
+    )
+    check = str(warning.get("check") or "")
+    if check == "codex_linux_fence_unavailable":
+        return SANDBOX_ALLOW_USERNS
+    if check in ("codex_not_installed", "codex_version_unsupported"):
+        return _codex_step(item)
+    return SANDBOX_SETUP if check.startswith(("codex_mxc", "codex_windows")) else RESTART_REPORT
+
+
 #: Remedies that mean the same on every row that reports the reason.
 _ANY_ROW = "*"
 
@@ -420,6 +434,10 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
         "parquet": {"unavailable": REINSTALL_DATA_SUPPORT},
         "sandbox": {
             "sandbox_fence_pending_restart": RESTART,
+            "sandbox_check_failed": _weaker_step,
+            "sandbox_weaker_than_before": _weaker_step,
+            "sandbox_proxy_failed": RESTART_REPORT,
+            "codex_linux_fence_check_failed": RESTART_REPORT,
             "codex_not_installed": _codex_step,
             "codex_version_unsupported": _codex_step,
             "codex_version_probe_unresponsive": RESTART,

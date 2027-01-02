@@ -31,11 +31,13 @@ def run_doctor(json_output: bool = False) -> int:
         runtime_provider_probe_env,
     )
     from clio_agent.gact.store_format_boot import doctor_rows  # noqa: PLC0415
+    from clio_agent.runtime.sandbox import install_sandbox  # noqa: PLC0415
     from clio_agent.runtime.status import (
         RuntimeReport,  # noqa: PLC0415
         collect_runtime_status,  # noqa: PLC0415
     )
 
+    install_sandbox()  # which one a CLIO started here would have
     absent = core_binding.import_failure()
     if absent:  # this process cannot use clio-core: the arc and clio_core rows say why
         clio_core_attach.mark_unavailable(core_binding.BINDING_ABSENT, absent, "", None)

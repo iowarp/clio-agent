@@ -19,8 +19,10 @@ workspace, and a file tool waits for the person's yes to that one write.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -96,6 +98,53 @@ def _settled(clio: Clio, sid: str) -> str:
         return answers[-1] if not busy and len(answers) == len(asked) else ""
 
     return wait_for(answer, 120, "the agent's answer")
+
+
+def _sandbox_of_a_start(clio: Clio) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Start and stop ``clio``: its sandbox, and the same row of its health."""
+    clio.start()
+    row = clio.get("/v1/system/sandbox")
+
+    def health() -> list[dict[str, Any]]:
+        rows = clio.get("/v1/health").get("integrations") or []
+        return [one for one in rows if one["name"] == "sandbox"]
+
+    [healthy] = wait_for(health, 60, "the sandbox in the health of the server")
+    clio.stop()
+    return row, healthy
+
+
+# Boots a server of its own three times and runs the doctor.
+@pytest.mark.timeout(900)
+def test_a_later_start_uses_the_same_sandbox_or_says_why_not(own_clio: Callable[..., Clio]) -> None:
+    """On the runtime folder a person's CLIO has: every other journey, and CI, pin theirs."""
+    clio = own_clio()
+    clio.extra_env |= {"CLIO_RUNTIME_STATE_DIR": "", "CLIO_HOST_STATE_DIR": str(clio.runtime)}
+    (first, _), (second, healthy) = _sandbox_of_a_start(clio), _sandbox_of_a_start(clio)
+    assert second["mechanism"] == first["mechanism"], f"{second}\n{clio.log_tail()}"
+    assert [one for one in second["weaker"] if one["warns"]] == [], second
+    assert healthy["status"] == "ready", healthy
+    if first["mechanism"] != "codex" or os.name == "nt":
+        return  # no check of a stronger one that can be made to fail here
+
+    clio.extra_env["CODEX_HOME"] = str(clio.root / "server-01.log" / "codex")  # no such folder
+    row, health = _sandbox_of_a_start(clio)
+    log = clio.log_path().read_text(encoding="utf-8")
+    doctor = subprocess.run(  # noqa: S603 - fixed argv
+        [clio.python, "-m", "clio_agent.ui.cli", "doctor", "--json"],
+        env=clio.env(),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rows = json.loads(doctor.stdout[doctor.stdout.index("{") :])["integrations"]
+    for said in (row, health, next(one for one in rows if one["name"] == "sandbox")):
+        assert said["status"] == "degraded", said
+        [weaker] = said.get("weaker") or said["details"]["weaker"]
+        assert weaker["reason"] == "sandbox_check_failed", weaker
+        assert weaker["before"] == "codex" and "NotADirectoryError" in weaker["detail"], weaker
+    assert row["active"] and not row["acknowledgement_required"], row
+    assert log.count("sandbox weaker reason=sandbox_check_failed") == 1, log[-3000:]
 
 
 @pytest.mark.timeout(600)

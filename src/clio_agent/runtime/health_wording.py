@@ -227,6 +227,18 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
                 "sandbox_fence_pending_restart": (
                     "Restart CLIO to turn on operating-system protection."
                 ),
+                "sandbox_check_failed": (
+                    "Agent commands run with less operating-system protection than this "
+                    "computer can give, because a check of it failed."
+                ),
+                "sandbox_weaker_than_before": (
+                    "Agent commands run with less operating-system protection than CLIO used "
+                    "here before."
+                ),
+                "sandbox_proxy_failed": (
+                    "CLIO could not open the proxy that holds the programs it starts to its "
+                    "network rules."
+                ),
             },
         ),
         "sandbox_conformance": _row(
