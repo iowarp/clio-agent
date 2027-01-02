@@ -144,9 +144,14 @@ def test_a_marketplace_newer_than_the_server_sets_aside_only_what_it_cannot_read
     assert server.post("/v1/workspaces", json=made).is_success
     made = {"label": "Second", "kind": "ssh", "ssh": {"host": "second"}}
     assert server.post("/v1/infrastructure/targets", json=made).is_success
+    # Taken out by its own id, one that is not in force leaves every other rule.
+    gone = rules["not_applied"][0]
+    assert server.delete(f"/v1/policies/{gone['id']}").is_success
+    left = server.get("/v1/policies").json()
+    assert left == {"policies": rules["policies"], "not_applied": rules["not_applied"][1:]}
     now_stored = {name: json.loads((tmp_path / name).read_text("utf-8")) for name in stored}
     kept = now_stored["permission_policies.json"]["policies"]
-    assert all(any(rule.items() <= row.items() for row in kept) for rule in RULES)
+    assert all(any(rule.items() <= row.items() for row in kept) for rule in RULES[1:])
     assert any(space.items() <= row.items() for row in now_stored["workspaces.json"]["workspaces"])
     assert now_stored["infrastructure.json"]["targets"]["lab"] == COMPUTER
     (aside,) = tmp_path.glob("schedules.unreadable-*.json")

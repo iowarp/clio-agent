@@ -94,7 +94,7 @@ def health_rows() -> list[IntegrationStatus]:
             config_source=", ".join(kept),
             next_action="Correct the kept file and put it back under its name with CLIO stopped, "
             "or delete it.",
-            details={"reason": FILE_KEPT_ASIDE, "files": kept},
+            details={"reason": FILE_KEPT_ASIDE, "files": kept, "kept": ", ".join(kept.values())},
         )
     ]
 

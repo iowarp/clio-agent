@@ -314,6 +314,12 @@ END_LEFTOVER_PROCESSES = _remedy(
     "end_leftover_processes",
     "End the leftover processes named in the technical details, or restart this computer.",
 )
+PUT_FILE_BACK = _remedy(
+    "put_file_back",
+    "It is kept as {files}. Correct it and put it back under its old name while CLIO is stopped, "
+    "or delete it.",
+    files=_detail("kept"),
+)
 RUN_MIGRATE = _remedy(
     "run_migrate",
     "Stop CLIO, run {command}, then start CLIO again.",
@@ -480,6 +486,7 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
             "degraded": RESTART_REPORT,
         },
         "store_migrations": {"unavailable": RUN_MIGRATE, "degraded": NOTHING},
+        "unreadable_files": {"degraded": PUT_FILE_BACK},
         "arc_store_format": {"store_in_use": NOTHING},
         "default_marketplace": {
             "default_marketplace_syncing": NOTHING,

@@ -58,7 +58,8 @@ A stored rule with a field this CLIO does not know was most often written by a n
 is not known can only have narrowed the rule, so one that allows is not in force and the person
 is asked; one that denies or asks applies without the field. A stored rule of an unknown scope,
 action or kind is not in force either. `GET /v1/policies` lists those apart, in `not_applied`,
-each with its `id` and why. Every save keeps them in the file as they were written.
+each with an `id` of its own, why, and the
+names of the fields that are `unknown`. Every save keeps them in the file as they were written.
 
 `POST` and `DELETE` change one rule without racing another writer of the list. A rule's
 `id` is computed from what it says (scope, action, patterns, modes), not from its
