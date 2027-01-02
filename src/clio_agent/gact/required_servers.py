@@ -57,6 +57,7 @@ def start_required_servers(tool_executor: Any, rows: Mapping[str, Mapping[str, A
     from clio_agent.errors import CancellationError  # noqa: PLC0415
     from clio_agent.gact import mcp_background_prepare as preparing  # noqa: PLC0415
     from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
+    from clio_agent.tools.mcp_stderr import fence_failure  # noqa: PLC0415
     from clio_agent.tools.shared_direct_connections import ConnectionClosing  # noqa: PLC0415
 
     required = {name: row for name, row in rows.items() if row.get("required")}
@@ -90,7 +91,8 @@ def start_required_servers(tool_executor: Any, rows: Mapping[str, Mapping[str, A
                 if isinstance(exc, (CancellationError, ConnectionClosing)):
                     raise exc
                 if exc is not None:
-                    failures[name] = (preparing.failure_reason(name, exc), _sentence(str(exc)))
+                    why = fence_failure(name) or str(exc)
+                    failures[name] = (preparing.failure_reason(name, exc), _sentence(why))
             elif limit is not None and time.monotonic() - started > float(limit):
                 del waiting[name]
                 failures[name] = (START_TIMEOUT, f"It did not start within {float(limit):g} s.")

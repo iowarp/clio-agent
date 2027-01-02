@@ -125,6 +125,7 @@ _FENCE_FAILURES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (FENCE_SETUP, re.compile(r"landlock_exec reason=\w+")),
     (FENCE_SETUP, re.compile(r"bwrap: ")),
+    (FENCE_SETUP, re.compile(r"error building bubblewrap command: ")),
     (
         FENCE_HELPER,
         re.compile(
@@ -657,6 +658,15 @@ def _of_programs(text: str) -> str:
     )
 
 
+def fence_start_failure(said: str) -> str:
+    """A sentence for the person when ``said``, all a program wrote, is the fence saying that it
+    did not start; ``""`` when the program ran."""
+    first = next((line.strip() for line in _of_programs(said).splitlines() if line.strip()), "")
+    if not any(pattern.match(first) for _, pattern in _FENCE_FAILURES):
+        return ""
+    return f"CLIO's sandbox did not start, so the program never ran. It said: {first[:400]}"
+
+
 def _fence_failure(line: str, command: str, mechanism: str) -> BoundaryDiagnosis | None:
     """The diagnosis when ``line`` is the fence saying that it did not start."""
     line = line.strip()
@@ -1050,6 +1060,7 @@ __all__ = [
     "diagnose_confined",
     "diagnose_server_sign_in",
     "diagnose_write_targets",
+    "fence_start_failure",
     "hedged",
     "nearest_existing_parent",
     "publish_call_boundary",

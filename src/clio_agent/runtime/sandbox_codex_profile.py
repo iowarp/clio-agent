@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
@@ -103,6 +104,9 @@ def synthesize_codex_profile(
     read_only, denied = storage_access_roots()
     if read_spec is not None:
         denied = read_spec.closes(denied)
+    masked = platform.startswith("linux") and not mxc
+    if masked:
+        read_only, denied = there(read_only), there(denied)
     # A nested write grant must not override a protected parent. Denials also
     # remove nested read grants before the final profile is handed to Codex.
     filesystem = {
@@ -116,7 +120,6 @@ def synthesize_codex_profile(
     }
     for protected_root in read_only:
         filesystem[str(protected_root)] = "read"
-    masked = platform.startswith("linux") and not mxc
     for protected_root in denied:
         # On Linux nothing can be put over a folder inside one that is already covered.
         if not (masked and any(Path(one) in Path(protected_root).parents for one in denied)):
@@ -152,6 +155,17 @@ def synthesize_codex_profile(
         profile["network"]["enabled"] = False
     validate_codex_profile(profile)
     return profile
+
+
+def there(paths: Iterable[Path]) -> tuple[Path, ...]:
+    """Those of ``paths`` where something is: all that Codex's fence on Linux may be told to close.
+
+    To close a path where nothing is, such as a connected folder the person has deleted, it puts
+    an empty file in the place of the first folder that is missing. Another command that starts
+    meanwhile finds that file where it expects a folder and cannot start, and when a command is
+    ended hard the file stays, so that no later one can.
+    """
+    return tuple(path for path in paths if path.exists())
 
 
 def _with_reads(
