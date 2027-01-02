@@ -393,6 +393,10 @@ def _diff(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]
             },
             # A refused write changed nothing: it has a reason, not an empty diff.
             *([{"id": "diff", "type": "diff", "text": diff}] if diff else []),
+            *(
+                {"id": note["reason"], "type": "text", "text": note["message"]}
+                for note in row.get("notes") or []
+            ),
         ],
     }
 

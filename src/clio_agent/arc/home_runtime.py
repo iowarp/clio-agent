@@ -37,6 +37,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from clio_agent.platform_paths import atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 #: Typed reason logged once with the selection.
@@ -314,7 +316,7 @@ def _size_home_config(config: Path) -> None:
         )
         after = after.replace(_SEEDED_RAM, f'    bdev_type: ram\n    capacity: "{ram}"\n', 1)
     if after != before:
-        config.write_text(after, encoding="utf-8")
+        atomic_write_text(config, after)
         rekey_managed_capacity(config, before, after)
         logger.info(
             "clio-core config %s sized for this home's daemon (reason=%s)",

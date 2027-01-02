@@ -91,6 +91,10 @@ class HostArtifacts:
     async def create(self, name: str, content: str | bytes, *, kind: str = "") -> ArtifactVersion:
         """:meth:`clio.host.Artifacts.create`."""
 
+        from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+        from clio_agent.tools.file_policy import FilePolicyError  # noqa: PLC0415
+        from clio_agent.tools.fs_replace import replace_file  # noqa: PLC0415
+
         def write() -> ArtifactVersion:
             self._scope.require_conversation()
             folder = self._scope.workspace.resolve()
@@ -99,7 +103,15 @@ class HostArtifacts:
                 raise HostError(HostReason.path_outside, f"{name} is outside the workspace")
             self._kind(target, kind)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content.encode() if isinstance(content, str) else content)
+            try:
+                with tool_workspace_context(folder):
+                    replace_file(
+                        str(target), content.encode() if isinstance(content, str) else content
+                    )
+            except FilePolicyError as exc:
+                raise HostError(
+                    HostReason.file_unavailable, f"{exc.message} {exc.next_action}"
+                ) from exc
             return self._keep(target, kind=kind, call=self._scope.call)
 
         return await join_off_loop(write)

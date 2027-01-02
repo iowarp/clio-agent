@@ -34,7 +34,7 @@ from typing import Any
 from clio._rules import MCP_SCHEMA, NAMESPACE, PLUGIN_SCHEMA, SKILL_FILE
 from clio.skill import Skill
 from clio.versions import PluginRef
-from clio_agent.platform_paths import win_extended_path
+from clio_agent.platform_paths import atomic_write_bytes, win_extended_path
 from clio_agent.plugins.class_reader import PluginClassReader
 from clio_agent.plugins.declaration import (
     DataPart,
@@ -226,9 +226,7 @@ def write_file(path: Path, file: PackageFile) -> None:
     """Write one file of a package, and its folder."""
 
     long = win_extended_path(path.absolute())
-    os.makedirs(os.path.dirname(long), exist_ok=True)
-    with open(long, "wb") as out:
-        out.write(file.data)
+    atomic_write_bytes(path.absolute(), file.data)
     if os.name != "nt":
         os.chmod(long, 0o755 if file.executable else 0o644)
 

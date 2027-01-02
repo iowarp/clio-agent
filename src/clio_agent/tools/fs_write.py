@@ -47,7 +47,8 @@ def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
     """
 
     validate_non_empty_string(path, field="path")
-    target = replace_file(path, data)
+    written = replace_file(path, data)
+    target, notes = written.target, written.notes_to_wire()
     return {
         "path": str(target),
         # #1247: the same value under the RECOGNIZED result-designation key.
@@ -59,4 +60,6 @@ def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
         "size_bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
         "ok": True,
+        # What is worth knowing of the write, as ``{"reason", "message"}``.
+        **({"notes": notes} if notes else {}),
     }

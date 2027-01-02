@@ -236,6 +236,7 @@ def _note_row(app: FastAPI, session: Any, note: Mapping[str, Any]) -> dict[str, 
             "tool_name": str(note.get("tool") or ""),
             "turn_id": str(note.get("turn_id") or ""),
             "recorded_at": str(note.get("at") or ""),
+            **({"notes": note["notes"]} if note.get("notes") else {}),
         },
     )
 

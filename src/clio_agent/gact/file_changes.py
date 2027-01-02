@@ -181,6 +181,7 @@ def record_file_change(
             "change_id": change_id,
             "created": record.get("created") is True,
             "tool_call_id": call_id,
+            **({"notes": record["notes"]} if record.get("notes") else {}),
         },
     )
     row: dict[str, Any] = {
@@ -196,6 +197,7 @@ def record_file_change(
         "sha256_after": str(record["sha256"]),
         "previous_content": previous_content,
         "undo_unavailable_reason": undo_reason,
+        "notes": list(record.get("notes") or []),
         "status": "applied",
         "part_id": part.id,
         "message_id": "",
@@ -256,6 +258,8 @@ def file_change_to_wire(row: Mapping[str, Any]) -> dict[str, Any]:
     }
     if undo_reason:
         out["undo_unavailable_reason"] = undo_reason
+    if row.get("notes"):
+        out["notes"] = list(row["notes"])
     for key in ("part_id", "message_id", "call_id", "tool_name", "recorded_at", "reverted_at"):
         if row.get(key):
             out[key] = str(row[key])
