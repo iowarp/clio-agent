@@ -122,6 +122,17 @@ def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
 #: The widths a screenshot may lay the page out at, and how long the page gets to settle.
 _MIN_SHOT_WIDTH, _MAX_SHOT_WIDTH = 240, 3840
 _RELAYOUT_MS = 400
+_HEIGHTS = (
+    "() => ({page: Math.max(document.documentElement.scrollHeight,"
+    " document.body ? document.body.scrollHeight : 0), window: window.innerHeight})"
+)
+
+
+def _address(app: Any, session_id: str, url: str | None) -> str | None:
+    """What to load for the agent's ``url``: a path is its file."""
+    from clio_agent.gact.browser.file_pages import address  # noqa: PLC0415
+
+    return _resolve_loopback_url(app, session_id, address(app, session_id, url) if url else url)
 
 
 def _resolve_loopback_url(app: Any, session_id: str, url: str | None) -> str | None:
@@ -149,6 +160,7 @@ def browser_open(
 ) -> dict[str, Any]:
     """Open a page for this conversation, loading ``url`` when given; returns its id.
 
+    ``url`` is an address, or the path of a local file such as ``report.html``.
     Pass ``show=True`` when the person asked to see the page: its tab opens in the workbench, in
     front unless they are using another one there. You see the page without it. ``presentation`` is how the tab draws
     the page: ``browser`` with the address row, or ``app`` for content the person reads
@@ -156,7 +168,7 @@ def browser_open(
     opens as ``browser`` and a local file as ``app``.
     """
     app, session_id = _session()
-    url = _resolve_loopback_url(app, session_id, url)
+    url = _address(app, session_id, url)
     chosen = page_presentation.choose(presentation, url)
     session = app.state.sessions.get(session_id) if app is not None else None
     name = label or str(getattr(session, "title", "") or "")
@@ -223,14 +235,14 @@ def browser_close(page: str) -> dict[str, Any]:
 def browser_navigate(
     page: str, url: str | None = None, action: str = "goto", wait_until: str = "load"
 ) -> dict[str, Any]:
-    """Go to ``url``, or go back, forward or reload."""
+    """Go to ``url`` (an address or the path of a local file), or go back, forward or reload."""
     app, record = _record(page)
     action = _choice(action, _NAVIGATIONS, "action")
     wait_until = _choice(wait_until, _LOAD_STATES, "wait_until")
     if action == "goto" and not url:
         raise BrowserError("browser_argument_invalid", "goto needs a url")
     if action == "goto":
-        url = _resolve_loopback_url(app, record.session_id, url)
+        url = _address(app, record.session_id, url)
         record.launch_url = str(url or "")
 
     async def go(r: PageRecord) -> int | None:
@@ -448,6 +460,8 @@ def browser_screenshot(
             f"width is between {_MIN_SHOT_WIDTH} and {_MAX_SHOT_WIDTH} pixels",
         )
 
+    high: dict[str, int] = {}
+
     async def shoot(r: PageRecord) -> None:
         shown = r.page.viewport_size
         resized = width is not None and shown is not None and int(width) != shown["width"]
@@ -458,6 +472,7 @@ def browser_screenshot(
             if target is not None:
                 await (await resolve(r.page, target)).screenshot(path=str(path))
             else:
+                high.update(await r.page.evaluate(_HEIGHTS))
                 await r.page.screenshot(path=str(path), full_page=bool(full_page))
         finally:
             if resized and shown is not None:
@@ -473,6 +488,8 @@ def browser_screenshot(
         "size_bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
         **({"width": int(width)} if width is not None else {}),
+        # How much of the page is in it: a page is usually higher than its window.
+        **({"page_height": high["page"], "window_height": high["window"]} if high else {}),
         **files.mint(app, record.session_id, path, image=True, page_url=record.url()),
     }
     return _result(app, record, screenshot=shot)

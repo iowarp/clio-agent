@@ -112,6 +112,7 @@ def build_row(
             entry=Path(version.path),
             pdf=Path(row["pdf"]["path"]),
             page_count=row["page_count"],
+            diagnostics=diagnostics,
             roots=session_template_roots(app, session_id),
         )
         if row["venue"].get("status") == "failed":

@@ -9,7 +9,7 @@ import os
 import shutil
 import tempfile
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -261,9 +261,17 @@ def _require(runtime: Runtime, ready: Callable[[], bool]) -> None:
 
 
 def _convert_to_pdf(
-    source: Path, output_dir: Path, *, original: Path | None = None, workspace: Path | None = None
+    source: Path,
+    output_dir: Path,
+    *,
+    original: Path | None = None,
+    workspace: Path | None = None,
+    then: Callable[[Any], Awaitable[None]] | None = None,
 ) -> ConvertedPdf:
-    """Convert a staged copy of ``original``, whose links lead to files of ``workspace``."""
+    """Convert a staged copy of ``original``, whose links lead to files of ``workspace``.
+
+    ``then`` is given the browser's page of a Markdown or HTML file after it is printed.
+    """
     suffix = source.suffix.lower()
     if suffix == ".pdf":
         return ConvertedPdf(source, "identity")
@@ -271,7 +279,7 @@ def _convert_to_pdf(
         # LaTeX renders through the one project build (latex.rendition), never here.
         raise RenditionError("LaTeX sources render through the project build")
     if suffix in browser_pdf.SUFFIXES:
-        return _print_to_pdf(source, output_dir, original, workspace)
+        return _print_to_pdf(source, output_dir, original, workspace, then)
     try:
         _require(Runtime.documents, document_helper.ready)
         # The staged source is in ``output_dir``: the helper writes in a folder of its own.
@@ -284,7 +292,11 @@ def _convert_to_pdf(
 
 
 def _print_to_pdf(
-    source: Path, output_dir: Path, original: Path | None, workspace: Path | None
+    source: Path,
+    output_dir: Path,
+    original: Path | None,
+    workspace: Path | None,
+    then: Callable[[Any], Awaitable[None]] | None,
 ) -> ConvertedPdf:
     from clio_agent.gact.browser import install  # noqa: PLC0415
     from clio_agent.gact.browser.settings import BrowserError  # noqa: PLC0415
@@ -292,7 +304,9 @@ def _print_to_pdf(
     pdf = output_dir / f"{source.stem}.pdf"
     try:
         _require(Runtime.chromium, install.ready)
-        omitted = browser_pdf.print_pdf(source, pdf, original=original, workspace=workspace)
+        omitted = browser_pdf.print_pdf(
+            source, pdf, original=original, workspace=workspace, then=then
+        )
     except BrowserError as exc:
         raise RenditionUnavailableError(exc.message, reason=exc.reason) from exc
     except HtmlRenderError as exc:
@@ -425,6 +439,7 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
                 or manifest.get("action") != "render"
                 or manifest.get("status") != "complete"
                 or manifest.get("source_sha256") != source_sha256
+                or manifest.get("cell_range")  # a part of a sheet, not the document
                 or not isinstance(manifest.get("pdf"), str)
                 or not manifest.get("pdf_sha256")
             ):

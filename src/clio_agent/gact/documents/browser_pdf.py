@@ -17,7 +17,7 @@ import logging
 import mimetypes
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -151,7 +151,12 @@ def _shown(url: str) -> str:
 
 
 def print_pdf(
-    source: Path, output: Path, *, original: Path | None = None, workspace: Path | None = None
+    source: Path,
+    output: Path,
+    *,
+    original: Path | None = None,
+    workspace: Path | None = None,
+    then: Callable[[Any], Awaitable[None]] | None = None,
 ) -> tuple[Omission, ...]:
     """Print ``source`` to ``output`` and return what is missing from it.
 
@@ -160,6 +165,7 @@ def print_pdf(
         output: The PDF to write.
         original: Where ``source`` was copied from: its pictures are beside that.
         workspace: The folder it may name files of; the document's own when not given.
+        then: Given the browser's page once it is printed, to look at it some other way.
 
     Raises:
         HtmlRenderError: The browser could not start or the document could not be printed.
@@ -176,7 +182,7 @@ def print_pdf(
         folder=folder,
         address=place.relative_to(folder).as_posix(),
     )
-    output.write_bytes(_in_own_thread(document, scripts=not markdown))
+    output.write_bytes(_in_own_thread(document, scripts=not markdown, then=then))
     if document.refused:
         logger.info("printed without parts source=%s refused=%s", place.name, document.refused)
     return document.omitted()
@@ -189,7 +195,9 @@ def _from_markdown(text: str, title: str) -> str:
     return _PAGE.format(title=html.escape(title), body=parser.render(text))
 
 
-def _in_own_thread(document: _Document, *, scripts: bool) -> bytes:
+def _in_own_thread(
+    document: _Document, *, scripts: bool, then: Callable[[Any], Awaitable[None]] | None
+) -> bytes:
     """Run the browser on a loop of its own, whatever loop the caller is on."""
     from clio_agent.runtime.fresh_loop import run_in_new_loop  # noqa: PLC0415
 
@@ -198,7 +206,7 @@ def _in_own_thread(document: _Document, *, scripts: bool) -> bytes:
 
     def work() -> None:
         try:
-            made.append(run_in_new_loop(_watched(document, scripts=scripts)))
+            made.append(run_in_new_loop(_watched(document, scripts=scripts, then=then)))
         except BaseException as exc:  # noqa: BLE001 - forwards: raised again by the caller
             failed.append(exc)
 
@@ -212,9 +220,11 @@ def _in_own_thread(document: _Document, *, scripts: bool) -> bytes:
     return made[0]
 
 
-async def _watched(document: _Document, *, scripts: bool) -> bytes:
+async def _watched(
+    document: _Document, *, scripts: bool, then: Callable[[Any], Awaitable[None]] | None
+) -> bytes:
     """Print it, and end the browser when the person stops or the time is over."""
-    task = asyncio.create_task(_print(document, scripts=scripts))
+    task = asyncio.create_task(_print(document, scripts=scripts, then=then))
     ends = time.monotonic() + TIME_LIMIT_S
     try:
         while not task.done():
@@ -234,7 +244,9 @@ async def _watched(document: _Document, *, scripts: bool) -> bytes:
             await task
 
 
-async def _print(document: _Document, *, scripts: bool) -> bytes:
+async def _print(
+    document: _Document, *, scripts: bool, then: Callable[[Any], Awaitable[None]] | None
+) -> bytes:
     async with offline_browser() as browser:
         context = await browser.new_context(java_script_enabled=scripts, service_workers="block")
         await context.route("**/*", document.answer)
@@ -242,9 +254,12 @@ async def _print(document: _Document, *, scripts: bool) -> bytes:
         try:
             await page.goto(document.url, wait_until="load", timeout=TIME_LIMIT_S * 1000)
             await page.wait_for_timeout(_SETTLE_MS)
-            return bytes(
+            pdf = bytes(
                 await page.pdf(format="Letter", print_background=True, prefer_css_page_size=True)
             )
+            if then is not None:
+                await then(page)
+            return pdf
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - forwards: a typed failure
