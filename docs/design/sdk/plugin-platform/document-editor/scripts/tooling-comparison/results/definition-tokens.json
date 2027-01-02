@@ -1,0 +1,20 @@
+{
+ "claude-haiku-5-5/C/xlsx": 2078,
+ "claude-sonnet-5-6/A/docx": 10639,
+ "claude-sonnet-5-6/B/docx": 531,
+ "claude-sonnet-5-6/C/docx": 2446,
+ "claude-sonnet-5-6/A/pptx": 37680,
+ "claude-sonnet-5-6/B/pptx": 531,
+ "claude-sonnet-5-6/C/pptx": 2364,
+ "claude-sonnet-5-6/A/xlsx": 7287,
+ "claude-sonnet-5-6/B/xlsx": 580,
+ "claude-sonnet-5-6/C/xlsx": 2077,
+ "claude-haiku-5-5/A/docx": 10640,
+ "claude-haiku-5-5/B/docx": 532,
+ "claude-haiku-5-5/C/docx": 2447,
+ "claude-haiku-5-5/A/pptx": 37681,
+ "claude-haiku-5-5/B/pptx": 532,
+ "claude-haiku-5-5/C/pptx": 2365,
+ "claude-haiku-5-5/A/xlsx": 7288,
+ "claude-haiku-5-5/B/xlsx": 581
+}

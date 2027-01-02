@@ -134,6 +134,8 @@ After a crash in an open run the words are on disk; only the author of that last
 
 ### Tools: native tools of the server, claimed by `document-editor`, all deferred
 
+> **Decided, 2 January 2027: the few-tools surface** (measured in [document-editor/tooling-comparison.md](document-editor/tooling-comparison.md)). The rest of this note is how it was put on hold; the section is rewritten with the backend plan.
+>
 > **On hold, 2 January 2027.** Registering the project's 114 tools breaks CLIO's own rule (five to seven curated tools for an
 > expert, none generated from a schema), and the study of what others do
 > ([document-editor/agent-tooling.md](document-editor/agent-tooling.md)) found no product that gives one agent a flat list of
