@@ -13,6 +13,7 @@ picked element with the HTML resolver.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ __all__ = [
     "MarkTarget",
     "ResolvedMark",
     "Resolver",
+    "anchor_words",
     "mark_mode",
     "register",
     "resolver_for",
@@ -55,6 +57,36 @@ _MODES: dict[str, MarkMode] = {
 def mark_mode(anchor: DocumentAnchor) -> MarkMode:
     """The comment mode an anchor was made in: text, region, element or a native comment."""
     return _MODES[anchor.profile]
+
+
+_ALT = re.compile(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_WORDS_LIMIT = 120
+
+
+def _short(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= _WORDS_LIMIT else f"{text[: _WORDS_LIMIT - 1].rstrip()}…"
+
+
+def anchor_words(anchor: DocumentAnchor) -> str:
+    """What a mark points at, as a person reads it in the conversation: the words they
+    quoted, what they selected on a chart or a map, an image, an element or a region."""
+    mode = mark_mode(anchor)
+    if mode == "element":
+        if anchor.tag == "zone":  # a selection on a surface: its excerpt is its summary
+            return _short(anchor.text_excerpt) or "selection"
+        if anchor.tag.lower() == "img":
+            alt = _ALT.search(anchor.html_excerpt)
+            name = (alt.group(1) or alt.group(2)) if alt else ""
+            name = name or anchor.text_excerpt or anchor.selector
+            return f"image “{_short(name)}”" if name else "image"
+        target = f"<{anchor.tag}>" if anchor.tag else "element"
+        if anchor.text_excerpt:
+            return f"{target} “{_short(anchor.text_excerpt)}”"
+        return f"{target} {anchor.selector}".rstrip()
+    if anchor.exact:
+        return f"“{_short(anchor.exact)}”"
+    return "region" if mode == "region" else ""
 
 
 @dataclass

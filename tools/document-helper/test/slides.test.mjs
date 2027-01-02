@@ -1,7 +1,7 @@
 /** Fault 4: text that shrinks to fit. Fault 5: sizes in a table cell. Fault 7: glow. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FONTS, file, helperWithout, near, pages } from './support.mjs';
+import { FONTS, file, helperWithout, near, office, pages } from './support.mjs';
 
 const sizes = (page) =>
 	new Map(page.items.map(({ str, transform }) => [str.trim(), Math.hypot(transform[2], transform[3])]));
@@ -99,4 +99,12 @@ test('a justified paragraph ends at the edge of its box, but for its last line',
 	assert.ok(spread(drawn.filter((width) => width > 200)) < 1);
 	const without = widths(await pages('talk.pptx', { helper: await helperWithout('32') }));
 	assert.ok(spread(without.filter((width) => width > 200)) > 10);
+});
+
+test('paragraphs of text that is shrunk to fit its box stand closer together', async () => {
+	// PowerPoint's own PDF of this slide has 20.4 points from each item of the list to the next.
+	const step = ([, , slide]) => (find(slide, 'Visão Geral').transform[5] - find(slide, 'Utilização de Lean').transform[5]) / 8;
+	const deck = office('lean-sectors-pt.pptx');
+	assert.ok(Math.abs(step(await pages(deck)) - 20.4) < 0.4);
+	assert.ok(step(await pages(deck, { helper: await helperWithout('34') })) > 22);
 });

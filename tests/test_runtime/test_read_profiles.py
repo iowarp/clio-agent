@@ -18,6 +18,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,16 +33,18 @@ from clio_agent.runtime import (
     github_cli_account,
     kept_copies,
     landlock_exec,
+    net_udp_client,
     read_rules,
     sandbox,
     sandbox_conformance,
     sandbox_landlock,
+    sandbox_net,
     windows_read_access,
 )
 from clio_agent.runtime.clear_secrets import github_authority_folder
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
-from clio_agent.runtime.sandbox_codex import detect_codex
+from clio_agent.runtime.sandbox_codex import compose_codex_spawn, detect_codex
 from clio_agent.runtime.sandbox_codex_probe import probe_codex_linux_fence
 from clio_agent.runtime.sandbox_diagnosis import diagnose_confined
 from clio_agent.runtime.sign_ins import (
@@ -246,6 +249,64 @@ def test_the_documents_helper_reads_one_document(fence: sandbox.SandboxResult, h
     attached.write_text("attached")
     profile = documents_helper_profile([home.plugin.parent], [], attached, output)
     assert _readable(fence, [*tried, attached], [output], profile) == {attached, home.plugin}
+
+
+def test_on_a_mac_clios_python_starts_from_files_that_are_listed(
+    home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The layout of a checkout whose environment is made from Homebrew's Python.
+
+    Seatbelt asks for every link on a path. So what ``env`` starts is the file itself, in a listed
+    folder with no link on the way, and the links are listed too, for what goes through them.
+    The plan only: no Seatbelt runs here.
+    """
+    real = Path("Frameworks/Python.framework/Versions/3.14/bin/python3.14")
+    cellar = tmp_path / "opt/homebrew/Cellar/python@3.14/3.14.11"
+    (cellar / real).parent.mkdir(parents=True)
+    (cellar / real).write_text("")
+    (cellar / "bin").mkdir()
+    (cellar / "bin/python3.14").symlink_to(Path("..") / real)
+    link = tmp_path / "opt/homebrew/opt/python@3.14"
+    link.parent.mkdir()
+    link.symlink_to("../Cellar/python@3.14/3.14.11")
+    checkout = tmp_path / "Users/runner/work/clio-agent/clio-agent"
+    python = checkout / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.symlink_to(link / "bin/python3.14")
+    (checkout / ".venv/pyvenv.cfg").write_text(f"home = {link / 'bin'}\n")
+    node = checkout / ".tmp/CLIO Desktop document smoke/nodejs_wheel/bin/node"
+    node.parent.mkdir(parents=True)
+    node.write_text("")
+    output = checkout / "document-evidence/workspace/smoke/inputs with spaces"
+    output.mkdir(parents=True)
+    monkeypatch.setattr(sys, "executable", str(python))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    proxy = {
+        "HTTPS_PROXY": "http://127.0.0.1:1",
+        net_udp_client.UDP_VARIABLE: net_udp_client.UDP_AUTHORITY,
+        net_udp_client.HELPER_VARIABLE: str(Path(net_udp_client.__file__).resolve()),
+    }
+    command, args = sandbox_net.with_channel_env(
+        *sandbox_net.wrap_udp_proxy(str(node), ["document-helper.mjs"], proxy), proxy
+    )
+    profile = documents_helper_profile((node,), (), output / "a b.docx", output)
+    compose_codex_spawn(
+        [output],
+        command,
+        args,
+        binary="codex",
+        platform="darwin",
+        codex_home=tmp_path / "codex",
+        read_spec=read_rules.profile_read_spec(profile, [output], str(node)),
+    )
+    layer = tomllib.loads(next((tmp_path / "codex").glob("*.toml")).read_text(encoding="utf-8"))
+    listed = layer["permissions"]["clio"]["filesystem"]
+    started = [Path(part) for part in args if part.startswith("/")]
+    assert started == [cellar / real, Path(net_udp_client.__file__).resolve(), node]
+    for path in (*started, checkout / ".venv/pyvenv.cfg", link, cellar / "bin/python3.14"):
+        assert any(path.is_relative_to(folder) for folder in listed if folder != ":minimal"), path
+    for folder in (link.parent, checkout, checkout / "src"):
+        assert str(folder) not in listed
 
 
 def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(

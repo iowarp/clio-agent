@@ -17,14 +17,14 @@ export default {
   name: 'docs-word-report',
   workspace: 'Mauna Loa',
   files: ['mauna-loa/co2_mm_mlo.csv'],
-  async film({ page, film, button, say, answered, see, openFile, openCard, overDocument }) {
+  async film({ film, button, say, answered, see, openFile, openCard, control, overDocument }) {
     film.caption("A person asks for a two-page Word report from NOAA's CO2 record at Mauna Loa.");
     await say(
       'Write a two-page Word report from co2_mm_mlo.csv for our group meeting: how fast has CO2 at Mauna Loa risen in each decade since 1960? Include a chart and a table.',
     );
     film.caption('The data: one row a month since 1958.');
     await openFile('co2_mm_mlo.csv');
-    await film.point(page.locator('button[aria-label="Source"]'));
+    await control('Source');
     await film.rest(1);
     await overDocument();
     await film.scroll(560); // past the file's own description, to the numbers
@@ -46,7 +46,7 @@ export default {
     await film.scroll(700);
     await film.rest(3);
     film.caption('Download saves the Word file, to edit as usual.');
-    await film.point(button('Download').last());
+    await control('Download');
     await film.rest(2.5);
   },
 };

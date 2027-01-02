@@ -38,7 +38,15 @@ class ConversionFailed(DocumentError):
 
 
 #: What a manifest keeps of the conversion before it.
-_KEPT = ("converter", "replaced_fonts", "omitted", "missing_characters", "notes", "sandbox")
+_KEPT = (
+    "converter",
+    "replaced_fonts",
+    "omitted",
+    "missing_characters",
+    "missing_scripts",
+    "notes",
+    "sandbox",
+)
 
 
 def _converted(conversion: dict[str, Any], output: Path) -> Path:

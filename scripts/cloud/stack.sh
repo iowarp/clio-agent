@@ -114,7 +114,10 @@ start_ui() {
   if [ "${CLIO_UI_DEV:-0}" = "1" ]; then
     launch "$STATE/ui.pid" "$STATE/ui.log" "$web" pnpm dev --port "$UI_PORT" --strictPort
   else
-    (cd "$web" && npx vite build --outDir "$STATE/web-build" --emptyOutDir) > "$STATE/ui-build.log" 2>&1 \
+    # Both halves, as the release builds them: the app, and the page its HTML exports are made with.
+    (cd "$web" && npx vite build --outDir "$STATE/web-build" --emptyOutDir \
+      && npx vite build --config vite.offline.config.ts --outDir "$STATE/web-build") \
+      > "$STATE/ui-build.log" 2>&1 \
       || { echo "ui: build failed; see $STATE/ui-build.log"; return 1; }
     AGENT_PORT="$AGENT_PORT" launch "$STATE/ui.pid" "$STATE/ui.log" "$ROOT" \
       node scripts/cloud/serve_web_build.mjs "$STATE/web-build" "$UI_PORT"

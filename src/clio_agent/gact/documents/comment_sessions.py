@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.artifacts.records import ArtifactRecord, ArtifactVersion
 from clio_agent.gact.artifacts.registry import get_registry
-from clio_agent.gact.documents.anchors import MarkTarget, mark_mode
+from clio_agent.gact.documents.anchors import MarkTarget, anchor_words, mark_mode
 from clio_agent.gact.documents.artifact_bytes import ArtifactBytesError, artifact_bytes_path
 from clio_agent.gact.documents.latex.paper_artifact import is_paper, paper_entry
 from clio_agent.gact.documents.models import (
@@ -487,7 +487,7 @@ def _transcript_text(
 ) -> str:
     lines = [f"Comments on {record.name} (version {version.version}):"]
     for thread in threads:
-        lines.append(f"{thread.label}: {thread.text.strip() or '(no comment)'}")
+        lines.append(f"{thread.label}: {thread.text.strip() or anchor_words(thread.anchor)}")
     return "\n".join(lines)
 
 

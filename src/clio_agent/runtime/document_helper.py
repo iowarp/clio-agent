@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -198,6 +199,8 @@ def _run(
         for name, value in confined.launch_env(command_environ(())).items()
         if not name.startswith("NODE_") or name in confined.env_overlay
     }
+    # Node.js reads the computer's OpenSSL settings as it starts, and ends when it may not.
+    env["OPENSSL_CONF"] = os.devnull
     try:
         done = complete(
             [confined.command, *confined.args],
@@ -222,7 +225,7 @@ def _run(
         shutil.rmtree(cache, ignore_errors=True)
     if done.stderr.strip():
         logger.info("document helper source=%s said=%s", request.source.name, done.stderr[-2000:])
-    return HelperRun(read_answer(done.stdout, done.returncode), held)
+    return HelperRun(read_answer(done.stdout, done.returncode, done.stderr), held)
 
 
 def _font_folders(fonts: tuple[HelperFont, ...]) -> tuple[Path, ...]:

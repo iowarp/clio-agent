@@ -25,7 +25,7 @@ from typing import Any, Callable, Mapping
 
 from clio_agent.gact.events import Event
 from clio_agent.gact.protocol.v3 import Projection
-from clio_agent.gact.protocol.v3.message import message_to_v3, part_to_v3_block
+from clio_agent.gact.protocol.v3.message import message_to_v3, part_to_v3_block, unprojected
 
 QUEUE_ENTITY_PREFIX = "queue:"
 
@@ -42,7 +42,11 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 
 def _blocks(parts: Any) -> list[dict[str, Any]]:
     rows = parts if isinstance(parts, list) else []
-    return [part_to_v3_block(part) for part in rows if isinstance(part, Mapping)]
+    return [
+        part_to_v3_block(part)
+        for part in rows
+        if isinstance(part, Mapping) and not unprojected(part)
+    ]
 
 
 def queued_message_to_v3(payload: Mapping[str, Any], session_id: str) -> dict[str, Any]:

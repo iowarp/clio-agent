@@ -18,7 +18,7 @@ export default {
   name: 'docs-read-pdf',
   workspace: 'Mauna Loa',
   files: ['mauna-loa/co2_measurements.pdf', 'mauna-loa/co2_mm_mlo.csv'],
-  async film({ page, film, button, say, answered, see, openFile, overDocument }) {
+  async film({ page, film, say, answered, see, openFile, control, overDocument }) {
     film.caption('An eight-page description of how CO2 is measured on Mauna Loa.');
     await openFile('co2_measurements.pdf');
     await film.rest(2);
@@ -41,7 +41,7 @@ export default {
     await film.scroll(560);
     await film.rest(3);
     film.poster();
-    await film.point(button('Zoom in').last());
+    await control('Zoom in');
     await film.rest(4);
   },
 };

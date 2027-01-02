@@ -54,7 +54,7 @@ from clio_agent.flows.outcomes import (
 )
 from clio_agent.flows.stop import raise_if_stopped, stop_requested, stopped_ending
 from clio_agent.flows.values import CallResult, FlowWorkspace, _as_prediction, _plain, render_input
-from clio_agent.plugins.resolve import peer_targets
+from clio_agent.plugins.resolve import peer_targets, peers_of_several
 
 _FLOWS_PACKAGE = str(Path(__file__).resolve().parent)
 
@@ -206,6 +206,8 @@ class FlowContext:
                     return "subagent", peers[0]["id"], peers[0]
             elif peer := next((row for row in peers if row["id"] == name), None):
                 return "subagent", name, peer
+            elif several := peers_of_several(resolution, name):
+                raise FlowTargetUnknown(several, target=name)
         if peer_class:
             raise FlowTargetUnknown(
                 f"peer {target.id!r} is not a subagent of this agent's plugins", target=name

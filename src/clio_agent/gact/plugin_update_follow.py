@@ -365,8 +365,27 @@ def follow_session(
     plugin files apply to it now.
 
     ``restarted`` collects the fleet keys already restarted in this pass, so
-    conversations sharing a fleet restart it once.
+    conversations sharing a fleet restart it once. Several callers may find one change at the
+    same time (the look every :data:`FOLLOW_INTERVAL_S`, a message, the app reading the agent):
+    the one that replaces the pin tells of it, and the others look again at what it pinned.
     """
+
+    from clio_agent.gact.agents.resolution import PinReplaced  # noqa: PLC0415
+
+    while True:
+        try:
+            return _follow(app, session_id, restarted, agent_specs)
+        except PinReplaced:
+            continue
+
+
+def _follow(
+    app: Any,
+    session_id: str,
+    restarted: set[str] | None,
+    agent_specs: Mapping[str, Any] | None,
+) -> list[str]:
+    """One try of :func:`follow_session`. Raises ``PinReplaced`` when another was first."""
 
     from clio_agent.gact import plugin_tabs, session_warmup  # noqa: PLC0415
     from clio_agent.gact.agents import prompt_basis  # noqa: PLC0415
@@ -423,7 +442,7 @@ def follow_session(
         return prompt_basis.settled_patch(app, session_id)
 
     try:
-        resolution = pin_session_agent(app, session_id, basis=basis)
+        resolution = pin_session_agent(app, session_id, basis=basis, replaces=previous)
     except SessionAgentUnavailable as exc:
         trace.event(
             "PLUGINS",

@@ -288,6 +288,7 @@ def plan_summons(app: "FastAPI", sid: str, parts: Sequence["Part"]) -> Summons:
     """Check ``parts``' summonses against the session's agent; raise a typed refusal."""
 
     from clio_agent.gact.agents.resolution import SessionAgentUnavailable  # noqa: PLC0415
+    from clio_agent.plugins.resolve import peers_of_several  # noqa: PLC0415
 
     wanted = summon_parts(parts)
     if not wanted:
@@ -308,8 +309,11 @@ def plan_summons(app: "FastAPI", sid: str, parts: Sequence["Part"]) -> Summons:
         raise _refuse(
             422,
             "summon_unknown_target",
-            "this agent has no "
-            + ", ".join(f"{row['target_kind']} {row['target']!r}" for row in unknown),
+            ". ".join(
+                (row["target_kind"] == SUBAGENT and peers_of_several(resolution, row["target"]))
+                or f"this agent has no {row['target_kind']} {row['target']!r}"
+                for row in unknown
+            ),
             unknown=unknown,
             subagents=names[SUBAGENT],
             servers=names[SERVER],

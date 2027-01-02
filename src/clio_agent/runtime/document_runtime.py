@@ -839,6 +839,7 @@ def run_document_action(
 def _converted(action: str, source: Path, folder: Path) -> dict[str, Any]:
     """What the helper made of ``source``, or why it made nothing, for the worker to record."""
     from clio_agent.runtime import document_helper  # noqa: PLC0415
+    from clio_agent.runtime.document_fonts import missing_note, missing_scripts  # noqa: PLC0415
 
     try:
         if action == "render":
@@ -854,7 +855,9 @@ def _converted(action: str, source: Path, folder: Path) -> dict[str, Any]:
         "replaced_fonts": [asdict(font) for font in result.replaced_fonts],
         "omitted": [entry.to_json() for entry in result.omitted],
         "missing_characters": list(result.missing_characters),
-        "notes": list(result.notes),
+        "missing_scripts": [asdict(found) for found in missing_scripts(result.missing_characters)],
+        # First, since it is the one thing in a result that says text cannot be read.
+        "notes": [*filter(None, [missing_note(result.missing_characters)]), *result.notes],
         "sandbox": asdict(run.sandbox),
     }
 

@@ -1800,6 +1800,11 @@ manifest (`GET /v1/artifacts/{id}/document` of the PDF, as for `missing_characte
  "omitted": [{"kind": "chart", "reason": "...", "unit": "sheet", "places": ["Summary"]}]}
 ```
 
+`missing_scripts` says what the characters are for a person: one
+`{"script": "Chinese", "characters": 308, "font": "Noto Sans CJK SC"}` for each script, the most
+missing first; `font` is a free font that has it, and empty for a script CLIO has no name for
+(`"script": "other"`).
+
 `unit` is `page`, `sheet` or `slide`; `places` is empty when it is not known where, as for a
 picture a Markdown file has on a web server. `converter` is `document-helper <version>`,
 `chromium`, `tectonic...` or, for a PDF made before, the name it had then. The text to show is the

@@ -15,7 +15,8 @@ from clio_agent.gact.protocol.v3.action_cards import action_cards
 from clio_agent.gact.protocol.v3.artifact_projection import artifact_entity
 from clio_agent.gact.protocol.v3.comment_presentation import (
     artifact_review_reference,
-    comment_chip_label,
+    comment_chip,
+    is_comment_summary,
     merge_artifact_review,
 )
 from clio_agent.gact.protocol.v3.injection_reference import (
@@ -39,7 +40,14 @@ if TYPE_CHECKING:
 # ``expert_handoff``, which already projects as the ``subagent`` return. Letting
 # it fall through to the generic ``routing`` projection painted a second,
 # detail-less "Background Exit" row beside that return (gact-tui#342).
-UNPROJECTED_PART_TYPES = frozenset({"background_exit"})
+_UNPROJECTED_PART_TYPES = frozenset({"background_exit"})
+
+
+def unprojected(part: Mapping[str, Any]) -> bool:
+    """Whether a part has no 0.3 block: a type that never has one, or the plain text of an
+    attached comment session, whose own block already shows what the person attached."""
+    return part.get("type") in _UNPROJECTED_PART_TYPES or is_comment_summary(part)
+
 
 #: Of a ``hook_*`` notice: which behaviors of plugins it is about, by name, and the reason one
 #: gave (:func:`clio_agent.lm.model_said.notice`).
@@ -453,8 +461,8 @@ def part_to_v3_block(part: Mapping[str, Any]) -> dict[str, Any]:
         }
     if part_type == "artifact_review":
         return artifact_review_reference(part, metadata, common)
-    if (chip := comment_chip_label(part_type, metadata)) is not None:
-        return {"id": part_id, "type": "routing", "label": chip, **common}
+    if (chip := comment_chip(part_type, metadata)) is not None:
+        return {"id": part_id, "type": "routing", **chip, **common}
     text = str(part.get("text") or "")
     return {
         "id": part_id,
@@ -482,7 +490,7 @@ def message_to_v3(message: Any) -> dict[str, Any]:
         metadata = _mapping(part.get("metadata"))
         if part.get("type") == "a2ui" and metadata.get("projection_only") is True:
             continue
-        if part.get("type") in UNPROJECTED_PART_TYPES:
+        if unprojected(part):
             continue
         block = part_to_v3_block(part)
         if block["type"] == "tool":

@@ -74,3 +74,28 @@ def test_the_table_after_the_comments(tmp_path: Path, text: str, first: dict[str
     )
     assert preview.status_code == 200, preview.text
     assert preview.json()["total_rows"] == 2
+
+
+def test_two_workspaces_with_the_same_table(tmp_path: Path) -> None:
+    """The rows of equal files are kept once; each answer is still about the file asked for."""
+    app = build_app(sessions_path=tmp_path / "sessions.json")
+    client = TestClient(app, base_url="http://127.0.0.1:17800")
+    answers, artifacts, files = [], [], []
+    for name in ("north", "south"):
+        folder = tmp_path / name
+        folder.mkdir()
+        files.append(folder / f"{name}.csv")
+        files[-1].write_text("x,y\n1,2\n3,4\n", encoding="utf-8")
+        workspace = {"name": name, "root_path": str(folder), "metadata": {}}
+        wid = client.post("/v1/workspaces", json=workspace).json()["id"]
+        sid = client.post("/v1/sessions", json={"workspace_id": wid}).json()["id"]
+        pin = client.post(f"/v1/sessions/{sid}/artifacts/pin", json={"path": f"{name}.csv"})
+        artifacts.append(pin.json()["pinned"]["artifact_id"])
+        asked = client.post(f"/v1/artifacts/{artifacts[-1]}/table-query", json={"limit": 10})
+        assert asked.status_code == 200, asked.text
+        answers.append(asked.json())
+    north, south = answers
+    assert [north.pop("cached"), south.pop("cached")] == [False, True]
+    assert [north.pop("artifact_id"), south.pop("artifact_id")] == artifacts
+    assert [north.pop("name"), south.pop("name")] == ["north.csv", "south.csv"]
+    assert north == south

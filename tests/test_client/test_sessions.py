@@ -163,6 +163,9 @@ def test_slow_task_content_does_not_block_another_session(
             "POST", f"/v1/sessions/{sid}/questions", json={"prompt": "Which site?"}
         ).json()
         client.sessions.answer_question(sid, question["id"], answer=text)
+        # The answer starts a turn, which reads it too: only what the person asks is held.
+        turn = app.state.task_history.latest_assignment(sid).handle
+        assert client.tasks.wait(sid, turn).outcomes
         return sid, question["id"]
 
     slow, other = answered("Oslo"), answered("Bergen")
@@ -174,7 +177,7 @@ def test_slow_task_content_does_not_block_another_session(
     def delayed(reference: CoreReference) -> Any:
         if reference == held:
             started.set()
-            assert release.wait(10), "another session could not make progress"
+            release.wait()
         return read(reference)
 
     monkeypatch.setattr(history, "read_content", delayed)
@@ -186,8 +189,10 @@ def test_slow_task_content_does_not_block_another_session(
 
     with ThreadPoolExecutor(1) as pool:
         pending = pool.submit(collect_answer)
+        pending.add_done_callback(lambda _: started.set())  # an error ends the wait too
         try:
-            assert started.wait(5)
+            started.wait()
+            assert not pending.done(), pending.exception()
             assert client.tasks.result(*other)["result"]["answer"] == "Bergen"
             assert client.tasks.wait(*other).outcomes[0].result["answer"] == "Bergen"
             assert not pending.done()

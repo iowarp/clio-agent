@@ -1,4 +1,4 @@
-/** Patches 10, 11 and 17: letters that join, the fonts of a script, and full-width punctuation. */
+/** Patches 10, 11, 17 and 35: letters that join, the fonts and lines of a script, full-width punctuation. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FONTS, file, helperWithout, pages } from './support.mjs';
@@ -45,4 +45,15 @@ test('only a run marked as complex script takes the complex-script size', async 
 test('two marks in a row give up half a square, so eleven squares fit in ten and a half', async () => {
 	assert.equal(japanese(await draw()), 1);
 	assert.equal(japanese(await draw(await helperWithout('17'))), 2);
+});
+
+test('a line of Devanagari has its own height on a line grid', async () => {
+	// Mangal at 10.5 points on a grid of 15. In Word's PDFs the lines are 17.65 points apart.
+	const step = async (helper) => {
+		const [page] = await pages('grid.docx', { fonts, helper });
+		const lines = page.items.filter(({ str }) => str.includes('\u0915')).map(({ transform }) => transform[5]);
+		return lines[0] - lines[1];
+	};
+	assert.ok(Math.abs((await step()) - 17.6) < 0.2);
+	assert.equal(Math.round(await step(await helperWithout('35'))), 30);
 });

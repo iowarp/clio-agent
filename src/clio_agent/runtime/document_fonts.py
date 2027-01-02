@@ -86,6 +86,14 @@ _LETTERS = {
     **{script: re.compile(f"[{letters}]") for script, _, letters in _SCRIPTS},
     SYMBOLS: re.compile(f"[{_SYMBOL_LETTERS}]"),
 }
+#: What a person calls a script, and a free font that has it, where its own name says neither.
+_KNOWN_AS = {
+    "han": ("Chinese", "Noto Sans CJK SC"),
+    "kana": ("Japanese", "Noto Sans CJK JP"),
+    "hangul": ("Korean", "Noto Sans CJK KR"),
+    "tibetan": ("Tibetan", "Noto Serif Tibetan"),
+    SYMBOLS: ("symbol", "Noto Sans Symbols 2"),
+}
 #: Fonts of pictures. Their characters are plain letters in the file, drawn as Unicode symbols.
 _PICTURE_FONT = re.compile(r"symbol|webdings|wingdings( [23])?|zapf ?dingbats|mt extra|marlett")
 
@@ -277,6 +285,45 @@ def fonts_for(
 def scripts_of(text: str) -> frozenset[str]:
     """The scripts of a text that a Latin, Greek and Cyrillic font has no letters of."""
     return frozenset(script for script, letters in _LETTERS.items() if letters.search(text))
+
+
+@dataclass(frozen=True, slots=True)
+class MissingScript:
+    """A script of a document that no font on this computer has, as a person is told of it.
+
+    Attributes:
+        script: What it is called, such as ``Chinese``; ``other`` for what is in none we know.
+        characters: How many different characters of it were drawn as question marks.
+        font: A free font that has it; empty for ``other``.
+    """
+
+    script: str
+    characters: int
+    font: str
+
+
+def missing_scripts(characters: Iterable[str]) -> tuple[MissingScript, ...]:
+    """The scripts of the characters a PDF lacks, the one with the most of them first."""
+    counts: dict[tuple[str, str], int] = {}
+    for character in characters:
+        script = next((name for name, letters in _LETTERS.items() if letters.search(character)), "")
+        known = (
+            (script.capitalize(), f"Noto Sans {script.capitalize()}") if script else ("other", "")
+        )
+        named = _KNOWN_AS.get(script, known)
+        counts[named] = counts.get(named, 0) + 1
+    ordered = sorted(counts.items(), key=lambda item: -item[1])
+    return tuple(MissingScript(script, count, font) for (script, font), count in ordered)
+
+
+def missing_note(characters: Sequence[str]) -> str:
+    """One sentence for each script a PDF lacks, for whoever reads the result; else nothing."""
+    return " ".join(
+        f"No font on this computer has {found.characters} {found.script} character"
+        f"{'' if found.characters == 1 else 's'} of this document: the PDF shows a question mark "
+        "for each." + (f" {found.font} is a free font that has them." if found.font else "")
+        for found in missing_scripts(characters)
+    )
 
 
 def _once(fonts: Iterable[HelperFont]) -> tuple[HelperFont, ...]:

@@ -35,7 +35,9 @@ export default {
     await film.point(button('Conversation menu'));
     await film.point(page.getByRole('menuitem', { name: 'Export' }));
     await film.rest(1.5);
-    const file = await download(page.getByRole('menuitem', { name: 'Download HTML' }));
+    const file = await download(() =>
+      film.point(page.getByRole('menuitem', { name: 'Download HTML' })),
+    );
     film.caption('One file a colleague can read without CLIO.');
     await film.goto(`file://${file}`);
     await see(button(/^Open .*\.docx$/), 'The saved page does not show the answer.', 60);
