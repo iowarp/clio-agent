@@ -62,7 +62,7 @@ test('each old format becomes a modern file, with what this file lost and where'
 });
 
 test('nothing is said of a file that lost nothing, and a template is the document it is', () => {
-	for (const [name, template] of [['book.xls', '.xlt'], ['book.ods', ''], ['deck.ppt', '.pps'], ['report.odt', '']]) {
+	for (const [name, template] of [['book.xls', '.xlt'], ['book.ods', ''], ['deck.ppt', '.pps'], ['report.odt', ''], ['report.doc', '.dot']]) {
 		const source = template ? join(folder(), `old${template}`) : file(name);
 		if (template) copyFileSync(file(name), source);
 		assert.deepEqual(modernize(source).not_carried_over, [], name);
@@ -83,7 +83,8 @@ test('words a .doc had deleted are in neither its pages nor its copy, and the pa
 	assert.match(document, /INSERTED/u);
 	assert.doesNotMatch(document, /DELETED/u);
 	// A file the reader of tracked changes refuses is drawn all the same, and says that much.
-	assert.equal((await pages('report.doc')).answer.omitted[0].kind, 'tracked_changes_unchecked');
+	assert.equal((await pages('refused.doc')).answer.omitted[0].kind, 'tracked_changes_unchecked');
+	assert.deepEqual(said(modernize(file('refused.doc'))), [['tracked_changes_unchecked', 1]]);
 });
 
 test('macros an .xls can keep are in an .xlsm', () => {

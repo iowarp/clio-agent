@@ -18,6 +18,9 @@ DocumentProfile = Literal[
     "odf-text",
     "odf-sheet",
     "odf-slides",
+    "old-word",
+    "old-sheet",
+    "old-slides",
     "image",
     "binary",
 ]

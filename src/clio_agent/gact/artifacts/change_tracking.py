@@ -168,6 +168,8 @@ class FileChange:
     call_id: str
     tool: str
     made_by: MadeBy = MadeBy.agent
+    #: The bytes were in another file already: a copy or a move, and no new content.
+    copied: bool = False
 
     @property
     def kind(self) -> str:
@@ -351,6 +353,22 @@ def _may_write_unnamed(tool: str) -> bool:
     return is_shell_tool(tool) or short in _CODE_TOOLS or bool(server_cwd(tool))
 
 
+def runs_programs(tool: str, args: Mapping[str, Any]) -> bool:
+    """Whether a call is a command or code that may write files it does not name."""
+
+    if is_shell_tool(tool):
+        from clio_agent.tools.shell_read_only import shell_call_is_read_only  # noqa: PLC0415
+
+        return not shell_call_is_read_only(args)
+    return tool.rsplit(".", 1)[-1] in _CODE_TOOLS
+
+
+def session_root(app: FastAPI, sid: str) -> Path | None:
+    """The folder of the session's workspace."""
+
+    return _workspace(app, sid)[1]
+
+
 def _moved(files: SessionFiles, skip: Iterable[Path] = ()) -> Iterator[tuple[Path, Any, Any]]:
     """The known files whose version is not the last one seen: ``(path, before, after)``.
 
@@ -436,6 +454,9 @@ def finish_call(
                 made_by = MadeBy.agent if in_call and not contended else MadeBy.unknown
                 changes.append(FileChange(path, before, after, call_id, tool, made_by))
                 files.learn(path, after)
+        there = {version.sha256 for version in call.before.values() if version} - {None}
+        for change in changes:
+            change.copied = change.after is not None and change.after.sha256 in there
         return changes
 
 
@@ -735,6 +756,8 @@ __all__ = [
     "person_saved",
     "read_version",
     "register_versions",
+    "runs_programs",
     "session_files",
+    "session_root",
     "is_session_work",
 ]

@@ -139,8 +139,36 @@ def runtime_inventory(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
     return _view(summary, blocks, row, **({"status": "degraded"} if missing else {}))
 
 
+def _modern_copy(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    """The old file, the new one, and what of the old one is not in it."""
+    path = str(args.get("path") or "")
+    blocks = [_link("document", "file", path, PureWindowsPath(path).name)] if path else []
+    made = str(row.get("path") or "")
+    lost = [item for item in row.get("not_carried_over") or [] if isinstance(item, Mapping)]
+    if made:
+        blocks.append(_link("copy", "file", made, PureWindowsPath(made).name))
+    if lost:
+        text = "\n".join(
+            str(item.get("message"))
+            + (f" ({item.get('unit')} {', '.join(item['places'])})" if item.get("places") else "")
+            for item in lost
+        )
+        blocks.append(_text("not-carried-over", "Not carried over", text))
+    elif made:
+        blocks.append(_text("not-carried-over", "Not carried over", "Nothing is missing."))
+    return _view(
+        PureWindowsPath(made).name or "No copy was made",
+        blocks,
+        row,
+        action="Make a modern copy",
+        subject="document" if path else None,
+    )
+
+
 def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     """Name the document, requested selection and actual retained derivatives."""
+    if args.get("action") == "modernize":
+        return _modern_copy(args, row)
     action = {
         "inspect": "Inspect document",
         "render": "Render document",

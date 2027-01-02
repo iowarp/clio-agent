@@ -3,6 +3,7 @@
 
 What is in them is what a conversion can lose: tracked changes, a comment on some words, a form field,
 a table of contents, conditional formats, drop-down lists, filters, speaker notes and transitions.
+``refused.doc`` is ``report.doc`` with a tracked change, and the reader of those refuses its tables.
 """
 
 from pathlib import Path
@@ -22,9 +23,14 @@ W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 #: What each is saved as, by LibreOffice's names.
 FORMATS = {
     "everything.docx": ("doc", "rtf", "odt"),
+    "refused.docx": ("doc",),
     "everything.xlsx": ("xls", "ods"),
     "everything.pptx": ("ppt", "odp"),
 }
+
+
+MADE = 'w:author="Ana" w:date="2026-12-01T10:00:00Z"'
+DELETED = f'<w:del {W} w:id="902" {MADE}><w:r><w:delText>DELETED </w:delText></w:r></w:del>'
 
 
 def _field(paragraph, instruction, result, data=""):
@@ -45,10 +51,9 @@ def _text(path):
     paragraph = file.add_paragraph("These words have a comment.")
     file.add_comment(paragraph.runs, "Please check this", author="Ana", initials="A")
     paragraph = file.add_paragraph("Kept. ")
-    made = 'w:author="Ana" w:date="2026-12-01T10:00:00Z"'
     for xml in (
-        f'<w:ins {W} w:id="901" {made}><w:r><w:t>INSERTED </w:t></w:r></w:ins>',
-        f'<w:del {W} w:id="902" {made}><w:r><w:delText>DELETED </w:delText></w:r></w:del>',
+        f'<w:ins {W} w:id="901" {MADE}><w:r><w:t>INSERTED </w:t></w:r></w:ins>',
+        DELETED,
     ):
         paragraph._p.append(parse_xml(xml))
     _field(
@@ -59,6 +64,12 @@ def _text(path):
         '<w:textInput><w:default w:val="type here"/></w:textInput></w:ffData>',
     )
     file.core_properties.title, file.core_properties.author = "Everything", "Ana"
+    file.save(path)
+
+
+def _refused(path):
+    file = docx.Document(Path(__file__).with_name("report.docx"))
+    file.paragraphs[1]._p.append(parse_xml(DELETED))
     file.save(path)
 
 
@@ -107,5 +118,6 @@ def _deck(path):
 def everything(folder: Path) -> None:
     """Write the modern files the old ones are saved from, into ``folder``."""
     _text(folder / "everything.docx")
+    _refused(folder / "refused.docx")
     _workbook(folder / "everything.xlsx")
     _deck(folder / "everything.pptx")

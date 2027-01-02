@@ -20,7 +20,7 @@ const KINDS = {
 	tracked_changes_kept: (count) =>
 		`${many('tracked change')(count)} could not be accepted: words they delete are ordinary text here`,
 	tracked_changes_unchecked: () =>
-		'it could not be checked whether this file has tracked changes: if it has, deleted words are ordinary text here',
+		'the tracked changes of this file could not be checked: words that were deleted may be ordinary text here',
 	comment_ranges: (count) =>
 		`where ${many('comment')(count)} ${count === 1 ? 'starts and ends' : 'start and end'} (the comments are kept)`,
 	form_fields: many('form field'),

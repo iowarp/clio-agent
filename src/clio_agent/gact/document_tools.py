@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from clio.runtime import Runtime
-from clio_agent.runtime import managed_runtimes, trace
+from clio_agent.runtime import document_helper, managed_runtimes, trace
+from clio_agent.runtime.document_helper_contract import DocumentHelperError
 from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
     inspect_execution_runtime,
@@ -186,6 +187,25 @@ def build_prepare_execution_runtime_tool() -> Any:
     return build_prepare_document_runtime_tool(execution=True)
 
 
+def _modernized(source: Path, root: Path) -> dict[str, Any]:
+    """The answer to ``action="modernize"``: the new file, or why there is none."""
+    from clio_agent.gact import context  # noqa: PLC0415
+    from clio_agent.gact.documents import modern_copy  # noqa: PLC0415
+
+    try:
+        # Of the document packages, the documents helper needs only their Node.js.
+        if not document_helper.ready() and (busy := _packages_not_ready()) is not None:
+            return busy
+        made = modern_copy.copy_for_agent(
+            context.active_app(), context.active_session_id() or "", source, root
+        )
+    except DocumentHelperError as exc:
+        return ToolFailure({"status": "failed", "reason": exc.reason.value, "error": str(exc)})
+    except modern_copy.ModernCopyError as exc:
+        return ToolFailure({"status": "failed", "reason": exc.reason, "error": str(exc)})
+    return {"status": "complete", "action": "modernize", **made.to_json()}
+
+
 def build_prepare_document_tool() -> Any:
     """Build bounded extraction, rendering and spreadsheet-recalculation access."""
     from clio_agent.gact.agents.tool_instrumentation import native_tool
@@ -199,7 +219,8 @@ def build_prepare_document_tool() -> Any:
         dpi: int = 120,
         width: int = 0,
     ) -> dict[str, Any]:
-        """Inspect or render a workspace document, or recalculate a copy of a workbook.
+        """Inspect or render a workspace document, recalculate a copy of a workbook, or make a
+        modern copy of an old file.
 
         Source files remain unchanged. Read the returned manifest and bounded content
         derivative. Rendering draws Office files, PDF, LaTeX and Markdown as pages: full
@@ -213,9 +234,13 @@ def build_prepare_document_tool() -> Any:
         pages of that sheet, and a cell_range such as 'A1:D20' that part of it; inspecting
         a large workbook requires both.
         Recalculation checks cached formulas and errors, not business correctness.
+        modernize is how an old file (.doc, .xls, .ppt, .rtf, .odt, .ods, .odp) is changed:
+        it makes a .docx, .xlsx or .pptx beside it with its pages, styles and objects, and
+        returns the path of that new file, which is the one to edit. not_carried_over lists
+        what of this file is not in the copy; it is empty when nothing is missing.
         """
-        if action not in {"inspect", "render", "recalculate"}:
-            raise ValueError("action must be inspect, render or recalculate")
+        if action not in {"inspect", "render", "recalculate", "modernize"}:
+            raise ValueError("action must be inspect, render, recalculate or modernize")
         if not 72 <= dpi <= 200:
             raise ValueError("dpi must be between 72 and 200")
         root = _workspace()
@@ -226,6 +251,8 @@ def build_prepare_document_tool() -> Any:
         )
         if not _is_workspace_document(source, root):
             raise ValueError("Document must be inside the active workspace")
+        if action == "modernize":
+            return _modernized(source, root)
         from clio_agent.gact.documents import agent_render  # noqa: PLC0415 - lazy
 
         refusal = agent_render.refused_selection(
@@ -285,7 +312,7 @@ def build_prepare_document_tool() -> Any:
             },
             "action": {
                 "type": "string",
-                "enum": ["inspect", "render", "recalculate"],
+                "enum": ["inspect", "render", "recalculate", "modernize"],
                 "default": "inspect",
             },
             "pages": {

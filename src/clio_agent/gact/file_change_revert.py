@@ -86,7 +86,9 @@ def _bounded_target(app: "FastAPI", session: Any, path: str) -> tuple[Path, str 
     plugin_places.open_once(target)  # the person asks for this one change to be undone
     try:
         with tool_workspace_context(workspace_root):
-            return Path(validate_write_path(str(target), field="path")), workspace_root
+            return Path(
+                validate_write_path(str(target), field="path", restores=True)
+            ), workspace_root
     except FilePolicyError as exc:
         raise FileChangeRefusal(
             "file_policy", exc.message, 403, {"path": str(target), "code": exc.code}
@@ -206,7 +208,7 @@ def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str
         target.unlink()
     else:
         with tool_workspace_context(workspace_root):
-            written = write_text_with_policy(str(target), str(previous))
+            written = write_text_with_policy(str(target), str(previous), restores=True)
         from clio_agent.gact.artifacts.minting import mint_harness_write  # noqa: PLC0415
 
         mint_harness_write(app, session, str(target), written, tool="diffs.revert")
@@ -249,7 +251,7 @@ def _revert_recorded(app: "FastAPI", session: Any, change_id: str) -> dict[str, 
         target.unlink()
     else:
         with tool_workspace_context(workspace_root):
-            written = write_bytes_with_policy(str(target), data)
+            written = write_bytes_with_policy(str(target), data, restores=True)
         from clio_agent.gact.artifacts.minting import mint_harness_write  # noqa: PLC0415
 
         mint_harness_write(app, session, str(target), written, tool="diffs.revert")

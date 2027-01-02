@@ -79,6 +79,8 @@ class Replacement:
     source: Path | bytes
     #: ``target`` is not there and is made; one that has come since is left alone.
     creates: bool = False
+    #: ``source`` is what ``target`` held before, which Undo puts back in whatever format it is.
+    restores: bool = False
 
 
 class _Placed:
@@ -86,9 +88,9 @@ class _Placed:
 
     def __init__(self, row: Replacement) -> None:
         self.row = row
-        target = validate_write_path(str(row.target), field="path")
+        target = validate_write_path(str(row.target), field="path", restores=row.restores)
         if target.is_symlink():  # the policy allows links: the file it names is replaced
-            target = validate_write_path(str(target.resolve()), field="path")
+            target = validate_write_path(str(target.resolve()), field="path", restores=row.restores)
         self.target = target
         mark = uuid4().hex[:12]
         self.staged = f".{self.target.name[:80]}.{mark}.new"
@@ -268,8 +270,10 @@ class _Placed:
             os.close(self._folder)
 
 
-def replace_file(path: str, data: bytes) -> Path:
+def replace_file(path: str, data: bytes, *, restores: bool = False) -> Path:
     """Make the file at ``path``, or replace what it holds, in one step.
+
+    ``restores`` is :attr:`Replacement.restores`.
 
     Returns:
         The file that was written: the checked path, and where the policy allows a link, the
@@ -281,7 +285,7 @@ def replace_file(path: str, data: bytes) -> Path:
         OSError: The disk did not take it. Nothing was written.
     """
 
-    placed = _Placed(Replacement(Path(path), data))
+    placed = _Placed(Replacement(Path(path), data, restores=restores))
     try:
         placed.stage()
         placed.move()

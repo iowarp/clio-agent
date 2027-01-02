@@ -1,4 +1,5 @@
-"""Running CLIO's documents helper: a document to PDF, a workbook calculated again.
+"""Running CLIO's documents helper: a document to PDF, a workbook calculated again, an old file
+made into a modern one.
 
 Every conversion the server does goes through here, for a preview, for the agent's tools and
 for a comment on a page. One process answers one request
@@ -34,6 +35,7 @@ from clio_agent.runtime.document_helper_contract import (
     DocumentHelperReason,
     DocumentHelperResult,
     HelperFont,
+    ModernizationRequest,
     RecalculationRequest,
     helper_command,
     read_answer,
@@ -46,7 +48,15 @@ from clio_agent.runtime.document_stack.process import (
     complete,
 )
 
-__all__ = ["TIME_LIMIT_S", "HelperRun", "HelperSandbox", "convert", "ready", "recalculate"]
+__all__ = [
+    "TIME_LIMIT_S",
+    "HelperRun",
+    "HelperSandbox",
+    "convert",
+    "modernize",
+    "ready",
+    "recalculate",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -131,8 +141,28 @@ def recalculate(source: Path, output_dir: Path) -> HelperRun:
     return _run(installed_program(), request, ())
 
 
+def modernize(source: Path, output_dir: Path) -> HelperRun:
+    """Make a modern file of an old one: a ``.docx``, an ``.xlsx`` or a ``.pptx``, and a ``.docm`` or
+    an ``.xlsm`` where the old file has macros that can be kept.
+
+    Args:
+        source: The old file, which is only read.
+        output_dir: The folder the new one goes in, under the old one's name.
+
+    Raises:
+        DocumentHelperError: There is no new file, with the reason.
+        DocumentCancelled: It was stopped.
+    """
+    request = ModernizationRequest(
+        source=source.resolve(), output_dir=output_dir.resolve(), now=datetime.now(tz=UTC)
+    )
+    return _run(installed_program(), request, ())
+
+
 def _run(
-    program: Path, request: ConversionRequest | RecalculationRequest, fonts: tuple[HelperFont, ...]
+    program: Path,
+    request: ConversionRequest | RecalculationRequest | ModernizationRequest,
+    fonts: tuple[HelperFont, ...],
 ) -> HelperRun:
     from clio_agent import paths  # noqa: PLC0415
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - heavy, on demand

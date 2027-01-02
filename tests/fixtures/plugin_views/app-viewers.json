@@ -3,7 +3,9 @@
     ".avif",
     ".csv",
     ".diff",
+    ".doc",
     ".docx",
+    ".dot",
     ".gif",
     ".htm",
     ".html",
@@ -20,10 +22,16 @@
     ".patch",
     ".pdf",
     ".png",
+    ".pot",
+    ".pps",
+    ".ppt",
     ".pptx",
+    ".rtf",
     ".svg",
     ".tex",
     ".webp",
-    ".xlsx"
+    ".xls",
+    ".xlsx",
+    ".xlt"
   ]
 }

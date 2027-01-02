@@ -10,6 +10,7 @@ and is skipped where the program was not built.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -28,6 +29,9 @@ from clio_agent.runtime.document_helper_contract import (
     DocumentHelperReason,
     DocumentHelperResult,
     HelperFont,
+    LostKind,
+    ModernizationRequest,
+    OmissionPlace,
     PaperSize,
     RecalculationRequest,
     helper_command,
@@ -52,7 +56,8 @@ def command() -> list[str]:
 
 
 def answer(
-    command: list[str], request: ConversionRequest | RecalculationRequest
+    command: list[str],
+    request: ConversionRequest | RecalculationRequest | ModernizationRequest,
 ) -> DocumentHelperResult:
     """Run the helper for one request."""
     run = subprocess.run(
@@ -118,6 +123,22 @@ def test_a_recalculated_workbook_has_the_values_openpyxl_reads(
     formulas = openpyxl.load_workbook(result.output).active
     assert formulas["D1"].value == "=SUM(B2:B4)"
     assert len(formulas._charts) == 1
+
+
+def test_an_old_file_becomes_a_modern_one_with_its_losses_in_types(
+    command: list[str], tmp_path: Path
+) -> None:
+    """What was not carried over arrives by kind and place, and every kind is one Python has."""
+    request = ModernizationRequest(FILES / "everything.ppt", tmp_path / "out", NOW)
+    result = answer(command, request)
+    assert result.output == tmp_path / "out" / "everything.pptx"
+    assert [(lost.kind, lost.unit, lost.places) for lost in result.not_carried_over] == [
+        (LostKind.SPEAKER_NOTES, OmissionPlace.SLIDE, ("1",)),
+        (LostKind.TRANSITIONS, OmissionPlace.SLIDE, ("2",)),
+    ]
+    source = (HELPER_FOLDER / "src" / "losses.mjs").read_text(encoding="utf-8")
+    kinds = source.partition("const KINDS = {")[2].partition("\n};")[0]
+    assert re.findall(r"^\t(\w+):", kinds, re.MULTILINE) == [kind.value for kind in LostKind]
 
 
 def test_a_file_it_cannot_read_raises_the_reason(command: list[str], tmp_path: Path) -> None:

@@ -55,6 +55,10 @@ logger = logging.getLogger(__name__)
 #: which designation channel minted them.
 ARTIFACTS_RESULT_KEY = "artifacts"
 
+#: The key of the files this call wrote in a format CLIO only reads
+#: (:func:`clio_agent.runtime.old_formats.written_old`).
+OLD_FORMATS_RESULT_KEY = "old_format_files"
+
 #: Model-lane bound: at most this many identities ride one tool result. The model
 #: lane is a context budget, so a pathological call that designates hundreds of
 #: outputs contributes a bounded, typed-truncated list rather than unbounded text.
@@ -83,7 +87,7 @@ WORKFLOW_STATE_PATH_FIELDS: tuple[str, ...] = (
 
 #: The producing call's identities follow asynchronous invocations across workers.
 #: The call-ID check still prevents an unrelated invocation consuming them.
-_CALL_ARTIFACTS: ContextVar[tuple[str, list[dict[str, str]]] | None] = ContextVar(
+_CALL_ARTIFACTS: ContextVar[tuple[str, dict[str, list[dict[str, Any]]]] | None] = ContextVar(
     "observer_call_artifacts", default=None
 )
 
@@ -203,6 +207,7 @@ def record_call_artifacts(
     effective_args: Mapping[str, Any],
     result: Any,
     minted: list[ArtifactVersion],
+    old_formats: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     """Publish the CURRENT tool call's artifact identities for the model lane.
 
@@ -211,6 +216,8 @@ def record_call_artifacts(
     Always writes the slot (even with an empty list) so a later call on this thread
     can never read a stale publication. Fully guarded — a model-lane enrichment must
     never break a turn; a failure publishes nothing and logs a typed reason.
+    ``old_formats`` are the files the call wrote in a format CLIO only reads, which the
+    model reads of in the same place.
     """
 
     entries: list[dict[str, str]] = []
@@ -228,38 +235,44 @@ def record_call_artifacts(
             call_id,
         )
         entries = []
-    _CALL_ARTIFACTS.set((str(call_id or ""), entries))
+    said = {
+        ARTIFACTS_RESULT_KEY: entries,
+        OLD_FORMATS_RESULT_KEY: list(old_formats or [])[:MAX_MODEL_ARTIFACTS],
+    }
+    _CALL_ARTIFACTS.set((str(call_id or ""), said))
     return entries
 
 
-def take_call_artifacts(call_id: str) -> list[dict[str, str]]:
-    """Read and CLEAR the identities published for ``call_id`` (consume-once).
+def take_call_artifacts(call_id: str) -> dict[str, list[dict[str, Any]]]:
+    """Read and CLEAR what was published for ``call_id`` (consume-once).
 
     The slot is cleared unconditionally, so a publication whose call never reached
     the consumer (a raw MCP-Apps call, a cancelled tool) is dropped here rather than
-    leaking onto the next call. A mismatched (or blank) ``call_id`` yields ``[]`` —
+    leaking onto the next call. A mismatched (or blank) ``call_id`` yields nothing —
     an identity is never attributed to a call that did not produce it.
     """
 
     published = _CALL_ARTIFACTS.get()
     _CALL_ARTIFACTS.set(None)
     if not published or not call_id:
-        return []
-    published_call_id, entries = published
-    return list(entries) if published_call_id == str(call_id) else []
+        return {}
+    published_call_id, said = published
+    return said if published_call_id == str(call_id) else {}
 
 
-def merge_artifact_identity(model_text: str, entries: list[dict[str, str]]) -> str:
+def merge_artifact_identity(
+    model_text: str, entries: list[dict[str, Any]], key: str = ARTIFACTS_RESULT_KEY
+) -> str:
     """Merge ``entries`` into a model-visible tool result (format-only).
 
     The result the model reads is the JSON serialization of the tool's structured
     content (``mcp_executor._result_to_text``). When it parses back to a JSON
-    OBJECT the identities are added under :data:`ARTIFACTS_RESULT_KEY` and the
+    OBJECT the entries are added under ``key`` and the
     object is re-serialized — no value the tool returned is altered, reordered, or
     dropped. A result that already carries its own ``artifacts`` list
     (``create_artifact``) is returned untouched: the tool's own declaration wins.
     Any other shape (a bare string, a list, unparseable text) keeps its bytes and
-    gains one trailing ``[artifacts]`` note — the same visible-annotation idiom the
+    gains one trailing note named by ``key`` — the same visible-annotation idiom the
     boundary's ``[clio: path_hint]`` note already uses, so the fact is never invisible.
     """
 
@@ -270,9 +283,9 @@ def merge_artifact_identity(model_text: str, entries: list[dict[str, str]]) -> s
     except (TypeError, ValueError):
         parsed = None
     if isinstance(parsed, dict):
-        if ARTIFACTS_RESULT_KEY in parsed:
+        if key in parsed:
             return model_text
-        parsed[ARTIFACTS_RESULT_KEY] = entries
+        parsed[key] = entries
         try:
             return json.dumps(parsed, allow_nan=False, default=str)
         except (TypeError, ValueError, RecursionError, OverflowError):
@@ -280,8 +293,8 @@ def merge_artifact_identity(model_text: str, entries: list[dict[str, str]]) -> s
                 "artifact identity merge degraded reason=model_result_unserializable count=%d",
                 len(entries),
             )
-    note = json.dumps({ARTIFACTS_RESULT_KEY: entries}, default=str)
-    return f"{model_text}\n[artifacts] {note}"
+    note = json.dumps({key: entries}, default=str)
+    return f"{model_text}\n[{key}] {note}"
 
 
 def merge_call_artifact_identity(model_text: str) -> str:
@@ -295,8 +308,9 @@ def merge_call_artifact_identity(model_text: str) -> str:
 
     from clio_agent.gact.artifacts.observer_bridge import observer_call_id  # noqa: PLC0415
 
-    entries = take_call_artifacts(observer_call_id())
-    return merge_artifact_identity(model_text, entries)
+    for key, entries in take_call_artifacts(observer_call_id()).items():
+        model_text = merge_artifact_identity(model_text, entries, key)
+    return model_text
 
 
 def annotate_workflow_state_artifacts(app: Any, sid: str, state: dict[str, Any]) -> dict[str, Any]:
@@ -364,6 +378,7 @@ def _section_version(
 
 __all__ = [
     "ARTIFACTS_RESULT_KEY",
+    "OLD_FORMATS_RESULT_KEY",
     "MAX_MODEL_ARTIFACTS",
     "WORKFLOW_STATE_PATH_FIELDS",
     "annotate_workflow_state_artifacts",
