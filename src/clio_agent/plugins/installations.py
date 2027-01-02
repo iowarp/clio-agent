@@ -289,11 +289,11 @@ class Installations[L: PackageLock, F: Installed](ABC):
         for folder in self._plugins():
             try:
                 with self._locked(folder.name, timeout=0):
-                    for home in sorted(folder.iterdir()):
+                    for home in sorted(path for path in folder.iterdir() if path.is_dir()):
                         if reason := _unused(home, used):
                             drop(home, reason)
-                    if not dry_run and not any(folder.iterdir()):
-                        folder.rmdir()
+                    if not dry_run and not any(path.is_dir() for path in folder.iterdir()):
+                        remove_tree(folder)
             except Timeout:
                 trace.event("PLUGIN-ENV", "kept path=%s reason=installation_running", folder)
         return rows
@@ -305,6 +305,11 @@ class Installations[L: PackageLock, F: Installed](ABC):
 
         found = self.root.iterdir() if self.root.is_dir() else ()
         return sorted(p for p in found if p.is_dir() and not p.name.startswith((".", "clio-")))
+
+    def of_plugin(self, plugin_id: str) -> Path:
+        """The folder of a plugin's installations, whether it exists or not."""
+
+        return self._folder(plugin_id)
 
     def _folder(self, plugin_id: str) -> Path:
         return self.root / hashlib.sha256(plugin_id.encode("utf-8")).hexdigest()[:10]

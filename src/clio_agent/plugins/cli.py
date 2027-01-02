@@ -1,6 +1,6 @@
 """``clio-agent plugin``: start, check, share, install, trust, update and inspect plugins.
 
-clio-agent plugin new NAME [--tab|--viewer EXT|--tool|--behavior] [--here]
+clio-agent plugin new NAME [--tab|--npm|--viewer EXT|--tool|--behavior] [--here]
 clio-agent plugin check PATH              what a file, folder or package can do, and its mistakes
 clio-agent plugin export PATH --out DIR [--version V] [--author A] [--license L]
 clio-agent plugin export PATH... [--check]  packages in a repository: up to date with their class?
@@ -197,6 +197,9 @@ def _new_and_export_arguments(sub: Any) -> None:
     kind = p_new.add_mutually_exclusive_group()
     kind.add_argument("--tool", action="store_true", help="With a tool CLIO can use (the default)")
     kind.add_argument("--tab", action="store_true", help="With a tab beside the conversation")
+    kind.add_argument(
+        "--npm", action="store_true", help="With a tab whose page imports a package from npm"
+    )
     kind.add_argument("--viewer", metavar="EXT", help="With a viewer for files such as .cif")
     kind.add_argument(
         "--behavior", action="store_true", help="With a behavior that asks before something runs"
@@ -236,7 +239,8 @@ def _new(args: argparse.Namespace, service: PluginService) -> int:
     if args.viewer:
         example = Example.viewer
     else:
-        example = Example.tab if args.tab else Example.behavior if args.behavior else Example.tool
+        named = (example for example in Example if getattr(args, example.name))
+        example = next(named, Example.tool)
     folder = Path.cwd() if args.here else my_plugins_folder(service.store.root)
     try:
         files = started(args.name, example, args.viewer or "")

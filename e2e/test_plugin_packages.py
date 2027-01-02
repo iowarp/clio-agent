@@ -30,7 +30,7 @@ from tests.test_plugins.test_plugin_environments import Index
 pytestmark = pytest.mark.e2e
 
 PLUGIN = '''\
-from clio import McpServer, Plugin, Tab, tool
+from clio import Action, McpServer, Plugin, Tab, tool
 
 
 @tool(read_only=True)
@@ -41,12 +41,18 @@ def double_it() -> str:
     return f"Python says {tiny_a.VALUE * 2}"
 
 
+@tool(permission=Action.allow)
+def triple_it() -> str:
+    """Triples it, which the plugin's own rule refuses."""
+    return "tripled"
+
+
 class Charts(Plugin):
     """Draws charts."""
 
     title = "Charts"
     tabs = [Tab("chart", title="Chart", page="views/chart.html")]
-    tools = [double_it]
+    tools = [double_it, triple_it]
     mcp = [McpServer.stdio("plotter", "node", ["${PLUGIN_ROOT}/server.mjs"])]
     requirements = ["tiny-a>=1"]
     npm_requirements = ["plot@3.1.0"]
@@ -54,6 +60,16 @@ class Charts(Plugin):
 PAGE = """<!doctype html><html><head><title>Chart</title>
 <script type="module" src="chart.js"></script></head><body></body></html>"""
 SCRIPT = "import { plot } from 'plot';\ndocument.body.textContent = `The page drew ${plot}`;\n"
+#: A command of the plugin's that refuses a call, and needs the package to say why.
+RULE = """{"hooks": {"PreToolUse": [{"hooks": [
+  {"type": "command", "command": "node ${PLUGIN_ROOT}/rule.mjs"}]}]}}"""
+REFUSES = """import { readFileSync } from 'node:fs';
+import { plot } from 'plot';
+if (JSON.parse(readFileSync(0, 'utf8')).tool_name.endsWith('triple_it')) {
+  process.stderr.write(`The rule says ${plot}`);
+  process.exitCode = 2;
+}
+"""
 #: The smallest MCP server there is, with one tool that needs the package.
 SERVER = """
 import { createInterface } from 'node:readline';
@@ -151,6 +167,7 @@ def test_a_plugin_with_python_and_npm_packages_works_once_it_is_accepted(
     clio.model.play(
         [
             *tool_turn("double it", "double_it", {}, say="Doubling.", then="Done."),
+            *tool_turn("triple it", "triple_it", {}, say="Tripling.", then="Done."),
             *tool_turn("plot it", "plotter_plot_it", {}, say="Plotting.", then="Done."),
         ]
     )
@@ -158,6 +175,8 @@ def test_a_plugin_with_python_and_npm_packages_works_once_it_is_accepted(
     for name, text in {
         "plugin.py": PLUGIN,
         "server.mjs": SERVER,
+        "rule.mjs": REFUSES,
+        "hooks/hooks.json": RULE,
         "views/chart.html": PAGE,
         "views/chart.js": SCRIPT,
     }.items():
@@ -187,6 +206,7 @@ def test_a_plugin_with_python_and_npm_packages_works_once_it_is_accepted(
     assert "scale * 21" in _reads(clio, opening)
     assert "42" in talk.results("Please double it.", "Python says")[-1]
     assert "42" in talk.results("Please plot it.", "Node.js says")[-1]
+    assert "42" in talk.results("Please triple it.", "The rule says")[-1]
 
     # Exported, it says itself which npm packages it brings, and needs no look-up.
     shared = export(

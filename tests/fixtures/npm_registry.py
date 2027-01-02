@@ -39,6 +39,9 @@ class Registry:
         self.asked: list[str] = []
         self.authorized: list[str] = []
         self.slow_s = 0.0
+        #: While it is not set, no file is given out.
+        self.open = threading.Event()
+        self.open.set()
         registry = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -74,6 +77,7 @@ class Registry:
         if path in self.files:
             self.asked.append(path)
             time.sleep(self.slow_s)
+            self.open.wait(60)
             body = self.files[path]
         elif path in self.packages:
             versions = self.packages[path]

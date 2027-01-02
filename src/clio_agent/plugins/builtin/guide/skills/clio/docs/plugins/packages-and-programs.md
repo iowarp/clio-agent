@@ -70,7 +70,7 @@ Its other files, such as a style sheet, are under `@packages/`, counted from the
     <link rel="stylesheet" href="@packages/katex/dist/katex.min.css" />
 ```
 
-The whole plugin is in [`examples/plugins/formula-sheet`](https://github.com/iowarp/clio-agent/tree/develop/examples/plugins/formula-sheet). Copy the folder to your plugins folder, and it works in the next message.
+The whole plugin is in [`examples/plugins/formula-sheet`](https://github.com/iowarp/clio-agent/tree/develop/examples/plugins/formula-sheet). Copy the folder to your plugins folder, and it works in the next message. `clio-agent plugin new NAME --npm` starts a smaller one of your own.
 
 - **The card lists them.** It has the packages you name, and how many they bring along, from which registry, and about how large they are. Nothing is fetched before the person accepts.
 - **You need no Node.js and no build step.** CLIO fetches each file itself, compares it with the SHA-512 the registry states, and unpacks it. It runs no script of a package, so one that compiles something when it is installed does not work.
@@ -85,7 +85,7 @@ For such a package, or to load one file in place of hundreds, build the page you
 
 ### In a Node.js program
 
-An MCP server of your plugin that is a Node.js program, and a program your code starts with `host.processes`, import the same packages by name. They run in the sandbox, and need no network to find the packages. Node.js itself must be on the computer, or come with `Runtime.documents`. It must be version 20.6 or newer.
+An MCP server of your plugin that is a Node.js program, a command of its `hooks/hooks.json`, and a program your code starts import the same packages by name. They run in the sandbox, and need no network to find the packages. Node.js itself must be on the computer, or come with `Runtime.documents`. It must be version 20.6 or newer. Only what imports one of them waits for the packages on the first use: your Python tools do not.
 
 ### In a package
 
@@ -93,7 +93,7 @@ An MCP server of your plugin that is a Node.js program, and a program your code 
 
 ### What a package can do
 
-A package runs as your plugin does, with what your card says and no more. In a page it reads what the page shows and the data the page asks for, and it reaches the hosts you list. In a Node.js program it has the sandbox of your plugin's other programs, which can read most files of the person's. CLIO compares files with what was accepted. It does not judge what is in them: choose packages you trust.
+A package runs as your plugin does, with what your card says and no more. In a page it reads what the page shows and the data the page asks for, and it reaches the hosts you list. In a Node.js program it has the sandbox of your plugin's other programs, which can read most files of the person's. CLIO compares files with what was accepted. **Have CLIO review it** reads your plugin's files, names the packages, and says that it did not read them. Choose packages you trust.
 
 ## Programs
 

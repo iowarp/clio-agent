@@ -161,8 +161,11 @@ def confine(
     *,
     env: dict[str, str],
     cwd: Path,
+    packages: Path | None = None,
 ) -> HookSpawn:
     """``argv`` in the sandbox of the hook's conversation (``event.cwd`` is its workspace).
+
+    ``packages`` is the folder of its plugin's npm packages, for it to read.
 
     Raises:
         HookFailed: The machine has a sandbox and it could not be set up for this command.
@@ -202,7 +205,8 @@ def confine(
                 )
                 if hook.plugin
                 else None,
-                container=_container(hook, argv, root, writes),
+                runs_from=[packages] if packages is not None else (),
+                container=_container(hook, argv, root, writes, packages),
             )
     except (sandbox.SandboxCompositionError, OSError) as exc:
         raise HookFailed(
@@ -215,7 +219,9 @@ def confine(
     return HookSpawn(confined=confined, env=confined.launch_env(env), cwd=cwd, line=tuple(argv))
 
 
-def _container(hook: Hook, argv: list[str], root: Path, writes: Sequence[Path]) -> Any:
+def _container(
+    hook: Hook, argv: list[str], root: Path, writes: Sequence[Path], packages: Path | None
+) -> Any:
     """What a plugin's hook has in a Windows container of its own; None for a hook of the
     person's, which is theirs, and where there are no containers. A hook that runs Git, or a
     shell that does not start in one, stays in the fence of the shell commands."""
@@ -229,7 +235,11 @@ def _container(hook: Hook, argv: list[str], root: Path, writes: Sequence[Path]) 
 
     source = Path(hook.source) if hook.source else None
     return plugin_hook_profile(
-        source if source is not None and source.exists() else None, argv, writes, root
+        source if source is not None and source.exists() else None,
+        argv,
+        writes,
+        root,
+        prepared=(packages,) if packages is not None else (),
     )
 
 

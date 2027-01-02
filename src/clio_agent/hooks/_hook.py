@@ -156,6 +156,7 @@ class Hook:
         enabled: An entry can be switched off in its file.
         loop_limit: How often an entry on ``Stop`` may send one turn back; 0: the general limit.
         env: The server's variables an entry's program is given: names, never values.
+        npm: Whose npm packages a plugin's program imports (``PluginRecord.npm_owner``).
     """
 
     id: str
@@ -177,6 +178,7 @@ class Hook:
     enabled: bool = True
     loop_limit: int = 0
     env: tuple[str, ...] = ()
+    npm: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def configured(self) -> bool:
@@ -290,6 +292,7 @@ class Hook:
             scope=f"plugin:{row.get('plugin', '')}",
             source=root,
             env=tuple(row.get("env") or ()),
+            npm=dict(row.get("npm") or {}),
         )
 
 

@@ -7,10 +7,12 @@ The model copies what the references show, and
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from clio_agent.plugins import npm_locks
 from clio_agent.plugins.check import check
 from clio_agent.plugins.cli import run_plugin_cli
 from clio_agent.plugins.examples import EXAMPLES, Example, example_files, started, write_started
@@ -19,9 +21,24 @@ from clio_agent.plugins.personal import PersonalPlugins
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.source import PluginSource
 from clio_agent.plugins.store import PluginStore
+from tests.fixtures.npm_registry import Registry
 
 ALL = sorted(path.name for path in EXAMPLES.iterdir() if path.name != "__pycache__")
 SKILL = EXAMPLES.parent
+
+
+@pytest.fixture(autouse=True)
+def npm(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A registry with what an example imports: its export looks the exact packages up."""
+
+    registry = Registry()
+    registry.publish("katex", "0.16.11", {"index.js": "export default {};"}, type="module")
+    monkeypatch.setenv("npm_config_registry", registry.url)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(npm_locks, "_LOOKED_UP", {})
+    yield
+    registry.close()
 
 
 @pytest.fixture
@@ -115,6 +132,7 @@ def test_the_next_version_of_an_accepted_plugin_is_checked_in_its_place(
     [
         ([], "lab-notes"),
         (["--tab"], "lab-notes"),
+        (["--npm"], "lab-notes"),
         (["--viewer", ".cif"], "3d-view"),
         (["--behavior"], "x.y"),
     ],

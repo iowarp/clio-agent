@@ -1,7 +1,7 @@
 """Prepare what an agent's plugins need as soon as the agent is loaded.
 
 One rule for every server, whoever started it: the plugins of a loaded agent decide what is
-prepared, by the ``runtimes`` and ``npm_requirements`` each of them states. The preparation runs
+prepared, by the ``runtimes``, ``requirements`` and ``npm_requirements`` each of them states. The preparation runs
 in the background, so an agent that uses such a tool later finds it ready, and one that uses
 it at once waits for it. An agent without those plugins starts nothing.
 
@@ -82,27 +82,40 @@ def _run(app: Any, runtime: managed_runtimes.ManagedRuntime) -> None:
     )
 
 
-def load_npm(app: Any, plugins: Iterable[Mapping[str, Any]]) -> None:
-    """Start fetching the npm packages of the plugins of a loaded agent (a resolution's rows), which
-    its pages and servers wait for; returns at once. What is there already is left as it is."""
+def load_packages(app: Any, plugins: Iterable[Mapping[str, Any]]) -> None:
+    """Start fetching the Python and npm packages of the plugins of a loaded agent (a resolution's
+    rows); returns at once. What is there already is left as it is, and what is wrong is told by the
+    tool, page or program that needs them."""
 
+    if not getattr(app.state, "server_boot", False) or managed_runtimes.packages_off():
+        return
+    wanted = [row for row in plugins if row.get("requirements") or row.get("npm_requirements")]
+    if wanted:
+        threading.Thread(
+            target=_packages, args=(app, wanted), name="clio-prepare-packages", daemon=True
+        ).start()
+
+
+def _packages(app: Any, rows: Iterable[Mapping[str, Any]]) -> None:
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.plugins.environment_errors import PluginPackagesError  # noqa: PLC0415
+    from clio_agent.plugins.npm_locks import start_npm  # noqa: PLC0415 - heavy
+    from clio_agent.plugins.worker_environment import start_environment  # noqa: PLC0415
 
-    if not getattr(app.state, "server_boot", False):
-        return
-    for row in plugins:
-        if not (needs := row.get("npm_requirements")):
-            continue
-        from clio_agent.plugins.npm_locks import start_npm  # noqa: PLC0415 - heavy
-
+    store = plugin_service(app).store
+    kinds = (("npm_requirements", start_npm), ("requirements", start_environment))
+    for row in rows:
         whose = (str(row["marketplace"]), str(row["id"]), Path(row["root"]))
-        try:
-            start_npm(plugin_service(app).store, *whose, needs)
-        except (PluginPackagesError, OSError) as exc:  # its page or tool says so when it opens
-            logger.warning(
-                "npm packages not started reason=start_failed plugin=%s: %s", whose[1], exc
-            )
+        for key, start in kinds:
+            if not (needs := row.get(key)):
+                continue
+            try:
+                start(store, *whose, needs)
+            except (PluginPackagesError, OSError) as exc:
+                logger.warning(
+                    "plugin packages not started reason=start_failed plugin=%s kind=%s: %s",
+                    *(whose[1], key, exc),
+                )
 
 
 def load_session_agent(app: Any, session_id: str, *, why: str) -> None:
@@ -129,7 +142,7 @@ def load_session_agent(app: Any, session_id: str, *, why: str) -> None:
         try:
             resolution = session_resolution(app, session_id)
             load(app, resolution.runtimes, why=why)
-            load_npm(app, resolution.plugins)
+            load_packages(app, resolution.plugins)
         except SessionAgentUnavailable as exc:  # the conversation says so; its turn retries
             trace.event("BOOT", "agent not loaded session=%s reason=%s", session_id, exc.reason)
         except Exception:  # noqa: BLE001 - never fails a session; its next turn loads it
@@ -156,4 +169,4 @@ def load_default_agent(app: Any) -> None:
         logger.warning("default agent %s not loaded reason=%s", ref, exc.reason)
         return
     load(app, resolution.runtimes, why="server_start")
-    load_npm(app, resolution.plugins)
+    load_packages(app, resolution.plugins)

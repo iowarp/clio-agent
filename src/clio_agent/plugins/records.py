@@ -447,6 +447,19 @@ class PluginRecord:
         parts = (self.mcp_servers, hooks, self.flows, python, self.peers, self.pages)
         return any(map(bool, parts))
 
+    def npm_owner(self) -> dict[str, Any] | None:
+        """Whose npm packages a program of it imports, for the row of that program; ``None``: it
+        states none."""
+
+        if not self.npm_requirements:
+            return None
+        return {
+            "marketplace": self.marketplace,
+            "plugin": self.id,
+            "root": self.root,
+            "requirements": list(self.npm_requirements),
+        }
+
     def tool_names(self) -> list[str]:
         return [tool.name for tool in self.tools]
 

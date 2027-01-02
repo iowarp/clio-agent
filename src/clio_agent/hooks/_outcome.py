@@ -51,6 +51,8 @@ class HookFailure(StrEnum):
     hook_crashed = "hook_crashed"
     #: Its program is not on this computer, or is not one.
     hook_missing_binary = "hook_missing_binary"
+    #: Its program needs npm packages of its plugin, and they could not be installed.
+    hook_packages_missing = "hook_packages_missing"
     #: The computer refused to start its program, for example with no memory left.
     hook_spawn_failed = "hook_spawn_failed"
     #: Its program was not started because its sandbox could not be set up.
