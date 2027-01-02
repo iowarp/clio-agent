@@ -43,8 +43,24 @@ damaged packages.
 | Action | Result | Verification boundary |
 | --- | --- | --- |
 | `inspect` | Bounded format-native JSON for PDF/DOCX/PPTX/XLSX/XLSM/CSV/TSV/text | Content extraction, not layout or recalculation |
-| `render` | Separate PDF rendition and selected page PNGs, and what of the document they lack | Rendering, not model visual inspection |
+| `render` | Separate PDF rendition and selected page PNGs, and what of the document they lack; of an HTML page, pictures of all of it as a screen shows it | Rendering, not model visual inspection |
 | `recalculate` | Separate copy of an XLSX or XLSM workbook with formula-cache/error checks | Evaluated formulas, not semantic correctness |
+
+`render` takes each format by the conversion its preview uses (`clio_agent.gact.documents.agent_render`):
+
+| Format | What is drawn | How a part is named |
+| --- | --- | --- |
+| Word, PowerPoint, OpenDocument, PDF | The pages | `pages="7-12"`, at most 40 in one call |
+| Excel (`.xlsx`, `.xlsm`, `.xls`, `.ods`) | The pages it prints; `sheets` says which are whose | `sheet`, and of `.xlsx` and `.xlsm` a `cell_range` such as `A1:D20` |
+| LaTeX (`.tex`, the paper's main file) | The pages of a new build of the paper, 1020 by 1320 pixels for Letter at the default `dpi`. Its `problems` are the build's; without a PDF they are the answer (`latex_build_failed`) | `pages` |
+| HTML | All of the page, laid out 1280 pixels wide (`width`, 320 to 1920; a phone is 390), in pictures 1500 pixels high of which the first 60 repeat the one before. `page_count` is how many there are, 80 at most; `notes` names what scrolls inside the page or sideways. The `pdf` is its print | `pages`, by picture |
+| Markdown | The pages it prints | `pages` |
+
+A `sheet`, `cell_range` or `width` a format has no use for is refused (`sheet_unsupported`,
+`cell_range_unsupported`, `width_unsupported`), and so is one that is not there (`sheet_not_found`).
+
+Every managed package is imported once for an installation, by whoever prepares it first, and again
+when what is installed changes. Other actions only find the packages and read their versions.
 
 Sources are preserved. Each run gets a new directory and durable manifest with
 source/output SHA-256 hashes and explicit failure information. Long PDFs and decks

@@ -10,12 +10,16 @@ allowed roots). Every other local path is refused, as every other scheme is.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 from clio_agent.file_urls import file_url_path
 
-__all__ = ["file_url", "local_path", "readable_roots", "refusal", "url_for"]
+#: A scheme of two letters or more: ``C:\\page.html`` names a Windows drive.
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]+:")
+
+__all__ = ["address", "file_url", "local_path", "readable_roots", "refusal", "url_for"]
 
 
 def local_path(url: str) -> Path | None:
@@ -29,6 +33,48 @@ def file_url(path: Path) -> str:
     """The ``file://`` URL of an absolute path."""
 
     return path.resolve(strict=False).as_uri()
+
+
+def address(app: Any, session_id: str, given: str) -> str:
+    """What the browser loads for ``given``: an address as it is, a path as its ``file://`` URL.
+
+    A path is absolute or from the workspace's folder, as the file tools take it, and is read
+    under the same file policy. ``#part`` and ``?query`` may follow it.
+
+    Raises:
+        BrowserError: The path is no file the conversation may read.
+    """
+
+    from clio_agent.gact.browser.settings import BrowserError  # noqa: PLC0415
+    from clio_agent.tools.file_policy import FilePolicyError, validate_read_path  # noqa: PLC0415
+
+    if _SCHEME.match(given):
+        return given
+    path, tail = given, ""
+    try:
+        try:
+            found = validate_read_path(path, field="url")
+        except FilePolicyError as exc:
+            cut = re.search(r"[#?]", given)
+            if exc.code != "file_not_found" or cut is None:
+                raise
+            path, tail = given[: cut.start()], given[cut.start() :]
+            found = validate_read_path(path, field="url")
+    except FilePolicyError as exc:
+        if exc.code == "file_not_found":
+            raise BrowserError(
+                "browser_file_missing",
+                f"there is no file {path!r} in the workspace; a web address starts with https://",
+            ) from exc
+        raise BrowserError("browser_file_not_readable", exc.message) from exc
+    url = file_url(found)
+    if reason := refusal(app, session_id, url):
+        raise BrowserError(
+            reason,
+            f"{found} is outside the folders this conversation's browser opens files of; a copy "
+            "in the workspace opens",
+        )
+    return url + tail
 
 
 def readable_roots(app: Any, session_id: str) -> tuple[Path, ...]:

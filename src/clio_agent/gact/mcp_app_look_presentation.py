@@ -108,9 +108,25 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
     gaps = [line for line in listed if line.startswith("Not in the image")]
     if gaps:
         blocks.append(_text("gaps", "Snapshot gaps", "\n".join(gaps), severity="warning"))
+    if row.get("not_drawn_on_screen"):
+        blocks.append(
+            _text(
+                "source",
+                "Picture",
+                "Your window could not draw this view for the agent, so CLIO drew it in its own "
+                "browser. What you picked or typed in yours is not in it.",
+                severity="warning",
+            )
+        )
     pixels = row.get("pixels")
     size = f"{pixels[0]}×{pixels[1]} image" if isinstance(pixels, list) and len(pixels) == 2 else ""
-    behind = "in the background" if row.get("in_background") else ""
+    behind = (
+        "in CLIO's own browser"
+        if row.get("not_drawn_on_screen")
+        else "in the background"
+        if row.get("in_background")
+        else ""
+    )
     seen = "shown to the model" if row.get("attached_to_model") else ""
     return {
         "action": "Look at view",

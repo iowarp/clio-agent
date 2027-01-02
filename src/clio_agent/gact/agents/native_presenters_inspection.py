@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 
+from clio_agent.gact.agents.native_presenters_latex import problem_blocks
+
 
 def _text(key: str, label: str, value: Any) -> dict[str, Any]:
     return {"id": key, "type": "text", "label": label, "text": str(value)}
@@ -147,17 +149,62 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
     path = str(args.get("path") or "")
     blocks = [_link("document", "file", path, PureWindowsPath(path).name)] if path else []
     selection = _facts(
-        "selection", "Selection", args, {"pages": "Pages", "sheet": "Sheet", "cell_range": "Cells"}
+        "selection",
+        "Selection",
+        {**args, "width": args.get("width") or None},
+        {
+            "pages": "Pages",
+            "sheet": "Sheet",
+            "cell_range": "Cells",
+            "width": "Window width in pixels",
+        },
     )
     if selection["text"]:
         blocks.append(selection)
-    for field, label in (("manifest", "Preparation manifest"), ("content", "Extracted content")):
+    for field, label in (
+        ("manifest", "Preparation manifest"),
+        ("pdf", "PDF"),
+        ("content", "Extracted content"),
+    ):
         if isinstance(row.get(field), str) and row[field]:
             blocks.append(_link(field, "file", row[field], label))
-    for field, label in (("images", "Rendered pages"), ("contact_sheets", "Contact sheets")):
+    problems = [item for item in row.get("problems") or [] if isinstance(item, Mapping)]
+    blocks.extend(
+        {key: value for key, value in block.items() if value is not None}
+        for block in problem_blocks(path, problems)
+    )
+    missing = [item for item in row.get("omitted") or [] if isinstance(item, Mapping)]
+    if missing:
+        blocks.append(
+            _text(
+                "omitted",
+                "Not on the pages",
+                "\n".join(
+                    f"{item.get('kind')}: {item.get('reason')}"
+                    + (
+                        f" ({item.get('unit')} {', '.join(map(str, item['places']))})"
+                        if item.get("places")
+                        else ""
+                    )
+                    for item in missing
+                ),
+            )
+        )
+    for field, label in (
+        ("images", "Pictures" if row.get("screen") else "Rendered pages"),
+        ("contact_sheets", "Contact sheets"),
+    ):
         value = row.get(field)
         if isinstance(value, list):
-            blocks.append(_text(field, label, f"{len(value)} saved"))
+            blocks.append(
+                _text(
+                    field,
+                    label,
+                    f"{len(value)} of {row['page_count']} saved"
+                    if field == "images" and row.get("page_count")
+                    else f"{len(value)} saved",
+                )
+            )
     if row.get("path"):
         blocks.append(_link("recalculated", "file", row["path"], "Recalculated workbook"))
     for field, label in (("visual_review", "Visual review"), ("semantic_review", "Formula review")):
@@ -191,8 +238,14 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
                 "Only the first 100 calculation issues are included.",
             )
         )
+    drawn, total = len(row.get("images") or []), row.get("page_count") or 0
+    noun = ("picture" if row.get("screen") else "page") + ("" if total == 1 else "s")
     return _view(
-        "Document preparation completed"
+        f"{total} {noun}"
+        if drawn and drawn == total
+        else f"{drawn} of {total} {noun}"
+        if drawn
+        else "Document preparation completed"
         if row.get("status") == "complete"
         else str(row.get("status") or "Document inspected"),
         blocks,
