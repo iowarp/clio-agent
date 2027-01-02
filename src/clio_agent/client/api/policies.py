@@ -36,15 +36,19 @@ class Rule(Row):
     host_pattern: str = ""
     #: The highest that matches a call decides; at the same priority, the strictest.
     priority: int = 0
+    #: Why the rule is not in force: a newer CLIO wrote it. Empty for a rule that is.
+    not_applied: str = ""
 
 
 class Policies(Namespace):
     """The permission rules."""
 
     def list(self, *, workspace: str | None = None, session: str | None = None) -> list[Rule]:
-        """Every rule, or those that name this workspace or this session."""
+        """Every rule, or those that name this workspace or this session. One with
+        ``not_applied`` is stored and not in force."""
 
-        rows = [Rule.model_validate(row) for row in self._get("/v1/policies")["policies"]]
+        reply = self._get("/v1/policies")
+        rows = [Rule.model_validate(row) for row in (*reply["policies"], *reply["not_applied"])]
         if workspace is not None:
             rows = [r for r in rows if r.scope == "workspace" and r.scope_id == workspace]
         if session is not None:

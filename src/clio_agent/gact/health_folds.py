@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from clio_agent import unreadable_files
 from clio_agent.gact import store_format_boot, store_migrations
 from clio_agent.gact.agent_initialization import AGENT_INIT_FAILED_REASON
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
@@ -22,6 +23,7 @@ def folded_rows(app: Any) -> list[IntegrationStatus]:
     return (
         store_migrations.health_rows(app)
         + store_format_boot.health_rows(app)
+        + unreadable_files.health_rows()
         + default_marketplace_rows(app)
         + agent_rows(app)
     )

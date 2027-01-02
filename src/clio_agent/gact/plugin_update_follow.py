@@ -412,15 +412,19 @@ def _follow(
     previous = str(metadata.get(AGENT_RESOLUTION_KEY) or "")
     if not previous or metadata.get(SUBAGENT_KEY):
         return []
+    store = plugin_service(app).store
+    checked, revision = per_app_dict("plugin_store_checked", app=app), store.revision()
+    changed = checked.get(session_id, revision) != revision
+    checked[session_id] = revision
     if turn_running(app, session_id):
-        trace.event("PLUGINS", "plugin_update_follow_deferred_busy session=%s", session_id)
+        if changed:
+            trace.event("PLUGINS", "plugin_update_follow_deferred_busy session=%s", session_id)
         return []
     try:
         pinned = pinned_resolution(app, previous, str(metadata.get(AGENT_REF_KEY) or ""))
         promote_stand_in(app, session_id, pinned)
     except SessionAgentUnavailable:
         return []
-    store = plugin_service(app).store
     changes = _changes(pinned, store.records(session_project(app, session_id)), store.not_read())
     updated = [plugin for plugin, _executable in changes]
     files = _plugin_files(app, session_id, pinned, store)

@@ -1,5 +1,5 @@
-"""A home whose plugins are newer than its CLIO: the server answers, and says which plugin needs
-a newer one."""
+"""A home that a newer CLIO used: the server answers, says what needs a newer one, and leaves
+what that one stored as it is."""
 
 from __future__ import annotations
 
@@ -31,6 +31,14 @@ AGENT = """
 #: What every new conversation has too.
 SCIENCE_MODE = ("scientific-method", "science-log")
 
+RULE = {"scope": "workspace", "scope_id": "*"}
+RULES = [
+    {**RULE, "action": "allow", "tool_name_pattern": "shell_bash", "only_on": "lab-pc"},
+    {**RULE, "action": "deny", "tool_name_pattern": "fs_write_file", "only_on": "lab-pc"},
+    {**RULE, "action": "allow", "kind": "fs_read", "path_pattern": "~/.ssh", "only_on": "lab-pc"},
+]
+COMPUTER = {"id": "lab", "label": "Lab", "kind": "ssh", "ssh": {"host": "lab"}, "seat": 4}
+
 
 def test_a_marketplace_newer_than_the_server_sets_aside_only_what_it_cannot_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -43,6 +51,16 @@ def test_a_marketplace_newer_than_the_server_sets_aside_only_what_it_cannot_read
         plugin(market / "plugins", name, ext={"network": []})
     plugin(market / "plugins", "newer", ext={"teleports": True})
     plugin(market / "plugins", "leans", ext={"requires": ["newer"]})
+
+    space = {"id": "ws_default", "name": "A", "root_path": str(tmp_path / "a"), "seat": 4}
+    stored: dict[str, dict[str, Any]] = {
+        "permission_policies.json": {"policies": RULES},
+        "workspaces.json": {"workspaces": [space]},
+        "infrastructure.json": {"schema_version": 1, "targets": {"lab": COMPUTER}},
+    }
+    for name, body in stored.items():
+        write(tmp_path / name, json.dumps(body))
+    write(tmp_path / "schedules.json", "{not JSON")
 
     monkeypatch.setenv("CLIO_DEFAULT_MARKETPLACE", str(market))
     app = build_app(sessions_path=tmp_path / "sessions.json")
@@ -88,19 +106,49 @@ def test_a_marketplace_newer_than_the_server_sets_aside_only_what_it_cannot_read
     has, _without, moved = agent(sid)
     assert has == {"good"} and moved != first and agent(sid)[2] == moved
 
-    # What a newer CLIO stored is read again at the start, and what the person set is kept.
+    # This CLIO reads for itself what a newer one stored, and the store keeps it as it was, also
+    # after the person trusts something of it here.
     store.approve_host("clio", "good", "tiles.example.org")
     with store.changing() as state:
         state["marketplaces"]["clio"]["read_by"] = "99.1"
-        state["plugins"]["clio/good"]["skills"] = [{"id": "s", "path": "s", "invented": 1}]
+        good = state["plugins"]["clio/good"]
+        good["skills"] = [{"id": "s", "path": "s", "invented": 1}]
+        state["plugins"]["clio/newer"] = good | {"id": "newer", "skills": []}
         state["agents"]["clio/lab"] |= {"checksum": "of another form"}
+    newer = {table: store.read_state()[table] for table in ("plugins", "agents")}
     start()
+    has, without, _root = agent(sid)
+    assert has == {"good"} and without["newer"]["reason"] == "plugin_needs_newer_clio"
+    store.trust("clio")
+    assert {table: store.read_state()[table] for table in newer} == newer
     assert agent(sid)[0] == {"good"}
     assert store.approved_hosts("clio", "good") == ("tiles.example.org",)
 
     # The CLIO that can read the plugin does so at its start, and the conversation gets it.
     monkeypatch.setattr(marketplace_updates, "current_clio_version", lambda: "99.1")
+    assert store.withdraw_host("clio", "good", "tiles.example.org")
     plugin(Path(store.marketplaces()["clio"]["snapshot"]) / "plugins", "newer", ext={})
     start()
     has, without, _root = agent(sid)
     assert has == {"good", "newer", "leans"} and not without
+
+    # The other stores: what is not known of a rule cannot have made it narrower unseen, and a
+    # save keeps what this CLIO did not know.
+    rules = server.get("/v1/policies").json()
+    (denied,) = [row for row in rules["policies"] if row["action"] == "deny" and "modes" not in row]
+    assert denied["tool_name_pattern"] == "fs_write_file"
+    assert {row["action"] for row in rules["not_applied"]} == {"allow"}
+    assert all("newer CLIO" in row["not_applied"] for row in rules["not_applied"])
+    assert server.put("/v1/policies", json={"policies": rules["policies"]}).status_code == 200
+    made = {"name": "B", "root_path": str(tmp_path / "b")}
+    assert server.post("/v1/workspaces", json=made).is_success
+    made = {"label": "Second", "kind": "ssh", "ssh": {"host": "second"}}
+    assert server.post("/v1/infrastructure/targets", json=made).is_success
+    now_stored = {name: json.loads((tmp_path / name).read_text("utf-8")) for name in stored}
+    kept = now_stored["permission_policies.json"]["policies"]
+    assert all(any(rule.items() <= row.items() for row in kept) for rule in RULES)
+    assert any(space.items() <= row.items() for row in now_stored["workspaces.json"]["workspaces"])
+    assert now_stored["infrastructure.json"]["targets"]["lab"] == COMPUTER
+    (aside,) = tmp_path.glob("schedules.unreadable-*.json")
+    assert aside.read_text("utf-8") == "{not JSON"
+    assert str(aside) in server.get("/v1/health").text

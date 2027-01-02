@@ -200,7 +200,7 @@ class CatalogRegistry:
         }
         self._lock = threading.Lock()
         self._pack_cache: list[CatalogEntry] | None = None
-        self._pack_revision: tuple[int, int, int] | None = None
+        self._pack_revision: tuple[int, int, int, int] | None = None
         # S8 review round (issue #1374 item B): a cheap integer callers can
         # compare against to know "has the installed-catalog set possibly
         # changed" without re-walking anything -- A2UIStore's projection

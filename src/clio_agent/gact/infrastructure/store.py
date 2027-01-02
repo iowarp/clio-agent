@@ -24,6 +24,7 @@ from clio_agent.gact.infrastructure.models import (
     utc_now,
 )
 from clio_agent.platform_paths import atomic_write_text
+from clio_agent.unreadable_files import read_object
 
 _SCHEMA_VERSION = 1
 logger = logging.getLogger(__name__)
@@ -419,11 +420,8 @@ class InfrastructureStore:
     def _load(self) -> None:
         if self._path is None or not self._path.exists():
             return
-        try:
-            payload = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
-        if not isinstance(payload, dict):
+        payload = read_object(self._path)
+        if payload is None:
             return
         version = payload.get("schema_version")
         if isinstance(version, int) and version > _SCHEMA_VERSION:

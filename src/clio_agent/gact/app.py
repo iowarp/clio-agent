@@ -1598,10 +1598,11 @@ def run_server(
     # the port at once, beating gact-tui's 3-second deploy probe, and POST /messages 503s
     # until the background task stamps app.state.agent.
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415
+    from clio_agent.unreadable_files import FileNotOpened  # noqa: PLC0415
 
     try:
         app_to_run: FastAPI = build_app()
-    except StoreError as exc:  # the plugin store cannot be read: it stays as it is
+    except (StoreError, FileNotOpened) as exc:  # a store cannot be read: it stays as it is
         raise SystemExit(refusal_line(exc.code, str(exc))) from exc
     app_to_run.state.refresh_provider_catalog_on_startup = True
     server_boot.mark_real_server(app_to_run)  # owns its process, clio-core and boot doctor

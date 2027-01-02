@@ -54,6 +54,12 @@ the backend never silently drops typoed scopes/actions or stores rules that it
 cannot enforce. A field no rule has is refused too, with the field that was meant: a
 `domain` rule written with `pattern` instead of `host_pattern` would match nothing.
 
+A stored rule with a field this CLIO does not know was most often written by a newer one. What
+is not known can only have narrowed the rule, so one that allows is not in force and the person
+is asked; one that denies or asks applies without the field. A stored rule of an unknown scope,
+action or kind is not in force either. `GET /v1/policies` lists those apart, in `not_applied`,
+each with its `id` and why. Every save keeps them in the file as they were written.
+
 `POST` and `DELETE` change one rule without racing another writer of the list. A rule's
 `id` is computed from what it says (scope, action, patterns, modes), not from its
 priority or who granted it, so it is the same after a restart and is never stored.
