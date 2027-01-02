@@ -34,14 +34,16 @@ from clio_agent.gact.documents.html_render import (
     check_unsandboxed,
     launch_options,
 )
+from clio_agent.gact.documents.print_reads import ReadFile
 from clio_agent.runtime.document_helper_contract import Omission, OmissionPlace
 from clio_agent.runtime.document_stack.process import DocumentCancelled, stopped
 
 __all__ = [
     "SUFFIXES",
     "TIME_LIMIT_S",
+    "Printed",
     "converter_of",
-    "is_current",
+    "names_files",
     "offline_browser",
     "print_pdf",
 ]
@@ -51,8 +53,7 @@ logger = logging.getLogger(__name__)
 MARKDOWN = frozenset({".md", ".markdown"})
 SUFFIXES = MARKDOWN | {".html", ".htm"}
 _CONVERTER = "chromium"
-#: What prints a Markdown file. It has a name of its own since the reading view draws it: a PDF
-#: kept from before is another rendering of the same bytes.
+#: What prints a Markdown file: the app's reading view draws it.
 _MARKDOWN_CONVERTER = "chromium-reading-view"
 
 #: The seconds one document may take, its scripts included.
@@ -108,6 +109,22 @@ _DRAW_MARKDOWN = f"""async ({{content, theme}}) => {{
 }}"""
 
 
+@dataclass(frozen=True)
+class _Companion:
+    """A file the page named, as it got it."""
+
+    data: bytes
+    media_type: str
+
+
+@dataclass(frozen=True)
+class Printed:
+    """What a print left out, and the files it read beside the document."""
+
+    omitted: tuple[Omission, ...] = ()
+    read: tuple[ReadFile, ...] = ()
+
+
 @dataclass
 class _Document:
     """One document being printed: where it lies, and what was refused to it.
@@ -119,6 +136,7 @@ class _Document:
         markdown: The text of a Markdown file; ``None`` for HTML, which is printed as it is.
         refused: What it named and did not get, once each: the kind, the address, the reason.
         undrawn: What of it is shown as source, and why.
+        read: What its print is made of beside it: the files it named, and for Markdown CLIO's.
     """
 
     markup: str
@@ -127,6 +145,7 @@ class _Document:
     markdown: str | None = None
     refused: dict[str, tuple[str, str]] = field(default_factory=dict)
     undrawn: list[tuple[str, str]] = field(default_factory=list)
+    read: dict[Path, ReadFile] = field(default_factory=dict)
 
     @property
     def url(self) -> str:
@@ -142,17 +161,16 @@ class _Document:
             await _answer_kit(route)
             return
         kind = _KINDS.get(request.resource_type)
-        found: Path | str = "a printed document only gets the files it names"
+        found: _Companion | str = "a printed document only gets the files it names"
         if kind is not None:
             found = await asyncio.to_thread(self._companion, request.url)
-        if isinstance(found, Path):
-            guessed = mimetypes.guess_type(found.name)[0]
-            await route.fulfill(path=found, content_type=guessed or "application/octet-stream")
+        if isinstance(found, _Companion):
+            await route.fulfill(body=found.data, content_type=found.media_type)
             return
         self.refused.setdefault(request.url, (kind or "connection", found))
         await route.abort()
 
-    def _companion(self, url: str) -> Path | str:
+    def _companion(self, url: str) -> _Companion | str:
         """The file an address of the page names, or why there is none."""
         from clio_agent.runtime import read_rules  # noqa: PLC0415
 
@@ -162,13 +180,16 @@ class _Document:
         path = (self.folder / unquote(parts.path).lstrip("/")).resolve()
         if not path.is_relative_to(self.folder):
             return "it is outside the document's workspace"
+        self.read.setdefault(path, ReadFile.at(path))
         if not path.is_file():
             return "there is no such file"
         if path.stat().st_size > _LARGEST_COMPANION:
             return "it is too large"
         if read_rules.read_decision(path, (self.folder,)).action != read_rules.ACTION_ALLOW:
             return "a read rule keeps CLIO from it"
-        return path
+        data = path.read_bytes()
+        self.read[path] = ReadFile.at(path, data)
+        return _Companion(data, mimetypes.guess_type(path.name)[0] or "application/octet-stream")
 
     def omitted(self) -> tuple[Omission, ...]:
         """What is missing from the PDF, for the person who reads it."""
@@ -195,6 +216,18 @@ async def _answer_kit(route: Any) -> None:
     )
 
 
+def _renderer() -> dict[Path, ReadFile]:
+    """The view kit's files that draw a document: another kit draws the same text another way.
+
+    The script names what it loads by its content, so it stands for the rest.
+    """
+    from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file  # noqa: PLC0415
+
+    names = ("view-kit-markdown.js", "view-kit-markdown.css")
+    files = [file for name in names if (file := kit_file(f"{KIT_FOLDER}{name}")) is not None]
+    return {file: ReadFile.at(file, file.read_bytes()) for file in files}
+
+
 def _shown(url: str) -> str:
     named = unquote(url.removeprefix(f"{_ORIGIN}/"))
     return named if len(named) <= 200 else f"{named[:199]}…"
@@ -206,9 +239,9 @@ def converter_of(name: str) -> str:
     return _MARKDOWN_CONVERTER if markdown else _CONVERTER
 
 
-def is_current(name: str, converter: str) -> bool:
-    """Whether a PDF of ``name`` that ``converter`` made shows what a new one would."""
-    return Path(name).suffix.lower() not in MARKDOWN or converter == _MARKDOWN_CONVERTER
+def names_files(name: str) -> bool:
+    """Whether the document ``name`` has parts in other files, which its PDF shows too."""
+    return Path(name).suffix.lower() in SUFFIXES
 
 
 def print_pdf(
@@ -218,8 +251,8 @@ def print_pdf(
     original: Path | None = None,
     workspace: Path | None = None,
     then: Callable[[Any], Awaitable[None]] | None = None,
-) -> tuple[Omission, ...]:
-    """Print ``source`` to ``output`` and return what is missing from it.
+) -> Printed:
+    """Print ``source`` to ``output`` and return what is missing from it and what it read.
 
     Args:
         source: The Markdown or HTML file, or a copy of it.
@@ -243,6 +276,7 @@ def print_pdf(
         folder=folder,
         address=place.relative_to(folder).as_posix(),
         markdown=text if markdown else None,
+        read=_renderer() if markdown else {},
     )
     output.write_bytes(_in_own_thread(document, then=then))
     if document.refused or document.undrawn:
@@ -252,7 +286,7 @@ def print_pdf(
             document.refused,
             document.undrawn,
         )
-    return document.omitted()
+    return Printed(document.omitted(), tuple(document.read.values()))
 
 
 def _in_own_thread(document: _Document, *, then: Callable[[Any], Awaitable[None]] | None) -> bytes:
