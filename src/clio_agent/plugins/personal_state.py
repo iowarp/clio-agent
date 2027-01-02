@@ -423,6 +423,7 @@ def reapply(
     is what makes it apply everywhere.
     """
 
+    from clio_agent.plugins.marketplace_updates import current_clio_version  # noqa: PLC0415
     from clio_agent.plugins.store import READER_VERSION  # noqa: PLC0415 - it uses this
 
     problems: list[Diagnostic] = []
@@ -459,6 +460,7 @@ def reapply(
         except (OSError, PluginLoadError) as exc:
             problems.append(Diagnostic("error", "snapshot_missing", str(exc), plugin))
     entry["reader"] = READER_VERSION
+    entry["read_by"] = current_clio_version()
     close(state, store_root, market)
     return summary(state, market, problems)
 

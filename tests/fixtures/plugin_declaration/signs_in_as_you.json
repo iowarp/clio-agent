@@ -46,6 +46,7 @@
   "capabilities": [],
   "accounts": [],
   "requirements": [],
+  "npm_requirements": [],
   "runtimes": [],
   "findings": []
 }

@@ -8,7 +8,15 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictInt,
+    ValidationError,
+    model_validator,
+)
 
 TaskKind = Literal[
     "Shell", "Download", "Indexing", "Code", "MCP", "Session", "Subagent", "Question"
@@ -81,10 +89,25 @@ MailKind = Literal[
 
 
 class TaskRecord(BaseModel):
-    """Immutable validated data written through Core's confirmed writer."""
+    """Immutable validated data written through Core's confirmed writer.
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    A field this CLIO does not know is one a newer CLIO added to the same ``schema_version``: the
+    record is read without it, and the log it is in keeps it. A newer ``schema_version`` is not
+    read.
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
     schema_version: Literal[1] = 1
+
+
+def newer_record(error: ValidationError) -> bool:
+    """Whether a stored record was refused because a newer CLIO wrote it in a later format."""
+    return any(
+        row["loc"][-1:] == ("schema_version",)
+        and isinstance(row["input"], int)
+        and row["input"] > 1
+        for row in error.errors()
+    )
 
 
 def argument_digest(arguments: Mapping[str, object]) -> str:
@@ -140,7 +163,7 @@ class TaskProgress(TaskRecord):
 class TaskSnapshot(TaskRecord):
     """One passive common view; the execution owner supplies status and settlement."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
+    model_config = ConfigDict(frozen=True, revalidate_instances="always")
     handle: str
     kind: TaskKind
     owner: TaskOwner

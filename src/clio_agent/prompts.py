@@ -35,6 +35,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from clio_agent.platform_paths import atomic_write_text
+
 
 @dataclass
 class PromptSource:
@@ -281,7 +283,7 @@ class PromptRegistry:
             for key, value in metadata.items():
                 if _is_frontmatter_scalar(value):
                     frontmatter[f"x_{key}"] = str(value)
-        path.write_text(_render_prompt_file(frontmatter, text), encoding="utf-8")
+        atomic_write_text(path, _render_prompt_file(frontmatter, text))
         saved = self.get(clean_id)
         if saved is None:  # pragma: no cover - save then read should normally succeed
             raise ValueError(f"prompt was not saved: {clean_id}")
@@ -312,7 +314,7 @@ class PromptRegistry:
         else:
             frontmatter: dict[str, Any] = {"id": prompt_id, "profile": profile, "x_overlay": "true"}
             frontmatter.update({f"x_{key}": value for key, value in settings.items()})
-            path.write_text(_render_prompt_file(frontmatter, ""), encoding="utf-8")
+            atomic_write_text(path, _render_prompt_file(frontmatter, ""))
         # A plugin's reminder has no shipped row here: back to its declared settings.
         return self.get(prompt_id) or PromptDefinition(id=prompt_id, profiles={})
 

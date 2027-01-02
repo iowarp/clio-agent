@@ -32,12 +32,14 @@ from clio_agent.plugins.hook_check import failure_diagnostics
 from clio_agent.plugins.kernel_bindings import diagnostics as kernel_binding_diagnostics
 from clio_agent.plugins.loader import PluginLoadError
 from clio_agent.plugins.marketplace import read_marketplace
+from clio_agent.plugins.npm_export import npm_lock_findings
 from clio_agent.plugins.package_files import package_files
+from clio_agent.plugins.packager import tree
 from clio_agent.plugins.page_check import page_diagnostics
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolve import ResolutionError, resolve_agent
 from clio_agent.plugins.service import PluginService
-from clio_agent.plugins.source import PluginSource
+from clio_agent.plugins.source import PluginSource, SourceForm
 from clio_agent.runtime.managed_runtimes import download_bytes
 
 
@@ -170,7 +172,10 @@ def _out_of_date(record: PluginRecord) -> list[Diagnostic]:
 
     if record.format != "agent-plugins":
         return []
-    found = manifest_out_of_date(PluginSource.at(record.root))
+    source = PluginSource.at(record.root)
+    found = manifest_out_of_date(source)
+    if record.npm_requirements and source.form in (SourceForm.package, SourceForm.released):
+        found += npm_lock_findings(tree(source.root), record.npm_requirements)
     return [finding.diagnostic(record.id) for finding in found]
 
 

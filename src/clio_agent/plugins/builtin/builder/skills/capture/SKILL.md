@@ -47,7 +47,7 @@ One row is enough, the closest to what they asked for: what another example show
 | Another system's own screen | MCP App | `references/app.md` |
 | The set of plugins the person works with | Agent (**Save as agent**) | `references/agent.md` |
 
-Hosts, keys, Python packages and what the card says are in `references/access.md`.
+Hosts, keys, Python and npm packages, and what the card says are in `references/access.md`.
 
 - One answer drawn as a chart or a table is no plugin: draw it.
 - Never write an MCP server for what a `@tool` does, and none for a service that has a saved

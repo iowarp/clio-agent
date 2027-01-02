@@ -16,10 +16,9 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.session_export_document_media import _DOCUMENT_EXTENSIONS
-from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.openings import OpenView, view_openings
 from clio_agent.gact.views.page_files import media_type
-from clio_agent.plugins.view_pages import view_file
+from clio_agent.gact.views.page_packages import document_with_imports, served_file
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -34,11 +33,10 @@ def _page(view: OpenView, files: dict[str, bytes]) -> list[dict[str, str]]:
 
     rows = []
     for path in sorted(view.loaded or ()):
-        kit = path.startswith(KIT_FOLDER)
-        target = kit_file(path) if kit else view_file(view.source.folder, path)
+        target = served_file(view, path)
         if target is None:
             continue  # it asked for a file that is not there, and does so in the export too
-        content = target.read_bytes()
+        content, _ = document_with_imports(view, path, target.read_bytes())
         digest = hashlib.sha256(content).hexdigest()
         files[digest] = content
         rows.append({"path": path, "type": media_type(target), "sha256": digest})

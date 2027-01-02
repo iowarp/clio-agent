@@ -279,6 +279,7 @@ echo "[build-gact-runtime] installing the default marketplace"
 # (clio_agent/plugins/bundled_packages.py). It reads the marketplace installed above.
 echo "[build-gact-runtime] preparing the wheels of the plugins that work without a network"
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/build_plugin_wheels.py" build --runtime "$OUT"
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/build_plugin_npm.py" --runtime "$OUT"
 
 # --- 4. generic runtime manifest ----------------------------------------
 # `source` names the commit this runtime was built from and whether it is a

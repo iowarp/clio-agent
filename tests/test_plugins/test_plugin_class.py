@@ -280,6 +280,7 @@ class Wrong(Plugin):
         ("sign_ins = [SignIn('a', hosts=['x.org'])]", None, "what the person is asked for"),
         ("sign_ins = [SignIn('a', title='A', hosts=[])]", None, "needs the hosts it is for"),
         ("requirements = ['x @ https://example.org/x.whl']", None, "not a package"),
+        ("npm_requirements = ['katex@^0.16']", None, "one exact version"),
         ("members = ['pdf']", None, "only a Pack"),
         ("id = 'Not An Id'", None, "lowercase"),
         ("mcp = [McpServer.stdio('a', 'a'), McpServer.stdio('a', 'b')]", None, "two servers"),

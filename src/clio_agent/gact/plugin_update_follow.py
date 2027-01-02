@@ -48,7 +48,7 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -78,13 +78,18 @@ def _copy(row: Any) -> tuple[str, str, str]:
     )
 
 
-def _changes(resolution: Any, records: Iterable[Any]) -> list[tuple[str, bool]]:
+def _changes(
+    resolution: Any, records: Iterable[Any], set_aside: Container[tuple[str, str]]
+) -> list[tuple[str, bool]]:
     records = list(records)
     installed = {(record.marketplace, record.id): record for record in records}
     changes: list[tuple[str, bool]] = []
     for row in resolution.plugins:
-        record = installed.get((row.get("marketplace"), row.get("id")))
-        if record is not None and _copy(record) != _copy(row):
+        key = (str(row.get("marketplace")), str(row.get("id")))
+        record = installed.get(key)
+        if key in set_aside:  # this CLIO cannot use it any more (``plugins.not_read``)
+            changes.append((key[1], True))
+        elif record is not None and _copy(record) != _copy(row):
             changes.append((str(row["id"]), _copy(record)[1] != _copy(row)[1]))
     # A peer runs in no fleet: nothing of it is started from a plugin's copy.
     changes += [(peer, False) for peer in person_peers.changed(resolution, records)]
@@ -416,7 +421,7 @@ def _follow(
     except SessionAgentUnavailable:
         return []
     store = plugin_service(app).store
-    changes = _changes(pinned, store.records(session_project(app, session_id)))
+    changes = _changes(pinned, store.records(session_project(app, session_id)), store.not_read())
     updated = [plugin for plugin, _executable in changes]
     files = _plugin_files(app, session_id, pinned, store)
     # One that does not fit this agent, or that the person took out here, stays out of the

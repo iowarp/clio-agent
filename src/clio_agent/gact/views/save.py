@@ -352,11 +352,15 @@ def save(app: Any, view: OpenView, proposal: Proposal, request: SaveRequest) -> 
             raise ViewProtocolError(
                 ViewErrorReason.unavailable, f"Nothing was saved: {exc.strerror or exc}."
             ) from exc
-        if not done:
+        if done is None:
             return conflict(review(proposal))
-        for made in changes:
+        for made, written in zip(changes, done, strict=True):
             made.after = read_version(made.path)
-        message = _record(app, view, proposal, changes) if changes else ""
+            made.notes = written.notes_to_wire()
+        said = [note["message"] for made in changes for note in made.notes]
+        if changes and (failed := _record(app, view, proposal, changes)):
+            said.append(failed)
+        message = " ".join(said)
     if writes:
         _tell_agent(app, view, proposal, writes)
     made_as = {

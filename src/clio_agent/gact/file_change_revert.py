@@ -216,6 +216,8 @@ def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str
         row["status"] = "reverted"
         row["reverted_at"] = datetime.now(timezone.utc).isoformat()
         row["previous_content"] = None  # restored; never needed again
+        if not created:
+            row["notes"] = [*(row.get("notes") or []), *written.get("notes", [])]
     wire = file_change_to_wire(row)
     _announce(app, session, wire, deleted=created)
     session_changes.record_revert(app, session, row, row["reverted_at"])
@@ -258,6 +260,8 @@ def _revert_recorded(app: "FastAPI", session: Any, change_id: str) -> dict[str, 
     at = datetime.now(timezone.utc).isoformat()
     session_changes.record_revert(app, session, row, at)
     wire = {**row, "status": "reverted", "undo_available": False, "reverted_at": at}
+    if not delete and written.get("notes"):
+        wire["notes"] = [*(row.get("notes") or []), *written["notes"]]
     _announce(app, session, wire, deleted=delete)
     return wire
 

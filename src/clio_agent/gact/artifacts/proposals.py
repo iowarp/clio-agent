@@ -26,6 +26,7 @@ same selected artifact store as an existing-path proposal.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -211,6 +212,8 @@ class ProposalOutcome:
     #: ``""`` (nothing to merge) omits the key from ``to_wire`` — a plain dedup's wire
     #: shape stays byte-identical to before this field existed.
     enrichment: str = ""
+    #: What is worth knowing of the write of inline content, as ``{"reason", "message"}``.
+    notes: Sequence[Mapping[str, str]] = ()
 
     def to_wire(self) -> dict[str, Any]:
         """Project to the model-facing observation dict (bounded-repair-friendly)."""
@@ -236,6 +239,8 @@ class ProposalOutcome:
         }
         if self.enrichment:
             wire["enrichment"] = self.enrichment
+        if self.notes:
+            wire["notes"] = [dict(note) for note in self.notes]
         return wire
 
 
@@ -365,6 +370,7 @@ def promote_proposal(
     source = "inline" if proposal.content else "path"
     # The selected store's ingestion outcome for both path and inline channels.
     path_ingest: Optional[IngestedIdentity] = None
+    notes: list[dict[str, str]] = []
     if proposal.content:
         # A content write is destructive — gate it (mode/overwrite/policy) BEFORE
         # touching disk, so the native tool honors the same write discipline every
@@ -382,7 +388,7 @@ def promote_proposal(
                 source=source,
             )
             return gate_reject
-        target, evidence, reject = _write_inline_content(proposal, root)
+        target, evidence, reject, notes = _write_inline_content(proposal, root)
         if reject is not None:
             _emit_proposal_event(
                 app,
@@ -511,6 +517,7 @@ def promote_proposal(
         )
         outcome = ProposalOutcome(
             accepted=True,
+            notes=notes,
             name=name,
             reason="already_registered",
             created=False,
@@ -612,6 +619,7 @@ def promote_proposal(
         )
         outcome = ProposalOutcome(
             accepted=True,
+            notes=notes,
             name=name,
             reason="already_registered",
             created=False,
@@ -642,6 +650,7 @@ def promote_proposal(
     _increment_proposal_count(app, sid, turn_id, workspace_id, name)
     outcome = ProposalOutcome(
         accepted=True,
+        notes=notes,
         name=name,
         created=True,
         version=mint.version,

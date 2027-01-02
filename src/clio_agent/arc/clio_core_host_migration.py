@@ -40,6 +40,8 @@ from pathlib import Path
 
 import yaml
 
+from clio_agent.platform_paths import atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 CTE_STORE_MIGRATED = "cte_store_migrated_to_host_dir"
@@ -190,7 +192,7 @@ def _relocate_config(config: Path, legacy_dir: Path, host_dir: Path) -> None:
     if relocated != text:
         from clio_agent.arc.clio_core_growth import rekey_managed_capacity  # noqa: PLC0415
 
-        config.write_text(relocated, encoding="utf-8")
+        atomic_write_text(config, relocated)
         rekey_managed_capacity(config, text, relocated)
 
 

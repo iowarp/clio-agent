@@ -12,12 +12,14 @@ Such a ``module`` starts in the folder the plugin's Python is in
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
 
 from clio._rules import SCRIPT_MARKETPLACE
 
 Severity = Literal["error", "warning"]
+#: The ``code`` of a plugin that only a newer CLIO can read.
+NEEDS_NEWER_CLIO = "plugin_needs_newer_clio"
 #: The names of CLIO's own marketplaces: what ships inside it, and its default marketplace. A
 #: name says whose a plugin is, so the plugin store gives the second to one source alone, the one
 #: CLIO itself installs as its default (:meth:`~.store.PluginStore.install`), and nobody can
@@ -377,6 +379,8 @@ class PluginRecord:
     #: programs CLIO installs for its tools.
     capabilities: tuple[str, ...] = ()
     requirements: tuple[str, ...] = ()
+    #: The npm packages its pages and Node.js programs need, as ``name@version``.
+    npm_requirements: tuple[str, ...] = ()
     runtimes: tuple[str, ...] = ()
     workflow_state: dict[str, Any] | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
@@ -451,6 +455,14 @@ class PluginRecord:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PluginRecord":
+        """Read a stored record.
+
+        A part that a newer CLIO stored with something this one does not know makes the plugin
+        not valid (:data:`NEEDS_NEWER_CLIO`), and no other plugin of the store.
+        """
+
+        unknown: list[str] = []
+
         def rows(key: str, kind: type) -> tuple[Any, ...]:
             out = []
             for row in data.get(key) or []:
@@ -478,10 +490,13 @@ class PluginRecord:
                         values[name] = tuple(values[name])
                 if kind is SubagentRecord and isinstance(values.get("tools"), list):
                     values["tools"] = tuple(values["tools"])
-                out.append(kind(**values))
+                try:
+                    out.append(kind(**values))
+                except TypeError:
+                    unknown.append(key)
             return tuple(out)
 
-        return cls(
+        record = cls(
             id=data["id"],
             version=data.get("version") or "",
             description=data.get("description") or "",
@@ -514,6 +529,7 @@ class PluginRecord:
             network=tuple(data.get("network") or ()),
             capabilities=tuple(data.get("capabilities") or ()),
             requirements=tuple(data.get("requirements") or ()),
+            npm_requirements=tuple(data.get("npm_requirements") or ()),
             runtimes=tuple(data.get("runtimes") or ()),
             workflow_state=data.get("workflow_state"),
             diagnostics=rows("diagnostics", Diagnostic),
@@ -529,3 +545,14 @@ class PluginRecord:
             platforms=tuple(data.get("platforms") or ()),
             peers=tuple(map(dict, stored_peers(data))),
         )
+        if not unknown:
+            return record
+        wrong = Diagnostic(
+            "error",
+            NEEDS_NEWER_CLIO,
+            f"A newer CLIO stored its {', '.join(dict.fromkeys(unknown))} in a form that this one "
+            "does not know",
+            record.id,
+            fix="Update CLIO.",
+        )
+        return replace(record, diagnostics=(*record.diagnostics, wrong))

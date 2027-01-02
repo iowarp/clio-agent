@@ -33,7 +33,7 @@ import logging
 import tempfile
 import threading
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
@@ -170,6 +170,8 @@ class FileChange:
     made_by: MadeBy = MadeBy.agent
     #: The bytes were in another file already: a copy or a move, and no new content.
     copied: bool = False
+    #: What its writer said is worth knowing of it, as ``{"reason", "message"}``.
+    notes: Sequence[Mapping[str, str]] = ()
 
     @property
     def kind(self) -> str:
@@ -196,6 +198,7 @@ class FileChange:
             "tool": self.tool,
             "turn_id": turn_id,
             "at": _iso_from_epoch(time.time()),
+            **({"notes": [dict(note) for note in self.notes]} if self.notes else {}),
         }
 
 
@@ -447,7 +450,13 @@ def finish_call(
             files.background.append(_Background(call_id, tool, dict(args), handle, call.before))
             return changes
         named = _named_by_now(app, sid, tool, args, call.before)
-        changes += _compare(files, named, call_id, tool)
+        made = _compare(files, named, call_id, tool)
+        record = result.get("structuredContent", result) if isinstance(result, Mapping) else None
+        if isinstance(record, Mapping) and record.get("notes") and record.get("written_path"):
+            for change in made:
+                if change.path == Path(str(record["written_path"])):
+                    change.notes = record["notes"]
+        changes += made
         if _may_write_unnamed(tool):
             for path, before, after in _moved(files, named):
                 in_call = after is None or before is None or after.mtime >= window

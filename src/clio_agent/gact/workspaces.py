@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Optional
@@ -240,6 +240,10 @@ class WorkspaceStore:
         self._lock = threading.Lock()
         self._path = path
         self._workspaces: dict[str, Workspace] = {}
+        #: What a newer CLIO stored and this one does not know: a workspace's further fields, by
+        #: its id, and whole rows. Every save writes them back, for the CLIO that knows them.
+        self._unknown_fields: dict[str, dict[str, Any]] = {}
+        self._unknown_rows: list[Any] = []
         self._load()
         if not self._workspaces:
             self._seed_default()
@@ -263,10 +267,15 @@ class WorkspaceStore:
             try:
                 if isinstance(row, dict):
                     row = _without_legacy_derived_fields(row)
-                ws = Workspace(**row)
+                known = {it.name for it in fields(Workspace)}
+                ws = Workspace(**{key: value for key, value in row.items() if key in known})
                 self._workspaces[ws.id] = ws
-            except Exception:  # noqa: BLE001 - malformed workspace row skipped
+            except Exception as exc:  # noqa: BLE001 - one row; the others are read
+                logger.warning("workspace not read reason=workspace_row_unreadable: %r", exc)
+                self._unknown_rows.append(row)
                 continue
+            if more := {key: value for key, value in row.items() if key not in known}:
+                self._unknown_fields[ws.id] = more
             # Repair before boot replays grants. The config is shared with the raw
             # JSON row, so unrelated rows and fields survive this migration verbatim.
             if not isinstance(ws.config, dict) or not isinstance(ws.root_path, str):
@@ -286,7 +295,12 @@ class WorkspaceStore:
         # Persist the RECORD, never ``to_wire()``: the wire projection overwrites
         # ``display_name`` with the derived label, which reloads as a deliberately
         # configured one and freezes every later rename.
-        rows = [asdict(w) for w in self._workspaces.values()]
+        rows = [self._unknown_fields.get(w.id, {}) | asdict(w) for w in self._workspaces.values()]
+        rows += [
+            row
+            for row in self._unknown_rows
+            if not isinstance(row, dict) or row.get("id") not in self._workspaces
+        ]
         self._write_data({"workspaces": rows})
 
     def _write_data(self, data: dict[str, Any]) -> None:

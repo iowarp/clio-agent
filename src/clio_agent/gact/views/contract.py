@@ -607,6 +607,11 @@ class ViewOpeningRefusal(StrEnum):
     view_file_not_matched = "view_file_not_matched"
     #: The page file is missing from the installed version.
     view_page_missing = "view_page_missing"
+    #: The npm packages its plugin states are still being installed: ask again in a second. The
+    #: error's ``details`` may have ``done`` and ``total``, in packages.
+    view_packages_preparing = "view_packages_preparing"
+    #: They could not be installed. Asking again tries again.
+    view_packages_failed = "view_packages_failed"
     #: CLIO is open at an address no content policy can name, such as ``[::1]``.
     view_address_unsupported = "view_address_unsupported"
 

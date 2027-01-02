@@ -293,27 +293,42 @@ def chromium(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathF
 def test_markdown_and_html_are_printed_without_a_network(
     client: TestClient, listener: tuple[str, list[str]]
 ) -> None:
-    """The table, the code and the picture beside the file are there; a remote one is named."""
+    """Markdown is printed as the app's reading view draws it, pictures beside it included.
+
+    What is missing is named: a remote picture, and a diagram that is none.
+    """
     address, asked = listener
     root = root_of(client)
     (root / "figures").mkdir()
     (root / "notes").mkdir()
     Image.new("RGB", (80, 40), (200, 30, 30)).save(root / "figures" / "plot.png")
     (root / "notes" / "week.md").write_text(
-        "# Week 12\n\n| Site | Runs |\n| --- | --- |\n| Tahoe | 31 |\n\n"
+        "---\ntitle: Kept out\n---\n# Week 12\n\n| Site | Runs |\n| --- | --- |\n| Tahoe | 31 |\n\n"
         "```python\nprint(31 * 2)\n```\n\n"
+        "$$\\frac{\\alpha}{2}$$\n\n- [x] sampled[^1]\n\n[^1]: By hand.\n\n"
+        "```mermaid\nflowchart LR\n  A[Sample] --> B[Count]\n```\n\n"
+        "```mermaid\nno diagram\n```\n\n"
         f"![plot](../figures/plot.png)\n![remote]({address}/remote.png)\n",
         encoding="utf-8",
     )
     made, pdf = preview(client, "notes/week.md")
-    text = pdf.pages[0].extract_text()
-    for part in ("Week 12", "Tahoe 31", "print(31 * 2)"):
+    text = "\n".join(page.extract_text() for page in pdf.pages)
+    for part in ("Week 12", "Tahoe 31", "print(31 * 2)", "α", "Sample", "Count", "By hand."):
         assert part in text
-    assert "| ---" not in text and "```" not in text
-    assert any(image.image.size == (80, 40) for image in pdf.pages[0].images)
-    assert made["converter"] == "chromium"
-    [left_out] = made["omitted"]
-    assert left_out["kind"] == "picture" and f"{address}/remote.png" in left_out["reason"]
+    for source in ("| ---", "```", "\\frac", "[x]", "[^1]", "flowchart", "Kept out"):
+        assert source not in text
+    sizes = [image.image.size for page in pdf.pages for image in page.images]
+    assert (80, 40) in sizes
+    missing = {row["kind"]: row["reason"] for row in made["omitted"]}
+    assert set(missing) == {"picture", "diagram"}
+    assert f"{address}/remote.png" in missing["picture"]
+
+    # The PDF is kept while the picture beside the file is, too.
+    assert preview(client, "notes/week.md")[0]["reused"]
+    Image.new("RGB", (50, 50), (30, 30, 200)).save(root / "figures" / "plot.png")
+    made, pdf = preview(client, "notes/week.md")
+    assert not made["reused"]
+    assert (50, 50) in [image.image.size for page in pdf.pages for image in page.images]
 
     (root / "page.html").write_text(
         "<p id=said>not run</p><script>document.getElementById('said').textContent = 'script ran';"

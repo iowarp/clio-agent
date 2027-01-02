@@ -1,0 +1,1 @@
+{"name":"tooling-eval","private":true,"type":"module","dependencies":{"ooxml-core":"3.11.0","zod":"^4.6.7"}}

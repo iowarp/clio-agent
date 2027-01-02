@@ -23,12 +23,15 @@ import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from clio._host_rules import HostAccess
 from clio.host import HostError, HostReason
 from clio_agent.plugin_host._scope import HostScope
 from clio_agent.plugin_host.paths import scratch_of
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.npm_packages import InstalledNpm
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +170,23 @@ class PluginFence:
                 found += [(host, port)] if port else [(host, 80), (host, 443)]
         return tuple(found)
 
+    def npm(self) -> InstalledNpm | None:
+        """The plugin's npm packages, waiting for them; ``None`` for a plugin that needs none.
+
+        Raises:
+            PluginPackagesError: They cannot be installed.
+        """
+
+        from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
+        from clio_agent.plugins.npm_locks import npm_for  # noqa: PLC0415
+
+        scope = self._scope
+        needs = scope.declaration.npm_requirements if scope.declaration is not None else ()
+        if not needs or scope.root is None:
+            return None
+        store = plugin_service(scope.app).store
+        return npm_for(store, scope.marketplace, scope.plugin, scope.root, needs)
+
     # ---- starting one ---------------------------------------------------------------
 
     def start(
@@ -178,6 +198,7 @@ class PluginFence:
         writes: Sequence[Path] | None = None,
         environment: Path | None = None,
         reads: Sequence[Path] = (),
+        npm: InstalledNpm | None = None,
     ) -> tuple[FencedProcess, Any]:
         """Start ``argv`` with pipes for its input and output.
 
@@ -188,6 +209,7 @@ class PluginFence:
             writes: The folders it may write; without them :meth:`writes`.
             environment: The environment of the plugin's packages, for it to read.
             reads: More folders for it to read.
+            npm: The plugin's npm packages, for a Node.js program to import.
 
         Returns:
             The process, and how its fence was composed (``ConfinedSpawn``).
@@ -205,6 +227,8 @@ class PluginFence:
         from clio_agent.runtime.task_process_tree import task_spawn_options  # noqa: PLC0415
 
         root, ended = self._scope.workspace, threading.Event()
+        if npm is not None:
+            env, reads = {**env, **npm.environment(env)}, (*reads, npm.root)
         reads_only = self._scope.access is not HostAccess.full
         try:
             with self._conversation():

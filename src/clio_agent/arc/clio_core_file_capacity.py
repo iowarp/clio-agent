@@ -21,6 +21,7 @@ import yaml
 
 from clio_agent.arc.clio_core_config import RamTierCap, boot_check_ram_cap, parse_capacity_bytes
 from clio_agent.arc.init_degradation import CLIO_CORE_FILE_CAPACITY_UNAVAILABLE
+from clio_agent.platform_paths import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -296,7 +297,7 @@ def ensure_seeded_capacity_fits(config_path: Path, capacity: str) -> None:
     free = shutil.disk_usage(_closest_existing_directory(backing.parent)).free
     if capacity_bytes + _FILE_TIER_FREE_SPACE_RESERVE_BYTES <= free:
         return
-    config_path.write_text(text.replace(old, f'capacity_limit: "{capacity}"'), encoding="utf-8")
+    atomic_write_text(config_path, text.replace(old, f'capacity_limit: "{capacity}"'))
     logger.warning(
         "clio-core config %s: the old fixed %s file tier does not fit its disk (%d bytes "
         "free) and is not allocated yet; resized in place to %s",

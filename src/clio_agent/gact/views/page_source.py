@@ -32,9 +32,12 @@ __all__ = ["PageSource", "PageSourceError", "is_current", "is_on", "page_source"
 class PageSourceError(Exception):
     """A view that cannot be opened, with the reason the app shows."""
 
-    def __init__(self, reason: ViewOpeningRefusal, message: str) -> None:
+    def __init__(
+        self, reason: ViewOpeningRefusal, message: str, details: dict[str, Any] | None = None
+    ) -> None:
         super().__init__(message)
         self.reason = reason
+        self.details = details or {}
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,8 @@ class PageSource:
     network: tuple[str, ...]
     #: What the class lists of :data:`clio.host.FOR_PAGES`.
     capabilities: tuple[Capability, ...]
+    #: The npm packages the plugin's pages import.
+    npm_requirements: tuple[str, ...]
     plugin_title: str
     plugin_version: str
     #: Identifies the installed plugin: its marketplace and id.
@@ -195,6 +200,7 @@ def source_of(
         capabilities=tuple(
             one for one in Capability if one in FOR_PAGES and one in record.capabilities
         ),
+        npm_requirements=record.npm_requirements,
         plugin_title=plugin_title(record),
         plugin_version=record.version or record.executable_digest,
         plugin=(record.marketplace, record.id),

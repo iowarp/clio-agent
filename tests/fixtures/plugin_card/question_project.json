@@ -54,6 +54,7 @@
   "changed_since_trusted": null,
   "packages": [],
   "packages_bytes": null,
+  "npm": null,
   "approved_hosts": [],
   "approved_methods": [],
   "approved_sign_ins": [],

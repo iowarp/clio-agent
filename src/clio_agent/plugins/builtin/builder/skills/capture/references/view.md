@@ -63,7 +63,28 @@ Plain HTML with a stylesheet and a script of its own. No framework and no build 
 - It fits a narrow pane and a phone, and says so when it is empty or something failed.
 - There is no `alert`, form submit, download, `localStorage`, cookie or `target="_blank"`: use
   a button's click, `controls` with `exports`, `remember` and `link`.
-- A library is a file beside the page, or is loaded from a host in the class's `network`.
+- A library is an npm package of the class's `npm_requirements` ("A library", below), a file beside
+  the page, or is loaded from a host in the class's `network`.
+
+## A library
+
+State it with one exact version and import it by its name. CLIO fetches it once, when the person
+accepts the plugin, and the page opens when it is there:
+
+```text
+npm_requirements = ["katex@0.16.11"]                    # in the class; what it needs comes along
+import katex from 'katex';                              // in the page's script
+<link rel="stylesheet" href="@packages/katex/dist/katex.min.css" />    <!-- its other files -->
+```
+
+- No range and no `latest`. `https://registry.npmjs.org/<name>/latest` says the present version.
+- It must have a module for browsers (`"type": "module"`, `"module"` or `"import"` in its
+  `package.json`): KaTeX, CodeMirror, three, D3 do. One with `require` alone (React, lodash) or for
+  Node.js does not work in a page. CLIO's own kit has React and three.js: use those.
+- There is no build step and no TypeScript. Nothing a package would run when it is installed runs.
+- A worker of the page has no names: import from `@packages/...` there.
+- `try_plugin_page` cannot show such a page before the person accepts the plugin: ask them, then
+  look with `look_at_view`.
 
 The variables, all of them (`-secondary` stands for the name before it with that end):
 
@@ -206,13 +227,14 @@ it read before `view.ready()`; there and in the export `view.offers('tools/call'
 
 ## CLIO's own parts
 
-Plain HTML is enough for most pages. Three more scripts of the kit, still with no build step:
+Plain HTML is enough for most pages. Four more scripts of the kit, still with no build step:
 
 | Import from | Link | Gives |
 | --- | --- | --- |
 | `./@clio/view-kit-react.js` | `@clio/view-kit-react.css` | React itself (`createElement`, `createRoot`, `useState`...) and CLIO's parts: `Button`, `IconButton`, `Slider`, `Checkbox`, `Select`, `DropdownMenu`, `Tabs`, `Tooltip`, `Badge`, `DenseGrid` (a table that draws only the rows in view), `StateView` (empty, loading, failed) |
 | `./@clio/view-kit-mesh.js` | the same | three.js and CLIO's 3D viewport: `parseMeshArtifact(bytes)` reads GLB, OBJ, STL, PLY, FBX, 3MF, VTK, VTP and DRC, `MeshViewportScene` draws it and turns with a drag |
 | `./@clio/view-kit-a2ui.js` | `@clio/view-kit-a2ui.css`, in place of the other two | `A2uiView`: an A2UI surface as in a conversation, with its charts, tables, maps, diagrams and 3D views |
+| `./@clio/view-kit-markdown.js` | `@clio/view-kit-markdown.css`, in place of the other two | `DocumentMarkdown`: a Markdown text (its child) as CLIO shows a file, with formulas, diagrams, tables, task lists, footnotes and coloured code |
 
 Link one of the stylesheets, in place of `view-kit.css`. Put the parts in one `ViewKitProvider`.
 

@@ -79,6 +79,7 @@ _EXTENSION_FIELDS = (
     "network",
     "capabilities",
     "requirements",
+    "npm_requirements",
     "runtimes",
     "roles",
     "settings",

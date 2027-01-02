@@ -119,6 +119,7 @@ async def sweep_when_readable(sessions: Any) -> list[str]:
     """
 
     await asyncio.to_thread(session_scratch.sweep_short_roots)
+    await asyncio.to_thread(_remove_leftover_writes)
     waited = 0.0
     while not getattr(sessions, "readable", True):
         if waited >= _READY_WAIT_S:
@@ -129,6 +130,19 @@ async def sweep_when_readable(sessions: Any) -> list[str]:
     removed = await asyncio.to_thread(sweep_sessions, sessions)
     await asyncio.to_thread(sweep_short_roots)
     return removed
+
+
+def _remove_leftover_writes() -> None:
+    """Remove what a crash in mid-write left in CLIO's own folders. One that lies deeper, or in a
+    workspace, goes with the next write of its file."""
+
+    from clio_agent import paths  # noqa: PLC0415
+    from clio_agent.platform_paths import win_extended_path  # noqa: PLC0415
+    from clio_agent.staged_files import remove_leftovers_under  # noqa: PLC0415
+
+    state = paths.user_state_dir()
+    for root in {paths.user_config_dir(), paths.user_data_dir(), state}:
+        remove_leftovers_under(win_extended_path(root), 6 if root == state else 2)
 
 
 def sweep_short_roots() -> list[str]:

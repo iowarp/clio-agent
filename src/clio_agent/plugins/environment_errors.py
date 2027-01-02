@@ -1,4 +1,4 @@
-"""Why a plugin's Python packages cannot be used, as one typed error."""
+"""Why a plugin's Python or npm packages cannot be used, as one typed error."""
 
 from __future__ import annotations
 
@@ -41,6 +41,25 @@ class PackageProblem(StrEnum):
     #: Anything else ``uv`` or the system reported.
     packages_install_failed = "packages_install_failed"
 
+    #: The person's settings for npm name a registry CLIO cannot use.
+    npm_registry_invalid = "npm_registry_invalid"
+    #: A package or a version of it is not in the registry, or no versions fit together.
+    npm_packages_not_found = "npm_packages_not_found"
+    #: The npm registry did not answer, or refused.
+    npm_no_network = "npm_no_network"
+    #: A download from the npm registry is not the file that was accepted.
+    npm_package_hash_mismatch = "npm_package_hash_mismatch"
+    #: The plugin package brings no list of the npm packages it requires, or one for others.
+    npm_lock_missing = "npm_lock_missing"
+    #: The list of npm packages cannot be read, or asks for what CLIO refuses.
+    npm_lock_invalid = "npm_lock_invalid"
+    #: An npm package is not for this kind of computer.
+    npm_package_no_platform = "npm_package_no_platform"
+    #: The npm packages are still being installed.
+    npm_packages_preparing = "npm_packages_preparing"
+    #: Anything else that went wrong with them.
+    npm_packages_install_failed = "npm_packages_install_failed"
+
 
 _RETRY = "Try again. If it fails again, look at the message above for the cause."
 
@@ -73,6 +92,32 @@ _FIXES: Mapping[PackageProblem, str] = {
         "Try again when it is finished, or continue with work that does not need them."
     ),
     PackageProblem.packages_install_failed: _RETRY,
+    PackageProblem.npm_registry_invalid: (
+        "Correct `registry` in your .npmrc, or npm_config_registry, to an address such as https://npm.example.org/."
+    ),
+    PackageProblem.npm_packages_not_found: "Correct the plugin's `npm_requirements`.",
+    PackageProblem.npm_no_network: (
+        "Connect this computer to the internet once, or set its npm registry in .npmrc, and try "
+        "again. CLIO keeps the packages, so later uses need no network."
+    ),
+    PackageProblem.npm_package_hash_mismatch: (
+        "Ask the plugin's author, or who runs the registry, why the file changed."
+    ),
+    PackageProblem.npm_lock_missing: (
+        "Who publishes the plugin makes it again with `clio-agent plugin export`, which writes "
+        "the list."
+    ),
+    PackageProblem.npm_lock_invalid: (
+        "Who publishes the plugin makes it again with `clio-agent plugin export`. For a plugin "
+        "file of yours, select Update packages."
+    ),
+    PackageProblem.npm_package_no_platform: (
+        "Ask for a version that is, or use the plugin on another computer."
+    ),
+    PackageProblem.npm_packages_preparing: (
+        "Try again when it is finished, or continue with work that does not need them."
+    ),
+    PackageProblem.npm_packages_install_failed: _RETRY,
 }
 
 _SIGN_IN = re.compile(r"(?<=://)[^/@\s]+@")

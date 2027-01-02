@@ -157,6 +157,7 @@
   ],
   "accounts": [],
   "requirements": [],
+  "npm_requirements": [],
   "runtimes": [
     "tectonic"
   ],

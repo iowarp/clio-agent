@@ -85,6 +85,7 @@ That is a whole plugin. Its id comes from the class name (`lab-safety`), as an a
 | `capabilities` | What the code uses of `PluginHost`, as the hooks plan lists them. A data function has its read-only ones without listing them. |
 | `network` | The hosts it reaches |
 | `requirements` | Python packages it needs, as PEP 508 text |
+| `npm_requirements` | npm packages its pages and its Node.js programs import, each as `name@version` with one exact version. See [npm packages](#npm-packages). |
 | `runtimes` | Programs its tools run on that CLIO installs: `Runtime.chromium`, `Runtime.tectonic`, `Runtime.documents`, `Runtime.ripgrep`, `Runtime.github_cli`. See [Runtimes](#runtimes). |
 | `id`, `title`, `version`, `author`, `license`, `homepage`, `keywords`, `category`, `platforms` | Facts about it |
 
@@ -181,6 +182,32 @@ When the person accepts, `requirements` are resolved with `uv`, locked with hash
 - The environment holds the plugin's packages and pydantic, and none of CLIO's. The part of `clio` a plugin is written with (the decorators, the types in the table above, `PluginHost` and the hook payloads) therefore imports only the standard library and pydantic, and the worker finds it on its path. Today `import clio` loads `clio_agent` and its dependencies. In a worker, the names of `clio.marketplace` are references with no agent code behind them, and `clio.Flow` is a base class without the engine. A test imports the example of this plan, and a plugin with a flow, in an environment with nothing else.
 - A flow runs in the server, so it uses only the packages CLIO has. A plugin's `requirements` are for its other code. The packages of the default marketplace stay in CLIO's own runtime.
 
+### npm packages
+
+`npm_requirements = ["katex@0.16.11"]` is to a page what `requirements` is to a tool. A person who can install a Python package with a plugin can install a JavaScript one.
+
+| Decision | Why |
+| --- | --- |
+| One list for pages and Node.js programs | They are one tree in one version, and a page is sent only what it imports. Two lists would put a package they share twice on the card. |
+| Exact versions, no range | The author made the page against one version. What that version needs is still a range, so the lock names the whole tree. |
+| The lock is npm's own format (`lockfileVersion` 3), as `npm-lock.json` | `npm ci` and a person can read it. Another name than `package-lock.json`, because a plugin's folder can hold an npm project of its author's own. |
+| CLIO resolves, fetches and unpacks in Python | No Node.js is needed on the computer, and no `npm`, whose lifecycle scripts are the usual way in. The tree is the one npm makes, compared on packages of up to 268 others. |
+| The registry is the one npm is set up for (`.npmrc`, `npm_config_registry`, a scope's own, its sign-in) | As uv's own settings decide for Python. CLIO has no setting or policy of its own for either. A lock of the public registry is fetched from the mirror; the SHA-512 decides. |
+| No script of a package runs | A package that compiles something at installation does not work. It is said, not worked around. |
+| A package without its lock is refused (`npm_lock_missing`); only CLIO's own plugins and a script's are looked up at first use | Loading never decides a version. |
+| A page's names come from an import map in its document | It is the browser's own way, so a plugin needs no build step. CLIO writes it from each `package.json` (`exports` for browsers), and the page's content policy allows that one script by its hash. Rewriting the imports of each file as it is sent would change files whose hashes were accepted. |
+| CommonJS is not converted | It would need a bundler in CLIO. The author bundles such a package and ships the output, as before. `plugin check` and `look_at_view` say what is wrong. |
+| A page is not opened before its packages are there (`view_packages_preparing`) | The app asks again each second and shows how many are there. A page with half of its modules shows nothing. |
+| `try_plugin_page` refuses a page with npm packages before the plugin is accepted | Nothing of a fetched package runs before the person says yes, in CLIO's own browser neither. |
+
+- **When.** A plugin file's packages are looked up when the person is asked, so the card can say how many come along, from where and how large; accepting uses that very list. Nothing is downloaded before. They are then fetched in the background, and again when an agent with the plugin is loaded and they are not there.
+- **Where.** `<data>/pn/<plugin>/<lock>/node_modules`, for this plugin alone, beside `pe/` for Python; the two share `plugins/installations.py`, and are removed in the same way.
+- **A page** has them at `@packages/<name>/<file>` in its own address. No other plugin's page has.
+- **A Node.js program** (an MCP server; the worker, and what it starts with `host.processes`) starts with `NODE_OPTIONS` and `NODE_PATH` that have Node.js look there where it found nothing else. `NODE_PATH` alone does not reach `import`. The plugin's folder stays as it was accepted. A command of `hooks.json` does not have them.
+- **The desktop bundle** has the files of the default marketplace's plugins in `plugin-npm/`, each named by its SHA-512 (`install/build_plugin_npm.py`), and asks no registry for them.
+
+**What a hostile package could do.** In a page: read what the page shows and the data the page may ask for, draw what it likes in the frame, ask for a tool or a save, and reach the hosts of the card. It has no other network, no other file and no storage, as the page's own code has none. In a Node.js program: what the plugin's fence allows, which is to write the conversation's folders and the plugin's data, read most of the person's files but their keys and CLIO's own, and reach the declared hosts (an MCP server's fence records where it goes and does not hold it to them). Nothing of it runs in the server. **Not protected:** the SHA-512 says that the file is the accepted one and nothing of what is in it. A package that was hostile when the author chose it is installed as chosen.
+
 ### Runtimes
 
 Some tools run on a program that is not a Python package: a browser, Tectonic, the documents helper, ripgrep, the GitHub CLI. A plugin names the ones its own tools use in `runtimes`. A plugin that requires another one gets that one's runtimes with it.
@@ -264,7 +291,7 @@ A single file can also be shared as it is. The person who receives it drops it i
 | `plugin_part_missing` | A listed function was not there after the import, or is another kind of part |
 | `plugin_names_credential` | The plugin uses a file that looks like a credential, which no package holds |
 | `plugin_path_outside` | A path or link leaves the plugin's folder |
-| `requirements_failed` | A package could not be installed |
+| `requirements_failed` | A Python or npm package could not be installed, or an exported package does not say which npm packages it brings |
 | `manifest_out_of_date` | A package's manifest differs from its class |
 | `capability_not_listed` | The code uses `host.<name>` and `capabilities` does not list it |
 | `part_needs_own_module` | A flow, launcher or `@host_call` function shares a module with other parts, or its module imports the plugin's packages |
@@ -283,6 +310,7 @@ Each finding has the file, the line and the fix. `plugin check`, the card, the s
 | `PluginClassReader` | `clio_agent/plugins/class_reader.py` | A source to its declaration, without importing it |
 | `PluginPackager` | `clio_agent/plugins/packager.py` | A declaration and its files to a package. Used by the store for each snapshot, by export and by a script's record. |
 | `PersonalPlugins` | `clio_agent/plugins/personal.py` | The two places: watches them, takes a snapshot of each version and reports findings |
+| `NpmLock`, `NpmPackages` | `clio_agent/plugins/npm_lock.py`, `npm_packages.py` | The tree of npm packages that was accepted, and its `node_modules`. |
 | `PluginEnvironments` | `clio_agent/plugins/environments.py` | Locks a list of requirements and makes its environment. Unused ones are removed with the other caches. |
 
 A file or folder becomes a package before it is loaded. A package is loaded as it is. Trust, resolution, the card and the worker see no difference between a personal file and a marketplace plugin.

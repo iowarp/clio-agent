@@ -29,7 +29,10 @@ from clio_agent.plugins.declaration import (
     PluginDeclaration,
     SkillPart,
 )
+from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
+from clio_agent.plugins.npm_export import with_npm_lock
+from clio_agent.plugins.npm_lock import NPM_LOCK_FILE
 from clio_agent.plugins.package_check import standard_findings, validate
 from clio_agent.plugins.package_contents import LeftOut
 from clio_agent.plugins.package_files import outside_link
@@ -84,6 +87,7 @@ class BesideParts(StrEnum):
     catalog = "catalog"
     runtime = "runtime"
     requirement = "requirement"
+    npm_requirement = "npm_requirement"
     #: A plugin it needs, which another host does not bring.
     plugin = "plugin"
 
@@ -173,7 +177,9 @@ def export(
             packed = pack(declaration, source)
             files, left_out = packed.files, packed.left_out
             findings += [*packed.findings, *standard_findings(files)]
-        except (ManifestError, SourceProblem) as problem:
+            if not findings:
+                files = with_npm_lock(files, declaration.npm_requirements)
+        except (ManifestError, SourceProblem, PluginPackagesError) as problem:
             findings.append(problem.finding)
     report = ExportReport(
         plugin=declaration.id,
@@ -252,6 +258,7 @@ def _parts(declaration: PluginDeclaration) -> Iterator[ExportedPart]:
         (BesideParts.catalog, declaration.catalogs),
         (BesideParts.runtime, tuple(word.value for word in declaration.runtimes)),
         (BesideParts.requirement, declaration.requirements),
+        (BesideParts.npm_requirement, declaration.npm_requirements),
         (BesideParts.plugin, (*declaration.requires, *declaration.members)),
     ]
     for kind, names in beside:
@@ -282,6 +289,7 @@ _MADE = (
     MCP_FILE,
     CLAUDE_FILE,
     HOOKS_FILE,
+    NPM_LOCK_FILE,
     "skills/",
     f"{COMMANDS_FOLDER}/",
     f"{SOURCE_FOLDER}/",

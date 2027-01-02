@@ -3,7 +3,7 @@
 A page that cannot start shows nothing, and says so only in the browser. The usual mistakes can
 be seen in its files: a script written inside the page, which its content policy
 (:mod:`clio_agent.gact.views.policy`) never runs, a file that is not there or not in the page's
-folder, a script that imports a package by its name, and one from a host the plugin does not list.
+folder, a script that imports a package the plugin does not state, and one from a host the plugin does not list.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from posixpath import normpath
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlsplit
 
+from clio._npm import parse_npm
 from clio_agent.plugins.records import Diagnostic
 from clio_agent.plugins.view_pages import declared_views, plugin_folder, view_file
 
@@ -90,10 +91,12 @@ class _Page(HTMLParser):
 class _Checked:
     """One page and what it loads."""
 
-    def __init__(self, folder: Path, page: str, network: tuple[str, ...], plugin: str) -> None:
+    def __init__(self, folder: Path, page: str, record: PluginRecord) -> None:
         self.folder = folder
-        self.network = network
-        self.plugin = plugin
+        self.network = record.network
+        self.plugin = record.id
+        #: The npm packages its pages import by name.
+        self.packages = {parse_npm(text).name for text in record.npm_requirements}
         #: The folder that is served: nothing outside it is there for the page.
         top = PurePosixPath(page).parts
         self.served = f"{top[0]}/" if len(top) > 1 else ""
@@ -143,6 +146,11 @@ class _Checked:
                 message = f"The kit has no file `{address}`."
                 yield self.row("page_file_missing", by, line, message, _KIT_FIX)
             return
+        if name.startswith(f"{self.served}@packages/"):
+            inside = name.removeprefix(f"{self.served}@packages/")
+            if not self._stated(inside):
+                yield self._unstated(by, line, _package_of(inside))
+            return
         found = view_file(self.folder, name) if name.startswith(self.served) else None
         if found is None or url.path.startswith("/"):
             where = self.served or "the plugin's folder"
@@ -164,9 +172,27 @@ class _Checked:
             line = text.count("\n", 0, found.start(2)) + 1
             if address.startswith((".", "/")) or "://" in address:
                 yield from self._load(address, name, line, script=True)
-            else:
-                message = f"A page cannot import `{address}`: it has no packages."
-                yield self.row("page_import_unresolved", name, line, message, _KIT_FIX)
+            elif not self._stated(address):
+                yield self._unstated(name, line, _package_of(address))
+
+    def _stated(self, name: str) -> bool:
+        return _package_of(name) in self.packages
+
+    def _unstated(self, by: str, line: int, package: str) -> Diagnostic:
+        return self.row(
+            "page_import_unresolved",
+            by,
+            line,
+            f"The page imports `{package}`, which the plugin does not state.",
+            f'Add it to the class with its version: npm_requirements = ["{package}@1.2.3"], if '
+            "it is an npm package made for browsers. " + _KIT_FIX,
+        )
+
+
+def _package_of(name: str) -> str:
+    """The package a name is of: ``@lab/plot/line.js`` is of ``@lab/plot``."""
+
+    return "/".join(name.split("/")[: 2 if name.startswith("@") else 1])
 
 
 def page_diagnostics(record: PluginRecord) -> list[Diagnostic]:
@@ -178,5 +204,5 @@ def page_diagnostics(record: PluginRecord) -> list[Diagnostic]:
     return [
         row
         for page in dict.fromkeys(filter(None, pages))
-        for row in _Checked(folder, page, record.network, record.id).page(page)
+        for row in _Checked(folder, page, record).page(page)
     ]
