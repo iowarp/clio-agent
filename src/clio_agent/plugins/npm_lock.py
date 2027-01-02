@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from clio._npm import NpmPackage, parse_npm
 from clio_agent.plugins.environment_errors import PackageProblem, PluginPackagesError
@@ -157,8 +158,6 @@ class NpmLock:
     def hosts(self) -> tuple[str, ...]:
         """The computers its packages come from."""
 
-        from urllib.parse import urlsplit  # noqa: PLC0415 - small
-
         return tuple(sorted({urlsplit(row["resolved"]).netloc for row in self._rows.values()}))
 
 
@@ -201,6 +200,8 @@ def _checked(place: str, row: Mapping[str, Any]) -> None:
         raise ValueError(f"{place!r} is no place in node_modules")
     if row.get("link") or not str(row.get("resolved", "")).startswith(("https://", "http://")):
         raise ValueError(f"{place} is not from an npm registry")
+    if "@" in urlsplit(row["resolved"]).netloc:
+        raise ValueError(f"the address of {place} holds a sign-in")
     if not str(row["version"]):
         raise ValueError(f"{place} has no version")
     try:

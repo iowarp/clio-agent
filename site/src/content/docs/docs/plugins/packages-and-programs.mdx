@@ -87,7 +87,7 @@ An MCP server of your plugin that is a Node.js program, and a program your code 
 
 ### In a package
 
-`clio-agent plugin export` writes `npm-lock.json` beside `plugin.json`: every package with its version, address and SHA-512, in npm's own format. Who installs your plugin gets exactly those. Commit the file. `clio-agent plugin check` says when it is missing or is for other packages.
+`clio-agent plugin export` writes `npm-lock.json` beside `plugin.json`: every package with its version, address and SHA-512, in npm's own format. Who installs your plugin gets exactly those. Commit the file. Behind a company's mirror it has the mirror's addresses: export with the public registry (`npm_config_registry=https://registry.npmjs.org/`) what others are to install. `clio-agent plugin check` says when it is missing or is for other packages.
 
 ### What a package can do
 

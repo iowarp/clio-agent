@@ -4,6 +4,7 @@ large."""
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,10 @@ if TYPE_CHECKING:
 __all__ = ["BroughtNpm", "NpmPackageRow", "brought_npm"]
 
 logger = logging.getLogger(__name__)
+
+#: Seconds a registry that did not answer is not asked again for a card. Accepting asks it.
+_SILENT_S = 60.0
+_SILENT: dict[tuple[str, ...], float] = {}
 
 
 class NpmPackageRow(BaseModel):
@@ -58,10 +63,12 @@ def brought_npm(record: PluginRecord, *, ask: bool = False) -> BroughtNpm | None
         return None
     try:
         lock = npm_lock_of(root) or brought_lock(root, needs)
-        if lock is None and ask and root.name == PACKAGE:
+        silent = time.monotonic() - _SILENT.get(needs, -_SILENT_S) < _SILENT_S
+        if lock is None and ask and not silent and root.name == PACKAGE:
             lock = look_up(needs)
         return _said(lock) if lock is not None else None
     except PluginPackagesError as exc:  # accepting it says so, and then nothing is accepted
+        _SILENT[needs] = time.monotonic()
         logger.info(
             "npm packages not known reason=%s ref=%s/%s: %s",
             *(exc.reason, record.marketplace, record.id, exc),
