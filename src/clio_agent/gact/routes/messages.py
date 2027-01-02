@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse
 
 from clio_agent.gact import run_clock, session_warmup
 from clio_agent.gact.conversation_copy import stored_messages
+from clio_agent.gact.documents.comment_attachments import read_comment_parts
 from clio_agent.gact.events import Event
 from clio_agent.gact.message_wire import normalize_thought_ownership
 from clio_agent.gact.metrics_counters import conversation_count
@@ -838,7 +839,9 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         def project_v2() -> dict[str, Any]:
             payload: dict[str, Any] = {
                 "messages": [
-                    bound_v2_message_wire(normalize_thought_ownership(m).to_wire(), sid)
+                    bound_v2_message_wire(
+                        read_comment_parts(normalize_thought_ownership(m).to_wire()), sid
+                    )
                     for m in rows
                 ],
                 "next_cursor": next_cursor,
@@ -864,7 +867,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             if msg.id == message_id:
                 # #731: slim, arrival-ordered parts (matches SSE). #732/S2: read-
                 # boundary single-representation normalization (see list_messages).
-                value = normalize_thought_ownership(msg).to_wire()
+                value = read_comment_parts(normalize_thought_ownership(msg).to_wire())
                 if msg.role == "user":
                     receipt = await app.state.task_history.io.run(
                         app.state.task_history.committed_notification_input, sid, msg.id

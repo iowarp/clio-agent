@@ -338,3 +338,54 @@ def test_a_papers_link_carries_its_title_type_and_members() -> None:
     [artifact] = [row for row in entities["artifacts"] if row["id"] == paper.artifact_id]
     assert artifact["producer"]["title"] == "Burst Buffers"
     assert artifact["name"] == "paper-bb"
+
+
+def test_a_file_passage_kept_as_a_comment_on_a_view_is_read_as_what_it_is(tmp_path: Path) -> None:
+    """The record a release before ``file-passage`` wrote for a passage quoted from a file."""
+    from fastapi.testclient import TestClient
+
+    from clio_agent.gact.app import build_app
+    from clio_agent.gact.documents.comment_attachments import expand_comment_sessions
+    from clio_agent.gact.parts import Part
+    from clio_agent.gact.types import Message
+
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "notes.md").write_text("# Notes\n\nThe buoy drifted north.\n")
+    with TestClient(build_app(sessions_path=tmp_path / "sessions.json")) as client:
+        app = client.app
+        workspace = client.post("/v1/workspaces", json={"name": "old", "root_path": str(root)})
+        wid = workspace.json()["id"]
+        sid = client.post("/v1/sessions", json={"workspace_id": wid}).json()["id"]
+        anchor = {
+            **{"profile": "text-quote", "exact": "The buoy drifted north.", "prefix": "Notes "},
+            **{"suffix": "", "source_path": "notes.md", "start": 6, "end": 29, "page_index": None},
+            **{"quads": [], "selector": "", "rect": [], "natural_width": None, "tag": ""},
+            "source": {"path": "notes.md", "workspace_id": wid},
+        }
+        mark = {"label": "S1", "anchor": anchor, "comment": "Which buoy?"}
+        kept = {"kind": "a2ui-surface", "title": "notes.md", "marks": [mark], "images": []}
+        stored = Part(id="c1", type="comment_session", metadata={"comment_session": kept})
+        at = "2026-12-01T00:00:00Z"
+        app.state.messages[sid] = [
+            Message(
+                id="m1", session_id=sid, role="user", created_at=at, updated_at=at, parts=[stored]
+            )
+        ]
+
+        read = client.get(f"/v1/sessions/{sid}/messages/m1").json()["parts"][0]
+        session = read["metadata"]["comment_session"]
+        assert session["kind"] == "file-passage"
+        source = session["marks"][0]["anchor"]["source"]
+        assert source["file_revision_unknown"] is True and "file_revision" not in source
+
+        # Sent again as it was read: the file is named, and no revision is claimed for the mark.
+        again = Part(id="c2", type="comment_session", metadata={"comment_session": session})
+        _parts, text = expand_comment_sessions(
+            app, app.state.sessions.get(sid), [again], images=False
+        )
+        assert text.startswith("Comment on the workspace file notes.md.\n")
+        assert "file_passage_revision_unknown" in text and "A2UI surface" not in text
+
+        # Reading it wrote nothing.
+        assert stored.metadata["comment_session"]["kind"] == "a2ui-surface"
