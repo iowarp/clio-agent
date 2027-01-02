@@ -38,6 +38,7 @@ from clio_agent.runtime import (
     sandbox,
     sandbox_conformance,
     sandbox_landlock,
+    sandbox_macos,
     sandbox_net,
     windows_read_access,
 )
@@ -254,9 +255,9 @@ def test_on_a_mac_clios_python_starts_from_files_that_are_listed(
 ) -> None:
     """The layout of a checkout whose environment is made from Homebrew's Python.
 
-    Seatbelt asks for every link on a path. So what ``env`` starts is the file itself, in a listed
-    folder with no link on the way, and the links are listed too, for what goes through them.
-    The plan only: no Seatbelt runs here.
+    Seatbelt asks for every link on a path, and Codex opens what a listed link leads to and not
+    the link. So the folder of each link is listed, where it holds programs alone, and a worker
+    starts by the environment's own Python. The plan only: no Seatbelt runs here.
     """
     real = Path("Frameworks/Python.framework/Versions/3.14/bin/python3.14")
     cellar = tmp_path / "opt/homebrew/Cellar/python@3.14/3.14.11"
@@ -299,12 +300,34 @@ def test_on_a_mac_clios_python_starts_from_files_that_are_listed(
     )
     layer = tomllib.loads(next((tmp_path / "codex").glob("*.toml")).read_text(encoding="utf-8"))
     listed = layer["permissions"]["clio"]["filesystem"]
-    started = [Path(part) for part in args if part.startswith("/")]
-    assert started == [cellar / real, Path(net_udp_client.__file__).resolve(), node]
-    for path in (*started, checkout / ".venv/pyvenv.cfg", link, cellar / "bin/python3.14"):
-        assert any(path.is_relative_to(folder) for folder in listed if folder != ":minimal"), path
-    for folder in (link.parent, checkout, checkout / "src"):
+    assert [Path(part) for part in args if part.startswith("/")] == [
+        cellar / real,
+        Path(net_udp_client.__file__).resolve(),
+        node,
+    ]
+    links = (python, link, cellar / "bin/python3.14")
+    for path in (cellar / real, node, checkout / ".venv/pyvenv.cfg", *links):
+        folders = (Path(folder) for folder in listed if folder != ":minimal")
+        assert any(path.is_relative_to(folder) for folder in folders if folder not in links), path
+    for folder in (checkout, checkout / "src"):
         assert str(folder) not in listed
+
+
+def test_on_a_mac_a_link_among_a_persons_files_opens_none_of_them(tmp_path: Path) -> None:
+    """A program behind it is refused with what to use instead; other paths are left closed."""
+    (tmp_path / "tools/bin").mkdir(parents=True)
+    program = tmp_path / "tools/bin/tool"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "notes.txt").write_text("private")
+    (project / "tools").symlink_to(tmp_path / "tools")
+    listed = [str(tmp_path / "tools")]
+    with pytest.raises(sandbox_macos.BehindALinkError) as refused:
+        sandbox_macos.start_reads(listed, [str(project / "tools/bin/tool")])
+    assert str(project / "tools") in str(refused.value) and str(program) in str(refused.value)
+    assert sandbox_macos.start_reads([*listed, str(project / "tools/bin")], []) == ()
 
 
 def test_an_ordinary_command_reads_anything_but_sign_ins_and_clio_records(

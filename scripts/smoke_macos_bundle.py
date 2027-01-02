@@ -182,6 +182,8 @@ def use_web_search(port: int, token: str) -> None:
     print(f"Web search sources: {', '.join(str(n) for n in names)}", flush=True)
 
 
+#: Starts a plugin's programs under strict reads.
+_STRICT_STARTS = Path(__file__).parent / "qualification" / "document_runtime" / "strict_starts.py"
 #: Says which step of starting the helper was refused, when one was.
 _HELPER_CHAIN = Path(__file__).parent / "qualification" / "document_runtime" / "helper_chain.py"
 
@@ -220,6 +222,9 @@ for action, name in (("render", "seal.docx"), ("recalculate", "seal.xlsx")):
     if not (held["reads_limited"] and held["network_closed"]):
         raise SystemExit(f"{action} ran outside its fence: {held}")
     print(f"Document {action} complete in its fence: {held}")
+strict = {"__name__": "strict_starts"}
+exec(compile(Path(sys.argv[3]).read_text(encoding="utf-8"), sys.argv[3], "exec"), strict)
+strict["check"](workspace / "strict starts")
 """
 
 
@@ -228,7 +233,7 @@ def use_documents(runtime: Path, root: Path, env: dict[str, str]) -> None:
     workspace.mkdir()
     subprocess.run(
         [str(runtime / "python/bin/python3.14"), "-I", "-B", "-X", "utf8", "-c", _DOCUMENT_USE]
-        + [str(workspace), str(_HELPER_CHAIN)],
+        + [str(workspace), str(_HELPER_CHAIN), str(_STRICT_STARTS)],
         env=env,
         check=True,
         # Trying a chain that does not start takes up to a minute for each of its steps.

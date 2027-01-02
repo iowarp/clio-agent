@@ -1437,9 +1437,13 @@ At startup a probe has a fenced child connect directly to an address reserved fo
 documentation; only a refusal by the system earns the label `proxy-external`. Otherwise the
 write fence is kept, egress is labelled `env-cooperative` and `details["codex_net"]` says
 `codex_macos_net_unproven` with what happened.
-A child that reads only what is listed for it also has the links its program is behind, such as
-Homebrew's `/opt/homebrew/opt/python@3.14`: Seatbelt refuses a path when a link on it is not
-listed, whatever the link leads to. The link alone is opened, not the folder around it.
+With strict reads a program on a Mac passes a link only when it may read the folder the link is in.
+For a program behind links CLIO therefore lists that folder too where it holds nothing but links
+and programs: Homebrew's `opt` (and `Cellar`, whose programs load libraries from each other) and
+`uv`'s folder of Pythons. A program behind a link in any other folder is refused with the link, the
+folder and the file to use instead, because that folder may hold your files. Node.js gets
+`--preserve-symlinks` and no OpenSSL settings of the computer there, so packages laid out as links
+into a shared store (pnpm) do not work in a plugin under strict reads on a Mac; npm's do.
 Unix sockets work only in the folders the child writes, and for the person's ssh agent
 unless it is closed to the child, as it is to a command until the person allows their SSH keys. The system resolver's socket is closed, so a program
 cannot look a name up by itself, and so is Docker's.

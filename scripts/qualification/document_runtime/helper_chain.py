@@ -18,7 +18,6 @@ import os
 import shutil
 import subprocess
 import sys
-from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -53,9 +52,7 @@ def _on_the_way(path: str) -> list[str]:
     return found
 
 
-def _try_chain(
-    command: list[str], *, cwd: Path, env: dict[str, str], links_only: bool, **_: Any
-) -> NoReturn:
+def _try_chain(command: list[str], *, cwd: Path, env: dict[str, str], **_: Any) -> NoReturn:
     """In place of running ``command``: run each part of it under the same fence."""
     print(f"sandbox command: {command[: command.index('--')] if '--' in command else command[:1]}")
     if "--" not in command or Path(command[0]).name.split(".")[0] != "codex":
@@ -65,9 +62,8 @@ def _try_chain(
     if sys.platform == "darwin":
         prefix.insert(2, "--log-denials")
     layer = prefix[prefix.index("-p") + 1]
-    if not links_only:
-        print("profile:")
-        print((Path(env["CODEX_HOME"]) / f"{layer}.config.toml").read_text(encoding="utf-8"))
+    print("profile:")
+    print((Path(env["CODEX_HOME"]) / f"{layer}.config.toml").read_text(encoding="utf-8"))
 
     # `env NAME=VALUE ... PROGRAM ...` on a Mac, the program at once elsewhere.
     at = 0
@@ -106,9 +102,6 @@ def _try_chain(
 
     true = shutil.which("true") or "/usr/bin/true"
     look = shutil.which("ls") or "/bin/ls"
-    if links_only:
-        step(f"start {sys.executable}", ["/usr/bin/env", sys.executable, "-I", "-S", "-c", "pass"])
-        raise _Explained("That is how a plugin's worker starts under strict reads.")
     step("nothing but the sandbox", [true])
     step("env", ["/usr/bin/env", true])
     # A folder that is not listed is refused here and harms nothing; a link that is refused does.
@@ -126,18 +119,13 @@ def _try_chain(
     raise _Explained("Every step was tried.")
 
 
-def explain(source: Path, output: Path, *, links_only: bool = False) -> None:
-    """Convert ``source`` up to where the helper would start, and try its chain instead.
-
-    With ``links_only`` just one thing is tried: CLIO's Python by the name it has, which in a
-    checkout is a link. The helper does not start it that way, a plugin's worker does.
-    """
+def explain(source: Path, output: Path) -> None:
+    """Convert ``source`` up to where the helper would start, and try its chain instead."""
     from clio_agent.runtime import document_helper
 
-    what = "CLIO's Python by its links" if links_only else "why the helper does not start"
-    print(f"--- {what}: {source}", flush=True)
+    print(f"--- why the helper does not start: {source}", flush=True)
     kept = document_helper.complete
-    document_helper.complete = partial(_try_chain, links_only=links_only)  # type: ignore[assignment]
+    document_helper.complete = _try_chain  # type: ignore[assignment]
     try:
         document_helper.convert(source, output)
     except _Explained as done:

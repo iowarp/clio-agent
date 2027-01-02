@@ -170,9 +170,8 @@ def wrap_udp_proxy(
 def _own_python() -> str:
     """CLIO's interpreter, for a helper of CLIO's that needs only its standard library.
 
-    On a Mac it is the file itself, not the links to it: an environment made from Homebrew's
-    Python starts through links in two other places, and Seatbelt refused the first of them to a
-    child that reads only what is listed. The environment around a link is of no use here.
+    On a Mac it is the file itself, not the links to it, which a child that reads only what is
+    listed cannot always pass (:mod:`.sandbox_macos`). The environment around is of no use here.
     """
     return os.path.realpath(sys.executable) if sys.platform == "darwin" else sys.executable
 
@@ -255,19 +254,24 @@ def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
 
 
 def with_channel_env(
-    command: str, args: Sequence[str], net_env: Mapping[str, str]
+    command: str,
+    args: Sequence[str],
+    net_env: Mapping[str, str],
+    more: Mapping[str, str] | None = None,
 ) -> tuple[str, list[str]]:
     """``(command, args)`` started on a Mac with the proxy variables naming its CLIO channel.
 
     Codex gives the child its own proxy, which passes nothing on there
     (``sandbox_codex_profile``), so they are set again inside the fence, as on Windows.
-    Unchanged without a channel: the child stays offline.
+    Without a channel they are left, and the child stays offline. ``more`` are variables that
+    what the child starts must have too.
     """
 
     environment = container_proxy_env(net_env)
+    environment |= {key.lower(): value for key, value in environment.items()}
+    environment |= more or {}
     if not environment:
         return command, list(args)
-    environment |= {key.lower(): value for key, value in environment.items()}
     argv = [command, *args]
     if "=" in command:  # env would take a path with one for another variable
         argv = ["/bin/sh", "-c", 'exec "$@"', "sh", *argv]
