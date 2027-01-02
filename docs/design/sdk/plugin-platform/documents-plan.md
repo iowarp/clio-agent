@@ -4,7 +4,7 @@ The document plugins let an agent read, produce and review documents: PDF, Word,
 
 Comments on documents are specified in `plans/latex-and-document-comments-plan.md` and `plans/comments-and-visual-feedback-plan.md` with their addenda. This plan is where the code lives and what it is built on.
 
-It also replaces LibreOffice, which is the one place in the rework where a part is exchanged and not only moved. The replacement is the renderer chosen in `plans/live-documents-plan.md`; the rest of that plan (editing a document together, the editors, the sync server) is later work.
+It also replaces LibreOffice, which is the one place in the rework where a part is exchanged and not only moved. The replacement is the renderer chosen in `plans/live-documents-plan.md`. Editing a Word, Excel or PowerPoint document in CLIO, by a person and the agent together and live, is built now on the same engine: [document-editor-plan.md](document-editor-plan.md). Only the cloud sync server of that plan is later work.
 
 ## Today
 

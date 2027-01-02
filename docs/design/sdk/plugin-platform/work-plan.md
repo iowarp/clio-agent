@@ -163,6 +163,10 @@ it uses. Sizes: S under 500 changed lines, M to 1,500, L to 4,000, XL more.
 
 ### Documents (documents plan)
 
+Editing these documents in CLIO, by a person and the agent together, is part of this
+branch: its packages E0 to E10 are in [document-editor-plan.md](document-editor-plan.md).
+Only the cloud sync server is later.
+
 The helper, fonts, recalculation, the deletion and the install changes need nothing of the
 rework. Comment resolvers, `composer` and moving `DocumentStore` do, and stay as today's
 code (`gact/documents/anchor_*`, `office_map.py`, `comment_*`).
