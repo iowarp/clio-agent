@@ -49,6 +49,7 @@ when an issue is filed.
 | 33 | `33-word-text-boxes` | low | fix(docx): a text box that follows its text loses the space after its last paragraph |
 | 34 | `34-space-of-fitted-paragraphs` | medium | fix(pptx): space between paragraphs is not scaled with fitted text |
 | 35 | `35-indic-lines-on-a-grid` | medium | fix(docx): a line of Indic text takes two steps of the line grid |
+| 36 | `36-legacy-drawings-in-a-copy` | medium | fix(xls): pictures and text boxes of an .xls file are lost in its .xlsx copy |
 
 03b is the edit in `dependencies.json`, and its issue is for
 [`emf-converter`](https://github.com/ChristopherVR/emf-converter). 09, 10, 14, 15, 17, 25, 31 and 32 ask for
@@ -363,6 +364,13 @@ own height where that is more than a step: in its PDF of scan-explanation-nepali
 of Mangal at 10.5 points are 17.65 points apart on a grid of 15, and were 30 apart here.
 
 - **Shown by** `scripts.test.mjs`, "a line of Devanagari has its own height on a line grid", with grid.docx of `test/files/`.
+
+## 36: `fix(xls): save the pictures and the text boxes of an .xls file in its .xlsx copy`
+
+What the .xls reader finds on a sheet was drawn and not saved: a copy as .xlsx failed on a picture, and a
+text box came out empty. It completes 08, 14 and 25, which taught the library to read and draw them.
+
+- **Shown by** `modernize.test.mjs`, "the pictures and the text boxes of an .xls are in its copy", with area.xls of `test/files/`, public-roads.xls and travel-density-chart.xls of the corpus.
 
 ## `dependencies.json`
 

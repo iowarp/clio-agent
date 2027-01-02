@@ -24,6 +24,11 @@ class DocumentFormat:
     rendition_formats: tuple[str, ...]
 
 
+def _old(profile: DocumentProfile, mime_type: str) -> DocumentFormat:
+    """An older Office format: its pages are shown, and CLIO never writes one."""
+    return DocumentFormat(profile, mime_type, ("text-quote", "region"), True, ("pdf",))
+
+
 _FORMATS: dict[str, DocumentFormat] = {
     ".md": DocumentFormat("markdown", "text/markdown", ("text-quote",), True, ("pdf",)),
     ".markdown": DocumentFormat("markdown", "text/markdown", ("text-quote",), True, ("pdf",)),
@@ -85,6 +90,10 @@ _FORMATS: dict[str, DocumentFormat] = {
         True,
         ("pdf",),
     ),
+    **dict.fromkeys((".doc", ".dot"), _old("old-word", "application/msword")),
+    ".rtf": _old("old-word", "application/rtf"),
+    **dict.fromkeys((".xls", ".xlt"), _old("old-sheet", "application/vnd.ms-excel")),
+    **dict.fromkeys((".ppt", ".pot", ".pps"), _old("old-slides", "application/vnd.ms-powerpoint")),
     # Images take a dragged region; an SVG also takes picked elements (a legend, an axis,
     # a series). Comments on them are about the image or, when a script made it, the
     # script (comments plan, "One anchor model").

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from clio_agent.platform_paths import resolve_existing_path, win_extended_path
-from clio_agent.runtime import trace
+from clio_agent.runtime import old_formats, trace
 
 DEFAULT_MAX_FILE_SIZE_BYTES = 1 << 30
 _SIZE_PATTERN = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([kmgt]?i?b?)?\s*$", re.IGNORECASE)
@@ -478,9 +478,16 @@ class FileAccessPolicy:
         *,
         field: str = "output_path",
         create_parent: bool = False,
+        restores: bool = False,
     ) -> Path:
-        """Validate an explicit output path and return its resolved path."""
+        """Validate an explicit output path and return its resolved path.
+
+        ``restores`` is for bytes the file had before (Undo), which are put back in whatever
+        format they are. Everything else CLIO writes is in a format it writes.
+        """
         raw_path = _coerce_path(path, field=field)
+        if not restores:
+            self._refuse_old_format(raw_path, field=field)
         self._check_connected_storage(raw_path, field=field, write=True)
         self._refuse_git_metadata(raw_path, field=field)
         parent = raw_path.parent
@@ -535,6 +542,21 @@ class FileAccessPolicy:
             field=field,
             path=str(path),
             next_action="Change a plugin with make_plugin, which shows the person the change.",
+        )
+
+    def _refuse_old_format(self, path: Path, *, field: str) -> None:
+        """Refuse a file of a format CLIO only reads (:mod:`clio_agent.runtime.old_formats`)."""
+        if not old_formats.is_old_format(path):
+            return
+        modern = old_formats.modern_name(path)
+        raise self._error(
+            code=old_formats.REASON,
+            # The next step is in the sentence too: a tool's refusal reaches the agent as its text.
+            message=f"{old_formats.rule(path)}. Write {modern}.",
+            field=field,
+            path=str(path),
+            next_action=f"Write {modern}.",
+            details={"modern_path": str(modern)},
         )
 
     def _refuse_git_metadata(self, path: Path, *, field: str) -> None:
@@ -655,12 +677,17 @@ def validate_write_path(
     *,
     field: str = "output_path",
     create_parent: bool = False,
+    restores: bool = False,
 ) -> Path:
-    """Validate a write path with policy loaded from the environment."""
+    """Validate a write path with policy loaded from the environment.
+
+    See :meth:`FileAccessPolicy.validate_write` for ``restores``.
+    """
     return FileAccessPolicy.from_env().validate_write(
         path,
         field=field,
         create_parent=create_parent,
+        restores=restores,
     )
 
 

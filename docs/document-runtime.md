@@ -38,12 +38,13 @@ plugin, or the first document opened, prepares them in the background, and a too
 them waits. New workspaces reuse the package cache. Later preparation repairs missing or
 damaged packages.
 
-`prepare_document` provides three operations on active-workspace files:
+`prepare_document` provides four operations on active-workspace files:
 
 | Action | Result | Verification boundary |
 | --- | --- | --- |
 | `inspect` | Bounded format-native JSON for PDF/DOCX/PPTX/XLSX/XLSM/CSV/TSV/text | Content extraction, not layout or recalculation |
 | `render` | Separate PDF rendition and selected page PNGs, and what of the document they lack; of an HTML page, pictures of all of it as a screen shows it | Rendering, not model visual inspection |
+| `modernize` | A `.docx`, `.xlsx` or `.pptx` beside an old file, with what was not carried over | The same content in a current format, not a check of it |
 | `recalculate` | Separate copy of an XLSX or XLSM workbook with formula-cache/error checks | Evaluated formulas, not semantic correctness |
 
 `render` takes each format by the conversion its preview uses (`clio_agent.gact.documents.agent_render`):
@@ -98,7 +99,7 @@ conversion and the plugins that use it; the prepared local fallback needs no Doc
 model download.
 
 Final Office deliverables use `create_artifact(path=..., kind="report")`.
-Word, PowerPoint, Excel and OpenDocument artifacts receive a PDF preview by default.
+Word, PowerPoint and Excel artifacts receive a PDF preview by default.
 `pdf_preview=false` omits it; `pdf_preview=true` also requests one for another
 supported document format.
 For a batch, an item's boolean `pdf_preview` overrides the call-wide option.
@@ -160,6 +161,30 @@ as its own. Registration output paths are not consumed inputs: only explicit
 generic output-path guesses with a `registration_output_refs_not_inputs` note,
 retaining explicit source references and the original event log. Preview copying
 and original-byte downloads support extended Windows paths under deep workspaces.
+
+## Old formats
+
+CLIO reads the binary formats of before Office 2007 (`.doc`, `.xls`, `.ppt`, with `.dot`, `.xlt`,
+`.pot` and `.pps`) and never writes them. OpenDocument and `.rtf` files are written as any other; a
+modern copy can be made of them too, for Word, Excel, PowerPoint and CLIO's editor, which opens
+neither. `clio_agent/runtime/old_formats.py` has the rule and what each copy becomes.
+
+- **Writing.** `FileAccessPolicy.validate_write`, which every CLIO writer passes, refuses such a file
+  with the reason `old_format` and the modern file to write. Undo may put back the bytes an old file
+  had; uploads and copies are not writing. A file a command left in an old format is named in that
+  call's result (`old_format_files`, the same reason) and stays; `create_artifact` refuses it. Every
+  folder of the workspace is looked at for files changed since the call began. What a background
+  command left is on the record of the turn it ended in, and is told with the next call's result.
+- **The modern copy.** `prepare_document(path, action="modernize")`, and the button above such a file in
+  the app (`POST /v1/workspaces/{id}/modern-copies`), make a modern copy beside it: `Report.docx`, or
+  `Report (2).docx` when that is taken, and a `.docm` or `.xlsm` when the macros can be kept. The
+  file itself is only read. The copy's history says what it was made from.
+- **What is not carried over.** The helper counts each thing in the old file and in the new one, and
+  `not_carried_over` names what is missing of this file, with its sheets or slides. It is empty when
+  nothing is.
+- **Tracked changes of a `.doc`** are accepted on a copy in memory before it is read, for its pages and
+  its modern copy alike, and their number is said. Where that reader refuses a file that may have
+  some, `tracked_changes_unchecked` says so.
 
 ## The documents helper
 

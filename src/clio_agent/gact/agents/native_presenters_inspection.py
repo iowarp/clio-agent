@@ -139,6 +139,44 @@ def runtime_inventory(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
     return _view(summary, blocks, row, **({"status": "degraded"} if missing else {}))
 
 
+#: The sheets or slides a line names before it only counts them; the result has them all.
+_NAMED_PLACES = 8
+
+
+def _loss_line(item: Mapping[str, Any]) -> str:
+    """One thing a modern copy lacks, and the sheets or slides it was on."""
+    message = str(item.get("message") or item.get("kind") or "")
+    places, unit = item.get("places") or [], item.get("unit")
+    if not places:
+        return message[:1].upper() + message[1:]
+    noun = f"{unit}{'' if len(places) == 1 else 's'}"
+    named = ", ".join(map(str, places))
+    where = f"{noun} {named}" if len(places) <= _NAMED_PLACES else f"on {len(places)} {noun}"
+    return f"{message[:1].upper()}{message[1:]} ({where})"
+
+
+def _modern_copy(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    """The old file, the new one, and what of the old one is not in it."""
+    path = str(args.get("path") or "")
+    blocks = [_link("document", "file", path, PureWindowsPath(path).name)] if path else []
+    made = str(row.get("path") or "")
+    lost = [item for item in row.get("not_carried_over") or [] if isinstance(item, Mapping)]
+    if made:
+        blocks.append(_link("copy", "file", made, PureWindowsPath(made).name))
+    if lost:
+        text = "\n".join(_loss_line(item) for item in lost)
+        blocks.append(_text("not-carried-over", "Not carried over", text))
+    elif made:
+        blocks.append(_text("not-carried-over", "Not carried over", "Nothing is missing."))
+    return _view(
+        PureWindowsPath(made).name or "No copy was made",
+        blocks,
+        row,
+        action="Make a modern copy",
+        subject="document" if path else None,
+    )
+
+
 #: No more pages than this are shown each by itself: more are read on their overviews.
 _SHOWN_ALONE = 2
 
@@ -172,6 +210,8 @@ def _drawn_pages(row: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     """Name the document, requested selection and actual retained derivatives."""
+    if args.get("action") == "modernize":
+        return _modern_copy(args, row)
     action = {
         "inspect": "Inspect document",
         "render": "Render document",

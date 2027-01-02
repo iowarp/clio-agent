@@ -9,12 +9,15 @@ from clio_agent.tools.file_policy import validate_non_empty_string
 from clio_agent.tools.fs_replace import replace_file
 
 
-def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
+def write_text_with_policy(
+    path: str, new_content: str, *, restores: bool = False
+) -> dict[str, Any]:
     """Write text after enforcing CLIO's write file policy.
 
     This is the single implementation behind the agent's ``fs_write_file`` and
     ``fs_edit_file`` tools and the person's ``/diffs/revert`` (Undo). Callers
-    may add their own permission prompts or audit records before invoking it.
+    may add their own permission prompts or audit records before invoking it. ``restores``
+    says that the file held this text before (Undo), so its format is not judged.
 
     The bytes on disk are the author's bytes, verbatim: they are written in binary
     mode. Python's text-mode newline translation, under its default
@@ -34,10 +37,10 @@ def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
     """
 
     body = new_content if isinstance(new_content, str) else str(new_content)
-    return write_bytes_with_policy(path, body.encode("utf-8"))
+    return write_bytes_with_policy(path, body.encode("utf-8"), restores=restores)
 
 
-def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
+def write_bytes_with_policy(path: str, data: bytes, *, restores: bool = False) -> dict[str, Any]:
     """Write ``data`` as it is, through the same policy and with the same result as
     :func:`write_text_with_policy`.
 
@@ -47,7 +50,7 @@ def write_bytes_with_policy(path: str, data: bytes) -> dict[str, Any]:
     """
 
     validate_non_empty_string(path, field="path")
-    written = replace_file(path, data)
+    written = replace_file(path, data, restores=restores)
     target, notes = written.target, written.notes_to_wire()
     return {
         "path": str(target),

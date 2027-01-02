@@ -10,11 +10,14 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path';
 import { HelperFailure, failureOf } from './failure.mjs';
 import { convert } from './convert.mjs';
+import { modernize } from './modernize.mjs';
 import { recalculate } from './recalculate.mjs';
 import { checkContainer, parseRequest, requestText } from './request.mjs';
 
 // Standard output carries the answer and nothing else.
 for (const level of ['log', 'info', 'debug']) console[level] = console.error;
+
+const ACTIONS = { convert, modernize, recalculate };
 
 /** `wx` refuses to replace a file: the caller gives each run a folder of its own. */
 function write(output, data) {
@@ -39,9 +42,10 @@ async function answer() {
 	const request = parseRequest(requestText(process.argv[2]));
 	const bytes = new Uint8Array(readFileSync(request.source));
 	checkContainer(bytes, request);
-	const { data, result } = await (request.action === 'convert' ? convert : recalculate)(bytes, request);
-	write(request.output, data);
-	return { output: request.output, ...result };
+	const { data, extension, result } = await ACTIONS[request.action](bytes, request);
+	const output = extension ? request.output.replace(/\.[^.]+$/u, extension) : request.output;
+	write(output, data);
+	return { output, ...result };
 }
 
 let reply;

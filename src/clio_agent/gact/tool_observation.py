@@ -94,7 +94,8 @@ def reply_content(text: str) -> str:
     MCP task record (server info, task id, timestamps, TTL, poll interval) and the
     tool's result, whose text is JSON-escaped once per layer (a stdout newline reached
     the model as ``\\\\n``). A finished call needs none of the envelope, so the model reads
-    the tool's content text, as an inline call returns it. Format only: a reply that is
+    the tool's content text, as an inline call returns it, with the files the command wrote
+    in a format CLIO only reads. Format only: a reply that is
     not this shape, or whose content is not all text, is returned unchanged.
     """
     try:
@@ -109,4 +110,12 @@ def reply_content(text: str) -> str:
     texts = [c.get("text") for c in content if isinstance(c, dict) and c.get("type") == "text"]
     if len(texts) != len(content) or not all(isinstance(t, str) for t in texts):
         return text
-    return "\n".join(t for t in texts if isinstance(t, str))
+    from clio_agent.gact.artifacts.model_identity import (  # noqa: PLC0415
+        OLD_FORMATS_RESULT_KEY,
+        merge_artifact_identity,
+    )
+
+    # What the boundary said of the command's files is beside the envelope, not in it.
+    said = reply.get(OLD_FORMATS_RESULT_KEY)
+    own = "\n".join(t for t in texts if isinstance(t, str))
+    return merge_artifact_identity(own, said, OLD_FORMATS_RESULT_KEY) if said else own

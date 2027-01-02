@@ -591,6 +591,7 @@ def observe_tool_transform(
         workspace_id = _session_workspace_id(app, sid)
         turn_id = _ctx.active_turn_id()
         trace_id = _ctx.active_trace_id()
+        started = call_started_at if call_started_at is not None else _observer_call_started_at()
         # Before the declared outputs are registered: a file's earlier version comes first.
         changed = observe_changes(
             app,
@@ -602,8 +603,8 @@ def observe_tool_transform(
             contended=bool(_contended_candidates(app, workspace_id, sid)),
             turn_id=turn_id,
             trace_id=trace_id,
+            started_at=started,
         )
-        started = call_started_at if call_started_at is not None else _observer_call_started_at()
         minted = mint_tool_declared_outputs(
             app,
             sid,
@@ -634,6 +635,7 @@ def observe_tool_transform(
             effective_args=effective_args,
             result=result,
             minted=minted,
+            old_formats=changed.old_formats,
         )
         # B4 (#978): resolve the confined child that SERVED this call so the ingest join can
         # attribute egress deterministically (``egress → child → call-window → transform``).

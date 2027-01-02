@@ -69,6 +69,7 @@ from clio_agent.gact.artifacts.storage import (
     ingest_artifact_identity,
 )
 from clio_agent.gact.artifacts.wire import declare_create_artifact_structured_content
+from clio_agent.runtime import old_formats
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -144,6 +145,7 @@ class RejectionReason(str, Enum):
     WOULD_OVERWRITE = "would_overwrite"  # inline content would clobber a non-owned file
     POLICY_DENIED = "policy_denied"  # a permission policy denied the content write
     PERMISSION_REQUIRED = "permission_required"  # policy=ask, no inline approver
+    OLD_FORMAT = "old_format"  # a format CLIO reads and does not write (runtime.old_formats)
 
 
 @dataclass(frozen=True)
@@ -315,6 +317,26 @@ def promote_proposal(
         kind = validate_kind(proposal.kind)
     except ValueError as exc:
         outcome = _rejected(proposal.name, RejectionReason.INVALID_KIND, str(exc))
+        _emit_proposal_event(
+            app,
+            sid,
+            turn_id=turn_id,
+            trace_id=trace_id,
+            agent_id=agent_id,
+            outcome=outcome,
+            proposal=proposal,
+            source="none",
+        )
+        return outcome
+
+    target_name = (proposal.name if proposal.content else proposal.path) or proposal.name
+    if old_formats.is_old_format(target_name):
+        outcome = _rejected(
+            proposal.name or artifact_name_for_path(target_name),
+            RejectionReason.OLD_FORMAT,
+            f"{old_formats.rule(target_name)}. Write and register "
+            f"{old_formats.modern_name(target_name).name}.",
+        )
         _emit_proposal_event(
             app,
             sid,

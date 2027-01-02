@@ -3,7 +3,8 @@
 A real server with the scripted model and the built documents helper. The agent makes the file
 with a script and registers it; CLIO converts it while the tool runs. The person opens the
 artifact and sees the text, and the same file from the file tree opens without a second
-conversion.
+conversion. An old file opens as pages too and is changed through a modern copy beside it, which
+the person's button and the agent make alike; CLIO writes no old format itself.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -34,7 +36,9 @@ letter.add_heading("Field report", level=1)
 table = letter.add_table(rows=1, cols=2)
 table.cell(0, 0).text, table.cell(0, 1).text = "Snow depth", "142 cm"
 letter.save("report.docx")
+letter.save("wrong.doc")
 """
+_OLD = Path(__file__).parents[1] / "tools" / "document-helper" / "test" / "files" / "everything.doc"
 
 
 def _call(tool_count: int, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -42,6 +46,52 @@ def _call(tool_count: int, name: str, arguments: dict[str, Any]) -> dict[str, An
         "when": {"tool_count": tool_count},
         "reply": {"calls": [{"name": name, "arguments": arguments}]},
     }
+
+
+def _an_old_file_has_a_modern_copy(clio: Clio, session_id: str, workspace_id: str) -> None:
+    """The agent's copy, then the person's; the old file is as it was, and its pages open."""
+    with clio.client() as client:
+        messages = client.messages.list(session_id)
+        answers = {
+            name: [part_text(part) for part in tool_parts(messages, name)]
+            for name in ("shell_bash", "create_artifact", "fs_write_file", "prepare_document")
+        }
+    asked = str(clio.model.requests())
+    # What a script wrote in an old format stays, is named, and is not presented.
+    assert (clio.workspace / "wrong.doc").is_file()
+    assert "old_format_files" in asked, clio.explain()
+    assert "CLIO reads .doc files and writes .docx" in asked
+    listed = clio.get(f"/v1/sessions/{session_id}/artifacts")["artifacts"]
+    assert "wrong.doc" not in {row["name"] for row in listed}, answers
+    assert not (clio.workspace / "wrong.xls").exists()
+    assert "CLIO reads .xls files and writes .xlsx" in asked
+    agents = clio.workspace / "everything.docx"
+    assert agents.is_file(), clio.explain()
+    assert "2 tracked changes were accepted" in asked
+
+    old = clio.workspace / "everything.doc"
+    preview = clio.post(
+        f"/v1/workspaces/{workspace_id}/file-previews", {"path": "everything.doc"}, timeout=120
+    )
+    assert (preview["profile"], preview["copy_source"]) == ("old-word", "everything.doc")
+    assert [row["kind"] for row in preview["omitted"]] == ["tracked_changes"]
+    copies = f"/v1/workspaces/{workspace_id}/modern-copies"
+    copy = clio.post(copies, {"path": "everything.doc", "session_id": session_id}, timeout=120)
+    assert copy["path"] == "everything (2).docx"
+    assert [row["kind"] for row in copy["not_carried_over"]] == [
+        "tracked_changes",
+        "comment_ranges",
+        "form_fields",
+    ]
+    assert old.read_bytes() == _OLD.read_bytes()
+    for name in ("everything.docx", copy["name"]):
+        where = f"/v1/workspaces/{workspace_id}/comment-targets?path={quote(name)}"
+        found = clio.get(where)["artifact"]
+        history = clio.get(f"/v1/artifacts/{found['artifact_id']}/lineage")
+        assert "everything.doc" in str(history), name
+        manifest = clio.get(f"/v1/artifacts/{found['artifact_id']}/document")
+        assert manifest["made_from"] == "everything.doc", name
+        assert manifest["not_carried_over"] == copy["not_carried_over"], name
 
 
 @pytest.mark.skipif(
@@ -73,12 +123,20 @@ def test_a_word_file_the_agent_made_opens_as_pages(
     clio.started_in = clio.root  # which holds the folder of CLIO's settings
     clio.start()
     (clio.workspace / "make.py").write_text(_SCRIPT, encoding="utf-8")
+    shutil.copyfile(_OLD, clio.workspace / "everything.doc")
     python = '& "$env:CLIO_PYTHON"' if os.name == "nt" else '"$CLIO_PYTHON"'
     clio.model.play(
         [
-            _call(0, "search_tools", {"query": "select:shell_bash,create_artifact"}),
+            _call(
+                0,
+                "search_tools",
+                {"query": "select:shell_bash,create_artifact,prepare_document,fs_write_file"},
+            ),
             _call(1, "shell_bash", {"command": f"{python} make.py"}),
             _call(2, "create_artifact", {"path": "report.docx", "kind": "report"}),
+            _call(3, "create_artifact", {"path": "wrong.doc", "kind": "report"}),
+            _call(4, "fs_write_file", {"path": "wrong.xls", "content": "text"}),
+            _call(5, "prepare_document", {"path": "everything.doc", "action": "modernize"}),
         ],
         default={"text": "The report is ready."},
     )
@@ -99,6 +157,7 @@ def test_a_word_file_the_agent_made_opens_as_pages(
             pytest.fail(f"{exc}{clio.explain()}")
         made = tool_parts(client.messages.list(session.id), "create_artifact")
         assert made, clio.explain()
+        _an_old_file_has_a_modern_copy(clio, session.id, session.workspace_id)
 
         listed = clio.get(f"/v1/sessions/{session.id}/artifacts")["artifacts"]
         [row] = [row for row in listed if row["name"] == "report.docx"]

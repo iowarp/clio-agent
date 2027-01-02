@@ -28,6 +28,7 @@ from clio_agent.gact.documents.models import (
     DocumentWorkingCopy,
     ResolveWorkingCopyConflictRequest,
 )
+from clio_agent.gact.documents.modern_copy import copy_facts
 from clio_agent.gact.documents.profiles import document_format
 from clio_agent.gact.documents.render_again import render_again
 from clio_agent.gact.documents.renditions import (
@@ -200,6 +201,7 @@ def _manifest(
         pdf_rendition_artifact_id=rendition.version.artifact_id if rendition else "",
         path=_place(app, record, version),
         **lacks_of(version.producer),
+        **copy_facts(app, record.workspace_id, version),
         provenance={
             "custody": version.custody.value,
             "mechanism": version.mechanism.value,

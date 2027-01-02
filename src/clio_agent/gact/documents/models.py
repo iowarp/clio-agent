@@ -18,6 +18,9 @@ DocumentProfile = Literal[
     "odf-text",
     "odf-sheet",
     "odf-slides",
+    "old-word",
+    "old-sheet",
+    "old-slides",
     "image",
     "binary",
 ]
@@ -306,4 +309,11 @@ class DocumentManifest(BaseModel):
     #: What else of the document its PDF does not show: ``kind``, ``reason``, and the ``places``
     #: it is on, counted in ``unit`` (``page``, ``sheet`` or ``slide``).
     omitted: list[dict[str, Any]] = Field(default_factory=list)
+    #: The workspace path of a file a modern copy can be made of
+    #: (``POST /v1/workspaces/{id}/modern-copies``). Empty for any other.
+    copy_source: str = ""
+    #: Of a modern copy: the name of the file it was made from, and what of it is not here
+    #: (:class:`~clio_agent.runtime.document_helper_contract.Lost`).
+    made_from: str = ""
+    not_carried_over: list[dict[str, Any]] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)

@@ -19,10 +19,34 @@ export const FAMILIES = {
 	'.pptm': 'slides',
 	'.ppt': 'slides',
 	'.odp': 'slides',
+	// The templates and the shows of the old formats, which are the same files by another name.
+	'.dot': 'text',
+	'.xlt': 'workbook',
+	'.pot': 'slides',
+	'.pps': 'slides',
 };
 
 /** The formats a recalculated copy is written in: the ones it can be written back to unharmed. */
 const RECALCULATED = { '.xlsx': 'xlsx', '.xlsm': 'xlsm' };
+/** What a file of an old format becomes, which is the table of `clio_agent/runtime/old_formats.py`. */
+const MODERN = {
+	'.doc': 'docx',
+	'.dot': 'docx',
+	'.rtf': 'docx',
+	'.odt': 'docx',
+	'.xls': 'xlsx',
+	'.xlt': 'xlsx',
+	'.ods': 'xlsx',
+	'.ppt': 'pptx',
+	'.pot': 'pptx',
+	'.pps': 'pptx',
+	'.odp': 'pptx',
+};
+const TARGETS = {
+	convert: { said: 'converted', of: (_, target) => target },
+	modernize: { said: 'made into a file of a current format', of: (extension) => MODERN[extension] },
+	recalculate: { said: 'recalculated', of: (extension) => RECALCULATED[extension] },
+};
 const PAPERS = { letter: 1, a4: 9 };
 const MAX_INPUT_BYTES = 512 * 1024 * 1024;
 
@@ -70,16 +94,16 @@ export function parseRequest(text) {
 		throw invalid('The request is not JSON.');
 	}
 	const { action, source, output_dir: outputDir, paper, now } = raw ?? {};
-	if (action !== 'convert' && action !== 'recalculate') throw invalid(`Unknown action ${action}.`);
+	if (!Object.hasOwn(TARGETS, action)) throw invalid(`Unknown action ${action}.`);
 	for (const [name, path] of Object.entries({ source, output_dir: outputDir }))
 		if (typeof path !== 'string' || !isAbsolute(path)) throw invalid(`${name} is not an absolute path.`);
 	const date = new Date(now);
 	if (typeof now !== 'string' || Number.isNaN(date.getTime())) throw invalid('now is not a date and time.');
 	const extension = extname(source).toLowerCase();
 	const family = FAMILIES[extension];
-	const target = action === 'convert' ? raw.target : RECALCULATED[extension];
+	const target = TARGETS[action].of(extension, raw.target);
 	if (!family || !target)
-		throw new HelperFailure('unsupported_format', `${extension || 'This file'} cannot be ${action === 'convert' ? 'converted' : 'recalculated'}.`);
+		throw new HelperFailure('unsupported_format', `${extension || 'This file'} cannot be ${TARGETS[action].said}.`);
 	if (action === 'convert' && target !== 'pdf')
 		throw new HelperFailure('unsupported_format', `The helper writes PDF, not ${target}.`);
 	if (action === 'convert' && !(paper in PAPERS)) throw invalid(`Unknown paper size ${paper}.`);

@@ -10,20 +10,27 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.artifacts.change_tracking import (
     CHANGE_CHECK_FAILED,
     TURN_END_CHECK,
     FileChange,
+    MadeBy,
     finish_call,
     finish_turn,
     learn_edges,
     note_versions,
     person_saved,
     register_versions,
+    runs_programs,
+    session_files,
+    session_root,
 )
+from clio_agent.gact.artifacts.old_format_outputs import PARTLY_CHECKED
 from clio_agent.gact.artifacts.records import ArtifactVersion
+from clio_agent.runtime.old_formats import is_old_format, written_old
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -43,6 +50,37 @@ class ObservedChanges:
     changes: list[FileChange] = field(default_factory=list)
     minted: list[ArtifactVersion] = field(default_factory=list)
     failures: list[dict[str, Any]] = field(default_factory=list)
+    #: Old-format files a command made without naming them.
+    left_behind: list[Path] = field(default_factory=list)
+
+    @property
+    def old_formats(self) -> list[dict[str, Any]]:
+        """The files the call made or changed in a format CLIO only reads. They stay."""
+
+        named = [
+            change.path
+            for change in self.changes
+            if change.after is not None
+            and change.made_by is MadeBy.agent
+            and not change.copied
+            and is_old_format(change.path)
+        ]
+        return [written_old(path) for path in dict.fromkeys([*named, *self.left_behind])]
+
+    def look(self, app: FastAPI, sid: str, since: float | None, *, telling: bool = True) -> None:
+        """Find the old-format files commands made without naming them, from ``since`` on or from
+        where an earlier look has to go back to (:class:`OldFormatLook`)."""
+
+        root = session_root(app, sid)
+        if root is None:
+            return
+        files = session_files(app, sid)
+        with files.lock:
+            self.left_behind, complete = files.old_formats.made(
+                root, since, running=bool(files.background), telling=telling
+            )
+        if not complete:
+            self.failures.append({"reason": PARTLY_CHECKED, "detail": str(root)})
 
     def failed(self, exc: Exception) -> None:
         """Keep a check's failure as a typed note, once per record and step."""
@@ -65,7 +103,7 @@ class ObservedChanges:
             change.to_note(self.record_id, index, self.turn_id)
             for index, change in enumerate(self.changes)
         ]
-        return [*rows, *self.failures]
+        return [*rows, *self.old_formats, *self.failures]
 
     def follow(self, app: FastAPI, sid: str, record: Any) -> None:
         """Follow the files of the recorded call from now on."""
@@ -89,8 +127,13 @@ def observe_changes(
     contended: bool,
     turn_id: str,
     trace_id: str,
+    started_at: float | None = None,
 ) -> ObservedChanges:
-    """Find what a finished call changed and register the versions before and after."""
+    """Find what a finished call changed and register the versions before and after.
+
+    ``started_at`` is when it began: a command's old-format files are looked for from then on,
+    unless the workspace is ``contended``, where they may be another conversation's.
+    """
 
     from clio_agent.gact.artifacts.designation import (  # noqa: PLC0415
         declared_output_files,
@@ -107,6 +150,8 @@ def observe_changes(
             turn_id=turn_id,
             trace_id=trace_id,
         )
+        if not contended:
+            observed.look(app, sid, started_at if runs_programs(tool, args) else None)
     except Exception as exc:  # noqa: BLE001 - the record of a call must never break its turn
         observed.failed(exc)
     return observed
@@ -125,9 +170,10 @@ def record_turn_end_changes(app: FastAPI, sid: str, turn_id: str, trace_id: str)
         observed.minted = register_versions(
             app, sid, observed.changes, turn_id=turn_id, trace_id=trace_id
         )
+        observed.look(app, sid, None, telling=False)
     except Exception as exc:  # noqa: BLE001 - a turn that ran must still end
         observed.failed(exc)
-    if not observed.changes and not observed.failures:
+    if not (observed.changes or observed.left_behind or observed.failures):
         return
     try:
         record_transform(
