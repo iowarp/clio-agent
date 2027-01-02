@@ -443,14 +443,16 @@ class SessionStore:
 
     def _sessions(self, ids: "builtins.list[str]") -> "builtins.list[Session]":
         missing = [sid for sid in ids if (self._cache.get(sid) or self._identity.get(sid)) is None]
+        mirrored = self._records.mirrored
         bodies = self._records.bodies_for(missing)
         rows: builtins.list[Session] = []
         for sid in ids:
             held = self._cache.get(sid) or self._identity.get(sid)
             if held is None and sid in bodies and (held := self._decode(sid, bodies[sid])):
-                self._identity[sid] = held
-                self._record_rollback_stamp(held)
-                self._record_clear_stamp(held)
+                if not mirrored:
+                    self._identity[sid] = held
+                    self._record_rollback_stamp(held)
+                    self._record_clear_stamp(held)
             if held is not None:
                 rows.append(held)
         return rows
@@ -463,6 +465,7 @@ class SessionStore:
         behind its store round trips. Rows are adopted under the lock: a row someone
         holds wins, and a body whose session was written or forgotten after the read
         began is read again under the lock, so a stale body never replaces a write.
+        A row read from the boot mirror is shown and not adopted (:meth:`_row`).
         """
 
         with self._lock:
@@ -470,6 +473,7 @@ class SessionStore:
             missing = [
                 sid for sid in ids if (self._cache.get(sid) or self._identity.get(sid)) is None
             ]
+        mirrored = self._records.mirrored
         bodies = self._records.bodies_for(missing) if missing else {}
         decoded = {sid: self._decode(sid, body) for sid, body in bodies.items()}
         with self._lock:
@@ -479,7 +483,7 @@ class SessionStore:
                 if held is None:
                     if self._written.get(sid, 0) > stamp:
                         held = self._row(sid)
-                    elif (held := decoded.get(sid)) is not None:
+                    elif (held := decoded.get(sid)) is not None and not mirrored:
                         self._identity[sid] = held
                         self._record_rollback_stamp(held)
                         self._record_clear_stamp(held)
@@ -509,9 +513,14 @@ class SessionStore:
         held = self._cache.get(sid) or self._identity.get(sid)
         if held is not None:
             return self._remember(held)
+        # Before clio-core attaches the body is the boot mirror's, which can be older than
+        # the record after a crash: it is shown once and never kept, so the next read after
+        # the attach is clio-core's. Asked before the read: an attach in between only costs
+        # one more read.
+        mirrored = self._records.mirrored
         body = self._records.body(sid)
         session = None if body is None else self._decode(sid, body)
-        return None if session is None else self._remember(session)
+        return session if session is None or mirrored else self._remember(session)
 
     def _queue(self, session: Session, *, lifecycle: bool = False) -> WriteTickets:
         """Update the resident row and order its storage write under the same lock."""
@@ -606,7 +615,7 @@ class SessionStore:
                 self._rollback_stamps.move_to_end(sid)
                 return self._rollback_stamps[sid]
             session = self._row(sid)
-            return None if session is None else self._rollback_stamps.get(sid)
+            return None if session is None else session_rollback_stamp(session)
 
     def clear_stamp(self, sid: str) -> str | None:
         """Return ``sid``'s transcript clear stamp using cached state or one point read."""
@@ -618,7 +627,7 @@ class SessionStore:
                 self._clear_stamps.move_to_end(sid)
                 return self._clear_stamps[sid]
             session = self._row(sid)
-            return None if session is None else self._clear_stamps.get(sid)
+            return None if session is None else session_clear_stamp(session)
 
     # ---- CRUD ---------------------------------------------------------
 
@@ -888,6 +897,7 @@ class SessionStore:
 
     def _remove(self, sid: str, *, rollback_creation: bool = False) -> Session | None:
         """Hide the queued deletion from writers, retaining its row for a failed erase."""
+        self._records.wait_writable()
         with self._lock:
             existing = self._row(sid)
             if existing is None:
@@ -938,6 +948,7 @@ class SessionStore:
         """Publish the staged family's workspace changes together, off the server loop."""
         if not target or not moves:
             raise ValueError("Expected a workspace and sessions to move")
+        self._records.wait_writable()
         with self._move_lock:
             # Keep the source objects resident until confirmation. Ordinary edits
             # still update them while the move waits for storage.
@@ -1041,6 +1052,7 @@ class SessionStore:
         changes_branch = metadata_patch is not None and (
             "last_rollback" in metadata_patch or "rollback_history" in metadata_patch
         )
+        self._records.wait_writable()  # a change is made to clio-core's row, not the mirror's
         guard = self.rollback_guard(sid) if changes_branch else nullcontext()
         with guard, ExitStack() as after_unlock, self._lock:
             sess = self._row(sid)

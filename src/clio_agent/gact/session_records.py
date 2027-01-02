@@ -429,6 +429,15 @@ class SessionRecords:
             or self._refused is not None
         )
 
+    @property
+    def mirrored(self) -> bool:
+        """Whether a read answers from the boot mirror: clio-core has not attached yet."""
+        return self._boot_cache_loaded and not self._bound.is_set()
+
+    def wait_writable(self) -> None:
+        """Wait for the announced store, as a write does, before reading a row to change."""
+        self._ready()
+
     def expect_store(self) -> None:
         """Announce that a clio-core store will be bound: reads wait for it."""
         self._expected = True
@@ -515,7 +524,7 @@ class SessionRecords:
     def _ready_for_read(self) -> None:
         if self._refused is not None:
             raise SessionRecordsNotReadyError(self._refused[1], self._refused[0])
-        if self._boot_cache_loaded and not self._bound.is_set():
+        if self.mirrored:
             return
         self._ready()
 
@@ -803,7 +812,7 @@ class SessionRecords:
         """One session's stored record, or ``None``."""
 
         self._ready_for_read()
-        if self._boot_cache_loaded and not self._bound.is_set():
+        if self.mirrored:
             return self._boot_bodies.get(session_id)
         if session_id not in self._columns:
             return None
@@ -821,7 +830,7 @@ class SessionRecords:
         """
 
         wanted = list(dict.fromkeys(ids))
-        if self._boot_cache_loaded and not self._bound.is_set():
+        if self.mirrored:
             self._ready_for_read()
             return {sid: self._boot_bodies[sid] for sid in wanted if sid in self._boot_bodies}
         if len(wanted) <= 1 or self._writer.store is self._memory:
