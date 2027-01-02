@@ -409,6 +409,7 @@ async def open_view(app: Any, workspace_id: str, request: ViewOpeningRequest) ->
                 request.placement,
                 edits=source.edits,
                 file_writable=writable,
+                fixed=file is not None and not isinstance(file, WorkspaceFileSource),
                 carried=any((row.marketplace, row.id) == source.plugin for row in carried),
                 for_export=saved,
             ),

@@ -14,15 +14,24 @@
       "placement": "viewer",
       "edits": false,
       "file_writable": true,
-      "off": [["clio/file/propose", "edits_not_declared"]]
+      "off": [["clio/file/propose", "edits_not_declared"], ["clio/file/save", "edits_not_declared"]]
     },
     {
-      "why": "an earlier version of a file",
+      "why": "a file that may not be written",
       "scope": "conversation",
       "placement": "viewer",
       "edits": true,
       "file_writable": false,
-      "off": [["clio/file/propose", "file_read_only"]]
+      "off": [["clio/file/propose", "file_read_only"], ["clio/file/save", "file_read_only"]]
+    },
+    {
+      "why": "a version that was kept is saved as the next one, when the person presses Save",
+      "scope": "conversation",
+      "placement": "viewer",
+      "edits": true,
+      "file_writable": true,
+      "fixed": true,
+      "off": [["clio/file/save", "fixed_version"]]
     },
     {
       "why": "a viewer outside a conversation still saves",
@@ -60,6 +69,7 @@
       "file_writable": false,
       "off": [
         ["clio/file/propose", "no_file"],
+        ["clio/file/save", "no_file"],
         ["clio/unsupported", "no_file"]
       ]
     },
@@ -76,6 +86,7 @@
         ["clio/draft", "no_conversation"],
         ["clio/a2ui/action", "no_conversation"],
         ["clio/file/propose", "no_file"],
+        ["clio/file/save", "no_file"],
         ["clio/unsupported", "no_file"]
       ]
     },
@@ -92,6 +103,7 @@
         ["clio/answer", "no_conversation"],
         ["clio/listen", "no_conversation"],
         ["clio/file/propose", "no_file"],
+        ["clio/file/save", "no_file"],
         ["clio/unsupported", "no_file"]
       ]
     },
@@ -111,6 +123,7 @@
         ["clio/listen", "saved_copy"],
         ["clio/a2ui/action", "saved_copy"],
         ["clio/file/propose", "saved_copy"],
+        ["clio/file/save", "saved_copy"],
         ["clio/media", "saved_copy"]
       ]
     }

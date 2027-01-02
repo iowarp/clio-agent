@@ -141,6 +141,7 @@ class Capability(StrEnum):
     answer = "answer"
     thinking = "thinking"
     send_messages = "send_messages"
+    save_changes = "save_changes"
 
 
 class RuntimeId(StrEnum):

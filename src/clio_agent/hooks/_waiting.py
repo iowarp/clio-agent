@@ -29,7 +29,7 @@ _CHANGING = threading.Lock()
 
 
 def add_context(sessions: Any, session_id: str, text: str, source: str = HOOK_SOURCE) -> None:
-    """Have the conversation's agent read ``text`` before its next step.
+    """Have the conversation's agent read ``text`` before its next step, once.
 
     Args:
         sessions: The server's store.
@@ -46,7 +46,10 @@ def add_context(sessions: Any, session_id: str, text: str, source: str = HOOK_SO
                 "by": [dict(by) for by in behaviors_of(text)],
                 "source": source,
             }
-            _keep(sessions, session_id, {**waiting, "context": [*waiting.get("context", []), row]})
+            rows = waiting.get("context", [])
+            # A view that saves by itself says the same of each pause in one paragraph.
+            if row not in rows:
+                _keep(sessions, session_id, {**waiting, "context": [*rows, row]})
 
 
 def hold(sessions: Any, session_id: str, input_id: str, made: Mapping[str, Any]) -> None:

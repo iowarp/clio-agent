@@ -32,6 +32,7 @@ from clio_agent.gact.views.contract import (
     ViewOpeningRequest,
 )
 from clio_agent.gact.views.data import read_data
+from clio_agent.gact.views.direct_save import save_file
 from clio_agent.gact.views.file_reads import read_file
 from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, frame_document
 from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable_hosts
@@ -190,6 +191,19 @@ def register_view_routes(app: FastAPI) -> None:
             )
         except ViewProtocolError as exc:
             raise _unread(exc) from exc
+
+    @app.put("/v1/workspaces/{workspace}/views/openings/{opening}/file")
+    async def save_view_file(workspace: str, opening: str, request: Request) -> dict[str, Any]:
+        """A page saves the person's edits by itself (``clio/file/save``)."""
+        view = await of_workspace(workspace, opening)
+        version = request.headers.get("if-match", "").strip('"')
+        try:
+            saved = await save_file(
+                app, view, request.query_params, version=version, body=request.stream()
+            )
+        except ViewProtocolError as exc:
+            raise _unread(exc) from exc
+        return saved.encode()
 
     @app.post("/v1/workspaces/{workspace}/views/openings/{opening}/data/{name}")
     async def read_view_data(workspace: str, opening: str, name: str, request: Request) -> Response:
