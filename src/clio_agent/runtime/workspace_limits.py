@@ -61,8 +61,8 @@ _STRONGER = {
         "install CLIO's stronger sandbox (`npm install -g @openai/codex`) and restart CLIO"
     ),
     Stronger.user_namespaces: (
-        "let programs make user namespaces on this computer, which CLIO's stronger sandbox "
-        "needs (`sysctl kernel.unprivileged_userns_clone=1`, on Ubuntu 23.10 and newer "
+        "have an administrator of this computer let programs make user namespaces, which CLIO's "
+        "stronger sandbox needs (`sysctl kernel.unprivileged_userns_clone=1`, on Ubuntu 23.10 and newer "
         "`sysctl kernel.apparmor_restrict_unprivileged_userns=0`), and restart CLIO"
     ),
 }
@@ -211,10 +211,10 @@ class StoredSecretsOpenError(PermissionError):
         # What encrypting helps is the vault alone.
         alone = list(secrets) == [Secret.vault]
         remedies = ["open a folder inside your home folder as the workspace instead"]
-        if stronger and (how := _STRONGER.get(stronger)):
-            remedies.append(how)
         if alone:
             remedies.append("encrypt the vault (Settings, Accounts), or give CLIO a system keyring")
+        if stronger and (how := _STRONGER.get(stronger)):
+            remedies.append(how)
         super().__init__(
             "No command, script, server, hook or plugin runs in this workspace: it holds "
             f"{' and '.join(_SECRETS[one] for one in secrets)}, and the sandbox of this computer "

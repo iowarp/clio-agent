@@ -175,12 +175,16 @@ def confine(
     from clio_agent.runtime.fence_loopback_resolve import shell_identity  # noqa: PLC0415
     from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
 
-    root = Path(event.cwd) if event.cwd else cwd
+    # With no conversation the folder the server runs in is nobody's workspace.
+    workspace = Path(event.cwd) if event.cwd else None
+    root = workspace or cwd
     try:
         own = (plugin_data_dir(hook.plugin),) if hook.plugin else ()
         with _conversation(event):
             writes = (
-                *sandbox.effective_write_roots(sandbox.PROFILE_SHELL, workspace_root=str(root)),
+                *sandbox.effective_write_roots(
+                    sandbox.PROFILE_SHELL, workspace_root=str(workspace) if workspace else None
+                ),
                 *(() if active_tool_read_only() else own),
             )
             confined = sandbox.wrap_confined(
@@ -190,7 +194,7 @@ def confine(
                 net_policy=sandbox.NET_ALLOW_RECORD,
                 profile=sandbox.PROFILE_SHELL,
                 cwd=cwd,
-                egress_root=root,
+                egress_root=workspace,
                 handed=own,  # of what plugins keep, only its own
                 of_plugin=bool(hook.plugin),
                 before_sharing=partial(

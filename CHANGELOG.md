@@ -8,6 +8,12 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- `POST /v1/sessions/{sid}/comment-sessions` answers a send that failed with the error envelope in
+  place of 503 and the threads: 403 with the refusal's code and `details.facts` when the sandbox
+  refused it, else the status of what failed. The failed threads are in `details.threads`.
+- A question that several conversations wait for is a permission request in each of them, with the
+  same `shared_question`. The first answer resolves all. An interaction's payload says how many
+  others show it in `also_asked`.
 - A plugin's tab whose page follows the answer or has CLIO listen opens in a new conversation before
   its first message: `needs_conversation` is `false` for it in `GET /v1/plugin-tabs`, and its opening
   keeps `clio/answer` and `clio/listen` on, so what the person says to it is sent as the first

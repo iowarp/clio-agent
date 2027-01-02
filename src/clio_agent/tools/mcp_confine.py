@@ -196,7 +196,7 @@ def confine_spec_server(
         profile=sandbox.PROFILE_FLEET,
         pdeathsig=True,
         cwd=cwd,
-        belongs_to=get_active_tool_workspace_root() or cwd,
+        belongs_to=get_active_tool_workspace_root(),  # else it is for no workspace at all
         before_sharing=lambda: [f"{name}/{variable}" for variable in given],
     )
     confined, loopback_token = _publishing_outside(

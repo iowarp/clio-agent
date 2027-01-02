@@ -116,8 +116,11 @@ def synthesize_codex_profile(
     }
     for protected_root in read_only:
         filesystem[str(protected_root)] = "read"
+    masked = platform.startswith("linux") and not mxc
     for protected_root in denied:
-        filesystem[str(protected_root)] = "deny"
+        # On Linux nothing can be put over a folder inside one that is already covered.
+        if not (masked and any(Path(one) in Path(protected_root).parents for one in denied)):
+            filesystem[str(protected_root)] = "deny"
     if read_spec is not None:
         filesystem = _with_reads(
             filesystem, read_spec, writes, linux=platform.startswith("linux") and not mxc

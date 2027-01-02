@@ -44,6 +44,7 @@ import ipaddress
 import json
 import os
 import queue
+import shlex
 import socket
 import struct
 import subprocess
@@ -63,6 +64,8 @@ if TYPE_CHECKING:
 
 #: Set by CLIO in a fenced child's environment when its proxy carries UDP (the authority).
 UDP_VARIABLE = "CLIO_UDP_EGRESS"
+#: Read and removed by the login shell the agent's command is (``execution_environment``).
+AFTER_PROFILE_VARIABLE = "CLIO_AFTER_PROFILE"
 #: Set by CLIO next to :data:`UDP_VARIABLE`: the path of this file, for any interpreter.
 HELPER_VARIABLE = "CLIO_UDP_HELPER"
 #: Set for the program the ``socks5`` mode runs: the in-fence SOCKS5 proxy URL.
@@ -478,6 +481,42 @@ def socks5_main(args: list[str]) -> int:
     return _run_program(program, listener, {PROXY_VARIABLE: url, SOCKS_VARIABLE: url})
 
 
+#: The variables a program is told its certificates in, which CLIO may name a copy in.
+_CERTIFICATES = (
+    *("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"),
+    *("NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO"),
+)
+
+
+def after_profile(environment: Mapping[str, str], github: bool, named: bool) -> str:
+    """What a login shell runs once its profiles have: the settings above as they were.
+
+    A site's profiles export its own proxy, which a fence does not reach, and its certificates for
+    Git, which would win over the one CLIO answers with for GitHub's addresses (``github``) and so
+    have Git refuse CLIO. Those are kept for every other host, as Git's general setting, unless
+    the program was given certificates for Git already (``named``).
+    """
+    own = environment.get(UDP_VARIABLE)  # else its proxy is the computer's, as it was
+    said = [
+        f"export {name}={shlex.quote(value)}"
+        for name, value in environment.items()
+        if (own and name.lower().endswith("_proxy"))
+        or name in ("GH_CONFIG_DIR", "GIT_SSH_COMMAND", *_CERTIFICATES)
+        or name.startswith("GIT_CONFIG_")
+    ]
+    if github and named:
+        said.append("unset GIT_SSL_CAINFO")
+    elif github:
+        count = int(environment.get("GIT_CONFIG_COUNT") or 0)
+        said.append(
+            'if [ -n "${GIT_SSL_CAINFO-}" ]; then '
+            f"export GIT_CONFIG_KEY_{count}=http.sslCAInfo "
+            f'GIT_CONFIG_VALUE_{count}="$GIT_SSL_CAINFO" GIT_CONFIG_COUNT={count + 1}; '
+            "unset GIT_SSL_CAINFO; fi"
+        )
+    return "\n".join(said)
+
+
 def _run_program(program: list[str], listener: socket.socket | None, env: dict[str, str]) -> int:
     """Run ``program`` with ``env`` added while ``listener`` serves SOCKS5, then end with it.
 
@@ -496,7 +535,10 @@ def _run_program(program: list[str], listener: socket.socket | None, env: dict[s
 
     _connect.own_temporary_folder()
     os.environ.update(env)
+    named = bool(os.environ.get("GIT_SSL_CAINFO"))
     github = _github.prepare()
+    if "-lc" in program:
+        os.environ[AFTER_PROFILE_VARIABLE] = after_profile(os.environ, github is not None, named)
     if sys.platform != "win32":
         if listener is not None or github is not None:
             parent = os.getpid()

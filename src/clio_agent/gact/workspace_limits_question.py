@@ -11,15 +11,14 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from clio.settings import UnattendedTrust
 from clio_agent.gact import unattended, unattended_trust
 from clio_agent.gact.gate_decision import GateDecision
+from clio_agent.gact.shared_question import Asking, ask_once
 from clio_agent.runtime import read_rules, workspace_limits
-
-if TYPE_CHECKING:
-    from clio_agent.runtime.workspace_limits import Limits
+from clio_agent.runtime.workspace_limits import Limits
 
 __all__ = ["TOOL", "ask", "refused"]
 
@@ -31,7 +30,6 @@ _LEAD = (
     "starts: commands, scripts, servers, hooks and plugins."
 )
 _TAIL = "With a no, none of them runs here."
-_LOCK = threading.Lock()
 
 
 def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> bool:
@@ -49,18 +47,32 @@ def ask(app: Any, session_id: str, cancelled: threading.Event | None = None) -> 
         return workspace_limits.refusal(workspace) is None if workspace else True
     if workspace_limits.refusal(workspace):
         return False
-    with _LOCK:  # two turns in one workspace: the second has the answer of the first
-        found = workspace_limits.unanswered(workspace)
-        if found is None:
-            return True
-        root = unattended.run_root(app, session_id)
-        key = (root.id if root is not None else session_id, workspace)
-        if key in _refused(app):
-            return False
-        answer = _answer(app, session, workspace, found, cancelled)
-        if answer is False:
-            _refused(app).add(key)
-        return answer is True
+    root = unattended.run_root(app, session_id)
+    key = (root.id if root is not None else session_id, workspace)
+    if key in _refused(app):
+        return False
+    alone = unattended.is_unattended(app, session_id)
+    answer = _alone(app, session_id, workspace) if alone else None
+    if answer is None:
+        found = Limits()
+
+        def put(asking: Asking) -> bool | None:
+            nonlocal found
+            found = workspace_limits.unanswered(workspace) or Limits()
+            return _put(app, session, workspace, found, asking)
+
+        # A run without a person asks whoever started it, and never shares somebody else's card.
+        answer = ask_once(
+            app,
+            (TOOL, workspace, key[0] if alone else ""),
+            cancelled,
+            settled=lambda: True if workspace_limits.unanswered(workspace) is None else None,
+            put=put,
+            keep=lambda yes: _keep(app, session, workspace, found) if yes else None,
+        )
+    if answer is False:
+        _refused(app).add(key)
+    return answer is True
 
 
 def refused(app: Any, session_id: str) -> GateDecision:
@@ -98,27 +110,35 @@ def _refused(app: Any) -> set[tuple[str, str]]:
     return found  # type: ignore[no-any-return]
 
 
-def _answer(
-    app: Any, session: Any, workspace: str, found: Limits, cancelled: threading.Event | None
-) -> bool | None:
-    """The answer, kept; ``None``: the turn ended first, and nobody said anything."""
+def _said(found: Limits) -> str:
+    return " ".join([_LEAD, *found.told(), _TAIL])
+
+
+def _alone(app: Any, session_id: str, workspace: str) -> bool | None:
+    """The answer the run's own setting gives; ``None``: it asks."""
+    found = workspace_limits.unanswered(workspace)
+    if found is None:
+        return True
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.file,
+        subject=", ".join(found.subjects),
+        question=_said(found),
+    )
+    setting = unattended_trust.answer_alone(app, session_id, about)
+    if setting is UnattendedTrust.accept:
+        workspace_limits.allow_for_now(workspace, found.subjects)
+        return True
+    return False if setting is UnattendedTrust.refuse else None
+
+
+def _put(app: Any, session: Any, workspace: str, found: Limits, asking: Asking) -> bool | None:
+    """Show the card; ``None``: it ended first, and nobody said anything here."""
     from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
 
-    words = " ".join([_LEAD, *found.told(), _TAIL])
-    if unattended.is_unattended(app, session.id):
-        about = unattended_trust.TrustQuestion(
-            unattended_trust.TrustAbout.file, subject=", ".join(found.subjects), question=words
-        )
-        alone = unattended_trust.answer_alone(app, session.id, about)
-        if alone is UnattendedTrust.accept:
-            workspace_limits.allow_for_now(workspace, found.subjects)
-            return True
-        if alone is UnattendedTrust.refuse:
-            return False
     card = {
         "kind": "native",
         "permission_title": _TITLE,
-        "summary": words,
+        "summary": _said(found),
         "answers": ["allow", "deny"],
         "consent": {"scope": TOOL, "lasting": True, **found.facts()},
         "trust_question": True,
@@ -128,14 +148,13 @@ def _answer(
         session.id,
         TOOL,
         {"workspace": workspace},
-        card,
+        asking.card(card),
         workspace,
         gate.script_grants.approval_mode(session),
         "ask",
-        cancelled or threading.Event(),
+        asking,
     )
     if answer == "allow":
-        _keep(app, session, workspace, found)
         return True
     return None if getattr(answer, "outcome", "") == "cancelled" else False
 

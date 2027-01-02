@@ -281,6 +281,8 @@ class Clio:
         self.home = root / "home"
         self.runtime = root / "runtime"
         self.workspace = workspace
+        #: The folder the server is started in, as a launcher or a service has one.
+        self.started_in = workspace
         for folder in (self.home, self.runtime, self.workspace):
             folder.mkdir(parents=True, exist_ok=True)
         self.port = _free_port()
@@ -358,7 +360,7 @@ class Clio:
                     "--port",
                     str(self.port),
                 ],
-                cwd=self.workspace,
+                cwd=self.started_in,
                 env=self.env(),
                 stdout=log,
                 stderr=subprocess.STDOUT,

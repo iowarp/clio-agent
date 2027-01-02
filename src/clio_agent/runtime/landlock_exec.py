@@ -435,10 +435,8 @@ def _exec_fenced(reads: Reads | None, roots: list[str], command_argv: list[str])
     try:
         os.execvp(command_argv[0], command_argv)
     except OSError as exc:  # exec failed — report loud, do not fall through unconfined
-        print(
-            f"landlock_exec reason=exec_failed program={command_argv[0]} detail={exc}",
-            file=sys.stderr,
-        )
+        # In the words of the other fence's helper (``net_udp_client``), which name the program.
+        print(f"clio: could not run {command_argv[0]}: {exc}", file=sys.stderr)
     return EXIT_FENCE_FAILED
 
 

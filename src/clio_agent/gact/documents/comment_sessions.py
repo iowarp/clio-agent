@@ -85,6 +85,28 @@ class SentSession:
     message_id: str = ""
 
 
+def _not_sent(cause: Exception, threads: Sequence[ArtifactReview]) -> CommentSessionError:
+    """The answer to a send whose ``threads`` are kept as failed: a refusal as the sandbox's
+    others, with its facts, and what the message route said as it said it."""
+    from fastapi import HTTPException  # noqa: PLC0415
+
+    kept = [thread.model_dump(mode="json") for thread in threads]
+    one: BaseException | None = cause
+    while one is not None:
+        if isinstance(facts := getattr(one, "facts", None), dict):
+            reason = str(getattr(one, "reason", "") or "refused")
+            return CommentSessionError(403, reason, str(one), facts=facts, threads=kept)
+        if isinstance(one, HTTPException):
+            said: dict[str, Any] = one.detail if isinstance(one.detail, dict) else {}
+            inner = said.get("error")
+            row = inner if isinstance(inner, dict) else said
+            code = str(row.get("error") or "comments_not_sent")
+            message = str(row.get("message") or one.detail)
+            return CommentSessionError(one.status_code, code, message, threads=kept)
+        one = one.__cause__
+    return CommentSessionError(500, "comments_not_sent", str(cause), threads=kept)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -351,7 +373,8 @@ def send_session(
 
     Raises:
         CommentSessionError: an unknown session or artifact, an artifact outside the
-            session's workspace, or a stale version (``stale_artifact_anchor``).
+            session's workspace, a stale version (``stale_artifact_anchor``), or a send that
+            failed: its threads are kept, as failed, and are in the details.
     """
 
     session = app.state.sessions.get(session_id)
@@ -418,7 +441,11 @@ def send_session(
     sent = SentSession(session_key, threads)
     queued = [thread for thread in threads if thread.status == "queued"]
     if queued:
-        dispatched = dispatch_threads(app, deps, session_id, record, version, queued, session_key)
+        dispatched, failure = dispatch_threads(
+            app, deps, session_id, record, version, queued, session_key
+        )
+        if failure is not None:
+            raise _not_sent(failure, dispatched) from failure
         by_id = {thread.id: thread for thread in dispatched}
         sent.threads = [by_id.get(thread.id, thread) for thread in threads]
         sent.message_id = next((t.message_id for t in dispatched if t.message_id), "")
@@ -476,8 +503,12 @@ def dispatch_threads(
     version: ArtifactVersion,
     threads: Sequence[ArtifactReview],
     session_key: str,
-) -> list[ArtifactReview]:
-    """Send queued threads to the agent as one turn; each thread records the outcome."""
+) -> tuple[list[ArtifactReview], Exception | None]:
+    """Send queued threads to the agent as one turn; each thread records the outcome.
+
+    Returns:
+        The threads as they are now, and what kept them from being sent.
+    """
 
     from clio_agent.gact.message_submission import (  # noqa: PLC0415
         accept_message,
@@ -533,7 +564,15 @@ def dispatch_threads(
         ]
         for thread in failed:
             emit_thread(app, thread, "document.review.dispatched")
-        return failed
+        logger.warning(
+            "comments not sent reason=%s session=%s artifact=%s comments=%d: %s",
+            _not_sent(exc, ()).code,
+            session_id,
+            version.artifact_id,
+            len(failed),
+            exc,
+        )
+        return failed, exc
     done = [
         store.update_review(
             t.id,
@@ -546,7 +585,7 @@ def dispatch_threads(
     ]
     for thread in done:
         emit_thread(app, thread, "document.review.dispatched")
-    return done
+    return done, None
 
 
 def dispatch_native(app: "FastAPI", deps: "GactDeps", reviews: Sequence[ArtifactReview]) -> None:

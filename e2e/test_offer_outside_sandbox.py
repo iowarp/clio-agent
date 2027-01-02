@@ -3,7 +3,8 @@
 The agent offers a connector whose entry declares that its server must run outside CLIO's
 sandbox. The person presses Add. Before the connector's server is started or checked even
 once, a second card asks whether it may run outside the sandbox; nothing has started while
-the two cards wait. Allowing it keeps the decision on the connector, and the server's first
+the two cards wait. Another conversation that adds it meanwhile shows the same question, one
+answer is for both, and a stopped one does not wait. Allowing it keeps the decision on the connector, and the server's first
 start is the unconfined one. The fixture server records every start it makes, so "no start
 before the answer" is read from what the servers wrote. A later turn-on asks nothing.
 
@@ -81,44 +82,62 @@ def test_the_outside_sandbox_question_comes_at_add_before_any_start(
     assert clio.get("/v1/system/sandbox").get("active") is True, "the OS fence is not active"
     starts_file = clio.workspace / ".fixture-starts"
     with clio.client() as client:
-        sid = client.sessions.create(title="Offer", approval_mode="bypass").id
-        client.messages.post(sid, "Please use the fixture connector.")
-        try:
-            card = wait_for(
-                lambda: _pending(clio, sid, question=False), 240, "the offer card", step=1.0
-            )
-        except pytest.fail.Exception as exc:
-            pytest.fail(f"{exc}{clio.explain()}")
-        assert not starts_file.exists(), "a server started while the offer card waited"
+        sids = [client.sessions.create(title="Offer", approval_mode="bypass").id for _ in range(3)]
+        outcome: dict[str, httpx.Response] = {}
 
         # Add blocks until the second card is answered, so it is pressed on its own thread.
-        outcome: dict[str, Any] = {}
-
-        def press_add() -> None:
-            outcome["response"] = httpx.post(
-                f"{clio.url}/v1/sessions/{sid}/interactions/{card['id']}/respond",
+        def press_add(sid: str, card: str) -> None:
+            outcome[sid] = httpx.post(
+                f"{clio.url}/v1/sessions/{sid}/interactions/{card}/respond",
                 json={"action": "submit", "values": {}},
                 headers=clio._headers(),
                 timeout=300.0,
             )
 
-        adding = threading.Thread(target=press_add)
-        adding.start()
+        cards, asked, adding = [], {}, {}
         try:
-            question = wait_for(
-                lambda: _pending(clio, sid, question=True), 120, "the question", step=0.5
-            )
+            for sid in sids:
+                client.messages.post(sid, "Please use the fixture connector.")
+                cards.append(
+                    wait_for(
+                        lambda sid=sid: _pending(clio, sid, question=False),
+                        240,
+                        "the offer card",
+                        step=1.0,
+                    )
+                )
+            assert not starts_file.exists(), "a server started while the offer card waited"
+            # The same question in each conversation that needs its answer.
+            for sid, card in zip(sids, cards, strict=True):
+                adding[sid] = threading.Thread(target=press_add, args=(sid, card["id"]))
+                adding[sid].start()
+                asked[sid] = wait_for(
+                    lambda sid=sid: _pending(clio, sid, question=True),
+                    120,
+                    "the question",
+                    step=0.5,
+                )
         except pytest.fail.Exception as exc:
             pytest.fail(f"{exc}{clio.explain()}")
+        sid, other, stopped = sids
+        question = asked[sid]
+        assert len({row["shared_question"] for row in asked.values()}) == 1, asked
         assert not starts_file.exists(), "a server started before the question was answered"
+        # Stopped there, it starts inside the sandbox, as after every question that ended unanswered.
+        client.sessions.cancel(stopped)
+        adding[stopped].join(timeout=60.0)
+        assert not adding[stopped].is_alive(), "Stop did not end its wait"
+        assert _pending(clio, sid, question=True) and _pending(clio, other, question=True)
         row = clio.get(f"/v1/connectors/{CONNECTOR}")
         assert row["outside_sandbox"]["decision"] is None
         assert "outside CLIO's sandbox" in question["summary"]
 
-        clio.post(f"/v1/permissions/{question['id']}", {"action": "allow"})
-        adding.join(timeout=300.0)
-        assert not adding.is_alive(), "Add never returned after the answer"
-        assert outcome["response"].status_code == 200, outcome["response"].text
+        clio.post(f"/v1/permissions/{asked[other]['id']}", {"action": "allow"})  # in either
+        for one in (sid, other):
+            adding[one].join(timeout=300.0)
+            assert not adding[one].is_alive(), "Add never returned after the answer"
+            assert outcome[one].status_code == 200, outcome[one].text
+        assert _pending(clio, sid, question=True) is None
         try:
             wait_for(lambda: client.sessions.get(sid).status not in BUSY, 300, "the turn", 1.0)
         except pytest.fail.Exception as exc:

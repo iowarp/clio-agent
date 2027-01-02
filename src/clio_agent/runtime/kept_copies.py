@@ -36,7 +36,9 @@ _EVERY_S = 1.0
 type _Seen = tuple[int, int, int]
 #: By copy: the person's file, and what it was when it was copied last; ``None``: not there.
 _COPIES: dict[Path, tuple[Path, _Seen | None]] = {}
-_LOCK = threading.Lock()
+#: Held to look at the table alone; ``_COPYING`` while the person's files are read, which a slow
+#: disk or network folder can make long. Only who needs a copy that was never made waits for that.
+_LOCK, _COPYING = threading.Lock(), threading.Lock()
 _WATCHING: threading.Thread | None = None
 
 
@@ -110,8 +112,10 @@ def _watch() -> None:
 
 def refresh() -> None:
     """Bring every copy to what the person's ticket is now."""
-    with _LOCK:
-        for copy, (place, seen) in list(_COPIES.items()):
+    with _COPYING:
+        with _LOCK:
+            known = list(_COPIES.items())
+        for copy, (place, seen) in known:
             now = _seen(place)
             if now == seen and (now is None or copy.exists()):
                 continue
@@ -125,7 +129,9 @@ def refresh() -> None:
                     "reason=kept_copy_not_written path=%s error=%s", place, type(exc).__name__
                 )
                 continue
-            _COPIES[copy] = (place, now)
+            with _LOCK:
+                if _COPIES[copy][0] == place:  # else it is to be a copy of another by now
+                    _COPIES[copy] = (place, now)
 
 
 def _seen(path: Path) -> _Seen | None:

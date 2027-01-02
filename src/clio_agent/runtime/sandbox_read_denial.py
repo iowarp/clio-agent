@@ -16,6 +16,9 @@ went without (:func:`.sign_ins.missed`), so the agent reads what to ask for.
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
@@ -91,6 +94,67 @@ def closed_sign_in(path: Path | str, *, of_plugin: bool) -> bool:
 def missed_sign_ins(text: str, command: str, *, failed: bool) -> list[str]:
     """The closed sign-ins ``command`` went without, by the ``text`` its programs printed."""
     return [str(path) for path in sign_ins.missed(text, command, asked_for, failed=failed)]
+
+
+#: What a shell, ``env``, Python and CLIO's own helper say of a program they could not start: by
+#: its name, which the ``PATH`` leads to a file, or by its path.
+_NO_START = (
+    re.compile(
+        r"(?:^|[\s:‘'\"])([^\s:‘’'\"]+)[’'\"]?: (?:\[Errno 13\] )?"
+        r"(?:permission denied|operation not permitted|command not found|not found|bad interpreter)",
+        re.IGNORECASE | re.MULTILINE,
+    ),
+    re.compile(r"command not found: ([^\s:]+)$", re.MULTILINE),
+    re.compile(r"\[Errno (?:2|13)\][^:\n]*: ['\"]([^'\"\n]+)['\"]"),
+)
+
+
+def unreadable_programs(text: str) -> list[str]:
+    """The closed files of the programs that ``text`` says could not be started.
+
+    A fence shows a closed folder empty, or refuses it, so a shell says no more than the bare
+    name, and a script whose interpreter is closed reads as closed itself.
+    """
+    found: dict[str, None] = {}
+    for name in (match.group(1) for said in _NO_START for match in said.finditer(text)):
+        program = Path(name) if os.path.isabs(name) else _on_path(name)
+        if program is None or not program.is_file():
+            continue
+        found.update((str(one), None) for one in (program, *_interpreter(program)) if _closed(one))
+    return list(found)
+
+
+def _closed(path: Path) -> bool:
+    return asked_for(path) or blocked(path)
+
+
+def _on_path(name: str) -> Path | None:
+    """The file the ``PATH`` leads to, as it does outside the fence."""
+    found = shutil.which(name) if "/" not in name else None
+    return Path(found) if found else None
+
+
+def _interpreter(program: Path) -> tuple[Path, ...]:
+    try:
+        with program.open("rb") as file:
+            first = file.readline(256)
+    except OSError:
+        return ()
+    words = first[2:].decode("utf-8", "replace").split() if first.startswith(b"#!") else []
+    if words and Path(words[0]).name == "env":
+        words = [str(_on_path(word) or "") for word in words[1:] if not word.startswith("-")]
+    return (Path(words[0]),) if words and Path(words[0]).is_file() else ()
+
+
+def programs_message(
+    paths: Sequence[str],
+    roots: Sequence[str],
+    *,
+    seam: Literal["shell", "script", "tool"] = "shell",
+) -> str:
+    """What the model reads when a program did not start since the fence closes its file."""
+    then = _ask_first(roots, seam) if roots else "The read rules close it to every command."
+    return f"{kept_from(paths)} That program did not start for this reason alone. {then}"
 
 
 def missed_message(
@@ -184,8 +248,10 @@ __all__ = [
     "missed_sign_ins",
     "opened_by_answer",
     "passed_over_message",
+    "programs_message",
     "read_denied_message",
     "server_message",
     "sign_in_folder",
     "unreadable",
+    "unreadable_programs",
 ]

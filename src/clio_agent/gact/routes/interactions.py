@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from clio_agent import conf
 from clio_agent.arc.task_types import QuestionReply
 from clio_agent.errors import ClioError
-from clio_agent.gact import agent_needs, connector_setup, core_write_refusal
+from clio_agent.gact import agent_needs, connector_setup, core_write_refusal, shared_question
 from clio_agent.gact.a2ui_actions.record import last_action_wire
 from clio_agent.gact.hook_question import InvalidChoice, settled
 from clio_agent.gact.human_controls import intervene
@@ -232,6 +232,8 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
             **({"access": row["access"]} if isinstance(row.get("access"), Mapping) else {}),
             **({"script": row["script"]} if isinstance(row.get("script"), Mapping) else {}),
             **({"consent": row["consent"]} if isinstance(row.get("consent"), Mapping) else {}),
+            # How many other conversations show the same question now: one answer is for all.
+            **({"also_asked": also} if (also := shared_question.others(app, row)) else {}),
             **({"hook": row["hook"]} if isinstance(row.get("hook"), Mapping) else {}),
             **({"choices": row["choices"]} if row.get("choices") else {}),
             **({"replaced_by": row["replaced_by"]} if row.get("replaced_by") else {}),

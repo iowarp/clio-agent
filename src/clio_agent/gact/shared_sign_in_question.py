@@ -9,14 +9,14 @@ was turned on with no conversation is asked about here too, and a server the per
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 from clio.settings import UnattendedTrust
 from clio_agent.connectors import shared_sandbox
-from clio_agent.gact import connector_outside, unattended_trust
+from clio_agent.gact import connector_outside, unattended, unattended_trust
 from clio_agent.gact.session_fleet import session_workspace_root
+from clio_agent.gact.shared_question import Asking, ask_once
 from clio_agent.plugins import shared_sign_ins
 from clio_agent.plugins.personal_state import holder_of
 
@@ -28,7 +28,6 @@ __all__ = ["TOOL", "ask"]
 
 #: The permission row's tool name, and the scope of its consent.
 TOOL = "plugin_shared_sign_in"
-_LOCK = threading.Lock()
 
 
 def ask(app: Any, session_id: str, plugins: set[str], connectors: Collection[str] = ()) -> None:
@@ -41,12 +40,51 @@ def ask(app: Any, session_id: str, plugins: set[str], connectors: Collection[str
     store = plugin_service(app).store
     for record in store.every_installed_record():
         if record.id in plugins and store.trusted(record):
-            with _LOCK:  # two turns of one plugin: the second has the answer of the first
-                parts = shared_sign_ins.missing(store, record)
-                if parts and (session_id, record.id) not in _refused(app):
-                    _ask(app, session_id, store, record, parts)
+            _ask_about(app, session_id, store, record)
     for server in (*sorted(connectors), *_written(app, session_id)):
         connector_outside.ask_to_share(app, session_id, server)
+
+
+def _ask_about(app: Any, session_id: str, store: PluginStore, record: PluginRecord) -> None:
+    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
+    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+
+    key = (session_id, record.id)
+    if key in _refused(app) or not shared_sign_ins.missing(store, record):
+        return
+    parts = shared_sign_ins.missing(store, record)
+    title, named = declaration_of(record).title or record.id, ", ".join(sorted(parts))
+    about = unattended_trust.TrustQuestion(
+        unattended_trust.TrustAbout.own_access,
+        subject=record.id,
+        question=f"Let {title} share what {named} signs in with?",
+        plugin=record.id,
+    )
+    alone = unattended_trust.answer_alone(app, session_id, about)
+    if alone is UnattendedTrust.accept:
+        shared_sign_ins.allow_for_now(record, parts)
+        return
+    if alone is UnattendedTrust.refuse:
+        _refused(app).add(key)
+        return
+    by_itself = session_id if unattended.is_unattended(app, session_id) else ""
+    answer = ask_once(
+        app,
+        (TOOL, record.id, by_itself),
+        gate.question_cancel_token(app, session_id),
+        settled=lambda: None if shared_sign_ins.missing(store, record) else True,
+        put=lambda asking: _put(app, session_id, record, title, named, asking),
+        keep=lambda yes: _keep(store, record, parts) if yes else None,
+    )
+    if answer is False:
+        _refused(app).add(key)
+
+
+def _keep(store: PluginStore, record: PluginRecord, parts: set[str]) -> None:
+    with store.changing() as state:
+        if (entry := holder_of(state, record.marketplace)) is not None:
+            kept = entry.setdefault(shared_sign_ins.KEY, {}).get(record.id, ())
+            entry[shared_sign_ins.KEY][record.id] = sorted({*kept, *parts})
 
 
 def _written(app: Any, session_id: str) -> list[str]:
@@ -74,52 +112,35 @@ def _refused(app: Any) -> set[tuple[str, str]]:
     return found  # type: ignore[no-any-return]
 
 
-def _ask(
-    app: Any, session_id: str, store: PluginStore, record: PluginRecord, parts: set[str]
-) -> None:
-    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415
-    from clio_agent.plugin_host._declared import declaration_of  # noqa: PLC0415
+def _put(
+    app: Any, session_id: str, record: PluginRecord, title: str, named: str, asking: Asking
+) -> bool | None:
+    """Show the card; ``None``: it ended first, and nobody said anything here."""
+    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - import cycle
 
-    title, named = declaration_of(record).title or record.id, ", ".join(sorted(parts))
-    about = unattended_trust.TrustQuestion(
-        unattended_trust.TrustAbout.own_access,
-        subject=record.id,
-        question=f"Let {title} share what {named} signs in with?",
-        plugin=record.id,
+    card = {
+        "kind": "native",
+        "permission_title": f"Let {title} share a sign-in with the agent's commands",
+        "summary": (
+            f"{named} does not run in a container of its own on this computer. What it signs "
+            "in with can be read by the agent's commands, and by other plugins' programs "
+            "that run there, while it runs."
+        ),
+        "answers": ["allow", "deny"],
+        "consent": {"scope": TOOL, "plugin": title, "part": named, "lasting": True},
+        "trust_question": True,
+    }
+    answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
+        app,
+        session_id,
+        TOOL,
+        {"plugin": record.id, "plugin_title": title, "part": named},
+        asking.card(card),
+        record.id,
+        gate.script_grants.approval_mode(app.state.sessions.get(session_id)),
+        "ask",
+        asking,
     )
-    alone = unattended_trust.answer_alone(app, session_id, about)
-    if alone is UnattendedTrust.accept:
-        shared_sign_ins.allow_for_now(record, parts)
-        return
-    answer: Any = "deny"
-    if alone is not UnattendedTrust.refuse:
-        card = {
-            "kind": "native",
-            "permission_title": f"Let {title} share a sign-in with the agent's commands",
-            "summary": (
-                f"{named} does not run in a container of its own on this computer. What it signs "
-                "in with can be read by the agent's commands, and by other plugins' programs "
-                "that run there, while it runs."
-            ),
-            "answers": ["allow", "deny"],
-            "consent": {"scope": TOOL, "plugin": title, "part": named, "lasting": True},
-            "trust_question": True,
-        }
-        answer = gate._ask_person(  # noqa: SLF001 - CLIO's one way to ask a person
-            app,
-            session_id,
-            TOOL,
-            {"plugin": record.id, "plugin_title": title, "part": named},
-            card,
-            record.id,
-            gate.script_grants.approval_mode(app.state.sessions.get(session_id)),
-            "ask",
-            threading.Event(),
-        )
     if answer == "allow":
-        with store.changing() as state:
-            if (entry := holder_of(state, record.marketplace)) is not None:
-                kept = entry.setdefault(shared_sign_ins.KEY, {}).get(record.id, ())
-                entry[shared_sign_ins.KEY][record.id] = sorted({*kept, *parts})
-    elif getattr(answer, "outcome", "") != "cancelled":
-        _refused(app).add((session_id, record.id))
+        return True
+    return None if getattr(answer, "outcome", "") == "cancelled" else False

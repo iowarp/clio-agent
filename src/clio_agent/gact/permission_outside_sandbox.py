@@ -40,6 +40,10 @@ def answer_fields(context: Mapping[str, Any] | None) -> dict[str, Any]:
         fields["actions"] = answers
     if isinstance(consent := (context or {}).get("consent"), Mapping):
         fields["consent"] = dict(consent)
+    if mark := (context or {}).get("shared_question"):
+        fields["shared_question"] = (
+            mark  # another conversation shows it too (:mod:`.shared_question`)
+        )
     if isinstance(hook := (context or {}).get("hook"), Mapping):
         fields["hook"] = dict(hook)  # what hooks ask and changed (:mod:`.hook_question`)
     if isinstance(by := (context or {}).get("replacement"), Mapping):

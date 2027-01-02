@@ -375,6 +375,11 @@ def _session_temp(session_id: str | None) -> dict[str, str]:
 
 
 def posix_command(command: str, environment: dict[str, str]) -> str:
-    """Restore managed tools after login profiles initialize the host's PATH."""
-    prefix = environment.get("CLIO_EXECUTION_PATH", "")
-    return f'export PATH={shlex.quote(prefix)}:"$PATH"\n{command}' if prefix else command
+    """Restore what a login profile may have set anew: the way out the fence gives the command
+    (:func:`.net_udp_client.after_profile`), and the managed tools before the host's PATH."""
+    from clio_agent.runtime.net_udp_client import AFTER_PROFILE_VARIABLE as name  # noqa: N811, PLC0415
+
+    lines = [f'if [ -n "${{{name}-}}" ]; then eval "${name}"; unset {name}; fi']
+    if prefix := environment.get("CLIO_EXECUTION_PATH", ""):
+        lines.append(f'export PATH={shlex.quote(prefix)}:"$PATH"')
+    return "\n".join([*lines, command])

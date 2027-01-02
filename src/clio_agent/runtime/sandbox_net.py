@@ -154,13 +154,14 @@ def wrap_udp_proxy(
     records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
     The same helper serves the child's ``gh`` and Git (:mod:`.net_github`), and does so alone
     for a fence that lets a child make no UDP socket (``udp`` false). ``always`` starts the
-    program behind it even with nothing to serve: it gives the program its own ``TMPDIR`` back.
+    program behind it even with nothing to serve: it gives the program its own ``TMPDIR`` back,
+    and a login shell the settings its profiles change (:func:`.net_udp_client.after_profile`).
     """
     from clio_agent.runtime import net_github, net_udp_client  # noqa: PLC0415
 
     helper = net_env.get(net_udp_client.HELPER_VARIABLE)
     if not udp or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
-        if always or net_env.get(net_github.ROUTE_VARIABLE):
+        if always or "-lc" in args or net_env.get(net_github.ROUTE_VARIABLE):
             script = str(Path(net_github.__file__).resolve())
             return _own_python(), ["-I", script, "--", command, *args]
         return command, list(args)

@@ -50,6 +50,11 @@ GIVEN = "the-person-gave-this-one"
 #: The person's own sign-in for a host of theirs, in their ``.netrc``.
 NETRC = "machine git.example.org login ada password the-persons-own"
 OWN, KEPT = "notes-keeps-this-itself", "another-program-keeps-this"
+#: What a site has every login shell export, and each command of the agent's is one: its
+#: certificates for Git, its own proxy and its own folder for ``gh``.
+SITE_PROFILE = """export GIT_SSL_CAINFO=/etc/hosts GH_CONFIG_DIR=/nowhere
+export HTTPS_PROXY=http://192.0.2.1:3128 https_proxy=http://192.0.2.1:3128
+"""
 #: The tool of the plugin's MCP server.
 TOLD = "notes_environment"
 SERVER = REPO / "tests" / "fixtures" / "environment_server.py"
@@ -318,6 +323,7 @@ def test_a_plugin_uses_a_sign_in_it_never_has(
     person = tmp_path / "clio" / "person"
     person.mkdir(parents=True)
     (person / ".netrc").write_text(NETRC, encoding="utf-8")
+    (person / ".bash_profile").write_text(SITE_PROFILE, encoding="utf-8")
     with github_standin(tmp_path / "github", OF_CLIO) as github:
         clio = own_clio(
             extra_env={

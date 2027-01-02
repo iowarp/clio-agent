@@ -45,7 +45,9 @@ from clio_agent.runtime import (
 from clio_agent.runtime.clear_secrets import github_authority_folder
 from clio_agent.runtime.read_profiles import documents_helper_profile, plugin_worker_profile
 from clio_agent.runtime.read_rules import ReadProfile
-from clio_agent.runtime.sandbox_codex import compose_codex_spawn
+from clio_agent.runtime.sandbox_codex import compose_codex_spawn, detect_codex
+from clio_agent.runtime.sandbox_codex_probe import probe_codex_linux_fence
+from clio_agent.runtime.sandbox_diagnosis import diagnose_confined
 from clio_agent.runtime.sign_ins import (
     KERBEROS_VARIABLE,
     MOVED_BY,
@@ -476,8 +478,31 @@ def test_a_sign_in_kept_in_a_file_is_read_by_the_child_it_is_for(
             authority,
         ):  # open there, so nothing would run
             file.unlink()
+        # With these places made, the next start still finds its stronger fence.
+        if fence.mechanism == sandbox.MECHANISM_CODEX:
+            verdict = probe_codex_linux_fence(str(detect_codex().binary_path))
+            assert verdict[0], verdict.detail
         given = [grant, others, server]
         assert _readable(fence, given, [home.root], None, [grant.parent], in_home=True) == {grant}
+
+    # A program that is closed is named, by whatever did not start it.
+    program = home.ssh.parent / "deploy"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(program.parent), prepend=os.pathsep)
+    for argv in ([str(program)], ["/bin/sh", "-c", "deploy"], ["/usr/bin/env", "deploy"]):
+        if os.name == "nt":
+            break
+        spawn = _confine(fence, argv, writes, None)
+        done = _run(spawn, writes[0])
+        found = diagnose_confined(
+            spawn.result,
+            exit_code=done.returncode,
+            stderr=done.stderr,
+            command=" ".join(argv),
+            cwd=writes[0],
+        )
+        assert found is not None and found["paths"] == [str(program)], (argv, done, found)
 
 
 def test_what_a_command_reads_in_clio_folders_it_cannot_change(
