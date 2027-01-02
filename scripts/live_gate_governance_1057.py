@@ -66,7 +66,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
-import access_key  # noqa: E402, F401 - signs what this asks CLIO
+import access_key  # noqa: E402 - signs what this asks CLIO
 
 REPO = Path(__file__).resolve().parent.parent
 #: A shell-capable agent from the default marketplace, pinned for the P2 hook proof.
@@ -369,6 +369,7 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - a live gate is an inherentl
     env["CLIO_SERVER_CONF"] = str(cte_yaml)
     env["CLIO_CORE_PORT"] = str(args.core_port)
     env["CLIO_RUNTIME_STATE_DIR"] = str(state_dir)
+    access_key.runs_with(env)
     # Fresh per-run hook trust store: the default store is the USER-scope hooks.trust.json,
     # which persists across gate runs — a fingerprint recorded by an older script iteration
     # reads this run's regenerated hooks.json as hook_untrusted_content_changed and the
