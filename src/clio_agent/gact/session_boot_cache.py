@@ -6,7 +6,11 @@ This module persists a compact JSON mirror of the last bound session index and
 bodies so warm launches serve read-only session listings immediately (200 OK).
 
 ``clio-core`` remains the single source of truth for all writes: mutations still
-require ``bind()`` and refresh this mirror after landing.
+require ``bind()`` and mark this mirror stale after landing. The mirror holds every
+session, so it is not written for each change: :class:`BootCacheWriter` writes it a
+moment later, once for all the changes made meanwhile, and releasing clio-core at a
+stop writes what is left. After a crash the list shown before ``bind()`` can miss the
+last moments; ``bind()`` replaces it with clio-core's own.
 """
 
 from __future__ import annotations
@@ -15,7 +19,9 @@ import dataclasses
 import json
 import logging
 import os
-from collections.abc import Iterable, Mapping
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +31,11 @@ logger = logging.getLogger(__name__)
 
 BOOT_CACHE_FILENAME = "sessions_boot_cache.json"
 _CACHE_VERSION = 1
+#: How long a change waits for others before the mirror is written again, in seconds.
+REFRESH_SECONDS = 2.0
+#: A large mirror waits this many times what its last write took, so writing it stays a
+#: small share of the server's time however many sessions there are.
+REFRESH_PACE = 20.0
 _COLUMN_FIELDS = tuple(f.name for f in dataclasses.fields(RecordColumns))
 
 
@@ -93,7 +104,7 @@ def save_boot_cache(
     """Atomically persist session columns and bodies to ``path``."""
     payload: dict[str, Any] = {
         "version": _CACHE_VERSION,
-        "rows": [dataclasses.asdict(row) for row in columns],
+        "rows": [{name: getattr(row, name) for name in _COLUMN_FIELDS} for row in columns],
         "bodies": dict(bodies),
     }
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -107,3 +118,51 @@ def save_boot_cache(
             tmp.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+class BootCacheWriter:
+    """Writes the mirror behind the changes: :meth:`mark` is cheap, :meth:`flush` is now.
+
+    Args:
+        path: Where the mirror is.
+        snapshot: The rows and bodies to write, read when a write starts.
+    """
+
+    def __init__(
+        self, path: Path, snapshot: Callable[[], tuple[list[RecordColumns], dict[str, str]]]
+    ) -> None:
+        self._path, self._snapshot = path, snapshot
+        self._lock = threading.Lock()
+        self._writing = threading.Lock()
+        self._stale = False
+        self._running = False
+        self._last_write_s = 0.0
+
+    def mark(self) -> None:
+        """A session changed: the mirror is written again shortly."""
+        with self._lock:
+            self._stale = True
+            if self._running:
+                return
+            self._running = True
+        threading.Thread(target=self._run, name="clio-session-boot-cache", daemon=True).start()
+
+    def flush(self) -> None:
+        """Write the mirror now if a change is not in it yet."""
+        with self._writing:  # a later caller writes what an earlier write missed
+            with self._lock:
+                if not self._stale:
+                    return
+                self._stale = False
+            started = time.monotonic()
+            save_boot_cache(self._path, *self._snapshot())
+            self._last_write_s = time.monotonic() - started
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(max(REFRESH_SECONDS, REFRESH_PACE * self._last_write_s))
+            self.flush()
+            with self._lock:
+                if not self._stale:
+                    self._running = False
+                    return

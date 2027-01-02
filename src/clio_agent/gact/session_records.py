@@ -54,7 +54,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from sortedcontainers import SortedList
 
@@ -73,6 +73,9 @@ from clio_agent.gact.session_index_columns import (
 )
 from clio_agent.gact.transcript_file import TranscriptNotReadyError
 from clio_agent.runtime.stream_audit import stream_audit
+
+if TYPE_CHECKING:
+    from clio_agent.gact.session_boot_cache import BootCacheWriter
 
 logger = logging.getLogger(__name__)
 
@@ -357,8 +360,7 @@ class SessionRecords:
         #: Rows whose extension columns were not loaded (indexed before they existed,
         #: or their bucket rewritten by an older CLIO): the column migration fills them.
         self._unfilled: set[str] = set()
-        self._boot_cache_path: Optional[Path] = None
-        self._boot_write_lock = threading.Lock()
+        self._boot_cache: Optional[BootCacheWriter] = None
         self._boot_cache_loaded = False
         self._boot_bodies: dict[str, str] = {}
 
@@ -366,14 +368,15 @@ class SessionRecords:
 
     def set_boot_cache(self, path: Optional[Path]) -> None:
         """Load the read-through boot cache from ``path`` so warm reads succeed before bind."""
-        self._boot_cache_path = path
-        if path is None or self._bound.is_set():
-            return
         from clio_agent.gact.session_boot_cache import (  # noqa: PLC0415
+            BootCacheWriter,
             is_fresh_home,
             load_boot_cache,
         )
 
+        self._boot_cache = None if path is None else BootCacheWriter(path, self._boot_snapshot)
+        if path is None or self._bound.is_set():
+            return
         loaded = load_boot_cache(path)
         if loaded is None:
             if not is_fresh_home(path):
@@ -392,28 +395,24 @@ class SessionRecords:
             self._boot_bodies = dict(bodies)
             self._boot_cache_loaded = True
 
-    def _persist_boot_cache(self, *, populate_bodies: bool = False) -> None:
-        path = self._boot_cache_path
-        if path is None or not self._bound.is_set():
-            return
-        if populate_bodies:
-            with self._lock:
-                missing = [sid for sid in self._columns if sid not in self._boot_bodies]
-            if missing:
-                fetched = self.bodies_for(missing)
-                with self._lock:
-                    for sid, body in fetched.items():
-                        if sid in self._columns:
-                            self._boot_bodies.setdefault(sid, body)
-        from clio_agent.gact.session_boot_cache import save_boot_cache  # noqa: PLC0415
+    def _fill_boot_cache(self, cache: BootCacheWriter) -> None:
+        """Read the bodies the mirror does not hold yet, then write it (once, after bind)."""
+        with self._lock:
+            missing = [sid for sid in self._columns if sid not in self._boot_bodies]
+        fetched = self.bodies_for(missing)
+        with self._lock:
+            for sid, body in fetched.items():
+                if sid in self._columns:
+                    self._boot_bodies.setdefault(sid, body)
+        cache.mark()
 
-        # Independent acknowledgements can race. Snapshot only after acquiring
-        # the file writer, never across a clio-core read.
-        with self._boot_write_lock:
-            with self._lock:
-                rows = list(self._columns.values())
-                bodies = dict(self._boot_bodies)
-            save_boot_cache(path, rows, bodies)
+    def _boot_snapshot(self) -> tuple[list[RecordColumns], dict[str, str]]:
+        with self._lock:
+            return list(self._columns.values()), dict(self._boot_bodies)
+
+    def _mirror_changed(self) -> None:
+        if self._boot_cache is not None and self._bound.is_set():
+            self._boot_cache.mark()
 
     @property
     def bound(self) -> bool:
@@ -499,11 +498,11 @@ class SessionRecords:
                 self._writer.submit(changes)
                 self._memory.data.clear()
             self._bound.set()
-        if self._boot_cache_path is not None:
+        if self._boot_cache is not None:
             threading.Thread(
-                target=self._persist_boot_cache,
-                kwargs={"populate_bodies": True},
-                name="clio-session-boot-cache",
+                target=self._fill_boot_cache,
+                args=(self._boot_cache,),
+                name="clio-session-boot-cache-fill",
                 daemon=True,
             ).start()
 
@@ -537,10 +536,13 @@ class SessionRecords:
     def flush(self, timeout: float = _WRITE_WAIT_SECONDS) -> bool:
         """Wait until every submitted write has landed (shutdown, tests)."""
         deadline = time.monotonic() + timeout
-        return self._writer.flush(timeout) and (
+        landed = self._writer.flush(timeout) and (
             self._lifecycle_writer is None
             or self._lifecycle_writer.flush(max(0, deadline - time.monotonic()))
         )
+        if self._boot_cache is not None and self._bound.is_set():
+            self._boot_cache.flush()
+        return landed
 
     # ---- the index ------------------------------------------------------------
 
@@ -631,15 +633,14 @@ class SessionRecords:
                     bodies.pop(bucket)  # only extension columns moved: index/<nn> stands
                 changes.update(bodies)
             ticket = self._submit(changes, lifecycle=lifecycle)
-            if self._boot_cache_path is not None and self._bound.is_set():
+            if self._boot_cache is not None and self._bound.is_set():
                 self._boot_bodies[columns.id] = body
         return ticket
 
     def settle_write(self, ticket: WriteTickets) -> None:
         """Confirm a queued update before returning to an off-loop caller."""
         self._settle(ticket)
-        if self._boot_cache_path is not None and self._bound.is_set():
-            self._persist_boot_cache()
+        self._mirror_changed()
 
     def workspace_confirmed(self, sid: str, target: str) -> bool:
         """A same-target retry must not trust a stale bucket or an unlanded restore."""
@@ -699,9 +700,9 @@ class SessionRecords:
                 return False
             for row in columns.values():
                 self._index(row)
-            if self._boot_cache_path is not None and self._bound.is_set():
+            if self._boot_cache is not None and self._bound.is_set():
                 self._boot_bodies.update(bodies)
-        self._persist_boot_cache()
+        self._mirror_changed()
         return True
 
     def reindex(self, rows: Iterable[RecordColumns], attempted: Iterable[str] = ()) -> int:
