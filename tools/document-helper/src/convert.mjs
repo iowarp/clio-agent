@@ -7,7 +7,9 @@ import { exportXlsxPdf } from 'ooxml-core/xlsx/pdf-export';
 import { loadWorkbook } from 'ooxml-core/xlsx/load';
 import { failureOf } from './failure.mjs';
 import { chooseFonts } from './fonts.mjs';
+import { loss } from './losses.mjs';
 import { calculate, hasUncalculated } from './recalculate.mjs';
+import { acceptTrackedChanges } from './tracked.mjs';
 
 /** Loading fails on a damaged file; what fails after it is the helper's own fault. */
 async function loaded(load) {
@@ -32,8 +34,16 @@ function replacedInText(measured) {
 	return [...pairs.values()];
 }
 
+/** The tracked changes of an old file, as something its pages do not show. */
+const trackedChanges = ({ kind, count }) =>
+	kind ? [{ kind, reason: sentence(loss(kind, count).message), pages: [] }] : [];
+
+const sentence = (text) => `${text[0].toUpperCase()}${text.slice(1)}.`;
+
 async function text(bytes, request) {
-	const document = await loaded(() => loadDocument(bytes));
+	// What a tracked change deletes would be drawn as if nobody had deleted it.
+	const source = acceptTrackedChanges(bytes, request.extension);
+	const document = await loaded(() => loadDocument(source.bytes));
 	const { fonts, fontSubstitutions } = await chooseFonts(document.model, request.fonts, { plain: false });
 	const { bytes: pdf, report } = await exportDocxPdf(document.model, {
 		fonts,
@@ -43,7 +53,7 @@ async function text(bytes, request) {
 	});
 	return {
 		pdf,
-		report,
+		report: { ...report, omitted: [...trackedChanges(source), ...report.omitted] },
 		replaced: replacedInText(report.fontMeasurement ?? []),
 		unit: 'page',
 		places: ({ pages }) => pages.map(String),

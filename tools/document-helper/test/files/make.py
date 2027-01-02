@@ -21,6 +21,7 @@ from docx.oxml import parse_xml
 from layouts import layouts
 from lxml import etree
 from metafiles import CASES
+from old import FORMATS, everything
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.worksheet.pagebreak import Break
 from PIL import Image
@@ -277,11 +278,13 @@ def metafiles():
 def converted():
     """The older and the OpenDocument formats, by LibreOffice."""
     with tempfile.TemporaryDirectory() as folder:
+        everything(Path(folder))
         for name, formats in {
             "report.docx": ("odt", "rtf", "doc"),
             "book.xlsx": ("ods", "xls"),
             "deck.pptx": ("odp", "ppt"),
             "tints.pptx": ("ppt",),
+            **FORMATS,
         }.items():
             for extension in formats:
                 subprocess.run(
@@ -293,7 +296,7 @@ def converted():
                         extension,
                         "--outdir",
                         folder,
-                        str(HERE / name),
+                        str(Path(folder if name in FORMATS else HERE) / name),
                     ],
                     check=True,
                 )
