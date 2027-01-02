@@ -30,11 +30,19 @@ if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
     from clio_agent.plugins.npm_packages import InstalledNpm
 
-__all__ = ["PACKAGES_FOLDER", "document_with_imports", "page_packages", "served_file"]
+__all__ = [
+    "PACKAGES_FOLDER",
+    "document_with_imports",
+    "page_packages",
+    "served_file",
+    "unresolved_note",
+]
 
 #: The folder of a page's address with its plugin's npm packages.
 PACKAGES_FOLDER = "@packages/"
 _HEAD = re.compile(r"<head(?:\s[^>]*)?>|<html(?:\s[^>]*)?>|<!doctype[^>]*>", re.IGNORECASE)
+#: How a browser says that it does not know a name a page imports (Chromium).
+_UNRESOLVED = re.compile(r'Failed to resolve module specifier "([^"]+)"')
 _COUNTED = re.compile(r"(\d+) of (\d+)")
 
 
@@ -94,6 +102,24 @@ def served_file(view: OpenView, path: str) -> Path | None:
             return None
         return view_file(view.npm.modules, path.removeprefix(PACKAGES_FOLDER))
     return view_file(view.source.folder, path)
+
+
+def unresolved_note(view: OpenView, said: str) -> str:
+    """What an author does about a name the browser did not find, where that is of a package the
+    plugin has: it has no module for browsers."""
+
+    found = _UNRESOLVED.search(said)
+    if found is None or view.npm is None:
+        return ""
+    name = found[1]
+    package = "/".join(name.split("/")[: 2 if name.startswith("@") else 1])
+    if not (view.npm.modules / package).is_dir():
+        return ""
+    return (
+        f". The package {package} is there, and has no module for browsers under this name: it is "
+        "CommonJS or for Node.js. Take another package, or bundle it in a build of your own and "
+        "put the output beside the page."
+    )
 
 
 def document_with_imports(view: OpenView, path: str, content: bytes) -> tuple[bytes, str]:

@@ -429,6 +429,7 @@
   "requirements": [
     "pymatgen>=2026.1"
   ],
+  "npm_requirements": [],
   "runtimes": [
     "tectonic"
   ],

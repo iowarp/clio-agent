@@ -12,15 +12,18 @@ import io
 import json
 import re
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from clio.agent import Agent
 from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.findings import ManifestError
 from clio_agent.plugins.local import MAX_BYTES, PRIVATE_MARKETPLACE
 from clio_agent.plugins.marketplace import NATIVE_INDEX
+from clio_agent.plugins.npm_export import with_npm_lock
 from clio_agent.plugins.package_contents import LeftOut, shareable
 from clio_agent.plugins.package_files import outside_link, package_files
 from clio_agent.plugins.packager import PackageFiles, Packed, pack, read_file
@@ -185,9 +188,14 @@ def _as_package(path: Path) -> Packed:
     try:
         source = PluginSource.at(path)
         if source.form is not SourceForm.released:
-            return pack(PluginClassReader().read(source), source)
+            declaration = PluginClassReader().read(source)
+            packed = pack(declaration, source)
+            files = with_npm_lock(packed.files, declaration.npm_requirements)
+            return replace(packed, files=files)
     except (SourceProblem, ManifestError):
         pass
+    except PluginPackagesError as exc:  # a backup without the list would not load elsewhere
+        raise LocalExportError(409, f"{path.name}: {exc}") from exc
     if path.is_file():
         return Packed({path.name: read_file(path)})
     took = shareable(path)

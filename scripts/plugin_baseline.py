@@ -155,6 +155,7 @@ SAID: dict[str, tuple[str, ...]] = {
         "network",
         "capabilities",
         "requirements",
+        "npm_requirements",
         "runtimes",
     ),
     "tools": ("replaces",),

@@ -18,7 +18,9 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from clio_agent.plugins.class_reader import PluginClassReader
+from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.findings import MANIFEST_FILE, Finding, FindingCode, ManifestError
+from clio_agent.plugins.npm_export import npm_lock_findings, with_npm_lock
 from clio_agent.plugins.package_check import manifest_out_of_date, standard_findings
 from clio_agent.plugins.packager import pack, tree, write_file
 from clio_agent.plugins.source import (
@@ -75,7 +77,8 @@ def problems(source: PluginSource) -> PackageUpdate:
     """What stands between a package and its class: a mistake in either, or a file that differs."""
 
     declaration = PluginClassReader().read(source)
-    found = (*declaration.findings, *manifest_out_of_date(source))
+    lock = npm_lock_findings(tree(source.root), declaration.npm_requirements)
+    found = (*declaration.findings, *manifest_out_of_date(source), *lock)
     return PackageUpdate(plugin=declaration.id, folder=str(source.root), findings=found)
 
 
@@ -92,9 +95,15 @@ def bring_up_to_date(source: PluginSource) -> PackageUpdate:
             findings.append(problem.finding)
         else:
             findings += [*packed.findings, *standard_findings(packed.files)]
+            files = packed.files
+            if not findings:
+                try:
+                    files = with_npm_lock(files, declaration.npm_requirements)
+                except PluginPackagesError as problem:
+                    findings.append(problem.finding)
             if not findings:
                 there = tree(source.root)
-                for path, file in packed.files.items():
+                for path, file in files.items():
                     if there.get(path) != file:
                         write_file(source.root / path, file)
                         written.append(path)

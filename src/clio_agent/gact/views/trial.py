@@ -25,7 +25,7 @@ from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, fr
 from clio_agent.gact.views.look import theme_of
 from clio_agent.gact.views.openings import OpenView
 from clio_agent.gact.views.page_files import media_type
-from clio_agent.gact.views.page_packages import document_with_imports, served_file
+from clio_agent.gact.views.page_packages import document_with_imports, served_file, unresolved_note
 from clio_agent.gact.views.policy import (
     frame_headers,
     page_address,
@@ -482,7 +482,8 @@ async def try_page(
             shown = str(getattr(error, "stack", "") or error)
             if getattr(error, "name", "") == "SyntaxError" and served.page not in shown:
                 return  # told with its line, by _UNREAD
-            trial.said(trial.errors, served.named("\n".join(shown.splitlines()[:3])))
+            text = served.named("\n".join(shown.splitlines()[:3]))
+            trial.said(trial.errors, text + unresolved_note(view, text))
 
         def console(line: Any) -> None:
             text = served.named(str(line.text))
@@ -499,6 +500,7 @@ async def try_page(
             if blocked:
                 trial.said(trial.failed, f"{blocked[0].rstrip('.')}: {_NO_HOST}, so it was blocked")
                 return
+            text += unresolved_note(view, text)
             at = f"{place}:{row}: " if place and place not in text else ""
             trial.said(trial.errors, f"{at}{text}")
 

@@ -136,4 +136,5 @@ class BenchWork(Plugin):
     capabilities = [Capability.settings, Capability.models, Capability.web]
     network = ["Scale.example.org"]
     requirements = ["pymatgen>=2026.1"]
+    npm_requirements = ["katex@0.16.11"]
     runtimes = [Runtime.tectonic]

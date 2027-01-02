@@ -23,7 +23,7 @@ from clio_agent.plugins.code import CodeHome, home_of
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import Lock
 from clio_agent.plugins.environments import PluginEnvironments
-from clio_agent.plugins.npm_lock import NpmLock
+from clio_agent.plugins.npm_lock import NpmLock, brought_lock
 from clio_agent.plugins.npm_locks import look_up
 from clio_agent.plugins.npm_packages import NpmPackages
 from clio_agent.plugins.npm_resolve import resolve
@@ -78,7 +78,8 @@ def find_packages(store: PluginStore, market: str, plugins: Collection[str] = ()
         if record.requirements and python is None:
             python = PluginEnvironments().lock(record.requirements)
         if record.npm_requirements and npm is None:
-            npm = look_up(record.npm_requirements)
+            brought = brought_lock(Path(record.root), record.npm_requirements)
+            npm = brought or look_up(record.npm_requirements)
         if (python, npm) != (kept.python, kept.npm):
             _replace(store, market, record, Locks(python, npm))
 
