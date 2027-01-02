@@ -48,6 +48,11 @@ def _compiled(text: str) -> Any:
     return _ENV.from_string(text)
 
 
+@lru_cache(maxsize=512)
+def _names(text: str) -> frozenset[str]:
+    return frozenset(meta.find_undeclared_variables(_ENV.parse(text)))
+
+
 def names_used(text: str, injection: str = "") -> frozenset[str]:
     """The top-level names ``text`` reads (``plan`` for ``{{ plan.location }}``).
 
@@ -55,7 +60,7 @@ def names_used(text: str, injection: str = "") -> frozenset[str]:
         InjectionTemplateError: the text is not a valid template.
     """
     try:
-        return frozenset(meta.find_undeclared_variables(_ENV.parse(text)))
+        return _names(text)
     except TemplateError as exc:
         raise InjectionTemplateError(injection, f"invalid template: {exc}") from exc
 
