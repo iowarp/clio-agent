@@ -161,12 +161,12 @@
   {
    "id": "author-latex-pdf",
    "description": "Use for .tex sources and LaTeX-backed PDFs - creating or revising, building with latex_build, checking whether a paper is ready for a venue (its page limit, double-blind review, required packages, paper size), verifying, and mapping PDF review comments back to the source.",
-   "content": "42deead52ad84bc0"
+   "content": "25d7f9da3e6e938e"
   },
   {
    "id": "start-a-paper",
    "description": "Use when starting a new LaTeX paper for a venue (IEEE, ACM, Springer LNCS, Elsevier) or turning a draft into one - the shipped templates, their venue rules and how they build.",
-   "content": "6ba10f834059a6d2"
+   "content": "3aa65182cf23a0fe"
   }
  ],
  "commands": [],
@@ -428,7 +428,7 @@
       "prepare_document_runtime"
      ]
     },
-    "text": "a78bcc10df6b44e6"
+    "text": "b721a2d7d35557a4"
    },
    {
     "id": "shell.prefer-gh",

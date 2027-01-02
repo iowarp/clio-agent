@@ -40,7 +40,7 @@
   {
    "id": "work-with-word",
    "description": "Create, edit and inspect Word documents and templates, preserving existing formatting and checking rendered pages.",
-   "content": "94b64e6b1c97e40b"
+   "content": "d41be4f7aad70540"
   }
  ],
  "commands": [],
@@ -289,7 +289,7 @@
       "prepare_document_runtime"
      ]
     },
-    "text": "a78bcc10df6b44e6"
+    "text": "b721a2d7d35557a4"
    },
    {
     "id": "shell.prefer-gh",

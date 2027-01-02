@@ -66,7 +66,7 @@
    "name": "prepare_document",
    "kind": "native",
    "title": "Prepare Document",
-   "description": "Inspect or render a workspace document, or recalculate a copy of a workbook.\n\nSource files remain unchanged. Read the returned manifest and bounded content\nderivative. Rendering produces full PNG pages and labelled six-page contact\nsheets. Inspect the overviews for consistency and full pages for fine detail\nwith view_image or view_pdf; rendering alone does not perform visual review.\nLong PDFs/decks require pages such\nas '1-5,8'; large workbooks require a sheet and cell_range such as 'A1:D20'.\nRecalculation checks cached formulas and errors, not business correctness.\n",
+   "description": "Inspect or render a workspace document, or recalculate a copy of a workbook.\n\nSource files remain unchanged. Read the returned manifest and bounded content\nderivative. Rendering draws Office files, PDF, LaTeX and Markdown as pages: full\nPNG pages and labelled six-page contact sheets. An .html page is pictured\nwhole as a screen shows it, from its top to its end, in pieces of 1500 pixels,\n1280 wide or as wide as width says; its printed form is the pdf. Inspect the overviews for consistency and full pages for fine detail\nwith view_image or view_pdf; rendering alone does not perform visual review.\nA .tex file is the paper's main one, built with the files beside it; its\nproblems come with the pages, or in their place when no PDF was made.\nLong documents require pages such as '1-5,8'. A sheet of a workbook draws the\npages of that sheet, and a cell_range such as 'A1:D20' that part of it; inspecting\na large workbook requires both.\nRecalculation checks cached formulas and errors, not business correctness.\n",
    "read_only": false,
    "bookkeeping": false,
    "subject": "",
@@ -93,21 +93,28 @@
      "pages": {
       "type": "string",
       "default": "",
-      "description": "1-based page/slide selection, at most 40."
+      "description": "1-based pages, slides or pieces of an .html page, at most 40; page_count says how many there are."
      },
      "sheet": {
       "type": "string",
-      "default": ""
+      "default": "",
+      "description": "Workbooks: the sheet to read or draw."
      },
      "cell_range": {
       "type": "string",
-      "default": ""
+      "default": "",
+      "description": ".xlsx and .xlsm: one rectangle of the sheet, such as A1:D20."
      },
      "dpi": {
       "type": "integer",
       "minimum": 72,
       "maximum": 200,
       "default": 120
+     },
+     "width": {
+      "type": "integer",
+      "default": 0,
+      "description": ".html only: the window's width in pixels; a phone is 390."
      }
     },
     "required": [
@@ -129,7 +136,7 @@
    "when_providers": [],
    "when_models": [],
    "generate": "",
-   "body": "`prepare_document_runtime` provides the converters, fonts and managed document\npackages, and `prepare_document` the bounded extraction, rendering and\nspreadsheet recalculation of an existing document."
+   "body": "`prepare_document_runtime` provides the converters, fonts and managed document\npackages, and `prepare_document` the bounded extraction, rendering and\nspreadsheet recalculation of an existing document. Its render gives pictures of\nOffice files, PDFs, LaTeX papers and whole HTML pages."
   }
  ],
  "subagents": [],
@@ -138,7 +145,7 @@
   {
    "id": "edit-markdown-html",
    "description": "Use to create or revise Markdown (.md, .markdown) or static HTML (.html, .htm) document artifacts, preserving structure, links, accessibility and review anchors.",
-   "content": "78c3182a5c1013b0"
+   "content": "ae6688c11359cac2"
   },
   {
    "id": "inspect-office-package",
@@ -369,7 +376,7 @@
       "prepare_document_runtime"
      ]
     },
-    "text": "a78bcc10df6b44e6"
+    "text": "b721a2d7d35557a4"
    },
    {
     "id": "fleet.models",
