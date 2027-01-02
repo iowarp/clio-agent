@@ -1,0 +1,602 @@
+diff --git a/src/core/chart/built-in-text-style.ts b/src/core/chart/built-in-text-style.ts
+index 3c07f64..139cb8a 100644
+--- a/src/core/chart/built-in-text-style.ts
++++ b/src/core/chart/built-in-text-style.ts
+@@ -65,6 +65,13 @@ export function builtInChartTextStyle(
+ 		},
+ 	};
+ 	return {
++		// The last row of the gallery is for dark slides: light text on a dark chart.
++		...(legacy >= 41 && {
++			chartArea: {
++				sourceXml: '',
++				fill: { kind: 'solid', color: { kind: 'scheme', value: 'dk1', transforms: [] } },
++			},
++		}),
+ 		title: { ...common, fontSize: id > 100 ? 18 : 10, bold: true },
+ 		categoryAxis: { ...common },
+ 		valueAxis: { ...common },
+diff --git a/src/core/chart/manual-layout.ts b/src/core/chart/manual-layout.ts
+index e921d55..3420251 100644
+--- a/src/core/chart/manual-layout.ts
++++ b/src/core/chart/manual-layout.ts
+@@ -58,6 +58,8 @@ export interface ChartLayoutRect {
+ export interface ChartFrameSize {
+ 	width: number;
+ 	height: number;
++	/** The room the axis titles take at each side, for a plot laid out from the frame. */
++	axisTitleBands?: { l: number; r: number; t: number; b: number };
+ }
+ 
+ export function hasManualLayoutFields(
+diff --git a/src/core/chart/render/chart-svg-axis-titles.ts b/src/core/chart/render/chart-svg-axis-titles.ts
+index 725c61e..e08aed2 100644
+--- a/src/core/chart/render/chart-svg-axis-titles.ts
++++ b/src/core/chart/render/chart-svg-axis-titles.ts
+@@ -12,6 +12,7 @@ export function chartAxisTitlesSvg(
+ ) {
+ 	const plot = { ...area };
+ 	const markup: string[] = [];
++	const bands = { l: 0, r: 0, t: 0, b: 0 };
+ 	let categoryTitleReserve = 0;
+ 	const axes = [
+ 		[model.axes?.category, model.horizontal ? 'l' : 'b'],
+@@ -21,11 +22,13 @@ export function chartAxisTitlesSvg(
+ 	for (const [axis, fallback] of axes) {
+ 		if (!axis?.title || axis.source.deleted) continue;
+ 		const position = axis.source.position;
++		const vertical = fallback === 'l' || fallback === 'r';
++		// Some writers give both axes the same `c:axPos`. An axis lies where the chart's direction
++		// puts it, as Office draws it, and the file only says which of the two sides.
+ 		const side =
+-			position === 'l' || position === 'r' || position === 'b' || position === 't'
+-				? position
++			position && (vertical ? ['l', 'r'] : ['b', 't']).includes(position)
++				? (position as typeof fallback | 't')
+ 				: fallback;
+-		const vertical = side === 'l' || side === 'r';
+ 		const length = vertical ? plot.h : plot.w;
+ 		const depth = vertical ? plot.w : plot.h;
+ 		if (length <= 16 || depth <= 4) continue;
+@@ -55,10 +58,11 @@ export function chartAxisTitlesSvg(
+ 		// The Word column plot adds 6 pt to the measured title box, without its minimum paint height.
+ 		if (options.wordAxisTitleLayout && side === 'b' && axis === model.axes?.category)
+ 			categoryTitleReserve = box.across + 8;
++		bands[side] += band;
+ 		if (vertical) plot.w -= band;
+ 		else plot.h -= band;
+ 		if (side === 'l') plot.x += band;
+ 		if (side === 't') plot.y += band;
+ 	}
+-	return { plot, markup: markup.join(''), categoryTitleReserve };
++	return { plot, bands, markup: markup.join(''), categoryTitleReserve };
+ }
+diff --git a/src/core/chart/render/chart-svg-legend.ts b/src/core/chart/render/chart-svg-legend.ts
+index 04712c2..42de58d 100644
+--- a/src/core/chart/render/chart-svg-legend.ts
++++ b/src/core/chart/render/chart-svg-legend.ts
+@@ -158,6 +158,9 @@ function printHorizontalLegend(
+ 	return true;
+ }
+ 
++/** How long a line series' key is: Office draws the line itself, with its marker. */
++export const LINE_KEY = chartPointsToPixels(19.2);
++
+ function legendEntries(model: ChartViewModel, calcPrint = false): LegendEntry[] {
+ 	if (calcPrint && model.type === 'stock') {
+ 		const close = model.series.at(-1);
+@@ -182,7 +185,7 @@ function legendEntries(model: ChartViewModel, calcPrint = false): LegendEntry[]
+ 		(model.type === 'waterfall' || model.type === 'treemap' || model.type === 'sunburst')
+ 	)
+ 		return model.series.slice(0, 1).map(({ color, name }) => ({ label: name, color }));
+-	if (model.type === 'pie' || model.type === 'doughnut') {
++	if (model.type === 'pie' || model.type === 'doughnut' || model.variesByPoint) {
+ 		const first = model.series[0];
+ 		return model.categories.map((label, i) => ({
+ 			label,
+@@ -210,7 +213,7 @@ function legendEntries(model: ChartViewModel, calcPrint = false): LegendEntry[]
+ 			series.map((s) => ({
+ 				label: s.name,
+ 				color: s.color,
+-				...(type === 'line' ? { lineSeries: s } : {}),
++				...(type === 'line' || (type === 'scatter' && !calcPrint) ? { lineSeries: s } : {}),
+ 				...(type === 'scatter' ? { series: s } : {}),
+ 			})),
+ 	);
+@@ -235,7 +238,9 @@ function legendKey(
+ 			? { ...series.marker, size: height, fill: series.color, stroke: series.color, strokeWidth: 0 }
+ 			: series.marker;
+ 	return (
+-		`<line x1="${x}" y1="${center}" x2="${x + width}" y2="${center}" ${strokeAttributes(stroke)}/>` +
++		(series.showLine === false
++			? ''
++			: `<line x1="${x}" y1="${center}" x2="${x + width}" y2="${center}" ${strokeAttributes(stroke)}/>`) +
+ 		chartSeriesMarkerSvg(
+ 			{ color: series.color, ...(marker && { marker }) },
+ 			0,
+@@ -314,7 +319,9 @@ function automaticLegend(
+ 				? calcChartTickPosition((attrs.size ?? 10) * 0.6)
+ 				: lineKeys
+ 					? 30
+-					: (keyHeight ?? 8);
++					: !options.calcPrint && entries.some(({ lineSeries }) => lineSeries)
++						? LINE_KEY
++						: (keyHeight ?? 8);
+ 	if (printHorizontalLegend(model, area, printEntries, out, options, bounds)) {
+ 		const reserve = rowH + 4;
+ 		return { ...area, y: area.y + (pos === 't' ? reserve : 0), h: area.h - reserve };
+@@ -405,7 +412,9 @@ function automaticLegend(
+ 	);
+ 	if (options.powerpointPrint?.measureText && !hasManualLayoutFields(model.legendLayout)) {
+ 		const metrics = { ...options, measureText: options.powerpointPrint.measureText };
+-		const key = Math.max(chartPointsToPixels(5.5), size / 2);
++		const square = Math.max(chartPointsToPixels(5.5), size / 2);
++		const lines = entries.some(({ lineSeries }) => lineSeries);
++		const key = lines ? LINE_KEY : square;
+ 		const gap = size * 0.23;
+ 		const step = size * 1.8;
+ 		const widest = Math.max(...entries.map(({ label }) => chartTextWidth(label, attrs, metrics)));
+@@ -422,9 +431,15 @@ function automaticLegend(
+ 		if (box.w < area.w / 2 && height < area.h) {
+ 			bounds.box = box;
+ 			out.push(chartAreaRect(model, 'legend', box));
+-			entries.forEach(({ label, color }, index) => {
++			entries.forEach((entry, index) => {
++				const { label, color } = entry;
+ 				const y = baseline + index * step;
+-				out.push(rect(x, y - key - size * 0.04, key, key, color));
++				const top = y - square - size * 0.04;
++				out.push(
++					entry.lineSeries
++						? legendKey(entry, x, top + square / 2 - 4, key)
++						: rect(x, top, square, square, color),
++				);
+ 				out.push(text(x + key + gap, y, label, attrs));
+ 			});
+ 			return {
+diff --git a/src/core/chart/render/chart-svg-markers.ts b/src/core/chart/render/chart-svg-markers.ts
+index 04e4ae3..71d820c 100644
+--- a/src/core/chart/render/chart-svg-markers.ts
++++ b/src/core/chart/render/chart-svg-markers.ts
+@@ -3,6 +3,9 @@ import type { ChartMarkerSeriesView } from './chart-view-markers';
+ import { esc, n } from './chart-svg-util';
+ import { chartPointsToPixels } from './chart-appearance';
+ 
++/** `c:size` when a marker names none (ECMA-376 21.2.2.193). */
++const AUTOMATIC_MARKER_POINTS = 5;
++
+ /** Radius for label placement, including an individual point's marker size. */
+ export function chartMarkerRadius(
+ 	series: ChartMarkerSeriesView,
+@@ -13,7 +16,7 @@ export function chartMarkerRadius(
+ 	const marker = { ...series.marker, ...series.pointMarkers?.[index] };
+ 	if (marker.symbol === 'none') return 0;
+ 	const size =
+-		physicalSize && marker.size !== undefined ? chartPointsToPixels(marker.size) : marker.size;
++		physicalSize ? chartPointsToPixels(marker.size ?? AUTOMATIC_MARKER_POINTS) : marker.size;
+ 	const radius = markerRadius(size, defaultRadius);
+ 	return marker.symbol === 'dot' ? Math.max(radius * 0.6, 1) : radius;
+ }
+@@ -32,7 +35,7 @@ export function chartSeriesMarkerSvg(
+ 		...marker,
+ 		symbol: marker.symbol,
+ 		size:
+-			physicalSize && marker.size !== undefined ? chartPointsToPixels(marker.size) : marker.size,
++			physicalSize ? chartPointsToPixels(marker.size ?? AUTOMATIC_MARKER_POINTS) : marker.size,
+ 		cx,
+ 		cy,
+ 		fill: marker.fill ?? series.pointColors?.[index] ?? series.color,
+diff --git a/src/core/chart/render/chart-svg-powerpoint-print.ts b/src/core/chart/render/chart-svg-powerpoint-print.ts
+index 0009caf..4901c00 100644
+--- a/src/core/chart/render/chart-svg-powerpoint-print.ts
++++ b/src/core/chart/render/chart-svg-powerpoint-print.ts
+@@ -6,6 +6,8 @@ import type { ChartViewModel } from './chart-view';
+ import { valueLabelsAtCategoryHighEnd } from './chart-view-axes';
+ 
+ export const POWERPOINT_PRINT_CHART_INSET = chartPointsToPixels(11);
++/** What a line series' legend key is longer than a square one. */
++const POWERPOINT_LINE_KEY = chartPointsToPixels(13.7);
+ 
+ /** Number of category bands available before a centred label would overlap its neighbours. */
+ export function sparsePowerpointLabelSpans(
+@@ -91,10 +93,22 @@ export function powerpointPrintPlot(
+ 	const legendAttrs = chartTextAttributes(model, 'legend');
+ 	const legend = model.showLegend && !model.legendOverlay ? model.legendPosition : undefined;
+ 	const legendBand = (legendAttrs.size ?? 10) * 1.2 + chartPointsToPixels(12);
+-	const sideBand = (metrics.legendLabelWidth ?? 0) + (legendAttrs.size ?? 10) * 1.83;
++	const lineKeys = model.type === 'line' || model.type === 'scatter';
++	const sideBand =
++		(metrics.legendLabelWidth ?? 0) +
++		(legendAttrs.size ?? 10) * 1.83 +
++		(lineKeys ? POWERPOINT_LINE_KEY : 0);
+ 	const topBand = legend === 't' ? legendBand : legend === 'tr' ? legendBand * 1.5 : 0;
+ 	const bottomBand = legend === 'b' ? legendBand : legend === 'tr' ? CHART_INSET_PX : 0;
+ 	const high = valueLabelsAtCategoryHighEnd(model.axes, model.horizontal);
++	const titles = metrics.frame.axisTitleBands ?? { l: 0, r: 0, t: 0, b: 0 };
++	const withinTitles = (rect: Rect) => ({
++		x: rect.x + titles.l,
++		y: rect.y,
++		w: rect.w - titles.l - titles.r,
++		h: rect.h - titles.b,
++	});
++	const usable = (rect: Rect) => (rect.w > 0 && rect.h > 0 ? rect : undefined);
+ 
+ 	if (metrics.horizontalLabels) {
+ 		const { categoryWidth, leftValueHalfWidth, rightValueHalfWidth } = metrics.horizontalLabels;
+@@ -108,7 +122,7 @@ export function powerpointPrintPlot(
+ 			rightValueHalfWidth -
+ 			(legend === 'r' || legend === 'tr' ? sideBand : 0);
+ 		const h = metrics.frame.height - y - inset - (high ? 0 : labelBand) - bottomBand;
+-		return w > 0 && h > 0 ? { x, y, w, h } : undefined;
++		return usable(withinTitles({ x, y, w, h }));
+ 	}
+ 
+ 	const x = inset + (high ? 0 : valueBand) + (legend === 'l' ? sideBand : 0);
+@@ -122,5 +136,5 @@ export function powerpointPrintPlot(
+ 		secondaryBand -
+ 		(legend === 'r' || legend === 'tr' ? sideBand : 0);
+ 	const h = metrics.frame.height - y - inset - categoryBand - bottomBand;
+-	return w > 0 && h > 0 ? { x, y, w, h } : undefined;
++	return usable(withinTitles({ x, y, w, h }));
+ }
+diff --git a/src/core/chart/render/chart-svg-xy.ts b/src/core/chart/render/chart-svg-xy.ts
+index 83378b1..db5a908 100644
+--- a/src/core/chart/render/chart-svg-xy.ts
++++ b/src/core/chart/render/chart-svg-xy.ts
+@@ -305,8 +305,10 @@ export function scatter(
+ 			const filter = s.shadowFilter ? ` filter="${s.shadowFilter}"` : '';
+ 			const fill = s.pointColors?.[i] ?? s.color;
+ 			if (!bubble) {
+-				out.push(chartSeriesMarkerSvg(s, i, px(x), py(v)));
+-				marks.push({ series: s, index: i, x: px(x), y: py(v), radius: chartMarkerRadius(s, i) });
++				const physical = !!options?.powerpointPrint;
++				out.push(chartSeriesMarkerSvg(s, i, px(x), py(v), 3, physical));
++				const radius = chartMarkerRadius(s, i, 3, physical);
++				marks.push({ series: s, index: i, x: px(x), y: py(v), radius });
+ 				return;
+ 			}
+ 			// A negative-size bubble is not plotted at all unless the chart shows them.
+diff --git a/src/core/chart/render/chart-svg.ts b/src/core/chart/render/chart-svg.ts
+index 59ac432..64a7e95 100644
+--- a/src/core/chart/render/chart-svg.ts
++++ b/src/core/chart/render/chart-svg.ts
+@@ -210,7 +210,13 @@ export function renderChartSvg(
+ 		else {
+ 			const axes = chartAxisTitlesSvg(model, area, { width: w, height: h }, options);
+ 			out.push(
+-				cartesianSvg(model, axes.plot, { width: w, height: h }, options, axes.categoryTitleReserve),
++				cartesianSvg(
++					model,
++					axes.plot,
++					{ width: w, height: h, axisTitleBands: axes.bands },
++					options,
++					axes.categoryTitleReserve,
++				),
+ 				axes.markup,
+ 			);
+ 		}
+diff --git a/src/core/chart/render/chart-view-series.ts b/src/core/chart/render/chart-view-series.ts
+index ce45036..b3aafa1 100644
+--- a/src/core/chart/render/chart-view-series.ts
++++ b/src/core/chart/render/chart-view-series.ts
+@@ -3,6 +3,7 @@ import { seriesMarkerViews } from './chart-view-markers';
+ // colour chosen from its DrawingML paint, the host colour, the colour style or the theme. Shared by
+ // the first chart group and the groups a combination chart layers over it.
+ import { chartPaletteSeriesColor, findChartColorPalette } from '../color-palettes';
++import { getChartStylePalette } from '../style-palette';
+ import { resolveDrawingColor } from '../../drawingml/drawing-color';
+ import { drawingColorCss } from '../../drawingml/drawing-color-css';
+ import { resolveDrawingShadowXml } from '../../drawingml/drawing-shadow';
+@@ -81,6 +82,8 @@ export interface SeriesContext<S extends ChartSummarySeries> {
+ 	palette: ReturnType<typeof findChartColorPalette>;
+ 	evaluateRef: EvaluateRef;
+ 	seriesColor: ChartViewOptions<S>['seriesColor'];
++	/** The automatic colour in a chart that names a built-in style other than the default. */
++	styleColor: (index: number) => string | undefined;
+ 	drawingColor: (color: ChartSummarySeries['drawingColor']) => string | undefined;
+ 	gradient: (fill: ChartSummarySeries['fill']) => ChartGradientFill | undefined;
+ 	picture: (
+@@ -90,8 +93,48 @@ export interface SeriesContext<S extends ChartSummarySeries> {
+ 	) => ChartPicturePaint | undefined;
+ }
+ 
++/** The part of a pattern its foreground covers: `pct20` says it, the others are near a third. */
++const patternShare = (preset: string) => Number(/^pct(\d+)$/u.exec(preset)?.[1] ?? 35) / 100;
++
++/** What a pattern fill looks like from a distance, which the painter draws in its place. */
++export function patternColor<S extends ChartSummarySeries>(
++	ctx: SeriesContext<S>,
++	fill: ChartSummarySeries['fill'],
++): string | undefined {
++	if (fill?.kind !== 'pattern') return undefined;
++	const front = ctx.drawingColor(fill.foreground) ?? '#000000';
++	const back = ctx.drawingColor(fill.background) ?? '#ffffff';
++	const channels = (color: string) =>
++		/^#[0-9a-f]{6}$/iu.test(color)
++			? [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16))
++			: undefined;
++	const [over, under] = [channels(front), channels(back)];
++	if (!over || !under) return front;
++	const share = patternShare(fill.preset);
++	return `#${over
++		.map((value, index) =>
++			Math.round(value * share + under[index]! * (1 - share))
++				.toString(16)
++				.padStart(2, '0'),
++		)
++		.join('')}`;
++}
++
++/** Each column of the style gallery has its own colours; the second is Office's default. */
++function builtInStyleColors(
++	formatting: ChartSummary['formatting'],
++	scheme: Readonly<Record<string, string>>,
++): (index: number) => string | undefined {
++	const style = (formatting?.builtInStyle ?? 2) % 100;
++	if (style < 1 || style > 48 || style % 8 === 2) return () => undefined;
++	const accents = [1, 2, 3, 4, 5, 6].flatMap((number) => scheme[`accent${number}`] ?? []);
++	const palette = getChartStylePalette(style, accents);
++	// The ramp starts at its middle, the colour itself, and goes to the lighter ones first.
++	return (index) => palette[(index + Math.floor(palette.length / 2) - 1) % palette.length];
++}
++
+ export function seriesContext<S extends ChartSummarySeries>(
+-	chart: Pick<ChartSummary<S>, 'colorPalette'>,
++	chart: Pick<ChartSummary<S>, 'colorPalette' | 'formatting'>,
+ 	theme: ChartThemePalette,
+ 	options: ChartViewOptions<S>,
+ ): SeriesContext<S> {
+@@ -107,6 +150,7 @@ export function seriesContext<S extends ChartSummarySeries>(
+ 			chart.colorPalette === undefined ? undefined : findChartColorPalette(chart.colorPalette),
+ 		evaluateRef: options.evaluateRef ?? (() => []),
+ 		seriesColor: options.seriesColor,
++		styleColor: builtInStyleColors(chart.formatting, scheme),
+ 		drawingColor: (color) =>
+ 			color &&
+ 			drawingColorCss(resolveDrawingColor(color, resolver, { transformOrder: 'document' })),
+@@ -141,8 +185,10 @@ export function seriesView<S extends ChartSummarySeries>(
+ 		s.fill?.kind === 'none'
+ 			? 'none'
+ 			: (ctx.drawingColor(s.fill?.kind === 'solid' ? s.fill.color : s.drawingColor) ??
++				patternColor(ctx, s.fill) ??
+ 				ctx.seriesColor?.(s as S, index) ??
+ 				paletteColor ??
++				ctx.styleColor(index) ??
+ 				autoSeriesColor(theme, index));
+ 	const view: ChartSeriesView = {
+ 		name: seriesName(s, index, evaluateRef),
+diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
+index 5b6e798..6fde6ed 100644
+--- a/src/core/chart/render/chart-view.ts
++++ b/src/core/chart/render/chart-view.ts
+@@ -40,6 +40,7 @@ import {
+ 	type WaterfallView,
+ } from './chart-view-ex';
+ import {
++	patternColor,
+ 	seriesContext,
+ 	seriesView,
+ 	toNumber,
+@@ -121,6 +122,8 @@ export interface ChartViewModel {
+ 	legendLayout?: ChartManualLayout;
+ 	legendOverlay?: boolean;
+ 	titleLayout?: ChartManualLayout;
++	/** The only series has a colour, and a key in the legend, for each point. */
++	variesByPoint?: boolean;
+ 	titleOverlay?: boolean;
+ 	titleText?: ChartTitleText;
+ 	/** The chart title's authored turn; absent for a level title. */
+@@ -212,7 +215,13 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+ 	const type = chart.chartType;
+ 	const radial = type === 'pie' || type === 'doughnut';
+ 	// Pie, treemap and sunburst colour by point (branch) and have no value axis.
+-	const byPoint = radial || type === 'treemap' || type === 'sunburst';
++	const first = chart.series[0];
++	const varied =
++		!!chart.variesByPoint &&
++		(type === 'bar' || type === 'column') &&
++		!first?.drawingColor &&
++		!first?.fill;
++	const byPoint = radial || varied || type === 'treemap' || type === 'sunburst';
+ 	const ctx = seriesContext(chart, theme, options);
+ 	const { palette, scheme, drawingColor } = ctx;
+ 	const grouping =
+@@ -261,7 +270,7 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+ 					authoredPieColor ??
+ 					(palette
+ 						? chartPaletteSeriesColor(palette, i, s.values.length, scheme)
+-						: autoSeriesColor(theme, i))
++						: (ctx.styleColor(i) ?? autoSeriesColor(theme, i)))
+ 				);
+ 			});
+ 		});
+@@ -279,7 +288,10 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+ 		}
+ 		for (const [key, fill] of Object.entries(source.pointFills ?? {})) {
+ 			if (fill.kind === 'none') (s.pointColors ??= [])[Number(key)] = 'none';
+-			else if (fill.kind === 'solid') {
++			else if (fill.kind === 'pattern') {
++				const paint = patternColor(ctx, fill);
++				if (paint) (s.pointColors ??= [])[Number(key)] = paint;
++			} else if (fill.kind === 'solid') {
+ 				const paint = drawingColor(fill.color);
+ 				if (paint) (s.pointColors ??= [])[Number(key)] = paint;
+ 			}
+@@ -322,6 +334,8 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+ 	if (type === 'boxWhisker')
+ 		model.categories = [...new Set(model.series.flatMap((s) => s.boxCategories ?? []))];
+ 	if (chart.title) model.title = chart.title;
++	else if (chart.titledBySeries && series[0]?.name) model.title = series[0].name;
++	if (varied) model.variesByPoint = true;
+ 	const titleFormatting = chart.formatting?.entries.title;
+ 	if (titleFormatting?.layout) model.titleLayout = titleFormatting.layout;
+ 	if (titleFormatting?.overlay !== undefined) model.titleOverlay = titleFormatting.overlay;
+diff --git a/src/core/chart/render/summary-from-space.ts b/src/core/chart/render/summary-from-space.ts
+index 2d629ce..4ea816b 100644
+--- a/src/core/chart/render/summary-from-space.ts
++++ b/src/core/chart/render/summary-from-space.ts
+@@ -153,7 +153,13 @@ function groupSeries(
+ ): ChartSummarySeries[] {
+ 	const scatterStyle = group.scatterStyle;
+ 	const smooth =
+-		group.smooth ?? (scatterStyle ? ['smooth', 'smoothMarker'].includes(scatterStyle) : undefined);
++		group.smooth ??
++		(scatterStyle
++			? ['smooth', 'smoothMarker'].includes(scatterStyle)
++			: // Office writes `c:smooth` for every line series, and draws one without it smoothed.
++				group.kind === 'line' && !group.is3D
++				? true
++				: undefined);
+ 	return group.series.map((source, index) => ({
+ 		...chartSummarySeries(
+ 			source,
+@@ -325,6 +331,13 @@ export function chartSummaryFromSpace(
+ 		const orientation = chartTitleOrientation(chartSpace.title);
+ 		if (orientation) summary.titleOrientation = orientation;
+ 	}
++	// Office titles a chart of one named series with that name, unless the file says it was removed.
++	else if (!chartSpace.title && chartSpace.autoTitleDeleted !== true && !combined.length) {
++		const [only, ...more] = series;
++		if (only && !more.length && (only.name || only.nameRef)) summary.titledBySeries = true;
++	}
++	if (group?.varyColors === true && series.length === 1 && !combined.length)
++		summary.variesByPoint = true;
+ 	const legendPos = chartSpace.legend?.position;
+ 	if (legendPos && ['r', 'l', 't', 'b', 'tr'].includes(legendPos))
+ 		summary.legendPosition = legendPos as NonNullable<ChartSummary['legendPosition']>;
+diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
+index c294ddc..1d3b89d 100644
+--- a/src/core/chart/render/summary.ts
++++ b/src/core/chart/render/summary.ts
+@@ -222,6 +222,10 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
+ 	/** Overlap of adjacent series, in percent (-100..100). */
+ 	barOverlap?: number;
+ 	title?: string;
++	/** The chart has no title of its own and shows the name of its only series. */
++	titledBySeries?: boolean;
++	/** The only series has a colour for each point (`c:varyColors`). */
++	variesByPoint?: boolean;
+ 	/** How the title's text body turns it (`a:bodyPr/@rot`, `@vert`). */
+ 	titleOrientation?: import('../text-orientation').ChartTextOrientation;
+ 	series: S[];
+diff --git a/src/core/pptx/converter/static-chart.ts b/src/core/pptx/converter/static-chart.ts
+index a1c9c14..33403c7 100644
+--- a/src/core/pptx/converter/static-chart.ts
++++ b/src/core/pptx/converter/static-chart.ts
+@@ -4,6 +4,7 @@ import {
+ 	chartSummaryFromSpace,
+ 	chartSummaryView,
+ 	chartThemePalette,
++	effectiveBuiltInChartStyle,
+ 	parseChartSpace,
+ 	readChartFormatting,
+ 	renderChartSvg,
+@@ -53,7 +54,8 @@ function staticChartFormatting(
+ 	const entries = { ...root.entries };
+ 	// Automatic chart-area paint in a presentation is transparent.
+ 	const area = entries.chartArea;
+-	if (!area?.fill)
++	const dark = (effectiveBuiltInChartStyle(formatting) ?? 2) % 100 > 40;
++	if (!area?.fill && !dark)
+ 		entries.chartArea = { ...area, sourceXml: area?.sourceXml ?? '', fill: { kind: 'none' } };
+ 	// The classic series and point labels resolve their own direct text properties.
+ 	delete entries.dataLabel;
+@@ -191,12 +193,14 @@ export function renderStaticChart(
+ 	element: ChartPptxElement,
+ 	theme: PptxTheme | undefined,
+ 	measureText?: ChartSvgOptions['measureText'],
++	/** The chart part as the deck holds it, for a chart that was not edited since it was read. */
++	source?: string,
+ ) {
+ 	const { chartData, width, height } = element;
+ 	if (
+ 		!chartData ||
+ 		!chartData.series.some((series) => series.values.some(Number.isFinite)) ||
+-		!supportsSeriesGroups(chartData) ||
++		(!source && !supportsSeriesGroups(chartData)) ||
+ 		!(width > 0 && height > 0 && Number.isFinite(width + height))
+ 	)
+ 		return undefined;
+@@ -223,7 +227,7 @@ export function renderStaticChart(
+ 	// Use the existing generator to project the PowerPoint model into the shared chart painter.
+ 	let root: XmlElement;
+ 	try {
+-		const xml: string = chartXml.build(staticChartXml(chartData));
++		const xml: string = source ?? chartXml.build(staticChartXml(chartData));
+ 		root = parseXml(xml, { label: 'PowerPoint chart' }).documentElement;
+ 	} catch {
+ 		return undefined;
+diff --git a/src/core/pptx/pdf-export/file-export.ts b/src/core/pptx/pdf-export/file-export.ts
+index a2138dc..8a7e81f 100644
+--- a/src/core/pptx/pdf-export/file-export.ts
++++ b/src/core/pptx/pdf-export/file-export.ts
+@@ -22,6 +22,7 @@ export async function exportPptxFilePdf(
+ 		);
+ 		return await exportPptxPdf(data, {
+ 			loadImage: (part) => handler.getMediaArrayBuffer(part),
++			loadChart: (part) => handler.getMediaArrayBuffer(part),
+ 			...pdf,
+ 		});
+ 	} finally {
+diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
+index b01887e..7879e73 100644
+--- a/src/core/pptx/pdf-export/index.ts
++++ b/src/core/pptx/pdf-export/index.ts
+@@ -27,6 +27,7 @@ import { drawPlacedLine } from '../converter/svg-placed-line';
+ import { usesSvgVerticalText } from '../converter/svg-text-runs';
+ import type { SvgTextMeasurer } from '../converter/svg-text-lines';
+ import { substituteFieldText } from '../core/utils/text-field-substitution';
++import { decodeXmlPartText } from '../../xml/decode';
+ import { directions, drawDirected, lineWidth } from './directions';
+ import { pptxPdfPictureKind } from './picture-mime';
+ import type { PptxPdfImageLoader } from './pictures';
+@@ -57,6 +58,12 @@ export interface PptxPdfOptions extends StaticPdfFontOptions, PdfOptimizeOptions
+ 	tagged?: boolean;
+ 	/** Load an embedded raster part on a selected slide, for example `handler.getMediaArrayBuffer`. */
+ 	loadImage?: PptxPdfImageLoader;
++	/**
++	 * Load a chart part by its archive-relative path. Charts are then drawn from the file, with
++	 * everything it says about them, and not from the loaded deck's values: only for a deck that was
++	 * not edited since it was read.
++	 */
++	loadChart?: PptxPdfImageLoader;
+ 	now?: Date;
+ 	/**
+ 	 * Called before each slide is drawn, for a caller that limits time or work: the export rejects
+@@ -191,6 +198,15 @@ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}
+ 		return undefined;
+ 	};
+ 	let downsampledPictures = 0;
++	const chartParts = new Map<string, string>();
++	if (options.loadChart)
++		for (const index of selected)
++			for (const { type, ...element } of flattenElementsDeep(data.slides[index]!.elements)) {
++				const path = 'chartData' in element ? element.chartData?.chartPartPath : undefined;
++				if (type !== 'chart' || !path || chartParts.has(path)) continue;
++				const part = await options.loadChart(path);
++				if (part) chartParts.set(path, decodeXmlPartText(new Uint8Array(part)));
++			}
+ 	const metafileDrawings = new Map<string, Element>();
+ 	const preparePictures = pictures?.presentationPictures(
+ 		options.loadImage,
+@@ -292,6 +308,7 @@ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}
+ 								element,
+ 								data.theme,
+ 								pdfCssTextWidth(fonts),
++								chartParts.get(element.chartData?.chartPartPath ?? ''),
+ 							);
+ 							if (markup) notes.add('Chart layout and formatting can differ from PowerPoint.');
+ 							return markup;
+diff --git a/src/core/xlsx/read/chart.ts b/src/core/xlsx/read/chart.ts
+index 6e508d1..60d0c22 100644
+--- a/src/core/xlsx/read/chart.ts
++++ b/src/core/xlsx/read/chart.ts
+@@ -102,6 +102,8 @@ export function chartObjectFromSpace(
+ 	if (summary.barOverlap !== undefined) object.barOverlap = summary.barOverlap;
+ 	if (summary.title !== undefined) object.title = summary.title;
+ 	if (summary.titleOrientation) object.titleOrientation = summary.titleOrientation;
++	if (summary.titledBySeries) object.titledBySeries = true;
++	if (summary.variesByPoint) object.variesByPoint = true;
+ 	if (summary.legendPosition) object.legendPosition = summary.legendPosition;
+ 	if (summary.extraGroups) object.extraGroups = summary.extraGroups;
+ 	if (summary.categoryLevels) object.categoryLevels = summary.categoryLevels;

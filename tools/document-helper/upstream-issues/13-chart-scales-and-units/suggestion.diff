@@ -1,0 +1,1052 @@
+diff --git a/src/core/chart/built-in-text-style.ts b/src/core/chart/built-in-text-style.ts
+index 139cb8a..a8aace5 100644
+--- a/src/core/chart/built-in-text-style.ts
++++ b/src/core/chart/built-in-text-style.ts
+@@ -78,3 +78,44 @@ export function builtInChartTextStyle(
+ 		legend: { ...common },
+ 	};
+ }
++
++/**
++ * The paint Excel gives what a chart of the first four rows of the style gallery leaves open
++ * (ECMA-376 Part 1, 21.2.2.227): a plot area in the background colour, and axes, gridlines and a
++ * frame in the text colour at 75 percent. A chart Excel 2013 or later made says all of this itself.
++ */
++export function builtInChartPaint(
++	id: number | undefined,
++): Partial<Record<ChartStylePart, ChartStyleEntry>> {
++	const style = (id ?? 2) % 100;
++	if (!Number.isInteger(style) || style < 1 || style > 32) return {};
++	const ink = (tint: string) => ({
++		widthEmu: 9525,
++		fill: {
++			kind: 'solid' as const,
++			color: {
++				kind: 'scheme' as const,
++				value: 'tx1',
++				transforms: [{ name: 'tint', value: tint }],
++			},
++		},
++	});
++	const line = { sourceXml: '', line: ink('75000') };
++	return {
++		plotArea: {
++			sourceXml: '',
++			fill: { kind: 'solid', color: { kind: 'scheme', value: 'bg1', transforms: [] } },
++		},
++		chartArea: line,
++		categoryAxis: line,
++		valueAxis: line,
++		gridlineMajor: line,
++		gridlineMinor: { sourceXml: '', line: ink('50000') },
++	};
++}
++
++/** The points an automatic line of a series is wide, by the row of the style gallery. */
++export function builtInSeriesLineWidth(id: number | undefined): number {
++	const style = (id ?? 2) % 100;
++	return style <= 8 ? 2.25 : style >= 25 && style <= 32 ? 5.25 : 3.75;
++}
+diff --git a/src/core/chart/render/chart-appearance.ts b/src/core/chart/render/chart-appearance.ts
+index 5a33b01..629fe72 100644
+--- a/src/core/chart/render/chart-appearance.ts
++++ b/src/core/chart/render/chart-appearance.ts
+@@ -12,7 +12,7 @@ import type { ChartSummary, ChartThemePalette } from './summary';
+ import { chartColorScheme } from './chart-colors';
+ import { resolveChartGradient, type ChartGradientFill } from '../gradient-definition';
+ import { resolveDrawingShadowXml, type DrawingSvgShadow } from '../../drawingml/drawing-shadow';
+-import { builtInChartTextStyle, effectiveBuiltInChartStyle } from '../built-in-text-style';
++import { builtInChartPaint, builtInChartTextStyle, effectiveBuiltInChartStyle } from '../built-in-text-style';
+ import { inheritChartText } from '../text-inheritance';
+ import type { DrawingFill } from '../../drawingml/types';
+ import type { ChartPicturePaint } from './chart-picture-paint';
+@@ -54,7 +54,11 @@ export function chartAppearance(
+ 	theme: ChartThemePalette,
+ 	picture?: (fill: DrawingFill) => ChartPicturePaint | undefined,
+ ): ChartAppearance | undefined {
+-	const defaults = builtInChartTextStyle(effectiveBuiltInChartStyle(chart.formatting));
++	const builtIn = effectiveBuiltInChartStyle(chart.formatting);
++	const defaults = builtInChartTextStyle(builtIn);
++	if (chart.automaticPaint)
++		for (const [part, paint] of Object.entries(builtInChartPaint(builtIn)))
++			defaults[part as ChartStylePart] = { ...paint, ...defaults[part as ChartStylePart] };
+ 	const entries: Record<string, ChartStyleEntry> = {};
+ 	for (const part of CHART_STYLE_PARTS) {
+ 		const base = chart.styleDefinition?.entries[part];
+diff --git a/src/core/chart/render/chart-display-units.ts b/src/core/chart/render/chart-display-units.ts
+new file mode 100644
+index 0000000..793b773
+--- /dev/null
++++ b/src/core/chart/render/chart-display-units.ts
+@@ -0,0 +1,31 @@
++// Display units of a value axis (`c:dispUnits`): the axis is labelled in thousands, millions and
++// so on, and the unit is named beside the labels.
++import type { ChartAxis, ChartTitle } from '../model';
++
++const DIVISORS: Readonly<Record<string, readonly [divisor: number, name: string]>> = {
++	hundreds: [1e2, 'Hundreds'],
++	thousands: [1e3, 'Thousands'],
++	tenThousands: [1e4, 'x 10000'],
++	hundredThousands: [1e5, 'x 100000'],
++	millions: [1e6, 'Millions'],
++	tenMillions: [1e7, 'x 10000000'],
++	hundredMillions: [1e8, 'x 100000000'],
++	billions: [1e9, 'Billions'],
++	trillions: [1e12, 'Trillions'],
++};
++
++/** What the values of an axis are divided by for its labels. */
++export function axisDivisor(axis: ChartAxis | undefined): number {
++	const { builtInUnit, customUnit } = axis?.displayUnits ?? {};
++	if (customUnit && Number.isFinite(customUnit)) return customUnit;
++	return (builtInUnit && Object.hasOwn(DIVISORS, builtInUnit) && DIVISORS[builtInUnit]?.[0]) || 1;
++}
++
++/** The label of the units, laid out as an axis title; undefined when the file shows none. */
++export function axisUnitTitle(axis: ChartAxis): ChartTitle | undefined {
++	const { label, builtInUnit, customUnit } = axis.displayUnits ?? {};
++	if (!label) return undefined;
++	const known = builtInUnit && Object.hasOwn(DIVISORS, builtInUnit) && DIVISORS[builtInUnit]?.[1];
++	const text = label.tx?.text ?? (known || (customUnit ? `x ${customUnit}` : undefined));
++	return text ? { ...label, text } : undefined;
++}
+diff --git a/src/core/chart/render/chart-scale.ts b/src/core/chart/render/chart-scale.ts
+index 9ca2529..4c30214 100644
+--- a/src/core/chart/render/chart-scale.ts
++++ b/src/core/chart/render/chart-scale.ts
+@@ -103,6 +103,30 @@ export function niceScale(
+ 	return { min: lo, max: hi, majorUnit: range, ticks: [lo, hi] };
+ }
+ 
++/**
++ * Bounds and unit of an axis with a bound set by hand: the other end is padded and rounded as
++ * Excel does, and the unit is the smallest of 1/2/5 x 10^n with at most `maxIntervals` steps.
++ */
++export function boundedScale(
++	data: { min: number; max: number },
++	bounds: { min?: number; max?: number },
++	maxIntervals = 10,
++): Pick<AxisScale, 'min' | 'max' | 'majorUnit'> | undefined {
++	const lo = bounds.min ?? (data.min >= 0 && data.max - data.min >= data.max / 6 ? 0 : data.min);
++	const hi = bounds.max ?? (data.max <= 0 && data.max - data.min >= -data.min / 6 ? 0 : data.max);
++	const range = hi - lo;
++	if (!Number.isFinite(range) || range <= 0) return undefined;
++	const top = bounds.max !== undefined || hi === 0 ? hi : hi + range * 0.05;
++	const bottom = bounds.min !== undefined || lo === 0 ? lo : lo - range * 0.05;
++	for (const unit of units(range / maxIntervals)) {
++		const min = bounds.min ?? Math.floor(clean(bottom / unit)) * unit;
++		const max = bounds.max ?? Math.ceil(clean(top / unit)) * unit;
++		if (clean((max - min) / unit) <= maxIntervals)
++			return { min: clean(min), max: clean(max), majorUnit: unit };
++	}
++	return undefined;
++}
++
+ /** The 0-100% scale of percent-stacked charts. */
+ export const PERCENT_SCALE: AxisScale = {
+ 	min: 0,
+diff --git a/src/core/chart/render/chart-svg-axes.ts b/src/core/chart/render/chart-svg-axes.ts
+index 1558405..62d2799 100644
+--- a/src/core/chart/render/chart-svg-axes.ts
++++ b/src/core/chart/render/chart-svg-axes.ts
+@@ -3,15 +3,17 @@ import { chartLineDashArray } from '../line-dash';
+ import type { ChartAxisView, ChartAxisPaint } from './chart-view-axes';
+ import type { ChartViewModel } from './chart-view';
+ import { chartStroke } from './chart-svg-appearance';
++import { axisDivisor } from './chart-display-units';
+ import { formatAxisValue } from './chart-scale';
+ import { esc, line, type Rect } from './chart-svg-util';
+ 
+ /** Native number formats win over the painter's compact fallback. */
+ export function axisTickText(value: number, axis?: ChartAxisView, percent = false): string {
+ 	const format = axis?.numberFormatCode ?? axis?.source.numberFormat?.formatCode;
++	const shown = value / axisDivisor(axis?.source);
+ 	return (
+-		formatChartNumber(value, format) ??
+-		formatAxisValue(value, percent, axis?.wordAxes ? format : undefined)
++		formatChartNumber(shown, format) ??
++		formatAxisValue(shown, percent, axis?.wordAxes ? format : undefined)
+ 	);
+ }
+ 
+diff --git a/src/core/chart/render/chart-svg-axis-titles.ts b/src/core/chart/render/chart-svg-axis-titles.ts
+index e08aed2..8b87e7b 100644
+--- a/src/core/chart/render/chart-svg-axis-titles.ts
++++ b/src/core/chart/render/chart-svg-axis-titles.ts
+@@ -3,6 +3,35 @@ import { chartTitleBox } from './chart-svg-title-box';
+ import type { ChartSvgOptions } from './chart-svg-text-metrics';
+ import type { Rect } from './chart-svg-util';
+ 
++/**
++ * Where an automatic title goes beside a plot area that was put in its place by hand: along the
++ * plot, at the edge of the chart, whatever room a legend would have left.
++ */
++function besidePlot(
++	model: ChartViewModel,
++	frame: { width: number; height: number },
++	vertical: boolean,
++	/** What the titles before this one take at each edge. */
++	taken: Readonly<Record<'l' | 'r' | 't' | 'b', number>>,
++): Rect | undefined {
++	const { x, y, width, height, widthMode, heightMode } = model.plotLayout ?? {};
++	if (widthMode === 'edge' || heightMode === 'edge') return undefined;
++	if (x === undefined || y === undefined || !width || !height) return undefined;
++	return vertical
++		? {
++				x: taken.l,
++				w: frame.width - taken.l - taken.r,
++				y: y * frame.height,
++				h: height * frame.height,
++			}
++		: {
++				y: taken.t,
++				h: frame.height - taken.t - taken.b,
++				x: x * frame.width,
++				w: width * frame.width,
++			};
++}
++
+ /** Reserve a band outside the tick labels for each non-overlay cartesian axis title. */
+ export function chartAxisTitlesSvg(
+ 	model: ChartViewModel,
+@@ -14,13 +43,21 @@ export function chartAxisTitlesSvg(
+ 	const markup: string[] = [];
+ 	const bands = { l: 0, r: 0, t: 0, b: 0 };
+ 	let categoryTitleReserve = 0;
+-	const axes = [
++	const sides = [
+ 		[model.axes?.category, model.horizontal ? 'l' : 'b'],
+ 		[model.axes?.value, model.horizontal ? 'b' : 'l'],
+ 		[model.axes?.secondary, 'r'],
+ 	] as const;
+-	for (const [axis, fallback] of axes) {
+-		if (!axis?.title || axis.source.deleted) continue;
++	const axes = sides.flatMap(([axis, side]) =>
++		axis
++			? [
++					{ axis, side, title: axis.title, source: axis.source.title },
++					{ axis, side, title: axis.unitTitle, source: axis.source.displayUnits?.label },
++				]
++			: [],
++	);
++	for (const { axis, side: fallback, title, source } of axes) {
++		if (!title || axis.source.deleted) continue;
+ 		const position = axis.source.position;
+ 		const vertical = fallback === 'l' || fallback === 'r';
+ 		// Some writers give both axes the same `c:axPos`. An axis lies where the chart's direction
+@@ -38,14 +75,14 @@ export function chartAxisTitlesSvg(
+ 				: frame.width
+ 			: length;
+ 		const box = chartTitleBox({
+-			title: axis.title,
++			title,
+ 			part: 'axisTitle',
+ 			side,
+-			area: plot,
++			area: besidePlot(model, frame, vertical, bands) ?? plot,
+ 			frame,
+ 			options,
+-			orientation: axis.title.orientation,
+-			layout: axis.source.title?.layout,
++			orientation: title.orientation,
++			layout: source?.layout,
+ 			wrapLength,
+ 			outsideMargin: options.wordAxisTitleLayout && side === 'b' ? 12 : 0,
+ 		});
+@@ -54,7 +91,7 @@ export function chartAxisTitlesSvg(
+ 		markup.push(
+ 			`<g data-chart-axis-title="${side}" transform="${box.transform}">${box.markup}</g>`,
+ 		);
+-		if (axis.source.title?.overlay) continue;
++		if (source && 'overlay' in source && source.overlay) continue;
+ 		// The Word column plot adds 6 pt to the measured title box, without its minimum paint height.
+ 		if (options.wordAxisTitleLayout && side === 'b' && axis === model.axes?.category)
+ 			categoryTitleReserve = box.across + 8;
+diff --git a/src/core/chart/render/chart-svg-cartesian.ts b/src/core/chart/render/chart-svg-cartesian.ts
+index 41af6e5..796644c 100644
+--- a/src/core/chart/render/chart-svg-cartesian.ts
++++ b/src/core/chart/render/chart-svg-cartesian.ts
+@@ -14,6 +14,7 @@ import {
+ 	turnedTickLabelsSvg,
+ } from './chart-svg-tick-labels';
+ import { chartLineSvg } from './chart-svg-line';
++import { clipLine, inPlot } from './clip-line';
+ import { chartPlotRect, wordColumnPlot } from './chart-svg-plot-layout';
+ import { hasManualLayoutFields, type ChartFrameSize } from '../manual-layout';
+ import { chartMarkerRadius, chartSeriesMarkerSvg } from './chart-svg-markers';
+@@ -65,10 +66,39 @@ export interface Frame {
+ 	band: (i: number) => number;
+ 	bandSize: number;
+ 	powerpointPrint?: boolean;
++	/** Markers have their size in points. */
++	physicalMarkers?: boolean;
+ 	/** Value to pixel along the secondary value axis of a combination chart. */
+ 	secondary?: (v: number) => number;
+ }
+ 
++/** Turned labels may be this close, of a line's height: Excel draws 9 pt years 8.75 pt apart. */
++const TURNED_LINE_SHARE = 0.79;
++
++/** The steps Office leaves category labels out by. */
++const LABEL_STEPS = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 500];
++
++/**
++ * Which level category labels are drawn: every one the axis asks for (`c:tickLblSkip`), else the
++ * least step at which the widest has room. Excel draws years in 12 pt over 62 points 9.3 pt apart
++ * at every fifth and two digits in 10 pt at every second. Labels of several words, which can wrap,
++ * are left to the caller.
++ */
++function levelLabelStep(
++	{ axes, categories }: ChartViewModel,
++	pitch: number,
++	widthOf: (label: string) => number,
++): number | undefined {
++	const authored = axes?.category?.source.tickLabelSkip;
++	if (authored) return authored;
++	if (!(pitch > 0) || !categories.length || categories.some((label) => /\s/u.test(label.trim())))
++		return undefined;
++	const widest = Math.max(...categories.map(widthOf));
++	const gap = widthOf('0');
++	return LABEL_STEPS.find((step) => step === 1 ? widest <= pitch : widest + gap <= pitch * step);
++}
++
++
+ /** Axes, gridlines and labels; returns the plot frame for the series painters. */
+ export function cartesianAxes(
+ 	model: ChartViewModel,
+@@ -584,9 +614,12 @@ export function cartesianAxes(
+ 	out.push(...dateMarkup);
+ 	const step = Math.max(
+ 		1,
+-		turnedCategory
+-			? Math.ceil(turnedCategory.pitch / Math.max(bandSize, 1e-6))
+-			: Math.ceil(cats / Math.max(1, Math.floor((horizontal ? plot.h : plot.w) / 14))),
++		(options?.measureText && !options.calcPrint && !horizontal && !turnedCategory && !drawnLevels
++			? levelLabelStep(model, bandSize, (label) => chartTextWidth(label, categoryAttrs, options))
++			: undefined) ??
++		(turnedCategory
++			? Math.ceil((turnedCategory.pitch * TURNED_LINE_SHARE) / Math.max(bandSize, 1e-6))
++			: Math.ceil(cats / Math.max(1, Math.floor((horizontal ? plot.h : plot.w) / 14)))),
+ 	);
+ 	const sparseSpans =
+ 		printOptions && !horizontal && categoryLabels && !dates
+@@ -703,6 +736,7 @@ export function cartesianAxes(
+ 		band,
+ 		bandSize,
+ 		...(printOptions ? { powerpointPrint: true } : {}),
++		physicalMarkers: !!(printOptions || options?.physicalMarkers),
+ 		...(dates ? { order: dates.order } : {}),
+ 	};
+ 	if (second) {
+@@ -806,7 +840,7 @@ export function linesAndAreas(model: ChartViewModel, frame: Frame, out: string[]
+ 				index: i,
+ 				x: frame.band(i),
+ 				y: area ? (topY + bottomY) / 2 : topY,
+-				radius: area ? 0 : chartMarkerRadius(s, i, 2.5, frame.powerpointPrint),
++				radius: area ? 0 : chartMarkerRadius(s, i, 2.5, frame.physicalMarkers),
+ 			});
+ 			lower.push([x, bottomY]);
+ 		});
+@@ -830,7 +864,7 @@ export function linesAndAreas(model: ChartViewModel, frame: Frame, out: string[]
+ 		}
+ 		let segment: { x: number; y: number }[] = [];
+ 		const flush = (): void => {
+-			out.push(chartLineSvg(segment, series));
++			for (const run of clipLine(segment, frame.plot)) out.push(chartLineSvg(run, series));
+ 			segment = [];
+ 		};
+ 		for (const [x, y] of points) {
+@@ -839,7 +873,7 @@ export function linesAndAreas(model: ChartViewModel, frame: Frame, out: string[]
+ 		}
+ 		flush();
+ 		points.forEach(([x, y], index) => {
+-			if (!Number.isNaN(x))
++			if (!Number.isNaN(x) && inPlot({ x, y }, frame.plot))
+ 				out.push(
+ 					chartSeriesMarkerSvg(
+ 						series,
+@@ -847,7 +881,7 @@ export function linesAndAreas(model: ChartViewModel, frame: Frame, out: string[]
+ 						x,
+ 						y,
+ 						2.5,
+-						frame.powerpointPrint,
++						frame.physicalMarkers,
+ 					),
+ 				);
+ 		});
+diff --git a/src/core/chart/render/chart-svg-legend.ts b/src/core/chart/render/chart-svg-legend.ts
+index 42de58d..70b69e9 100644
+--- a/src/core/chart/render/chart-svg-legend.ts
++++ b/src/core/chart/render/chart-svg-legend.ts
+@@ -48,14 +48,18 @@ export function chartLegendSvg(
+ 	const attrs = chartTextAttributes(model, 'legend');
+ 	const size = attrs.size ?? 10;
+ 	const font = chartFontMetrics(attrs, options);
+-	const keySize = size / 2;
+ 	const keyGap = size / 4;
+-	const widths = entries.map(
+-		(entry) => chartTextWidth(entry.label, attrs, options) + keySize + keyGap,
+-	);
++	const longest = extentOf(entries.map(({ label }) => chartTextWidth(label, attrs, options))).max;
++	const names = entries.map(({ label }) => chartTextWidth(label, attrs, options) + keyGap);
+ 	const horizontal =
+ 		manual.width > manual.height &&
+-		widths.reduce((sum, width) => sum + width, 0) + size <= manual.width;
++		names.reduce((sum, width) => sum + width + size / 2, 0) + size <= manual.width;
++	// The key of a line in a column of names shows a stretch of it, as far as the box has room.
++	const keySize =
++		!options.calcPrint && !horizontal && entries.some(({ lineSeries }) => lineSeries)
++			? Math.max(size / 2, Math.min(LINE_KEY, manual.width - size / 2 - keyGap - longest))
++			: size / 2;
++	const widths = names.map((width) => width + keySize);
+ 	const rowWidth = horizontal ? manual.width / entries.length : manual.width;
+ 	const rowHeight = horizontal ? manual.height : manual.height / entries.length;
+ 	const horizontalGap = Math.max(
+@@ -72,13 +76,21 @@ export function chartLegendSvg(
+ 		const available = horizontal
+ 			? chartTextWidth(entry.label, attrs, options)
+ 			: Math.max(0, rowWidth - size / 2 - keySize - keyGap);
+-		const label = fitChartText(entry.label, available, attrs, options);
++		// A label a little wider than a box sized for another font runs past it whole.
++		const label =
++			chartTextWidth(entry.label, attrs, options) <= available * 1.15
++				? entry.label
++				: fitChartText(entry.label, available, attrs, options);
+ 		const contentWidth = Math.min(horizontal ? (widths[i] ?? 0) : widest, rowWidth - size / 2);
+ 		const x = horizontal
+ 			? horizontalX
+ 			: manual.x + Math.max(size / 4, (rowWidth - contentWidth) / 2);
+ 		const centerY = manual.y + (horizontal ? 0 : i * rowHeight) + rowHeight / 2;
+-		markup.push(rect(x, centerY - keySize / 2, keySize, keySize, entry.color));
++		markup.push(
++			entry.lineSeries
++				? legendKey(entry, x, centerY - 4, keySize, undefined, options.physicalMarkers)
++				: rect(x, centerY - keySize / 2, keySize, keySize, entry.color),
++		);
+ 		markup.push(text(x + keySize + keyGap, centerY + baselineOffset, label, attrs));
+ 		if (horizontal) horizontalX += (widths[i] ?? 0) + horizontalGap;
+ 	});
+@@ -225,6 +237,7 @@ function legendKey(
+ 	y: number,
+ 	width: number,
+ 	calcHeight?: number,
++	physicalMarkers?: boolean,
+ ): string {
+ 	const height = calcHeight ?? 8;
+ 	const series = entry.lineSeries;
+@@ -247,6 +260,7 @@ function legendKey(
+ 			x + width / 2,
+ 			center,
+ 			3,
++			physicalMarkers,
+ 		)
+ 	);
+ }
+@@ -482,7 +496,7 @@ function automaticLegend(
+ 						center,
+ 					),
+ 				);
+-		} else out.push(legendKey(e, x, y + 3, keyWidth, keyHeight));
++		} else out.push(legendKey(e, x, y + 3, keyWidth, keyHeight, options.physicalMarkers));
+ 		out.push(
+ 			text(
+ 				legendDevice && (placeholder || model.type === 'histogram')
+diff --git a/src/core/chart/render/chart-svg-markers.ts b/src/core/chart/render/chart-svg-markers.ts
+index 71d820c..c5b32be 100644
+--- a/src/core/chart/render/chart-svg-markers.ts
++++ b/src/core/chart/render/chart-svg-markers.ts
+@@ -3,8 +3,8 @@ import type { ChartMarkerSeriesView } from './chart-view-markers';
+ import { esc, n } from './chart-svg-util';
+ import { chartPointsToPixels } from './chart-appearance';
+ 
+-/** `c:size` when a marker names none (ECMA-376 21.2.2.193). */
+-const AUTOMATIC_MARKER_POINTS = 5;
++/** The size Excel prints a marker with that names none (`c:size` has 5 as its default). */
++const AUTOMATIC_MARKER_POINTS = 7;
+ 
+ /** Radius for label placement, including an individual point's marker size. */
+ export function chartMarkerRadius(
+diff --git a/src/core/chart/render/chart-svg-text-metrics.ts b/src/core/chart/render/chart-svg-text-metrics.ts
+index 0ad0217..ad6c614 100644
+--- a/src/core/chart/render/chart-svg-text-metrics.ts
++++ b/src/core/chart/render/chart-svg-text-metrics.ts
+@@ -16,6 +16,8 @@ export interface ChartSvgOptions {
+ 	mapApproximationLabel?: string;
+ 	/** Font inherited by unstyled chart text. */
+ 	defaultFontFamily?: string;
++	/** Draw markers at their size in points, as Excel prints them, and not at a screen size. */
++	physicalMarkers?: boolean;
+ 	/** Use PowerPoint's print spacing and paint defaults for supported chart layouts. */
+ 	powerpointPrint?: { measureText?: MeasureChartText };
+ 	/** Use Word's automatic axis-title margins. */
+diff --git a/src/core/chart/render/chart-svg-title-text.ts b/src/core/chart/render/chart-svg-title-text.ts
+index 8272bf5..ea3f3f2 100644
+--- a/src/core/chart/render/chart-svg-title-text.ts
++++ b/src/core/chart/render/chart-svg-title-text.ts
+@@ -25,6 +25,9 @@ function spacing(
+ 		: fallback;
+ }
+ 
++/** Raised and lowered letters are two thirds of the size. */
++const SCRIPT_SIZE = 2 / 3;
++
+ /** The title's lines as written: a paragraph or a line break starts a new one. */
+ export function chartTitleLines(
+ 	model: Pick<ChartViewModel, 'title' | 'titleText' | 'appearance'>,
+@@ -69,6 +72,9 @@ export function chartRichTitleSvg(
+ 	wrapWidth = width,
+ ): { markup: string; height: number; bounds: ChartLayoutRect } | undefined {
+ 	if (!model.title) return undefined;
++	// A slide's titles are laid out in the font they are printed in.
++	const measureText = options.measureText ?? options.powerpointPrint?.measureText;
++	if (measureText) options = { ...options, measureText };
+ 	const base = chartTextAttributes(model, part, part === 'axisTitle' ? 12 : 14);
+ 	// Native automatic title boxes use 80% of chart width, with 8 CSS pixels of inner padding.
+ 	// Manual text boxes and platform-specific font layout still need separate comparisons.
+@@ -82,16 +88,16 @@ export function chartRichTitleSvg(
+ 		chartTextWidth(model.title, base, options) <= capacity
+ 	)
+ 		return undefined;
++	const runAttributes = (run: ChartTitleText['paragraphs'][number]['runs'][number]) => {
++		const attrs = chartTextAttributes({ appearance: { [part]: run.appearance } }, part, base.size)!;
++		return run.baseline ? { ...attrs, size: (attrs.size ?? 14) * SCRIPT_SIZE } : attrs;
++	};
+ 	const lines: ChartTitleText['paragraphs'] = chartTitleLines(model, part).flatMap((line) => {
+ 		const wrapped = wrapStyledRuns(
+ 			line.runs,
+ 			capacity,
+ 			(content, run) =>
+-				chartTextWidth(
+-					content,
+-					chartTextAttributes({ appearance: { [part]: run.appearance } }, part, base.size),
+-					options,
+-				),
++				chartTextWidth(content, runAttributes(run), options),
+ 			{ breakWords: true },
+ 		);
+ 		const { spaceBefore, spaceAfter, ...properties } = line;
+@@ -105,7 +111,7 @@ export function chartRichTitleSvg(
+ 	const metrics = lines.map((line) => {
+ 		const runs = line.runs.map((run) => ({
+ 			...run,
+-			attrs: chartTextAttributes({ appearance: { [part]: run.appearance } }, part, base.size),
++			attrs: runAttributes(run),
+ 		}));
+ 		return {
+ 			...line,
+@@ -169,7 +175,7 @@ export function chartRichTitleSvg(
+ 					: (width - line.width) / 2;
+ 		for (const run of line.runs) {
+ 			spans.push(
+-				text(x, baseline, run.text, {
++				text(x, baseline - (run.baseline ?? 0) * line.size, run.text, {
+ 					...run.attrs,
+ 					anchor: 'start',
+ 				})
+diff --git a/src/core/chart/render/chart-svg-xy.ts b/src/core/chart/render/chart-svg-xy.ts
+index db5a908..dc2c0f7 100644
+--- a/src/core/chart/render/chart-svg-xy.ts
++++ b/src/core/chart/render/chart-svg-xy.ts
+@@ -13,6 +13,7 @@ import { calcDrawingCoordinate } from '../../drawingml/print-font-size';
+ import { line, n, text, textWidth, type Rect } from './chart-svg-util';
+ import type { ChartViewModel } from './chart-view';
+ import { chartAreaRect, chartStroke, chartTextAttributes } from './chart-svg-appearance';
++import { clipLine, inPlot } from './clip-line';
+ import { pointLabels, type PointMark } from './chart-svg-labels';
+ import { chartMarkerRadius, chartSeriesMarkerSvg } from './chart-svg-markers';
+ import { powerpointPrintPlot } from './chart-svg-powerpoint-print';
+@@ -282,42 +283,69 @@ export function scatter(
+ 	out.push(
+ 		axisLine(model, model.axes?.value, 'valueAxis', plot.x, plot.y, plot.x, plot.y + plot.h),
+ 	);
++	// The groups on the second axes; their horizontal axis is the first one's unless it is shown.
++	const second = model.secondaryAxis;
++	const groups = [{ series: model.series, y: py }];
++	if (second) {
++		const y = (v: number): number =>
++			plot.y + plot.h - chartAxisRatio(v, second, model.axes?.secondary) * plot.h;
++		for (const group of model.extraGroups ?? []) groups.push({ series: group.series, y });
++		const right = plot.x + plot.w;
++		out.push(
++			axisLine(model, model.axes?.secondary, 'valueAxis', right, plot.y, right, plot.y + plot.h),
++		);
++		if (chartAxisLabels(model.axes?.secondary))
++			for (const tick of second.ticks)
++				out.push(
++					text(
++						right + (printPlot ? valueSize * 0.92 : 4),
++						y(tick) + valueSize * 0.3,
++						axisTickText(tick, model.axes?.secondary),
++						{ anchor: 'start', ...valueAttrs },
++					),
++				);
++	}
+ 	if (!bubble)
+-		for (const series of model.series) {
++		for (const { series, y } of groups.flatMap((group) =>
++			group.series.map((each) => ({ series: each, y: group.y })),
++		)) {
+ 			if (!series.showLine) continue;
+ 			let run: { x: number; y: number }[] = [];
+ 			const flush = () => {
+-				out.push(chartLineSvg(run, series));
++				for (const part of clipLine(run, plot)) out.push(chartLineSvg(part, series));
+ 				run = [];
+ 			};
+ 			series.values.forEach((value, i) => {
+ 				const x = series.xValues?.[i];
+ 				if (value === null || x === null || x === undefined) flush();
+-				else run.push({ x: px(x), y: py(value) });
++				else run.push({ x: px(x), y: y(value) });
+ 			});
+ 			flush();
+ 		}
+ 	const marks: PointMark[] = [];
+-	for (const [si, s] of model.series.entries())
++	for (const [si, { s, y }] of groups
++		.flatMap((group) => group.series.map((each) => ({ s: each, y: group.y })))
++		.entries())
+ 		s.values.forEach((v, i) => {
+ 			const x = s.xValues?.[i] ?? null;
+ 			if (v === null || x === null) return;
+ 			const filter = s.shadowFilter ? ` filter="${s.shadowFilter}"` : '';
+ 			const fill = s.pointColors?.[i] ?? s.color;
+ 			if (!bubble) {
+-				const physical = !!options?.powerpointPrint;
+-				out.push(chartSeriesMarkerSvg(s, i, px(x), py(v), 3, physical));
++				if (!inPlot({ x: px(x), y: y(v) }, plot)) return;
++				const physical = !!(options?.powerpointPrint || options?.physicalMarkers);
++				out.push(chartSeriesMarkerSvg(s, i, px(x), y(v), 3, physical));
+ 				const radius = chartMarkerRadius(s, i, 3, physical);
+-				marks.push({ series: s, index: i, x: px(x), y: py(v), radius });
++				marks.push({ series: s, index: i, x: px(x), y: y(v), radius });
+ 				return;
+ 			}
+ 			// A negative-size bubble is not plotted at all unless the chart shows them.
+ 			const r = radiusOf(s.sizes?.[i] ?? undefined);
+ 			if (r === undefined) return;
+-			marks.push({ series: s, index: i, x: px(x), y: py(v), radius: r });
++			marks.push({ series: s, index: i, x: px(x), y: y(v), radius: r });
+ 			const opacity = calcBubble ? '' : ' fill-opacity="0.6"';
+ 			out.push(
+-				`<circle cx="${n(px(x))}" cy="${n(py(v))}" r="${n(r)}" fill="${fill}"${opacity} data-chart-series="${si}" data-chart-point="${i}"${filter}/>`,
++				`<circle cx="${n(px(x))}" cy="${n(y(v))}" r="${n(r)}" fill="${fill}"${opacity} data-chart-series="${si}" data-chart-point="${i}"${filter}/>`,
+ 			);
+ 		});
+ 	pointLabels(model, marks, out);
+diff --git a/src/core/chart/render/chart-title-text.ts b/src/core/chart/render/chart-title-text.ts
+index eb27b81..b810153 100644
+--- a/src/core/chart/render/chart-title-text.ts
++++ b/src/core/chart/render/chart-title-text.ts
+@@ -9,7 +9,7 @@ export interface ChartTitleText {
+ 	paragraphs: (Pick<
+ 		DrawingTextParagraph,
+ 		'align' | 'lineSpacing' | 'spaceBefore' | 'spaceAfter'
+-	> & { runs: { text: string; appearance: ChartAppearanceEntry }[] })[];
++	> & { runs: { text: string; appearance: ChartAppearanceEntry; baseline?: number }[] })[];
+ }
+ 
+ export function chartRunStyle(run: Partial<DrawingTextRun>): Partial<ChartStyleEntry> {
+@@ -64,7 +64,7 @@ export function chartTitleText(
+ 						},
+ 						theme,
+ 					)?.[part] ?? {};
+-				return { text: run.text, appearance };
++				return { text: run.text, appearance, ...(run.baseline && { baseline: run.baseline }) };
+ 			}),
+ 		})),
+ 	};
+diff --git a/src/core/chart/render/chart-view-axes.ts b/src/core/chart/render/chart-view-axes.ts
+index ddf24a3..a577ca3 100644
+--- a/src/core/chart/render/chart-view-axes.ts
++++ b/src/core/chart/render/chart-view-axes.ts
+@@ -5,11 +5,12 @@ import { computeLogValueRange, withAxisBounds } from '../axis-range';
+ import { axisTargetIntervals, niceAxisStep } from '../axis-nice';
+ import { generateAxisTicks, generateMinorAxisTicks } from '../axis-ticks';
+ import type { ChartAxisOptions, ChartAxisRange } from '../axis-range-types';
+-import { niceScale, type AxisScale } from './chart-scale';
++import { axisUnitTitle } from './chart-display-units';
++import { boundedScale, niceScale, type AxisScale } from './chart-scale';
+ import type { ChartSummary, ChartSummarySeries, ChartThemePalette } from './summary';
+ import type { ChartViewModel } from './chart-view';
+ import { chartAxisTitleText } from './chart-title-text';
+-import { valueAxis } from './chart-value-axis';
++import { valueAxis, valueExtent } from './chart-value-axis';
+ 
+ export interface ChartAxisPaint {
+ 	color?: string;
+@@ -21,6 +22,8 @@ export interface ChartAxisView {
+ 	numberFormatCode?: string;
+ 	wordAxes?: boolean;
+ 	title?: NonNullable<ReturnType<typeof chartAxisTitleText>>;
++	/** The name of the axis's display units, between its title and its labels. */
++	unitTitle?: NonNullable<ReturnType<typeof chartAxisTitleText>>;
+ 	range: ChartAxisRange;
+ 	minorTicks: number[];
+ 	line: ChartAxisPaint;
+@@ -101,7 +104,10 @@ export function applyChartAxes(
+ 	const category = candidates.find((axis) =>
+ 		xy ? axis.kind === 'val' && axis !== value : axis.kind === 'cat' || axis.kind === 'date',
+ 	);
+-	const secondary = axes.find((axis) => axis.kind === 'val' && axis !== value && axis !== category);
++	const others = axes.filter((axis) => axis.kind === 'val' && axis !== value && axis !== category);
++	// A scatter chart's second axes are both value axes: the one at the side is the vertical one.
++	const secondary =
++		(xy ? others.find((axis) => ['l', 'r'].includes(axis.position ?? '')) : undefined) ?? others[0];
+ 	const paint = (shape?: ChartShapeProperties): ChartAxisPaint => {
+ 		const ln = shape?.line;
+ 		const fill = ln?.fill;
+@@ -118,6 +124,7 @@ export function applyChartAxes(
+ 		scale?: AxisScale,
+ 		values?: (number | null)[],
+ 		series?: readonly ChartSummarySeries[],
++		data?: { min: number; max: number },
+ 	): ChartAxisView => {
+ 		const opts = options(axis);
+ 		const fixedWordMax =
+@@ -152,6 +159,15 @@ export function applyChartAxes(
+ 			(opts.min !== undefined || opts.max !== undefined)
+ 		)
+ 			range.majorUnit = niceAxisStep(range.span / axisTargetIntervals(powerpointPlotHeight));
++		const bounded =
++			data &&
++			powerpointPlotHeight === undefined &&
++			opts.majorUnit === undefined &&
++			!range.logScale &&
++			(opts.min !== undefined || opts.max !== undefined)
++				? boundedScale(data, opts)
++				: undefined;
++		if (bounded) Object.assign(range, bounded, { span: bounded.max - bounded.min });
+ 		const format = axis.numberFormat;
+ 		const numberFormatCode =
+ 			(format?.sourceLinked
+@@ -167,11 +183,13 @@ export function applyChartAxes(
+ 			scale.ticks = generateAxisTicks(range, opts, 5);
+ 		}
+ 		const title = chartAxisTitleText(axis.title, chart, theme);
++		const unitTitle = chartAxisTitleText(axisUnitTitle(axis), chart, theme);
+ 		return {
+ 			source: axis,
+ 			...(wordAxes ? { wordAxes } : {}),
+ 			...(numberFormatCode === undefined ? {} : { numberFormatCode }),
+ 			...(title ? { title } : {}),
++			...(unitTitle ? { unitTitle } : {}),
+ 			range,
+ 			minorTicks: generateMinorAxisTicks(range, opts),
+ 			line: paint(axis.spPr),
+@@ -179,6 +197,17 @@ export function applyChartAxes(
+ 			minorGrid: paint(axis.minorGridlinesSpPr),
+ 		};
+ 	};
++	/** What the groups of one value axis draw; a percentage has a scale of its own. */
++	const extent = (groups: readonly Pick<ChartViewModel, 'type' | 'grouping' | 'series'>[]) => {
++		if (groups.some(({ grouping }) => grouping === 'percentStacked')) return undefined;
++		const each = groups.map(({ type, grouping, series }) =>
++			valueExtent(type, grouping, series, model.categories.length),
++		);
++		return {
++			min: Math.min(...each.map(({ min }) => min)),
++			max: Math.max(...each.map(({ max }) => max)),
++		};
++	};
+ 	const out: ChartAxesView = {};
+ 	if (value)
+ 		out.value = bind(
+@@ -194,6 +223,7 @@ export function applyChartAxes(
+ 					?.filter((group) => !group.secondary)
+ 					.flatMap((group) => group.series) ?? []),
+ 			],
++			extent([model, ...(model.extraGroups?.filter((group) => !group.secondary) ?? [])]),
+ 		);
+ 	if (category)
+ 		out.category = bind(
+@@ -214,6 +244,7 @@ export function applyChartAxes(
+ 				?.filter((g) => g.secondary)
+ 				.flatMap((g) => g.series.flatMap((s) => s.values)),
+ 			chart.extraGroups?.filter((group) => group.secondary).flatMap((group) => group.series),
++			extent(model.extraGroups?.filter((group) => group.secondary) ?? []),
+ 		);
+ 	model.axes = out;
+ }
+diff --git a/src/core/chart/render/chart-view-series.ts b/src/core/chart/render/chart-view-series.ts
+index b3aafa1..8a2a339 100644
+--- a/src/core/chart/render/chart-view-series.ts
++++ b/src/core/chart/render/chart-view-series.ts
+@@ -3,6 +3,7 @@ import { seriesMarkerViews } from './chart-view-markers';
+ // colour chosen from its DrawingML paint, the host colour, the colour style or the theme. Shared by
+ // the first chart group and the groups a combination chart layers over it.
+ import { chartPaletteSeriesColor, findChartColorPalette } from '../color-palettes';
++import { builtInSeriesLineWidth, effectiveBuiltInChartStyle } from '../built-in-text-style';
+ import { getChartStylePalette } from '../style-palette';
+ import { resolveDrawingColor } from '../../drawingml/drawing-color';
+ import { drawingColorCss } from '../../drawingml/drawing-color-css';
+@@ -76,6 +77,8 @@ function seriesName(series: ChartSummarySeries, index: number, evaluateRef: Eval
+ }
+ 
+ /** What resolving a chart's series needs: the theme, colour style and reference evaluator. */
++const LINE_CHARTS: ReadonlySet<string> = new Set(['line', 'scatter', 'radar']);
++
+ export interface SeriesContext<S extends ChartSummarySeries> {
+ 	theme: ChartThemePalette;
+ 	scheme: Readonly<Record<string, string>>;
+@@ -84,6 +87,8 @@ export interface SeriesContext<S extends ChartSummarySeries> {
+ 	seriesColor: ChartViewOptions<S>['seriesColor'];
+ 	/** The automatic colour in a chart that names a built-in style other than the default. */
+ 	styleColor: (index: number) => string | undefined;
++	/** The width in points of a line that names none; undefined to leave it to the painter. */
++	automaticLine: number | undefined;
+ 	drawingColor: (color: ChartSummarySeries['drawingColor']) => string | undefined;
+ 	gradient: (fill: ChartSummarySeries['fill']) => ChartGradientFill | undefined;
+ 	picture: (
+@@ -134,7 +139,7 @@ function builtInStyleColors(
+ }
+ 
+ export function seriesContext<S extends ChartSummarySeries>(
+-	chart: Pick<ChartSummary<S>, 'colorPalette' | 'formatting'>,
++	chart: Pick<ChartSummary<S>, 'colorPalette' | 'formatting' | 'automaticPaint' | 'chartType'>,
+ 	theme: ChartThemePalette,
+ 	options: ChartViewOptions<S>,
+ ): SeriesContext<S> {
+@@ -151,6 +156,10 @@ export function seriesContext<S extends ChartSummarySeries>(
+ 		evaluateRef: options.evaluateRef ?? (() => []),
+ 		seriesColor: options.seriesColor,
+ 		styleColor: builtInStyleColors(chart.formatting, scheme),
++		automaticLine:
++			chart.automaticPaint && LINE_CHARTS.has(chart.chartType)
++				? builtInSeriesLineWidth(effectiveBuiltInChartStyle(chart.formatting))
++				: undefined,
+ 		drawingColor: (color) =>
+ 			color &&
+ 			drawingColorCss(resolveDrawingColor(color, resolver, { transformOrder: 'document' })),
+@@ -212,6 +221,7 @@ export function seriesView<S extends ChartSummarySeries>(
+ 			color: 'none',
+ 			width: 0,
+ 		};
++	else if (ctx.automaticLine) view.stroke = { color, width: ctx.automaticLine };
+ 	if (s.pointLines) {
+ 		const inherited = view.stroke?.width ? view.stroke : { color, width: 1 };
+ 		view.pointStrokes = Object.fromEntries(
+diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
+index 6fde6ed..7b32f26 100644
+--- a/src/core/chart/render/chart-view.ts
++++ b/src/core/chart/render/chart-view.ts
+@@ -349,8 +349,10 @@ export function chartSummaryView<S extends ChartSummarySeries>(
+ 	const appearance = chartAppearance(chart, theme, (fill) => ctx.picture(fill));
+ 	if (appearance) model.appearance = appearance;
+ 
++	if (extra.length && type === 'scatter') chartExtraView(chart, model, ctx, total, collect);
++	const secondary = type === 'scatter' ? (model.extraGroups?.flatMap((g) => g.series) ?? []) : [];
+ 	if (type === 'scatter' || type === 'bubble') {
+-		series.forEach((s, i) => {
++		[...series, ...secondary].forEach((s, i) => {
+ 			const cats = rawCategories[i] ?? [];
+ 			const numeric =
+ 				cats.some((c) => typeof c === 'number') &&
+diff --git a/src/core/chart/render/clip-line.ts b/src/core/chart/render/clip-line.ts
+new file mode 100644
+index 0000000..8bda28d
+--- /dev/null
++++ b/src/core/chart/render/clip-line.ts
+@@ -0,0 +1,55 @@
++// A line cut at the edges of the plot: a value past an axis bound set by hand is outside it.
++import type { Rect } from './chart-svg-util';
++
++export interface LinePoint {
++	x: number;
++	y: number;
++}
++
++/** Whether a point is in the plot, give or take a rounding error. */
++export const inPlot = ({ x, y }: LinePoint, plot: Rect): boolean =>
++	x > plot.x - 0.01 &&
++	x < plot.x + plot.w + 0.01 &&
++	y > plot.y - 0.01 &&
++	y < plot.y + plot.h + 0.01;
++
++/** The part of the segment between two points that is in the plot (Liang and Barsky). */
++function clipSegment(from: LinePoint, to: LinePoint, plot: Rect): [LinePoint, LinePoint] | undefined {
++	const dx = to.x - from.x;
++	const dy = to.y - from.y;
++	let start = 0;
++	let end = 1;
++	for (const [step, room] of [
++		[-dx, from.x - plot.x],
++		[dx, plot.x + plot.w - from.x],
++		[-dy, from.y - plot.y],
++		[dy, plot.y + plot.h - from.y],
++	] as const) {
++		if (step === 0) {
++			if (room < -0.01) return undefined;
++			continue;
++		}
++		if (step < 0) start = Math.max(start, room / step);
++		else end = Math.min(end, room / step);
++	}
++	if (start > end) return undefined;
++	const at = (share: number) => ({ x: from.x + dx * share, y: from.y + dy * share });
++	return [start > 0 ? at(start) : from, end < 1 ? at(end) : to];
++}
++
++/** The runs of a line that are in the plot; a line that is all in it comes back as it is. */
++export function clipLine(points: readonly LinePoint[], plot: Rect): LinePoint[][] {
++	if (points.every((point) => inPlot(point, plot))) return points.length ? [[...points]] : [];
++	const runs: LinePoint[][] = [];
++	let run: LinePoint[] = [];
++	for (let index = 1; index < points.length; index++) {
++		const part = clipSegment(points[index - 1]!, points[index]!, plot);
++		if (!part || part[0] !== run.at(-1)) {
++			if (run.length) runs.push(run);
++			run = part ? [part[0]] : [];
++		}
++		if (part) run.push(part[1]);
++	}
++	if (run.length) runs.push(run);
++	return runs;
++}
+diff --git a/src/core/chart/render/summary-from-space.ts b/src/core/chart/render/summary-from-space.ts
+index 4ea816b..fc8eed6 100644
+--- a/src/core/chart/render/summary-from-space.ts
++++ b/src/core/chart/render/summary-from-space.ts
+@@ -195,11 +195,19 @@ function stockStyle(group: ChartSpace['plotArea']['groups'][number]): StockSumma
+ /**
+  * The groups after the first that a combination chart layers over it. Bar, column, line and area
+  * groups are kept (bar groups only over a vertical first group); a group on another value axis is
+- * secondary. A stock group is kept over a column first group (volume stock charts). Pie, scatter,
+- * radar and surface groups are not combined.
++ * secondary. A stock group is kept over a column first group (volume stock charts), and scatter
++ * groups on other axes over a scatter one. Pie, radar and surface groups are not combined.
+  */
+ function extraGroups(chartSpace: ChartSpace, firstType: ChartSummaryType): ChartSummaryGroup[] {
+ 	const [first, ...rest] = chartSpace.plotArea.groups;
++	if (firstType === 'scatter')
++		return rest
++			.filter(({ kind, axisIds }) => kind === 'scatter' && !axisIds.every((id) => first!.axisIds.includes(id)))
++			.map((group) => ({
++				chartType: 'scatter' as const,
++				series: groupSeries(group, 'scatter'),
++				secondary: true,
++			}));
+ 	if (!first || !['column', 'line', 'area'].includes(firstType)) return [];
+ 	const primary = valueAxisId(chartSpace, first.axisIds);
+ 	const out: ChartSummaryGroup[] = [];
+diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
+index 1d3b89d..f86a632 100644
+--- a/src/core/chart/render/summary.ts
++++ b/src/core/chart/render/summary.ts
+@@ -156,7 +156,7 @@ export interface ChartSummaryErrorBars extends ChartErrorAmountOptions {
+ }
+ 
+ /** Chart families a combination chart can layer over its first group. */
+-export type ChartSummaryGroupType = 'bar' | 'column' | 'line' | 'area' | 'stock';
++export type ChartSummaryGroupType = 'bar' | 'column' | 'line' | 'area' | 'stock' | 'scatter';
+ 
+ /** The formatting of a stock group: its `c:hiLowLines`, `c:upBars`, `c:downBars` and bar gap. */
+ export interface StockSummaryStyle {
+@@ -224,6 +224,8 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
+ 	title?: string;
+ 	/** The chart has no title of its own and shows the name of its only series. */
+ 	titledBySeries?: boolean;
++	/** Paint what the chart leaves open as Excel prints it (`builtInChartPaint`). */
++	automaticPaint?: boolean;
+ 	/** The only series has a colour for each point (`c:varyColors`). */
+ 	variesByPoint?: boolean;
+ 	/** How the title's text body turns it (`a:bodyPr/@rot`, `@vert`). */
+diff --git a/src/core/drawingml/drawing-text.ts b/src/core/drawingml/drawing-text.ts
+index e40a4dd..2fafc3d 100644
+--- a/src/core/drawingml/drawing-text.ts
++++ b/src/core/drawingml/drawing-text.ts
+@@ -33,6 +33,8 @@ function parseProperties(
+ 	if (spacing !== undefined) parsed.spacingPt = spacing / 100;
+ 	const kern = drawingIntegerValue(properties?.getAttribute('kern') ?? undefined);
+ 	if (kern !== undefined) parsed.kernPt = kern / 100;
++	const baseline = Number(properties?.getAttribute('baseline') ?? 0);
++	if (baseline && Number.isFinite(baseline)) parsed.baseline = baseline / 100_000;
+ 	const bold = booleanAttribute(properties, 'b');
+ 	if (bold !== undefined) parsed.bold = bold;
+ 	const italic = booleanAttribute(properties, 'i');
+diff --git a/src/core/drawingml/types.ts b/src/core/drawingml/types.ts
+index afdba69..3e2a988 100644
+--- a/src/core/drawingml/types.ts
++++ b/src/core/drawingml/types.ts
+@@ -102,6 +102,8 @@ export interface DrawingTextRun {
+ 	strike?: boolean;
+ 	color?: DrawingColor;
+ 	typeface?: string;
++	/** `baseline` as a fraction of the font size, up from the line. */
++	baseline?: number;
+ }
+ 
+ /** DrawingML spacing, retaining absolute points or a fractional percentage. */
+diff --git a/src/core/xlsx/layout/ref-evaluator.ts b/src/core/xlsx/layout/ref-evaluator.ts
+index a26e028..75487fd 100644
+--- a/src/core/xlsx/layout/ref-evaluator.ts
++++ b/src/core/xlsx/layout/ref-evaluator.ts
+@@ -59,6 +59,12 @@ function readRange(workbook: Workbook, sheetIndex: number, range: CellRange): Ce
+ 	return out;
+ }
+ 
++/** The references of a union in parentheses, or none. A comma in a quoted sheet name is no comma. */
++function unionParts(text: string): string[] {
++	if (!text.startsWith('(') || !text.endsWith(')')) return [];
++	return text.slice(1, -1).match(/(?:'(?:[^']|'')*'|[^,'])+/gu) ?? [];
++}
++
+ /**
+  * An `evaluateRef` for {@link chartView} (and any other "values of this reference" need):
+  * `Sheet1!$B$2:$B$9`, `'My Sheet'!A1:A5` or a bare `A1:A5` read row by row from the live cells.
+@@ -77,6 +83,10 @@ export function createRefEvaluator(
+ 		const sheetIndex = options.sheet ?? workbook.activeSheet;
+ 		const plain = plainReference(workbook, text, sheetIndex);
+ 		if (plain) return readRange(workbook, plain.sheet, plain.range);
++		// A series over several ranges, `(Data!$B$2:$B$9,Data!$F$2:$F$9)`, has their values in a row.
++		const areas = unionParts(text).map((part) => plainReference(workbook, part, sheetIndex));
++		if (areas.length > 1 && areas.every((area) => area !== undefined))
++			return areas.flatMap(({ sheet, range }) => readRange(workbook, sheet, range));
+ 		// Excel stores an extended chart's data as hidden `_xlchart.v1.N` names that are plain
+ 		// ranges; they read without a calc engine.
+ 		const named = /^_xlchart\./i.test(text)
+diff --git a/src/core/xlsx/pdf-export/paint-drawing.ts b/src/core/xlsx/pdf-export/paint-drawing.ts
+index 28e8ee6..adde12c 100644
+--- a/src/core/xlsx/pdf-export/paint-drawing.ts
++++ b/src/core/xlsx/pdf-export/paint-drawing.ts
+@@ -198,6 +198,8 @@ export async function prepareDrawings(
+ 			workbook.theme,
+ 			metafiles,
+ 		);
++	const viewOf = (chart: ChartObject) =>
++		chartView(workbook, sheetIndex, { ...chart, automaticPaint: !calcPrint }, refs, calcPrint);
+ 	const chartMarkup = (
+ 		view: ReturnType<typeof chartView>,
+ 		chart: ChartObject | undefined,
+@@ -207,11 +209,12 @@ export async function prepareDrawings(
+ 		if (calcPrint && calcChartPlaceholder(view.type))
+ 			omit('chart', `The Calc print profile displays a placeholder for the ${view.type} series.`);
+ 		const chartSvg = renderChartSvg(view, box.w, box.h, {
++			measureText: pdfCssTextWidth(fonts),
++			...(!calcPrint && { physicalMarkers: true, measureFont: pdfCssFontMetrics(fonts) }),
+ 			...(calcPrint
+ 				? {
+ 						calcPrint,
+ 						defaultFontFamily: workbookFontFamily(workbook.theme?.minorFont),
+-						measureText: pdfCssTextWidth(fonts),
+ 						measureLegendText: pdfCssTextWidth(fonts, printFont),
+ 						measurePrintFont: pdfCssFontMetrics(fonts, printFont),
+ 					}
+@@ -225,7 +228,7 @@ export async function prepareDrawings(
+ 	};
+ 	const familyOf = calcPrint ? printFont : undefined;
+ 	const paintGroupedChart = async (chart: ChartObject, box: PixelBox) => {
+-		const markup = chartMarkup(chartView(workbook, sheetIndex, chart, refs, calcPrint), chart, box);
++		const markup = chartMarkup(viewOf(chart), chart, box);
+ 		return markup ? svgPainter(markup, { kind: 'chart', fonts, omit, familyOf }) : undefined;
+ 	};
+ 	for (const drawing of sheet.drawings) {
+@@ -298,7 +301,7 @@ export async function prepareDrawings(
+ 		}
+ 		const slicer = drawing.kind === 'slicer' || drawing.kind === 'timeline' ? drawing : undefined;
+ 		if (chart || shape || slicer || drawing.kind === 'smartArt' || drawing.kind === 'formControl') {
+-			const view = chart && chartView(workbook, sheetIndex, chart, refs, calcPrint);
++			const view = chart && viewOf(chart);
+ 			const usesChartGrid =
+ 				calcPrint &&
+ 				(view?.type === 'histogram' || view?.type === 'treemap' || view?.type === 'sunburst');

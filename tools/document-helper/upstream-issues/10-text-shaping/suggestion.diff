@@ -1,0 +1,750 @@
+diff --git a/src/core/docx/pdf-export/export-pdf.ts b/src/core/docx/pdf-export/export-pdf.ts
+index 1ec6eaf..3e71e2a 100644
+--- a/src/core/docx/pdf-export/export-pdf.ts
++++ b/src/core/docx/pdf-export/export-pdf.ts
+@@ -73,6 +73,7 @@ import { displayedPageColor } from '../page-background';
+ import type { ClockFieldDefaults } from '../field-date';
+ import { preparePdfPageFill } from './pdf-page-fill';
+ import { roundWordPdfAdvance, wordPdfPt } from './pdf-units';
++import { loadTextShaper } from '../../text/shaping';
+ import { pairKerning } from '../../text/truetype/kerning';
+ import type { PdfAProfile } from '../../pdf/write/pdf-archive';
+ import type { PdfAttachment } from '../../pdf/write/pdf-attachments';
+@@ -336,6 +337,7 @@ export async function exportDocxPdf(
+ 	)
+ 		throw new RangeError(`maxPages must be a positive integer or Infinity, not ${maxPages}.`);
+ 	model = withImportedContent(model);
++	await loadTextShaper();
+ 	// A catalog not read by `loadDocx` may use a number format that loads on demand.
+ 	await prepareListNumberFormats(model.numberingCatalog);
+ 	const mode: ReviewDisplayMode =
+diff --git a/src/core/docx/pdf-export/font-files.ts b/src/core/docx/pdf-export/font-files.ts
+index c651bc1..a6f0f90 100644
+--- a/src/core/docx/pdf-export/font-files.ts
++++ b/src/core/docx/pdf-export/font-files.ts
+@@ -144,7 +144,7 @@ export class DocxPdfFontFiles {
+ 
+ 	/** Match the character's presentation before other supplied faces. */
+ 	glyphFallback(grapheme: string, spec: LayoutFontSpec): string | undefined {
+-		const codes = [...grapheme.replace(/[\uFE0E\uFE0F\u200D]/g, '')].map((char) =>
++		const codes = [...grapheme.replace(/[\uFE0E\uFE0F\u200C\u200D]/g, '')].map((char) =>
+ 			char.codePointAt(0)!,
+ 		);
+ 		if (
+diff --git a/src/core/docx/pdf-export/font-measurer.ts b/src/core/docx/pdf-export/font-measurer.ts
+index 0d8dbe5..ffc95e1 100644
+--- a/src/core/docx/pdf-export/font-measurer.ts
++++ b/src/core/docx/pdf-export/font-measurer.ts
+@@ -12,7 +12,7 @@ import type { PdfFontFile } from '../../pdf/write/pdf-embedded-font';
+ import { createEstimatedMeasurer, wordEastAsianVerticalEm } from './estimated-measurer';
+ import type { PdfPairKerning, PdfSymbolGlyph } from '../../pdf/write/pdf-embedded-font';
+ import { pairKerning, type PairKerning } from '../../text/truetype/kerning';
+-import { shapeWordGlyphs } from './word-glyphs';
++import { clusterAdvance, shapeWordGlyphs } from './word-glyphs';
+ import { officeAverageCharWidthEm } from '../../text/font-metrics/average-char-width';
+ import { smallCapsRuns } from '../caps-display';
+ import { DocxPdfFontFiles, type DocxPdfFontMatch, type FontFace } from './font-files';
+@@ -107,8 +107,11 @@ export function createFontFileMeasurer(
+ 		let units = 0;
+ 		let previous = 0;
+ 		if (shaped) {
+-			for (const { glyph } of shaped) {
+-				units += font.advance(glyph);
++			for (const cluster of shaped) {
++				const { glyph } = cluster;
++				units += clusterAdvance(font, cluster);
++				// The shaping engine has kerned its own glyphs.
++				if (cluster.advance !== undefined) continue;
+ 				if (pairs && previous) units += pairs(previous, glyph);
+ 				previous = glyph;
+ 			}
+diff --git a/src/core/docx/pdf-export/pdf-text.ts b/src/core/docx/pdf-export/pdf-text.ts
+index 4611f4f..2220985 100644
+--- a/src/core/docx/pdf-export/pdf-text.ts
++++ b/src/core/docx/pdf-export/pdf-text.ts
+@@ -26,6 +26,7 @@ import {
+ 	pdfTextWidth,
+ } from '../../pdf/write/pdf-fonts';
+ import { isSymbolEncodedFont, visualBidiText } from '../../text/index';
++import { needsShaping } from '../../text/shaping';
+ import type { FontGlyphCluster } from '../../text/truetype/glyph-substitution';
+ 
+ /** The symbol-font conversions the text writer uses, loaded with the PDF export's glyph tables. */
+@@ -50,7 +51,7 @@ import {
+ 	LEGACY_OUTLINE_WIDTH_PX,
+ 	legacyEffectLayers,
+ } from './pdf-legacy-effects';
+-import { shapeWordGlyphs } from './word-glyphs';
++import { clusterAdvance, shapeWordGlyphs } from './word-glyphs';
+ 
+ export { cssRgba };
+ 
+@@ -285,7 +286,7 @@ export class DocxPdfText {
+ 			? (leader?.text ?? '')
+ 			: fragment.text.replace(/[\t\n\r]/g, ' ');
+ 		const text =
+-			!fragment.leader && fragment.bidiDirection === 'rtl'
++			!fragment.leader && fragment.bidiDirection === 'rtl' && !needsShaping(rawText)
+ 				? visualBidiText(rawText, 'rtl', fragment.bidiOverride)
+ 				: rawText;
+ 		if (fragment.emphasis && !fragment.leader && !mark && fillWith(page, fragment.color))
+@@ -626,11 +627,13 @@ export class DocxPdfText {
+ 				: undefined;
+ 		if (embedded) {
+ 			// Kerned text is drawn pair by pair at the nominal widths (Word applies no scaling for it).
+-			const shaped = shapeWordGlyphs(embedded.font, text, fragment);
++			const rtl = fragment.bidiDirection === 'rtl';
++			const shaped = shapeWordGlyphs(embedded.font, text, fragment, rtl);
++			const placed = !!shaped?.some(({ advance }) => advance !== undefined);
+ 			const glyphs =
+ 				shaped && space ? [...shaped, { glyph: embedded.glyphOf(32), text: ' ' }] : shaped;
+ 			const kerning =
+-				font.kerning !== 'normal'
++				font.kerning !== 'normal' || placed
+ 					? undefined
+ 					: shaped
+ 						? shaped.map(({ glyph }, index) => {
+@@ -640,7 +643,11 @@ export class DocxPdfText {
+ 						: pairAdjustments(embedded, text);
+ 			const kerned = kerning ? kerning.reduce((sum, value) => sum + value, 0) / 1000 : 0;
+ 			const natural =
+-				shaped?.reduce((width, cluster) => width + embedded.glyphWidth(cluster.glyph), 0) ??
++				shaped?.reduce(
++					(width, cluster) =>
++						width + clusterAdvance(embedded.font, cluster) / embedded.font.unitsPerEm,
++					0,
++				) ??
+ 				embedded.width(text);
+ 			const scale = fit((natural + kerned) * sizePx, shaped?.length);
+ 			// The family has no bold face: thicken the regular one, as Word does.
+@@ -678,7 +685,7 @@ export class DocxPdfText {
+ 				options.scale = 100;
+ 				options.adjustments = wordPlacement.adjustments;
+ 			}
+-			const placement = wordPlacement
++			const placement = wordPlacement || placed
+ 				? undefined
+ 				: this.leaders?.applyWordPlacement(
+ 						this.#line,
+diff --git a/src/core/docx/pdf-export/pdf-word-advances.ts b/src/core/docx/pdf-export/pdf-word-advances.ts
+index 9519b46..2612d89 100644
+--- a/src/core/docx/pdf-export/pdf-word-advances.ts
++++ b/src/core/docx/pdf-export/pdf-word-advances.ts
+@@ -16,6 +16,7 @@ import type { CompatibilityGeneration } from '../compatibility';
+ import { encodeWinAnsi } from '../../pdf/write/pdf-fonts';
+ import { isSymbolEncodedFont } from '../../text/index';
+ import { roundWordPdfAdvance } from './pdf-units';
++import { needsShaping } from '../../text/shaping';
+ import { shapeWordGlyphs } from './word-glyphs';
+ import {
+ 	wordPdfFontSizePx,
+@@ -247,6 +248,8 @@ function resolveEligibleFont(
+ 		(fragment.textScalePercent !== undefined && Math.abs(fragment.textScalePercent - 100) > 1e-6)
+ 	)
+ 		return undefined;
++	// Shaped glyphs are placed by the shaping engine.
++	if (needsShaping(text)) return undefined;
+ 	const family = fragment.fontFamily ?? DEFAULT_FAMILY;
+ 	const bold = !!fragment.bold;
+ 	const italic = !!fragment.italic;
+diff --git a/src/core/docx/pdf-export/word-glyphs.ts b/src/core/docx/pdf-export/word-glyphs.ts
+index a764974..22a75c4 100644
+--- a/src/core/docx/pdf-export/word-glyphs.ts
++++ b/src/core/docx/pdf-export/word-glyphs.ts
+@@ -1,3 +1,5 @@
++import { shapeText } from '../../text/shaping';
++import type { GlyphCluster } from '../../text/truetype/glyph-substitution';
+ import type { TrueTypeFont } from '../../text/truetype/parse';
+ import { substituteGlyphs } from '../../text/truetype/glyph-substitution';
+ import { ligatureFeatureTags, type Ligatures } from '../ligatures';
+@@ -7,7 +9,10 @@ export function shapeWordGlyphs(
+ 	font: TrueTypeFont,
+ 	text: string,
+ 	{ ligatures, numSpacing, numForm }: NumberTypography & { ligatures?: Ligatures },
+-) {
++	rtl?: boolean,
++): GlyphCluster[] | undefined {
++	const joined = shapeText(font, text, rtl);
++	if (joined) return [...joined];
+ 	if (
+ 		font.symbolEncoded ||
+ 		(ligatures === undefined && numSpacing === undefined && numForm === undefined)
+@@ -20,3 +25,7 @@ export function shapeWordGlyphs(
+ 	if (numForm === 'oldStyle') features.push('onum');
+ 	return substituteGlyphs(font, text, features);
+ }
++
++/** The advance of a cluster in font units. */
++export const clusterAdvance = (font: TrueTypeFont, { glyph, advance }: GlyphCluster): number =>
++	advance === undefined ? font.advance(glyph) : (advance * font.unitsPerEm) / 1000;
+diff --git a/src/core/package.json b/src/core/package.json
+index a3f6f01..74c73bc 100644
+--- a/src/core/package.json
++++ b/src/core/package.json
+@@ -539,6 +539,7 @@
+ 		"emf-converter": "^5.1.3",
+ 		"fast-xml-parser": "^5.12.2",
+ 		"fflate": "^0.8.4",
++		"harfbuzzjs": "^1.6.4",
+ 		"jpeg-js": "0.4.4",
+ 		"jszip": "^3.10.2",
+ 		"lib0": "^0.2.121",
+diff --git a/src/core/pdf/directed-text.ts b/src/core/pdf/directed-text.ts
+index f8c1d3f..4e92a17 100644
+--- a/src/core/pdf/directed-text.ts
++++ b/src/core/pdf/directed-text.ts
+@@ -5,6 +5,7 @@
+ import { arabicForms, hasArabicLetters, type ArabicForm } from '../text/arabic-joining';
+ import { visualBidiText } from '../text/bidi';
+ import { withoutBidiControls } from '../text/bidi-scan';
++import { needsShaping, shapeText } from '../text/shaping';
+ import { arabicGlyphs } from '../text/truetype/arabic-glyphs';
+ import type { FontGlyphCluster } from '../text/truetype/glyph-substitution';
+ import type { PdfEmbeddedFont, PdfFontSet } from './write/pdf-embedded-font';
+@@ -47,8 +48,12 @@ function pieces(
+ 	const whole = standard ? undefined : fonts.pick(family, bold, italic, text);
+ 	const out: Piece[] = [];
+ 	for (const [index, char] of chars.entries()) {
+-		if (JOINERS.test(char)) continue;
+ 		const last = out.at(-1);
++		if (JOINERS.test(char)) {
++			last?.chars.push(char);
++			last?.forms.push(undefined);
++			continue;
++		}
+ 		let face = whole;
+ 		if (!standard && !whole) {
+ 			// A mark stays with its letter, and a space or a sign with the text before it.
+@@ -67,7 +72,15 @@ function pieces(
+ 
+ /** Whether `text` must be measured and painted here rather than by `staticPdfText`. */
+ export const needsDirectedText = (text: string, rtl: boolean): boolean =>
+-	rtl || hasArabicLetters(text);
++	rtl || needsShaping(text) || hasArabicLetters(text);
++
++/** The width in em of glyphs that `directedRuns` gave. */
++export const glyphsWidth = (face: PdfEmbeddedFont, glyphs: readonly FontGlyphCluster[]): number =>
++	glyphs.reduce(
++		(sum, { glyph, advance }) =>
++			sum + (advance === undefined ? face.glyphWidth(glyph) : advance / 1000),
++		0,
++	);
+ 
+ /** Part of a run in one font, in the order it is drawn. */
+ export interface DirectedRun {
+@@ -96,7 +109,9 @@ export function directedRuns(
+ 	const runs = pieces(source, style, fonts, writer, forms ?? arabicForms(source)).map(
+ 		(piece): DirectedRun => {
+ 			const { face } = piece;
+-			const chars = piece.chars.map(visual);
++			const shaped = face && shapeText(face.font, piece.chars.join(''), rtl);
++			if (shaped) return { face, text: shaped.map((cluster) => cluster.text).join(''), glyphs: [...shaped] };
++			const chars = piece.chars.filter((char) => !JOINERS.test(char)).map(visual);
+ 			if (!face) return { face, text: (rtl ? chars.reverse() : chars).join('') };
+ 			const glyphs = arabicGlyphs(face.font, chars, piece.forms, (code) =>
+ 				face.glyphOf(code === 0xa0 || code < 32 ? 32 : code),
+@@ -135,7 +150,7 @@ export function directedPdfText(
+ 			};
+ 		}
+ 		return {
+-			width: glyphs.reduce((sum, { glyph }) => sum + face.glyphWidth(glyph), 0) * size,
++			width: glyphsWidth(face, glyphs) * size,
+ 			paint: (page: PdfVectorPage, x: number, y: number) =>
+ 				page.embeddedText(face, size, x, y, text, { glyphs }),
+ 		};
+diff --git a/src/core/pdf/write/pdf-cid-font.ts b/src/core/pdf/write/pdf-cid-font.ts
+index 15fce48..7870c6d 100644
+--- a/src/core/pdf/write/pdf-cid-font.ts
++++ b/src/core/pdf/write/pdf-cid-font.ts
+@@ -19,6 +19,8 @@ export interface PdfCidFont {
+ 	/** Advance in the PDF width table's units when the exporter supplies a rounding rule. */
+ 	readonly pdfWidth?: (text: string) => number;
+ 	pdfGlyphWidth?(glyph: number): number;
++	/** Advance width of a glyph in em units. */
++	glyphWidth?(glyph: number): number;
+ 	/** The pair adjustment between two characters in em units (negative pulls them together). */
+ 	kern?(left: string, right: string): number;
+ 	/** `text` as the hex digits of 2-byte CIDs (no angle brackets); marks the glyphs as used. */
+diff --git a/src/core/pdf/write/pdf-embedded-font.ts b/src/core/pdf/write/pdf-embedded-font.ts
+index d55a225..f2bd4d3 100644
+--- a/src/core/pdf/write/pdf-embedded-font.ts
++++ b/src/core/pdf/write/pdf-embedded-font.ts
+@@ -15,6 +15,7 @@ import {
+ 	type TrueTypeFont,
+ 	type TrueTypeSubset,
+ } from '../../text/index';
++import { needsShaping } from '../../text/shaping';
+ import type { PairKerning } from '../../text/truetype/kerning';
+ import { sfntFromWebFont } from '../../text/truetype/woff';
+ import { standardLatinLigatureClusters } from '../../text/truetype/glyph-substitution';
+@@ -154,6 +155,8 @@ export class PdfEmbeddedFont implements PdfCidFont {
+ 		for (const char of text) {
+ 			const code = char.codePointAt(0)!;
+ 			if (code < 32 || code === 0xa0) continue;
++			// Joiners steer the shaping of their neighbours and are not drawn.
++			if ((code === 0x200c || code === 0x200d) && needsShaping(text)) continue;
+ 			if (!this.glyphOf(code)) {
+ 				// A symbol font writes a code it has no picture for as its missing-glyph box (glyph 0).
+ 				if (this.font.symbolEncoded && (code <= 0xff || (code >= 0xf020 && code <= 0xf0ff)))
+@@ -218,7 +221,8 @@ export class PdfEmbeddedFont implements PdfCidFont {
+ 	encodeGlyph(glyph: number, text: string, shaped = false): string {
+ 		// Each character drawn with glyph 0 (the missing-glyph box) has a CID of its own, as in Word's
+ 		// PDFs: the ToUnicode map gives the character, the subset a copy of glyph 0 there.
+-		const rawCode = text.codePointAt(0)!;
++		// A shaped glyph beyond the characters of its cluster stands for none.
++		const rawCode = text.codePointAt(0) ?? 0;
+ 		// A symbol font's code: its private-use form, or the byte that selects the same picture.
+ 		const symbolCode =
+ 			(rawCode >= 0xf000 && rawCode <= 0xf0ff) ||
+diff --git a/src/core/pdf/write/pdf-svg-directed.ts b/src/core/pdf/write/pdf-svg-directed.ts
+index eb86b05..471c2c7 100644
+--- a/src/core/pdf/write/pdf-svg-directed.ts
++++ b/src/core/pdf/write/pdf-svg-directed.ts
+@@ -11,7 +11,8 @@ import { arabicForms, hasArabicLetters, type ArabicForm } from '../../text/arabi
+ import { bidiLevels, firstStrongDirection } from '../../text/bidi-levels';
+ import { visualPieces } from '../../text/bidi-pieces';
+ import { needsBidi, withoutBidiControls } from '../../text/bidi-scan';
+-import { directedRuns, needsDirectedText } from '../directed-text';
++import { needsShaping } from '../../text/shaping';
++import { directedRuns, glyphsWidth, needsDirectedText } from '../directed-text';
+ import { resolvePdfTextFont } from './pdf-drawing-font';
+ import type { PdfFontSet } from './pdf-embedded-font';
+ import { encodeWinAnsi, pdfTextWidth } from './pdf-fonts';
+@@ -93,11 +94,15 @@ function directedParts(
+ 		if (withoutBidiControls(char)) own.push(forms[unit]);
+ 		unit += char.length;
+ 	}
+-	const joined = hasArabicLetters(text) || /\p{M}/u.test(text);
++	// Hebrew letters are shaped for their points alone and stand apart.
++	const joined =
++		needsShaping(text.replace(/\p{Script=Hebrew}/gu, '')) ||
++		hasArabicLetters(text) ||
++		/\p{M}/u.test(text);
+ 	return directedRuns({ encodeWinAnsi }, text, style, fonts, rtl, own).map(
+ 		({ face, text: shown, glyphs }) => {
+ 			if (!face || !glyphs) return plain(shown);
+-			const width = glyphs.reduce((sum, { glyph }) => sum + face.glyphWidth(glyph), 0);
++			const width = glyphsWidth(face, glyphs);
+ 			// Joined letters take no letter spacing, and neither do marks.
+ 			const count = joined ? 0 : glyphs.length;
+ 			const font = { kind: 'embedded', font: face, named: fonts.has(family) } as const;
+@@ -127,7 +132,8 @@ function lineParts(row: Element, spans: readonly Element[], writer: Writer): Par
+ 	});
+ 	const own = inherited(row, 'direction') === 'rtl' ? 'rtl' : 'ltr';
+ 	const bidi = row.getAttribute('unicode-bidi');
+-	if (own === 'ltr' && (bidi === 'bidi-override' || !needsBidi(line))) return undefined;
++	if (own === 'ltr' && (bidi === 'bidi-override' || !(needsBidi(line) || needsShaping(line))))
++		return undefined;
+ 	const plain = bidi === 'plaintext';
+ 	const levels = bidiLevels(line, (plain && firstStrongDirection(line)) || own);
+ 	const forms = lineForms(line);
+diff --git a/src/core/pdf/write/pdf-svg-text.ts b/src/core/pdf/write/pdf-svg-text.ts
+index 41a5bc5..749e0d0 100644
+--- a/src/core/pdf/write/pdf-svg-text.ts
++++ b/src/core/pdf/write/pdf-svg-text.ts
+@@ -1,4 +1,6 @@
+ import { hasRtlCharacters } from '../../text/index';
++import type { GlyphCluster } from '../../text/truetype/glyph-substitution';
++import { needsShaping } from '../../text/shaping';
+ import { deviceGlyphAdjustments } from './pdf-static-text';
+ import type { PdfVectorPage } from './pdf-vector';
+ import { PdfFontSet } from './pdf-embedded-font';
+@@ -50,7 +52,7 @@ interface Run {
+ /** The glyphs of a span that is right to left or shaped. */
+ export interface ShapedSpan {
+ 	font: PdfTextFont;
+-	spacing: { glyphs: readonly { glyph: number; text: string }[] };
++	spacing: { glyphs: readonly GlyphCluster[] };
+ 	/** In em. */
+ 	width: number;
+ 	/** How many glyphs letter spacing follows: none in joined letters, which would come apart. */
+@@ -75,6 +77,7 @@ export async function prepareSvgText(
+ ): Promise<void> {
+ 	if (
+ 		hasRtlCharacters(svg.textContent ?? '') ||
++		needsShaping(svg.textContent ?? '') ||
+ 		descendantElements(svg).some((node) => node.getAttribute('direction') === 'rtl')
+ 	)
+ 		(await import('./pdf-svg-directed')).directSvgText(
+diff --git a/src/core/pdf/write/pdf-vector.ts b/src/core/pdf/write/pdf-vector.ts
+index afb495a..a8924d0 100644
+--- a/src/core/pdf/write/pdf-vector.ts
++++ b/src/core/pdf/write/pdf-vector.ts
+@@ -6,6 +6,7 @@
+  */
+ import { composeAffine, type AffineMatrix } from '../../geometry/affine';
+ import { zlibCompress } from '../../opc/zlib';
++import type { GlyphCluster } from '../../text/truetype/glyph-substitution';
+ import { pdfLiteral, usesBuiltInEncoding } from './pdf-fonts';
+ import { simpleFontUnicodeCMap } from './pdf-cid-font';
+ import type { PdfCidFont } from './pdf-cid-font';
+@@ -120,7 +121,7 @@ export interface PdfTextSpacing {
+ 	/** Embedded text only: the glyph to write for a one-character text (a colour layer). */
+ 	glyph?: number;
+ 	/** Embedded text only: shaped glyphs and the Unicode text each one represents. */
+-	glyphs?: readonly { glyph: number; text: string }[];
++	glyphs?: readonly GlyphCluster[];
+ 	/** Invisible text (render mode 3): selectable and searchable over a picture of it. */
+ 	invisible?: boolean;
+ 	/** Horizontal shear of the text matrix (a synthetic oblique): the glyphs lean right by this slope. */
+@@ -181,6 +182,66 @@ export function sizeCorrections(
+ 	return wholeOffsets(widths.map((width) => width * ratio));
+ }
+ 
++/**
++ * The operators that show shaped glyphs, each at the place the shaping engine gave it: `TJ` offsets
++ * across, and the text rise for a mark above or below its place. `word` is the `TJ` offset after a
++ * space.
++ */
++function placedGlyphs(
++	font: PdfCidFont,
++	glyphs: readonly GlyphCluster[],
++	size: number,
++	drawSize: number,
++	word: number,
++): string {
++	const ratio = size / drawSize;
++	const shown: string[] = [];
++	let parts: string[] = [];
++	let run = '';
++	let rise = 0;
++	/** Where the pen is and where it has to be, in 1/1000 of the drawn size. */
++	let pen = 0;
++	let place = 0;
++	const flush = () => {
++		if (run) parts.push(`<${run}>`);
++		run = '';
++	};
++	const show = () => {
++		flush();
++		if (parts.length) shown.push(`[${parts.join(' ')}] TJ`);
++		parts = [];
++	};
++	const moveTo = (target: number) => {
++		const offset = Math.round(pen - target);
++		if (!offset) return;
++		flush();
++		parts.push(num(offset));
++		pen -= offset;
++	};
++	for (const { glyph, text, advance, dx = 0, dy = 0 } of glyphs) {
++		const width = font.pdfGlyphWidth?.(glyph) ?? Math.round((font.glyphWidth?.(glyph) ?? 0) * 1000);
++		const raised = Math.round((dy * size) / 10) / 100;
++		if (raised !== rise) {
++			show();
++			shown.push(`${num(raised)} Ts`);
++			rise = raised;
++		}
++		moveTo(place + dx * ratio);
++		run += font.encodeGlyph!(glyph, text, true);
++		pen += width;
++		place += (advance ?? width) * ratio - (text === ' ' ? word : 0);
++	}
++	moveTo(place);
++	show();
++	if (rise) shown.push('0 Ts');
++	const operators = shown.join(' ');
++	// A glyph without characters of its own, and one of a font embedded whole, which has one code
++	// for all its uses, do not say what the text is.
++	if (!font.whole && glyphs.every(({ text }) => text)) return operators;
++	const text = glyphs.map((cluster) => cluster.text).join('');
++	return `/Span <</ActualText ${pdfTextString(text)}>> BDC ${operators} EMC`;
++}
++
+ /**
+  * `TJ` offsets (whole thousandths, positive moves the next glyph left) for `shifts` in 1/1000 em
+  * after each glyph (positive moves the next one right), each rounding the error still left.
+@@ -524,6 +585,14 @@ export class PdfVectorPage {
+ 		const word = spacing.word ? -(spacing.word * 1000) / drawSize : 0;
+ 		const glyphs = spacing.glyphs;
+ 		const chars = glyphs?.map((cluster) => cluster.text) ?? [...text];
++		if (glyphs?.some(({ advance }) => advance !== undefined)) {
++			this.#writeText(
++				`BT /${name} ${num(drawSize)} Tf 1 0 ${num(spacing.skew ?? 0)} -1 ${num(x)} ${num(y)} Tm ${num(
++					spacing.character ?? 0,
++				)} Tc${textState(spacing)} ${placedGlyphs(font, glyphs, size, drawSize, word)} ET${textReset(spacing)}`,
++			);
++			return;
++		}
+ 		const adjustments = spacing.adjustments;
+ 		const corrections =
+ 			adjustments || drawSize === size
+diff --git a/src/core/pptx/pdf-export/directions.ts b/src/core/pptx/pdf-export/directions.ts
+index ae89c79..c089953 100644
+--- a/src/core/pptx/pdf-export/directions.ts
++++ b/src/core/pptx/pdf-export/directions.ts
+@@ -1,5 +1,6 @@
+ import { staticPdfText, type StaticPdfTextStyle } from '../../pdf/write';
+ import { needsBidi } from '../../text/bidi-scan';
++import { needsShaping } from '../../text/shaping';
+ import type { PdfFontSet } from 'ooxml-core/pdf/write';
+ 
+ let loaded: typeof import('./directed') | undefined;
+@@ -9,7 +10,7 @@ export const directions = () => loaded;
+ 
+ /** Loads that code when `text`, or a paragraph that runs from right to left, needs it. */
+ export async function loadDirections(text: string, rtl = false): Promise<void> {
+-	if (rtl || needsBidi(text)) loaded ??= await import('./directed');
++	if (rtl || needsBidi(text) || needsShaping(text)) loaded ??= await import('./directed');
+ }
+ 
+ /** The painted width of a line. */
+diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
+index 7879e73..e63005f 100644
+--- a/src/core/pptx/pdf-export/index.ts
++++ b/src/core/pptx/pdf-export/index.ts
+@@ -19,6 +19,7 @@ import { buildFieldSubstitutionContext } from '../core/utils/field-context';
+ import { flattenElementsDeep } from '../core/utils/flatten-elements';
+ import { naturalSizeAtDensity, pictureUrlDensity } from '../../drawingml/picture-density';
+ import { isTiledPicture } from '../../geometry/picture-tile';
++import { loadTextShaper } from '../../text/shaping';
+ import { designTextWidthEm } from '../../text/font-metrics/advance-width';
+ import { METRIC_FONT_SUBSTITUTES } from '../../text/metric-font-family';
+ import { usesStaticChart } from '../converter/static-chart-types';
+@@ -94,6 +95,7 @@ export interface PptxPdfReport {
+  */
+ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}) {
+ 	assertWholePresentation(data, 'export');
++	await loadTextShaper();
+ 	const layout = options.layout ?? 'slides';
+ 	validatePptxPdfLayout(layout);
+ 	validatePptxPdfPageSize(data);
+diff --git a/src/core/text/shaping.ts b/src/core/text/shaping.ts
+new file mode 100644
+index 0000000..0c2062b
+--- /dev/null
++++ b/src/core/text/shaping.ts
+@@ -0,0 +1,176 @@
++/**
++ * The glyphs of text whose letters join, change or move with their neighbours (Arabic, the Indic
++ * scripts, Thai, Hebrew with points and others), from HarfBuzz with the font's own OpenType tables.
++ * The engine is a WebAssembly module: an export loads it once (`loadTextShaper`) and then shapes
++ * synchronously, for its line breaks and for its page alike.
++ */
++import type { TrueTypeFont } from './truetype/parse';
++
++/** One glyph as it is drawn, from left to right. Lengths are in 1/1000 em. */
++export interface ShapedGlyph {
++	glyph: number;
++	/**
++	 * The characters it stands for. Read glyph by glyph in reading order (from the right in
++	 * right-to-left text) they are the text. A glyph beyond the characters of its cluster has none.
++	 */
++	text: string;
++	advance: number;
++	/** How far the glyph is drawn to the right of its place, and above it. */
++	dx: number;
++	dy: number;
++}
++
++/** The scripts that are shaped, by their OpenType (ISO 15924) tags. */
++const SCRIPTS: readonly (readonly [tag: string, letters: RegExp])[] = [
++	['Arab', /\p{Script=Arabic}/u],
++	['Hebr', /\p{Script=Hebrew}/u],
++	['Deva', /\p{Script=Devanagari}/u],
++	['Beng', /\p{Script=Bengali}/u],
++	['Guru', /\p{Script=Gurmukhi}/u],
++	['Gujr', /\p{Script=Gujarati}/u],
++	['Orya', /\p{Script=Oriya}/u],
++	['Taml', /\p{Script=Tamil}/u],
++	['Telu', /\p{Script=Telugu}/u],
++	['Knda', /\p{Script=Kannada}/u],
++	['Mlym', /\p{Script=Malayalam}/u],
++	['Sinh', /\p{Script=Sinhala}/u],
++	['Thai', /\p{Script=Thai}/u],
++	['Laoo', /\p{Script=Lao}/u],
++	['Tibt', /\p{Script=Tibetan}/u],
++	['Mymr', /\p{Script=Myanmar}/u],
++	['Khmr', /\p{Script=Khmer}/u],
++	['Mong', /\p{Script=Mongolian}/u],
++	['Syrc', /\p{Script=Syriac}/u],
++	['Thaa', /\p{Script=Thaana}/u],
++	['Nkoo', /\p{Script=Nko}/u],
++	['Tale', /\p{Script=Tai_Le}/u],
++	['Java', /\p{Script=Javanese}/u],
++	['Bali', /\p{Script=Balinese}/u],
++];
++/** The blocks of those scripts, which is quicker to ask of every text than their properties. */
++const SHAPED =
++	/[\u0590-\u109f\u1780-\u18af\u1950-\u197f\u1b00-\u1b7f\ua8e0-\ua8ff\ua980-\ua9ff\uaa60-\uaa7f\ufb1d-\ufdff\ufe70-\ufefc]/u;
++const RIGHT_TO_LEFT = new Set(['Arab', 'Hebr', 'Syrc', 'Thaa', 'Nkoo']);
++/** Shared by scripts: spaces, digits, signs and marks go with the letters before them. */
++const COMMON = /[\p{Script=Common}\p{Script=Inherited}]/u;
++const MAX_CACHED = 20_000;
++
++type HarfBuzz = typeof import('harfbuzzjs');
++let engine: HarfBuzz | undefined;
++const fonts = new WeakMap<TrueTypeFont, InstanceType<HarfBuzz['Font']>>();
++const shapedText = new WeakMap<TrueTypeFont, Map<string, ShapedGlyph[]>>();
++
++/** Loads the shaping engine. Without it `shapeText` leaves text to the caller. */
++export async function loadTextShaper(): Promise<void> {
++	engine ??= await import('harfbuzzjs');
++}
++
++/** Whether the letters of `text` cannot be drawn one by one from the font's character map. */
++export const needsShaping = (text: string): boolean => SHAPED.test(text);
++
++/** The script of a run that starts with `char`; undefined for one all scripts share. */
++function scriptOf(char: string): string | undefined {
++	if (!SHAPED.test(char)) return COMMON.test(char) ? undefined : 'Latn';
++	return COMMON.test(char)
++		? undefined
++		: (SCRIPTS.find(([, letters]) => letters.test(char))?.[0] ?? 'Latn');
++}
++
++/** `text` cut where its script changes. */
++function scriptRuns(text: string): { script: string; text: string }[] {
++	const runs: { script: string | undefined; text: string }[] = [];
++	for (const char of text) {
++		const script = scriptOf(char);
++		const last = runs.at(-1);
++		if (last && (!script || !last.script || last.script === script)) {
++			last.script ??= script;
++			last.text += char;
++		} else runs.push({ script, text: char });
++	}
++	return runs.map(({ script = 'Latn', text: part }) => ({ script, text: part }));
++}
++
++function shapeRun(
++	hb: HarfBuzz,
++	font: TrueTypeFont,
++	text: string,
++	script: string,
++	rtl: boolean,
++): ShapedGlyph[] {
++	let face = fonts.get(font);
++	if (!face) fonts.set(font, (face = new hb.Font(new hb.Face(new hb.Blob(font.data), 0))));
++	const buffer = new hb.Buffer();
++	buffer.setClusterLevel(hb.ClusterLevel.MONOTONE_CHARACTERS);
++	buffer.addText(text);
++	buffer.setScript(script);
++	buffer.setDirection(rtl ? hb.Direction.RTL : hb.Direction.LTR);
++	// Office draws the Latin letters beside these scripts without ligatures.
++	hb.shape(face, buffer, script === 'Latn' ? ['liga', 'clig'].map((tag) => new hb.Feature(tag, 0)) : []);
++	const infos = buffer.getGlyphInfos();
++	const places = buffer.getGlyphPositions();
++	const scale = 1000 / font.unitsPerEm;
++	const glyphs = infos.map(({ codepoint, cluster }, index) => {
++		const { xAdvance = 0, xOffset = 0, yOffset = 0 } = places[index] ?? {};
++		return {
++			cluster,
++			shaped: {
++				glyph: codepoint,
++				text: '',
++				advance: xAdvance * scale,
++				dx: xOffset * scale,
++				dy: yOffset * scale,
++			},
++		};
++	});
++	nameGlyphs(rtl ? [...glyphs].reverse() : glyphs, text);
++	return glyphs.map(({ shaped }) => shaped);
++}
++
++/**
++ * Gives every glyph its characters. A cluster's characters go to its glyphs one by one and the
++ * rest to the last one, whatever letter a glyph shows: a vowel sign drawn before its consonant
++ * still reads after it.
++ */
++function nameGlyphs(
++	glyphs: readonly { cluster: number; shaped: ShapedGlyph }[],
++	text: string,
++): void {
++	for (let first = 0; first < glyphs.length; ) {
++		let next = first + 1;
++		while (next < glyphs.length && glyphs[next]!.cluster === glyphs[first]!.cluster) next++;
++		const end = glyphs[next]?.cluster ?? text.length;
++		const chars = Array.from(text.slice(glyphs[first]!.cluster, end));
++		for (let index = first; index < next; index++)
++			glyphs[index]!.shaped.text =
++				index === next - 1 ? chars.join('') : (chars.shift() ?? '');
++		first = next;
++	}
++}
++
++/**
++ * The glyphs of `text`, of one direction and in reading order, as they are drawn from left to
++ * right; undefined for text that needs no shaping. `rtl` defaults to the direction of the script.
++ */
++export function shapeText(
++	font: TrueTypeFont,
++	text: string,
++	rtl?: boolean,
++): readonly ShapedGlyph[] | undefined {
++	if (!engine || font.symbolEncoded || !needsShaping(text)) return undefined;
++	let cache = shapedText.get(font);
++	if (!cache) shapedText.set(font, (cache = new Map()));
++	const key = `${rtl ?? ''}:${text}`;
++	const known = cache.get(key);
++	if (known) return known;
++	const runs = scriptRuns(text);
++	const backwards = rtl ?? runs.some(({ script }) => RIGHT_TO_LEFT.has(script));
++	const parts = runs.map((run) => shapeRun(engine!, font, run.text, run.script, backwards));
++	const glyphs = (backwards ? parts.reverse() : parts).flat();
++	if (cache.size >= MAX_CACHED) cache.clear();
++	cache.set(key, glyphs);
++	return glyphs;
++}
++
++/** The width of shaped text in em. */
++export const shapedWidth = (glyphs: readonly ShapedGlyph[]): number =>
++	glyphs.reduce((sum, { advance }) => sum + advance, 0) / 1000;
+diff --git a/src/core/text/truetype/glyph-substitution.ts b/src/core/text/truetype/glyph-substitution.ts
+index 8d47bbc..4b3b462 100644
+--- a/src/core/text/truetype/glyph-substitution.ts
++++ b/src/core/text/truetype/glyph-substitution.ts
+@@ -9,6 +9,10 @@ import type { TrueTypeFont } from './parse';
+ export interface GlyphCluster {
+ 	glyph: number;
+ 	text: string;
++	/** Of a glyph placed by the shaping engine, in 1/1000 em: see `ShapedGlyph`. */
++	advance?: number;
++	dx?: number;
++	dy?: number;
+ }
+ 
+ type LookupType = 1 | 4;
+diff --git a/src/core/xlsx/pdf-export/directed-lines.ts b/src/core/xlsx/pdf-export/directed-lines.ts
+index 90999c7..dc618ef 100644
+--- a/src/core/xlsx/pdf-export/directed-lines.ts
++++ b/src/core/xlsx/pdf-export/directed-lines.ts
+@@ -4,6 +4,7 @@ import type { PdfFontSet } from '../../pdf/write';
+ import { bidiPdfLines } from '../../pdf/bidi-text';
+ import { textLevels } from '../../text/bidi-pieces';
+ import { needsBidi } from '../../text/bidi-scan';
++import { needsShaping } from '../../text/shaping';
+ import type { CellView } from '../layout/types';
+ 
+ export { pdfLineWidth as cellTextWidth } from '../../pdf/bidi-text';
+@@ -11,7 +12,8 @@ export { pdfLineWidth as cellTextWidth } from '../../pdf/bidi-text';
+ type Directed = Pick<CellView, 'text' | 'rtl'>;
+ 
+ /** Whether the text is not simply painted from left to right. */
+-export const isDirected = ({ text, rtl }: Directed): boolean => !!rtl || needsBidi(text);
++export const isDirected = ({ text, rtl }: Directed): boolean =>
++	!!rtl || needsBidi(text) || needsShaping(text);
+ 
+ /** The levels of `text` in a cell read right to left or not. */
+ export const cellLevels = (text: string, rtl: boolean | undefined): Uint8Array =>
+diff --git a/src/core/xlsx/pdf-export/index.ts b/src/core/xlsx/pdf-export/index.ts
+index 9cbcd1e..6751f45 100644
+--- a/src/core/xlsx/pdf-export/index.ts
++++ b/src/core/xlsx/pdf-export/index.ts
+@@ -77,6 +77,7 @@ import { refreshedPivotsOnPage } from './calc-pivot-paint-refresh';
+ import { SourceIndex } from '../read/package';
+ import { sheetSparklineGroups } from '../read/sparklines';
+ import { SheetOverlayIndex } from '../layout/sheet-overlay-index';
++import { loadTextShaper } from '../../text/shaping';
+ import { pairKerning } from '../../text/truetype/kerning';
+ import { PIXELS_PER_INCH, TWIPS_PER_INCH } from '../../units/constants';
+ import { numberFormatLocale } from '../numfmt/locale';
+@@ -175,6 +176,7 @@ export async function exportXlsxPdf(input: Workbook, options: XlsxPdfOptions = {
+ 	const maxPages = printBound('maxPages', options.maxPages, XLSX_PDF_MAX_PAGES);
+ 	const maxCells = printBound('maxCells', options.maxCells, XLSX_PDF_MAX_CELLS);
+ 	await prepareXlsxGeometryEngine(input);
++	await loadTextShaper();
+ 	// Shapes print with their effects and fills, whose painters load on demand.
+ 	if (workbookNeedsGeometry(input)) await loadXlsxShapePaintEngine();
+ 	// Wrapped text is measured with Excel's whole-pixel advances, which also load on demand,

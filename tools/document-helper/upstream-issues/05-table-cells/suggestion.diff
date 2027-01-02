@@ -1,0 +1,366 @@
+diff --git a/src/core/docx/percentage-shading.ts b/src/core/docx/percentage-shading.ts
+index 0cb8b93..b1cc3b4 100644
+--- a/src/core/docx/percentage-shading.ts
++++ b/src/core/docx/percentage-shading.ts
+@@ -2,14 +2,34 @@ import { isStShd, type StShd } from './generated/wml-simple-types';
+ import { parseRgbColor } from './simple-types';
+ import { getW, type XmlElement } from './xml';
+ 
++/**
++ * The share of a cell the lines of a pattern cover. Word prints the lines; at reading size the
++ * blend looks the same, and leaving the pattern out would lose the shading.
++ */
++const COVERAGE = {
++	solid: 1,
++	horzStripe: 0.5,
++	vertStripe: 0.5,
++	diagStripe: 0.5,
++	reverseDiagStripe: 0.5,
++	horzCross: 0.75,
++	diagCross: 0.75,
++	thinHorzStripe: 0.25,
++	thinVertStripe: 0.25,
++	thinDiagStripe: 0.25,
++	thinReverseDiagStripe: 0.25,
++	thinHorzCross: 0.44,
++	thinDiagCross: 0.44,
++} as const;
++
+ export interface PercentageShading {
+-	pattern: Extract<StShd, `pct${number}`>;
++	pattern: Extract<StShd, `pct${number}`> | keyof typeof COVERAGE;
+ 	/** Foreground colour. Word uses black for auto. */
+ 	color?: string;
+ }
+ 
+ function isPercentage(value: string): value is PercentageShading['pattern'] {
+-	return value.startsWith('pct') && isStShd(value);
++	return isStShd(value) && (value.startsWith('pct') || Object.hasOwn(COVERAGE, value));
+ }
+ 
+ export function isPercentageShading(value: unknown): value is PercentageShading {
+@@ -44,7 +64,10 @@ export function percentageShadingColor(
+ 			: fallback;
+ 	const foreground = rgb(shading.color, 0);
+ 	const background = rgb(fill, 0xffffff);
+-	const amount = Number(shading.pattern.slice(3)) / 100;
++	const { pattern } = shading;
++	const amount = Object.hasOwn(COVERAGE, pattern)
++		? COVERAGE[pattern as keyof typeof COVERAGE]
++		: Number(pattern.slice(3)) / 100;
+ 	const hex = [16, 8, 0].map((shift) => {
+ 		const from = (background >> shift) & 255;
+ 		const to = (foreground >> shift) & 255;
+diff --git a/src/core/pptx/converter/SvgExporter.ts b/src/core/pptx/converter/SvgExporter.ts
+index 0166c2d..1911766 100644
+--- a/src/core/pptx/converter/SvgExporter.ts
++++ b/src/core/pptx/converter/SvgExporter.ts
+@@ -41,7 +41,9 @@ import {
+ 	svgTableCells,
+ 	SvgTableEdges,
+ 	type CellSpan,
++	type StaticTableCellStyle,
+ } from './svg-table-cell';
++import { cellTextSegments } from './svg-table-text';
+ import { svgTextArea } from './svg-text-area';
+ import {
+ 	svgBaselineSegments,
+@@ -1786,10 +1788,12 @@ function renderTable(
+ 
+ 	const parts: string[] = [];
+ 	/** Effects belong to the fills and borders; the text then lies on top of them all. */
+-	const lifted = defaults.objects?.has(el) ? [] : parts;
++	const lifted = defaults.objects?.has(el) ? [] : undefined;
++	/** Text that is higher than its cell is not covered by the cell below. */
++	const written: string[] = lifted ?? [];
+ 	const add = (markup: string, charged = false) => {
+ 		if (!charged) budget.spend(markup);
+-		(charged ? lifted : parts).push(markup);
++		(charged ? written : parts).push(markup);
+ 	};
+ 	const backdrop = tableBackdrop(tableData.tableFill, ctx);
+ 	if (backdrop !== 'none')
+@@ -1890,8 +1894,8 @@ function renderTable(
+ 			);
+ 	}
+ 	const table = parts.join('') + edges.markup(columns, tops, strokeDashArray) + diagonals.join('');
+-	return lifted === parts
+-		? table
++	return !lifted
++		? table + written.join('')
+ 		: defaults.objects!.table(
+ 				table,
+ 				lifted.join(''),
+@@ -1936,13 +1940,14 @@ function renderCellText(
+ 	ctx: RenderContext,
+ 	onHeight?: (height: number, line: number) => void,
+ ): string {
+-	const own = cell.style;
+ 	// Loaded runs can override a table region's font, including explicit regular weight
+ 	// in a bold header. Use the same runs to measure row growth and to draw the cell.
+ 	const loaded =
+ 		!cell.textSegments?.length && cell.textRuns?.length ? tableCellRunSegments(cell) : undefined;
+ 	const segments =
+ 		loaded && tableCellSegmentsText(loaded) === cell.text ? loaded : cell.textSegments;
++	const own: StaticTableCellStyle | undefined = cell.style;
++	const inheritedSize = table.type === 'table' ? table.tableData?.defaultCellFontSize : undefined;
+ 	const style: TextStyle = {
+ 		fontSize,
+ 		fontFamily: own?.fontFamily ?? defaults.defaultFontFamily,
+@@ -1976,10 +1981,21 @@ function renderCellText(
+ 			height: box.height,
+ 			text: cell.text,
+ 			textStyle: style,
+-			textSegments: segments?.map((segment) => ({
+-				...segment,
+-				style: { ...style, ...segment.style },
+-			})),
++			textSegments:
++				!cell.textSegments?.length && cell.textRuns?.length && defaults.physicalTextSize
++					? cellTextSegments(cell, {
++							...(own && cellTextEffects(own)),
++							align: own?.align,
++							fontSize: (inheritedSize ?? 18) * (96 / 72),
++							fontFamily: defaults.defaultFontFamily,
++							bold: own?.tableStyleText?.bold,
++							italic: own?.tableStyleText?.italic,
++							color: own?.tableStyleText?.color ?? '#000000',
++						})
++					: segments?.map((segment) => ({
++							...segment,
++							style: { ...style, ...segment.style },
++						})),
+ 		},
+ 		defaults,
+ 		ctx,
+diff --git a/src/core/pptx/converter/static-table-style.ts b/src/core/pptx/converter/static-table-style.ts
+index 15805f9..9326c8c 100644
+--- a/src/core/pptx/converter/static-table-style.ts
++++ b/src/core/pptx/converter/static-table-style.ts
+@@ -222,7 +222,17 @@ export function withStaticTableStyles(
+ 					if (cell.style?.[keys.width] !== undefined || cell.style?.[keys.color] !== undefined)
+ 						delete tableStyleEdges[edge];
+ 				}
+-				return { ...cell, style: { ...resolved, ...borders, ...cell.style, tableStyleEdges } };
++				const { bold, italic, color } = resolved;
++				return {
++					...cell,
++					style: {
++						...resolved,
++						...borders,
++						...cell.style,
++						tableStyleEdges,
++						tableStyleText: { bold, italic, color },
++					},
++				};
+ 			}),
+ 		}));
+ 		return {
+diff --git a/src/core/pptx/converter/svg-table-cell.ts b/src/core/pptx/converter/svg-table-cell.ts
+index 82d198a..c84becd 100644
+--- a/src/core/pptx/converter/svg-table-cell.ts
++++ b/src/core/pptx/converter/svg-table-cell.ts
+@@ -48,6 +48,8 @@ export const CELL_EDGE_KEYS = {
+ export interface StaticTableCellStyle extends PptxTableCellStyle {
+ 	/** Edges whose line is the table style's, with the precedence of the part it comes from. */
+ 	tableStyleEdges?: Partial<Record<CellEdge, number>> | undefined;
++	/** The table style's own text, for the runs of the cell that set nothing themselves. */
++	tableStyleText?: Pick<PptxTableCellStyle, 'bold' | 'italic' | 'color'> | undefined;
+ }
+ 
+ /** Whether the cell says anything about its own lines, so no default grid is drawn for it. */
+diff --git a/src/core/pptx/converter/svg-table-text.ts b/src/core/pptx/converter/svg-table-text.ts
+new file mode 100644
+index 0000000..dc3d96e
+--- /dev/null
++++ b/src/core/pptx/converter/svg-table-text.ts
+@@ -0,0 +1,94 @@
++import type {
++	PptxTableCell,
++	PptxTableCellParagraph,
++	TextSegment,
++	TextStyle,
++} from '../core/types';
++import { formatAutoNumberMarker } from '../core/utils/auto-number-format';
++
++const PIXELS_PER_POINT = 96 / 72;
++
++/**
++ * What was set on the whole cell since it was loaded. A loaded cell's own style is read from one of
++ * its runs, so a value that no run has is somebody's change, and it is for all of them.
++ */
++function changedText({ style, textRuns }: PptxTableCell): TextStyle {
++	const { fontSize, color } = style ?? {};
++	const read = (key: 'fontSize' | 'color', value: unknown) =>
++		value === undefined || textRuns?.some((run) => run[key] === value);
++	return {
++		...(!read('fontSize', fontSize) && { fontSize: fontSize! * PIXELS_PER_POINT }),
++		...(!read('color', color) && { color }),
++	};
++}
++
++/**
++ * The runs of a loaded table cell as the segments shape text is drawn from, so each run keeps its
++ * own size, colour and weight and each paragraph its own layout.
++ *
++ * @param inherited What a run has that sets nothing itself: the table style's text, not the
++ *   cell's own style, which describes the first run.
++ */
++export function cellTextSegments(cell: PptxTableCell, inherited: TextStyle): TextSegment[] {
++	const segments: TextSegment[] = [];
++	const changed = changedText(cell);
++	const numbers = { type: '', next: 0 };
++	let paragraph = -1;
++	let layout: PptxTableCellParagraph = {};
++	const open = () => {
++		layout = cell.paragraphs?.[++paragraph] ?? {};
++	};
++	const add = (segment: Partial<TextSegment> & { style?: TextStyle }) => {
++		const { endParaFontSize: _size, bullet: _bullet, ...own } = layout;
++		segments.push({
++			text: '',
++			...segment,
++			style: { ...inherited, ...segment.style, ...changed },
++			paragraphProperties: own,
++		});
++	};
++	const marker = (style: TextStyle) => {
++		const { bullet } = layout;
++		if (!bullet?.autoNumType) numbers.type = '';
++		if (!bullet) return;
++		const font = { ...style, underline: false, fontFamily: bullet.fontFamily ?? style.fontFamily };
++		if (bullet.char) add({ text: `${bullet.char} `, style: font, bulletInfo: bullet });
++		else if (bullet.autoNumType) {
++			if (numbers.type !== bullet.autoNumType) numbers.next = 0;
++			numbers.type = bullet.autoNumType;
++			const info = { ...bullet, paragraphIndex: numbers.next++ };
++			const text = formatAutoNumberMarker(
++				bullet.autoNumType,
++				(bullet.autoNumStartAt ?? 1) + info.paragraphIndex,
++			);
++			add({ text: `${text} `, style: font, bulletInfo: info });
++		}
++	};
++	open();
++	let started = false;
++	for (const run of cell.textRuns ?? []) {
++		if (run.isParagraphBreak) {
++			const size = layout.endParaFontSize;
++			add({
++				text: '\n',
++				isParagraphBreak: true,
++				...(size && { style: { fontSize: size * PIXELS_PER_POINT } }),
++			});
++			open();
++			started = false;
++			continue;
++		}
++		const { text, isLineBreak, isParagraphBreak: _break, isField: _field, fontSize, ...own } = run;
++		const style: TextStyle = Object.fromEntries(
++			Object.entries({
++				...own,
++				...(fontSize && { fontSize: fontSize * PIXELS_PER_POINT }),
++			}).filter(([, value]) => value !== undefined),
++		);
++		if (!started) marker({ ...inherited, ...style });
++		started = true;
++		if (isLineBreak) add({ text: '\n', isLineBreak: true, style });
++		else add({ text, style });
++	}
++	return segments;
++}
+diff --git a/src/core/pptx/core/core/builders/table-cell-paragraphs.ts b/src/core/pptx/core/core/builders/table-cell-paragraphs.ts
+index b2ec8d6..86d3cfb 100644
+--- a/src/core/pptx/core/core/builders/table-cell-paragraphs.ts
++++ b/src/core/pptx/core/core/builders/table-cell-paragraphs.ts
+@@ -84,9 +84,34 @@ function readParagraph(
+ 	if (after !== undefined) {
+ 		result.paragraphSpacingAfter = after;
+ 	}
++	const bullet = readBullet(pPr);
++	if (bullet) {
++		result.bullet = bullet;
++	}
+ 	return result;
+ }
+ 
++/** The bullet character or numbering an `a:pPr` sets itself. */
++function readBullet(pPr: XmlObject): PptxTableCellParagraph['bullet'] {
++	const character = (pPr['a:buChar'] as XmlObject | undefined)?.['@_char'];
++	const numbering = pPr['a:buAutoNum'] as XmlObject | undefined;
++	if (character === undefined && !numbering) {
++		return undefined;
++	}
++	const typeface = (pPr['a:buFont'] as XmlObject | undefined)?.['@_typeface'];
++	const start = Number.parseInt(String(numbering?.['@_startAt'] ?? ''), 10);
++	return {
++		...(typeface !== undefined &&
++			!String(typeface).startsWith('+') && { fontFamily: String(typeface) }),
++		...(character !== undefined
++			? { char: String(character) }
++			: {
++					autoNumType: String(numbering?.['@_type'] ?? 'arabicPeriod'),
++					...(Number.isFinite(start) && { autoNumStartAt: start }),
++				}),
++	};
++}
++
+ /**
+  * Read each paragraph's own layout in a table cell.
+  *
+diff --git a/src/core/pptx/core/types/table.ts b/src/core/pptx/core/types/table.ts
+index ffc587e..658d8b3 100644
+--- a/src/core/pptx/core/types/table.ts
++++ b/src/core/pptx/core/types/table.ts
+@@ -12,7 +12,7 @@
+ import type { PptxThemeColorRef } from './color-ref';
+ import type { PptxCustomDashSegment } from './shape-style';
+ import type { ParsedTableStyleEffect } from './table-style-edit';
+-import type { TextSegment, TextStyle } from './text';
++import type { BulletInfo, TextSegment, TextStyle } from './text';
+ 
+ /**
+  * The transparency of one fill colour. It applies only while the colour is still {@link of}, so
+@@ -368,6 +368,8 @@ export type PptxTableCellParagraph = Pick<
+ 	 * points, from `a:endParaRPr@sz` (cell runs give their sizes in points too).
+ 	 */
+ 	endParaFontSize?: number | undefined;
++	/** The paragraph's own bullet or number, from `a:buChar` or `a:buAutoNum`. */
++	bullet?: Pick<BulletInfo, 'char' | 'autoNumType' | 'autoNumStartAt' | 'fontFamily'> | undefined;
+ };
+ 
+ /**
+diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
+index a5ff03c..b01887e 100644
+--- a/src/core/pptx/pdf-export/index.ts
++++ b/src/core/pptx/pdf-export/index.ts
+@@ -20,6 +20,7 @@ import { flattenElementsDeep } from '../core/utils/flatten-elements';
+ import { naturalSizeAtDensity, pictureUrlDensity } from '../../drawingml/picture-density';
+ import { isTiledPicture } from '../../geometry/picture-tile';
+ import { designTextWidthEm } from '../../text/font-metrics/advance-width';
++import { METRIC_FONT_SUBSTITUTES } from '../../text/metric-font-family';
+ import { usesStaticChart } from '../converter/static-chart-types';
+ import { mayHaveObjectEffects } from '../converter/svg-object-needs';
+ import { drawPlacedLine } from '../converter/svg-placed-line';
+@@ -251,10 +252,17 @@ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}
+ 						substituteTextWidth(text, style) ?? lineWidth(text, style, fonts),
+ 					substituteTextWidth,
+ 					knowsTextWidth: (text, style) =>
+-						// Not a font that only stands in for the deck's (`fontSubstitutions`).
+-						fonts.fonts.some(
+-							({ family }) => family.toLowerCase() === firstFamily(style.family).toLowerCase(),
+-						) || substituteTextWidth(text, style) !== undefined,
++						// Not a font that only stands in for the deck's (`fontSubstitutions`), unless it was
++						// made with the same widths.
++						fonts.fonts.some((font) => {
++							const wanted = firstFamily(style.family).toLowerCase();
++							return (
++								font.family.toLowerCase() === wanted ||
++								(fonts.writes(style.family, font) &&
++									Object.hasOwn(METRIC_FONT_SUBSTITUTES, wanted) &&
++									METRIC_FONT_SUBSTITUTES[wanted]!.fallbacks.includes(font.family))
++							);
++						}) || substituteTextWidth(text, style) !== undefined,
+ 					hasSymbolGlyph(family, character) {
+ 						const code = character.codePointAt(0);
+ 						if (code === undefined || !fonts.has(family)) return false;

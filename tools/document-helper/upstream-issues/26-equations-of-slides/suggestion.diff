@@ -1,0 +1,421 @@
+diff --git a/src/core/math/omml-box-grouped.ts b/src/core/math/omml-box-grouped.ts
+index b34f397..098a110 100644
+--- a/src/core/math/omml-box-grouped.ts
++++ b/src/core/math/omml-box-grouped.ts
+@@ -77,8 +77,13 @@ const MATCHING_OPEN: Record<string, string> = {
+ 
+ export function delimiter(node: OmmlNode, style: MathStyle, ctx: LayoutContext): Box {
+ 	const pr = child(node, 'm:dPr');
+-	const begin = child(pr, 'm:begChr')['@_val'] === undefined ? '(' : val(child(pr, 'm:begChr'));
+-	const end = child(pr, 'm:endChr')['@_val'] === undefined ? ')' : val(child(pr, 'm:endChr'));
++	// An empty value is a side without a bracket; no value at all is a round one.
++	const side = (name: string, usual: string) => {
++		const said = child(pr, name);
++		return said['@_val'] === undefined && said['@_m:val'] === undefined ? usual : val(said);
++	};
++	const begin = side('m:begChr', '(');
++	const end = side('m:endChr', ')');
+ 	const separator = val(child(pr, 'm:sepChr')) || '|';
+ 	const cells = ensureArray(node['m:e']).map((cell) => ctx.layout(cell, style));
+ 	const parts: Box[] = [];
+diff --git a/src/core/math/omml-box-layout.ts b/src/core/math/omml-box-layout.ts
+index a9273d8..b094566 100644
+--- a/src/core/math/omml-box-layout.ts
++++ b/src/core/math/omml-box-layout.ts
+@@ -1,5 +1,6 @@
+ /** Lays out parsed OMML as boxes (see `omml-box.ts`). Unknown constructs lay out their children. */
+ import {
++	coloured,
+ 	emptyBox,
+ 	glyphEm,
+ 	isBinary,
+@@ -13,7 +14,8 @@ import {
+ 	type MathStyle,
+ } from './omml-box';
+ import { layoutStructure } from './omml-box-structures';
+-import { child, ensureArray, readText, val } from './omml-mathml-helpers';
++import { attr, child, ensureArray, readText, val } from './omml-mathml-helpers';
++import { ownMathColor } from './omml-color';
+ import type { OmmlNode } from './omml-node';
+ import { stripXmlOrderSuffix } from './omml-node';
+ import { runTextFace, type MathTextFont } from './omml-text-font';
+@@ -52,8 +54,12 @@ function layoutRun(node: OmmlNode, style: MathStyle, atStart: boolean, following
+ 		rPr['m:nor'] !== undefined && !['0', 'off', 'false'].includes(val(child(rPr, 'm:nor')));
+ 	// Normal text in an equation is bold and italic as its run says.
+ 	const wordPr = child(node, 'w:rPr');
++	const slidePr = child(node, 'a:rPr');
+ 	const own = (name: string) =>
+-		nor && wordPr[name] !== undefined && !['0', 'off', 'false'].includes(val(child(wordPr, name)));
++		nor &&
++		(['1', 'true'].includes(attr(slidePr, name.slice(2))) ||
++			(wordPr[name] !== undefined &&
++				!['0', 'off', 'false'].includes(val(child(wordPr, name)))));
+ 	const slanted = own('w:i');
+ 	const plain = style.plain || nor || sty === 'p' || sty === 'b';
+ 	const bold = Boolean(style.bold) || sty === 'b' || sty === 'bi' || own('w:b');
+@@ -115,6 +121,7 @@ function mergeText(box: Box): Box {
+ 			last.family === prim.family &&
+ 			last.size === prim.size &&
+ 			last.y === prim.y &&
++			last.color === prim.color &&
+ 			Math.abs(last.x + last.fit - prim.x) < 0.01
+ 		)
+ 			merged[merged.length - 1] = {
+@@ -157,9 +164,15 @@ function layoutElement(
+ 	atStart: boolean,
+ 	following: string,
+ ): Box {
+-	if (tag === 'm:r') return layoutRaisedRun(node, style, atStart, following);
++	if (tag === 'm:r')
++		return coloured(layoutRaisedRun(node, style, atStart, following), ownMathColor(node));
+ 	if (tag === 'm:oMath' || tag === 'm:oMathPara') return layoutChildren(node, style);
+-	return layoutStructure(tag, node, style, { layout: layoutChildren, script: scriptStyle });
++	// The bar of a fraction and the like have the colour of the control itself.
++	const control = child(child(node, `${tag}Pr`), 'm:ctrlPr');
++	return coloured(
++		layoutStructure(tag, node, style, { layout: layoutChildren, script: scriptStyle }),
++		ownMathColor(control),
++	);
+ }
+ 
+ /** Result of drawing an equation: size in px and the descent below the text baseline. */
+diff --git a/src/core/math/omml-box-structures.ts b/src/core/math/omml-box-structures.ts
+index e100c3b..ca54957 100644
+--- a/src/core/math/omml-box-structures.ts
++++ b/src/core/math/omml-box-structures.ts
+@@ -23,15 +23,17 @@ export type { LayoutContext } from './omml-box';
+ 
+ function fraction(node: OmmlNode, style: MathStyle, ctx: LayoutContext): Box {
+ 	const type = val(child(child(node, 'm:fPr'), 'm:type'));
++	if (type === 'lin')
++		return row([
++			ctx.layout(child(node, 'm:num'), style),
++			glyph('/', style.size),
++			ctx.layout(child(node, 'm:den'), style),
++		]);
+ 	const inner = ctx.script({ ...style, level: Math.min(style.level, 0), display: false });
+ 	// A display fraction keeps its full size (text style inside); an inline one is set smaller.
+ 	const small = style.level === 0 && style.display ? { ...style, display: false } : inner;
+ 	const num = ctx.layout(child(node, 'm:num'), small);
+ 	const den = ctx.layout(child(node, 'm:den'), small);
+-	if (type === 'lin') {
+-		const slash = glyph('/', style.size);
+-		return row([num, slash, den]);
+-	}
+ 	const gap = style.size * 0.15;
+ 	const axis = style.size * AXIS;
+ 	const width = Math.max(num.width, den.width) + style.size * 0.2;
+@@ -81,6 +83,23 @@ function radical(node: OmmlNode, style: MathStyle, ctx: LayoutContext): Box {
+ 	return box;
+ }
+ 
++/** Where the ink of an accent drawn with an ordinary character starts, in em above its baseline. */
++const ACCENT_INK: Readonly<Record<string, number>> = { '^': 0.34, '~': 0.22, '¯': 0.48 };
++
++/** A letter with its accent right over it: these characters stand high in their own box. */
++function accented(base: Box, mark: Box, ink: number, size: number): Box {
++	const text = base.prims.flatMap((prim) => (prim.kind === 'text' ? [prim.text] : [])).join('');
++	const height = /[A-Z0-9bdfhklt\u0370-\u03ab]/u.test(text.normalize('NFKC')) ? 0.68 : 0.47;
++	const width = Math.max(base.width, mark.width);
++	const box = overlay([
++		{ box: base, x: (width - base.width) / 2, y: 0 },
++		{ box: mark, x: (width - mark.width) / 2, y: -(height + 0.04 - ink) * size },
++	]);
++	box.width = width;
++	box.ascent = Math.max(base.ascent, (height + 0.25) * size);
++	return box;
++}
++
+ /** Lays out one structured element; unknown tags lay out their content children. */
+ export function layoutStructure(
+ 	tag: string,
+@@ -117,9 +136,12 @@ export function layoutStructure(
+ 				chr === '̂' ? '^' : chr === '̃' ? '~' : chr === '̄' ? '¯' : chr,
+ 				style.size * 0.8,
+ 			);
++			const base = arg('m:e');
++			const ink = ACCENT_INK[mark.prims[0]?.kind === 'text' ? mark.prims[0].text : ''];
++			if (ink !== undefined) return accented(base, mark, ink, style.size);
+ 			mark.ascent = style.size * 0.2;
+ 			mark.descent = 0;
+-			return above(arg('m:e'), mark, style);
++			return above(base, mark, style);
+ 		}
+ 		case 'm:bar': {
+ 			const base = arg('m:e');
+diff --git a/src/core/math/omml-box.ts b/src/core/math/omml-box.ts
+index 5b8d3af..15c54e2 100644
+--- a/src/core/math/omml-box.ts
++++ b/src/core/math/omml-box.ts
+@@ -22,10 +22,11 @@ export type Prim =
+ 			fit: number;
+ 			/** Vertical stretch for large delimiters. */
+ 			stretch?: number;
++			color?: string;
+ 	  }
+-	| { kind: 'line'; x1: number; y1: number; x2: number; y2: number; width: number }
+-	| { kind: 'path'; d: string; width: number }
+-	| { kind: 'rect'; x: number; y: number; w: number; h: number; width: number };
++	| { kind: 'line'; x1: number; y1: number; x2: number; y2: number; width: number; color?: string }
++	| { kind: 'path'; d: string; width: number; color?: string }
++	| { kind: 'rect'; x: number; y: number; w: number; h: number; width: number; color?: string };
+ 
+ export interface Box {
+ 	width: number;
+@@ -113,6 +114,10 @@ export function placed(box: Box, dx: number, dy: number): Box {
+ 	};
+ }
+ 
++/** A box in the colour its own formatting names; what is inside it and has one keeps that. */
++export const coloured = (box: Box, color: string | undefined): Box =>
++	color ? { ...box, prims: box.prims.map((prim) => ({ color, ...prim })) } : box;
++
+ /** Union of boxes that share a baseline, each at its own x offset. */
+ export function overlay(parts: Array<{ box: Box; x: number; y: number }>): Box {
+ 	const result = emptyBox();
+@@ -132,6 +137,8 @@ export const isBinary = (ch: string) => BINARY.has(ch);
+ 
+ /** Estimated advance of one character, in em. */
+ export function glyphEm(ch: string, bold: boolean): number {
++	// Office writes the slanted and bold letters of an equation as characters of their own.
++	if (ch >= '\u{1d400}') ch = ch.normalize('NFKC');
+ 	let em: number;
+ 	if (/[iIjl|!.,;:'`]/.test(ch)) em = ch === 'I' ? 0.36 : 0.3;
+ 	else if (/[ftr]/.test(ch)) em = 0.38;
+diff --git a/src/core/math/omml-color.ts b/src/core/math/omml-color.ts
+index 68c2a2e..7cc85af 100644
+--- a/src/core/math/omml-color.ts
++++ b/src/core/math/omml-color.ts
+@@ -1,5 +1,45 @@
+ import type { OmmlNode as XmlObject } from './omml-node';
+ 
++/** Colours of the theme, by the `a:solidFill` that names them. */
++const resolved = new WeakMap<object, string>();
++
++/** Resolves the colours an equation takes from the theme, which only its document knows. */
++export function resolveMathColors(
++	node: unknown,
++	colorOf: (fill: XmlObject) => string | undefined,
++): void {
++	if (Array.isArray(node)) for (const item of node) resolveMathColors(item, colorOf);
++	if (!node || typeof node !== 'object' || Array.isArray(node)) return;
++	for (const [key, value] of Object.entries(node)) {
++		const fill = key === 'a:rPr' && (value as XmlObject | undefined)?.['a:solidFill'];
++		if (fill && typeof fill === 'object' && !Array.isArray(fill)) {
++			const color = colorOf(fill as XmlObject);
++			if (color && /^#[0-9a-f]{6}$/iu.test(color)) resolved.set(fill, color.toUpperCase());
++		} else if (typeof value === 'object') resolveMathColors(value, colorOf);
++	}
++}
++
++/** The colour a run's or a control's own `a:rPr` names as `RRGGBB`. */
++export function ownMathColor(node: XmlObject): string | undefined {
++	// An equation in a Word document names it as Word does.
++	const word = (node['w:rPr'] as XmlObject | undefined)?.['w:color'] as XmlObject | undefined;
++	const named = word?.['@_w:val'] ?? word?.['@_val'];
++	if (typeof named === 'string' && /^[0-9a-f]{6}$/iu.test(named)) return `#${named.toUpperCase()}`;
++	const properties = node['a:rPr'];
++	if (!properties || typeof properties !== 'object') return undefined;
++	const fill = (properties as XmlObject)['a:solidFill'];
++	const known = fill && typeof fill === 'object' ? resolved.get(fill) : undefined;
++	if (known) return known;
++	const color =
++		fill && typeof fill === 'object'
++			? ((fill as XmlObject)['a:srgbClr'] as XmlObject | undefined)
++			: undefined;
++	const value = color?.['@_val'];
++	return typeof value === 'string' && /^[0-9a-f]{6}$/iu.test(value)
++		? `#${value.toUpperCase()}`
++		: undefined;
++}
++
+ /**
+  * Read the first explicit DrawingML run colour nested inside an OMML tree.
+  * Office Math stores formatting in `a:rPr`, not in `m:rPr`, so this colour
+@@ -11,18 +51,8 @@ export function getOmmlMathColor(node: XmlObject | undefined): string | undefine
+ 		return undefined;
+ 	}
+ 
+-	const drawingRunProperties = node['a:rPr'];
+-	if (drawingRunProperties && typeof drawingRunProperties === 'object') {
+-		const solidFill = (drawingRunProperties as XmlObject)['a:solidFill'];
+-		const srgbColor =
+-			solidFill && typeof solidFill === 'object'
+-				? ((solidFill as XmlObject)['a:srgbClr'] as XmlObject | undefined)
+-				: undefined;
+-		const value = srgbColor?.['@_val'];
+-		if (typeof value === 'string' && /^[0-9a-f]{6}$/iu.test(value)) {
+-			return `#${value.toUpperCase()}`;
+-		}
+-	}
++	const own = ownMathColor(node);
++	if (own) return own;
+ 
+ 	for (const value of Object.values(node)) {
+ 		if (Array.isArray(value)) {
+diff --git a/src/core/math/omml-mathml-helpers.ts b/src/core/math/omml-mathml-helpers.ts
+index a2ff61c..0afb441 100644
+--- a/src/core/math/omml-mathml-helpers.ts
++++ b/src/core/math/omml-mathml-helpers.ts
+@@ -33,7 +33,8 @@ export function attr(node: OmmlNode | undefined, name: string): string {
+ 	if (!node) {
+ 		return '';
+ 	}
+-	const v = node[`@_${name}`];
++	// A parser that keeps prefixes, as the one for slides does, has `m:val` for `val`.
++	const v = node[`@_${name}`] ?? node[`@_m:${name}`];
+ 	return typeof v === 'string' ? v : v !== undefined ? String(v) : '';
+ }
+ 
+diff --git a/src/core/math/omml-svg.ts b/src/core/math/omml-svg.ts
+index fbed518..18f8204 100644
+--- a/src/core/math/omml-svg.ts
++++ b/src/core/math/omml-svg.ts
+@@ -23,6 +23,7 @@ function primMarkup(prim: Prim): string {
+ 		case 'text': {
+ 			const attrs = [
+ 				`font-size="${round(prim.size)}"`,
++				prim.color ? `fill="${prim.color}"` : '',
+ 				prim.italic ? 'font-style="italic"' : '',
+ 				prim.bold ? 'font-weight="bold"' : '',
+ 				prim.family ? `font-family="${escapeXmlAttribute(prim.family)}"` : '',
+@@ -36,11 +37,11 @@ function primMarkup(prim: Prim): string {
+ 			return `<text ${at} ${attrs.join(' ')}>${escapeXmlText(prim.text)}</text>`;
+ 		}
+ 		case 'line':
+-			return `<line x1="${round(prim.x1)}" y1="${round(prim.y1)}" x2="${round(prim.x2)}" y2="${round(prim.y2)}" stroke="currentColor" stroke-width="${round(prim.width)}"/>`;
++			return `<line x1="${round(prim.x1)}" y1="${round(prim.y1)}" x2="${round(prim.x2)}" y2="${round(prim.y2)}" stroke="${prim.color ?? 'currentColor'}" stroke-width="${round(prim.width)}"/>`;
+ 		case 'rect':
+-			return `<rect x="${round(prim.x)}" y="${round(prim.y)}" width="${round(prim.w)}" height="${round(prim.h)}" fill="none" stroke="currentColor" stroke-width="${round(prim.width)}"/>`;
++			return `<rect x="${round(prim.x)}" y="${round(prim.y)}" width="${round(prim.w)}" height="${round(prim.h)}" fill="none" stroke="${prim.color ?? 'currentColor'}" stroke-width="${round(prim.width)}"/>`;
+ 		default:
+-			return `<path d="${prim.d}" fill="none" stroke="currentColor" stroke-width="${round(prim.width)}" stroke-linejoin="round"/>`;
++			return `<path d="${prim.d}" fill="none" stroke="${prim.color ?? 'currentColor'}" stroke-width="${round(prim.width)}" stroke-linejoin="round"/>`;
+ 	}
+ }
+ 
+diff --git a/src/core/pptx/converter/static-equation.ts b/src/core/pptx/converter/static-equation.ts
+index 8517c6a..b0ff161 100644
+--- a/src/core/pptx/converter/static-equation.ts
++++ b/src/core/pptx/converter/static-equation.ts
+@@ -1,4 +1,4 @@
+-import { getOmmlMathColor, getOmmlMathFontSize } from '../../math/omml-color';
++import { getOmmlMathFontSize } from '../../math/omml-color';
+ import { drawOmmlTree } from '../../math/omml-svg';
+ import type { SvgEquationDrawing } from './svg-text-runs';
+ 
+@@ -17,7 +17,7 @@ export function drawPptxEquation(
+ 		const drawing = drawOmmlTree(equation, Math.min(pixels, 4000), '', {
+ 			display: 'm:oMathPara' in equation,
+ 		});
+-		return drawing && { ...drawing, color: getOmmlMathColor(equation) };
++		return drawing;
+ 	} catch {
+ 		// Deeper than the layout can follow, or not Office Math.
+ 		return undefined;
+diff --git a/src/core/pptx/core/core/runtime/PptxHandlerRuntimeShapeParagraphContentParsing.ts b/src/core/pptx/core/core/runtime/PptxHandlerRuntimeShapeParagraphContentParsing.ts
+index 98d34b7..37843b6 100644
+--- a/src/core/pptx/core/core/runtime/PptxHandlerRuntimeShapeParagraphContentParsing.ts
++++ b/src/core/pptx/core/core/runtime/PptxHandlerRuntimeShapeParagraphContentParsing.ts
+@@ -1,3 +1,4 @@
++import { resolveMathColors } from '../../../../math/omml-color';
+ import { XmlObject, TextSegment, TextStyle } from '../../types';
+ import { xmlText } from '../../utils';
+ import { parseParagraphLevel } from '../../utils/paragraph-properties-parser';
+@@ -338,6 +339,7 @@ export class PptxHandlerRuntime extends PptxHandlerRuntimeBase {
+ 			// own writer never authors on `m:oMath`.
+ 			const { fontSize: _paragraphDefaultFontSize, ...equationDefaultStyle } =
+ 				mergedDefaultRunStyle;
++			resolveMathColors(mathEl, (fill) => this.parseColor(fill as XmlObject));
+ 			segments.push({
+ 				text: eqText,
+ 				style: equationDefaultStyle,
+diff --git a/src/core/pptx/core/core/runtime/omml-sibling-order.ts b/src/core/pptx/core/core/runtime/omml-sibling-order.ts
+index fd967e1..5375de2 100644
+--- a/src/core/pptx/core/core/runtime/omml-sibling-order.ts
++++ b/src/core/pptx/core/core/runtime/omml-sibling-order.ts
+@@ -29,7 +29,6 @@ import { orderedXmlKey } from '../../geometry';
+ import type { XmlObject } from '../../types';
+ import {
+ 	ensureItems,
+-	extractElementInnerXml,
+ 	isGroupedByTag,
+ 	isXmlObject,
+ 	localName,
+@@ -46,39 +45,6 @@ function setOwnProperty(node: XmlObject, key: string, value: XmlObject[string]):
+ 	Object.defineProperty(node, key, { value, writable: true, enumerable: true, configurable: true });
+ }
+ 
+-/** Parsed oMath container objects in document order. */
+-function collectParsedOmathNodes(root: unknown): XmlObject[] {
+-	const result: XmlObject[] = [];
+-	const stack: unknown[] = [root];
+-	while (stack.length > 0) {
+-		const current = stack.pop();
+-		if (!current || typeof current !== 'object') {
+-			continue;
+-		}
+-		if (Array.isArray(current)) {
+-			for (let index = current.length - 1; index >= 0; index--) {
+-				stack.push(current[index]);
+-			}
+-			continue;
+-		}
+-		for (const [key, value] of Object.entries(current as XmlObject).reverse()) {
+-			if (key.startsWith('@_')) {
+-				continue;
+-			}
+-			if (localName(key) === 'oMath') {
+-				for (const item of ensureItems(value)) {
+-					if (isXmlObject(item)) {
+-						result.push(item);
+-					}
+-				}
+-			} else {
+-				stack.push(value);
+-			}
+-		}
+-	}
+-	return result;
+-}
+-
+ /**
+  * Recursively rewrite one parsed container so its keys follow the raw child
+  * sequence, renaming repeated interleaved tags with `orderedXmlKey` markers.
+@@ -126,17 +92,24 @@ function reorderContainer(node: XmlObject, rawInner: string): void {
+ 	}
+ }
+ 
+-/** Rewrite every parsed oMath subtree so sibling order survives collapse. */
+-export function annotateOmmlSiblingOrder(xml: string, parsed: unknown): void {
+-	const fragments = extractElementInnerXml(xml, 'oMath');
+-	if (fragments.length === 0) {
+-		return;
+-	}
+-	const nodes = collectParsedOmathNodes(parsed);
+-	const count = Math.min(fragments.length, nodes.length);
+-	for (let index = 0; index < count; index++) {
+-		if (fragments[index]) {
+-			reorderContainer(nodes[index]!, fragments[index]!);
+-		}
++/** Walks a parsed element beside its own markup, so each equation is given its own order. */
++function annotateWithin(node: XmlObject, inner: string): void {
++	const occurrence = new Map<string, number>();
++	for (const child of scanDirectChildren(inner)) {
++		const index = occurrence.get(child.tag) ?? 0;
++		occurrence.set(child.tag, index + 1);
++		if (localName(child.tag) !== 'oMath' && !child.inner.includes('oMath')) continue;
++		const value = ensureItems(node[child.tag])[index];
++		if (!isXmlObject(value)) continue;
++		if (localName(child.tag) === 'oMath') reorderContainer(value, child.inner);
++		else annotateWithin(value, child.inner);
+ 	}
+ }
++
++/**
++ * Rewrite every parsed oMath subtree so sibling order survives collapse. The parsed tree has the
++ * shapes of a slide by type and not in their order, so equations are found by their path.
++ */
++export function annotateOmmlSiblingOrder(xml: string, parsed: unknown): void {
++	if (isXmlObject(parsed)) annotateWithin(parsed, xml);
++}

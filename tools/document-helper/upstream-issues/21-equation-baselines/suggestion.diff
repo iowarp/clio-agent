@@ -1,0 +1,41 @@
+diff --git a/src/core/math/omml-box-layout.ts b/src/core/math/omml-box-layout.ts
+index d2d9706..a9273d8 100644
+--- a/src/core/math/omml-box-layout.ts
++++ b/src/core/math/omml-box-layout.ts
+@@ -4,6 +4,7 @@ import {
+ 	glyphEm,
+ 	isBinary,
+ 	isRelation,
++	placed,
+ 	row,
+ 	round,
+ 	scriptStyle,
+@@ -27,6 +28,19 @@ function lastCharOf(node: OmmlNode): string {
+ 	return text ? (Array.from(text).at(-1) ?? '') : '';
+ }
+ 
++/** A run raised or lowered with ordinary text formatting (`a:rPr/@baseline`), as on slides. */
++function layoutRaisedRun(
++	node: OmmlNode,
++	style: MathStyle,
++	atStart: boolean,
++	following: string,
++): Box {
++	const baseline = Number(child(node, 'a:rPr')['@_baseline'] ?? 0) / 100_000;
++	if (!baseline || !Number.isFinite(baseline)) return layoutRun(node, style, atStart, following);
++	const run = layoutRun(node, { ...style, size: (style.size * 2) / 3 }, atStart, following);
++	return placed(run, 0, -baseline * style.size);
++}
++
+ /** A run of text: letters are italic unless the run asks for upright, operators get spacing. */
+ function layoutRun(node: OmmlNode, style: MathStyle, atStart: boolean, following: string): Box {
+ 	const text = readText(node);
+@@ -143,7 +157,7 @@ function layoutElement(
+ 	atStart: boolean,
+ 	following: string,
+ ): Box {
+-	if (tag === 'm:r') return layoutRun(node, style, atStart, following);
++	if (tag === 'm:r') return layoutRaisedRun(node, style, atStart, following);
+ 	if (tag === 'm:oMath' || tag === 'm:oMathPara') return layoutChildren(node, style);
+ 	return layoutStructure(tag, node, style, { layout: layoutChildren, script: scriptStyle });
+ }

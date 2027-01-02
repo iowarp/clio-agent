@@ -1,0 +1,290 @@
+diff --git a/src/core/docx/pdf-export/pdf-drawings.ts b/src/core/docx/pdf-export/pdf-drawings.ts
+index ffc36e8..e8dccee 100644
+--- a/src/core/docx/pdf-export/pdf-drawings.ts
++++ b/src/core/docx/pdf-export/pdf-drawings.ts
+@@ -156,8 +156,7 @@ export class DocxPdfDrawings {
+ 			fonts: this.fontFiles.map(({ data }) => data),
+ 			idPrefix: 'docx-emf-',
+ 			vector: async (markup, { pathClips, images }) => {
+-				if (pathClips) return undefined;
+-				const prepared = await this.#parse(markup, 'emf', images);
++				const prepared = await this.#parse(markup, 'emf', images, pathClips);
+ 				return typeof prepared === 'string' ? undefined : prepared;
+ 			},
+ 		});
+@@ -187,6 +186,7 @@ export class DocxPdfDrawings {
+ 		markup: string,
+ 		source: DrawingSource = 'svg',
+ 		embedded?: MetafileSvgImages,
++		pathClips = source !== 'emf',
+ 	): Promise<PreparedSvg | string> {
+ 		const svg = await parseSvgMarkup(markup);
+ 		if (!svg) return 'The drawing could not be read.';
+@@ -201,7 +201,7 @@ export class DocxPdfDrawings {
+ 		try {
+ 			// Complex metafile clips can depend on raster operations the vector replay approximates.
+ 			// Reject them before any of the drawing reaches a page.
+-			drawSvgSubtree(new PdfVectorPage(10, 10), svg, images, this.text.fonts, 1, source !== 'emf');
++			drawSvgSubtree(new PdfVectorPage(10, 10), svg, images, this.text.fonts, 1, pathClips);
+ 		} catch (error) {
+ 			if (error instanceof PdfFallback)
+ 				return `The drawing has content the PDF export cannot write as vectors (${error.message}).`;
+diff --git a/src/core/drawingml/metafile-glyph-text.ts b/src/core/drawingml/metafile-glyph-text.ts
+new file mode 100644
+index 0000000..fd4d8b9
+--- /dev/null
++++ b/src/core/drawingml/metafile-glyph-text.ts
+@@ -0,0 +1,138 @@
++// Text a metafile keeps as the glyph numbers of its font. The fonts Windows has always had number
++// the printable ASCII characters in order from 3, so their text can be read without the font.
++import { emfRecords, isEmf } from './metafile-transparency';
++
++const EXT_CREATE_FONT = 82;
++const SELECT_OBJECT = 37;
++const EXT_TEXT_OUT_W = 84;
++const COMMENT = 70;
++/** `fOptions` of EMRTEXT and its `ETO_GLYPH_INDEX`. */
++const OPTIONS = 52;
++const GLYPH_INDEX = 0x10;
++const FACE_NAME = 40;
++
++/** `EMF+`, the start of a comment that holds GDI+ records, and the two of them read here. */
++const PLUS_SIGNATURE = 0x2b464d45;
++const PLUS_OBJECT = 0x4008;
++const PLUS_IMAGE = 5;
++const PLUS_FONT = 6;
++const PLUS_DRIVER_STRING = 0x4036;
++const CMAP_LOOKUP = 1;
++const IMAGE_METAFILE = 2;
++/** Metafiles inside metafiles that are read. */
++const MAX_DEPTH = 3;
++
++const FIRST_GLYPH = 3;
++const LAST_GLYPH = 97;
++const NUMBERED_IN_ORDER =
++	/^(?:arial|arial black|arial narrow|times new roman|courier new|verdana|tahoma|georgia|trebuchet ms|microsoft sans serif)$/u;
++
++function utf16(view: DataView, at: number, length: number): string {
++	let text = '';
++	for (let index = 0; index < length; index++) {
++		const code = view.getUint16(at + index * 2, true);
++		if (!code) break;
++		text += String.fromCharCode(code);
++	}
++	return text;
++}
++
++class GlyphTexts {
++	#copy: DataView | undefined;
++	readonly #plusFonts = new Map<number, string>();
++
++	constructor(
++		readonly bytes: Uint8Array,
++		readonly view: DataView,
++		readonly depth: number,
++	) {}
++
++	get result(): Uint8Array {
++		return this.#copy ? new Uint8Array(this.#copy.buffer) : this.bytes;
++	}
++
++	/** Writes characters over `count` glyph numbers and the flags that say what they are. */
++	#read(family: string, at: number, count: number, flagsAt: number, flags: number): void {
++		if (!NUMBERED_IN_ORDER.test(family.trim().toLowerCase())) return;
++		const glyphs = Array.from({ length: count }, (_, index) =>
++			this.view.getUint16(at + index * 2, true),
++		);
++		if (glyphs.some((glyph) => glyph < FIRST_GLYPH || glyph > LAST_GLYPH)) return;
++		this.#copy ??= new DataView(new Uint8Array(this.bytes).buffer);
++		this.#copy.setUint32(flagsAt, flags, true);
++		for (const [index, glyph] of glyphs.entries())
++			this.#copy.setUint16(at + index * 2, glyph - FIRST_GLYPH + 0x20, true);
++	}
++
++	/** A metafile that is a picture of this one. */
++	#metafile(at: number, length: number): void {
++		if (this.depth >= MAX_DEPTH) return;
++		const inner = this.bytes.subarray(at, at + length);
++		const read = withReadableText(inner, this.depth + 1);
++		if (read === inner) return;
++		this.#copy ??= new DataView(new Uint8Array(this.bytes).buffer);
++		new Uint8Array(this.#copy.buffer).set(read, at);
++	}
++
++	/** EMR_EXTTEXTOUTW of `size` bytes. */
++	textOut(at: number, size: number, family: string): void {
++		const { view } = this;
++		const options = view.getUint32(at + OPTIONS, true);
++		const count = view.getUint32(at + 44, true);
++		const start = view.getUint32(at + 48, true);
++		if (options & GLYPH_INDEX && start + count * 2 <= size)
++			this.#read(family, at + start, count, at + OPTIONS, options & ~GLYPH_INDEX);
++	}
++
++	/** The GDI+ records of a comment. */
++	plus(from: number, end: number): void {
++		const { view } = this;
++		for (let at = from; at + 12 <= end; ) {
++			const type = view.getUint16(at, true);
++			const flags = view.getUint16(at + 2, true);
++			const size = view.getUint32(at + 4, true);
++			if (size < 12 || at + size > end) return;
++			const data = at + 12;
++			const length = size - 12;
++			if (type === PLUS_OBJECT && ((flags >> 8) & 0x7f) === PLUS_FONT && length >= 24) {
++				const letters = Math.min(view.getUint32(data + 20, true), (length - 24) >> 1);
++				this.#plusFonts.set(flags & 0xff, utf16(view, data + 24, letters));
++			} else if (
++				type === PLUS_OBJECT &&
++				!(flags & 0x8000) &&
++				((flags >> 8) & 0x7f) === PLUS_IMAGE &&
++				length >= 16 &&
++				view.getUint32(data + 4, true) === IMAGE_METAFILE
++			) {
++				const bytes = Math.min(view.getUint32(data + 12, true), length - 16);
++				this.#metafile(data + 16, bytes);
++			} else if (type === PLUS_DRIVER_STRING && length >= 16) {
++				const options = view.getUint32(data + 4, true);
++				const count = view.getUint32(data + 12, true);
++				const family = this.#plusFonts.get(flags & 0xff);
++				if (family && !(options & CMAP_LOOKUP) && 16 + count * 2 <= length)
++					this.#read(family, data + 16, count, data + 4, options | CMAP_LOOKUP);
++			}
++			at += size;
++		}
++	}
++}
++
++/** The metafile with that text as characters. The same bytes when it has none. */
++export function withReadableText(bytes: Uint8Array, depth = 0): Uint8Array {
++	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++	if (!isEmf(view)) return bytes;
++	const texts = new GlyphTexts(bytes, view, depth);
++	const fonts = new Map<number, string>();
++	let family = '';
++	for (const { type, at, size } of emfRecords(view)) {
++		if (type === EXT_CREATE_FONT && size >= FACE_NAME + 64)
++			fonts.set(view.getUint32(at + 8, true), utf16(view, at + FACE_NAME, 32));
++		else if (type === SELECT_OBJECT && size >= 12)
++			family = fonts.get(view.getUint32(at + 8, true)) ?? family;
++		else if (type === EXT_TEXT_OUT_W && size >= OPTIONS + 4) texts.textOut(at, size, family);
++		else if (type === COMMENT && size >= 16 && view.getUint32(at + 12, true) === PLUS_SIGNATURE)
++			texts.plus(at + 16, at + 12 + Math.min(size - 12, view.getUint32(at + 8, true)));
++	}
++	return texts.result;
++}
+diff --git a/src/core/drawingml/metafile-picture.ts b/src/core/drawingml/metafile-picture.ts
+index 0ef4236..20fbb04 100644
+--- a/src/core/drawingml/metafile-picture.ts
++++ b/src/core/drawingml/metafile-picture.ts
+@@ -1,4 +1,5 @@
+ import type { SvgNode } from 'emf-converter';
++import { withReadableText } from './metafile-glyph-text';
+ import { decodeBase64 } from '../digest';
+ import { combinesWithBackground, replayTransparent } from './metafile-transparency';
+ import { inspectRasterImageStructure, RASTER_IMAGE_LIMITS } from './raster-image';
+@@ -11,12 +12,14 @@ import { inspectRasterImageStructure, RASTER_IMAGE_LIMITS } from './raster-image
+ /** Limits of one metafile replay. */
+ export const METAFILE_PICTURE_OPTIONS = {
+ 	dpiScale: 1,
++	// Office fits the frame of a metafile to the picture, and not what it draws on.
++	viewport: 'frame',
+ 	maxWidth: 2048,
+ 	maxHeight: 2048,
+ 	maxCanvasDimension: 2048,
+-	maxRecords: 12_000,
++	maxRecords: 100_000,
+ 	timeoutMs: 3000,
+-};
++} as const;
+ 
+ // A scanned page can carry several MiB in one DIB record. Bound the input separately
+ // from the replay's record count, canvas size and deadline.
+@@ -34,6 +37,16 @@ export interface MetafileSvgImage {
+ }
+ export type MetafileSvgImages = ReadonlyMap<string, MetafileSvgImage>;
+ 
++/** Text is placed one UTF-16 unit at a time: the halves of a character are put together again. */
++function joinSurrogates(nodes: SvgNode[]): void {
++	for (let index = nodes.length - 2; index >= 0; index--) {
++		const pair = (nodes[index]!.text ?? '') + (nodes[index + 1]!.text ?? '');
++		if (!/^[\ud800-\udbff][\udc00-\udfff]$/.test(pair)) continue;
++		nodes[index]!.text = pair;
++		nodes.splice(index + 1, 1);
++	}
++}
++
+ /** Separate bitmaps in the converter-owned tree before serializing vector geometry and text. */
+ export function prepareMetafileSvg(
+ 	tree: SvgNode,
+@@ -52,7 +65,10 @@ export function prepareMetafileSvg(
+ 	let pixels = 0;
+ 	while (pending.length) {
+ 		const node = pending.pop()!;
+-		if (node.children) for (const child of node.children) pending.push(child);
++		if (node.children) {
++			joinSurrogates(node.children);
++			for (const child of node.children) pending.push(child);
++		}
+ 		const href = node.attrs.href;
+ 		if (node.tag !== 'image' || typeof href !== 'string') continue;
+ 		const match = RASTER_HREF.exec(href);
+@@ -141,11 +157,12 @@ export function isMetafilePicture(bytes: Uint8Array): boolean {
+  * metafile, is over budget, or that the converter cannot read.
+  */
+ export async function convertMetafilePicture<T>(
+-	bytes: Uint8Array,
++	source: Uint8Array,
+ 	request: MetafilePictureRequest<T>,
+ ): Promise<{ vector: T } | { raster: MetafileRaster } | undefined> {
+-	if (!isMetafilePicture(bytes)) return undefined;
++	if (!isMetafilePicture(source)) return undefined;
+ 	try {
++		const bytes = withReadableText(source);
+ 		const {
+ 			convertMetafileToSvgTree,
+ 			convertMetafileToImageData,
+@@ -155,7 +172,7 @@ export async function convertMetafilePicture<T>(
+ 		let svg: ReturnType<typeof prepareMetafileSvg>;
+ 		// A drawing cannot show a bitmap that is combined with the page under it; pixels can.
+ 		const combines = combinesWithBackground(bytes);
+-		if (request.vector && !combines) {
++		if (request.vector) {
+ 			const info = await getMetafileInfo(bytes, {
+ 				maxRecords: METAFILE_PICTURE_OPTIONS.maxRecords,
+ 			});
+@@ -176,7 +193,7 @@ export async function convertMetafilePicture<T>(
+ 					idPrefix: request.idPrefix,
+ 				}));
+ 			svg = tree ? prepareMetafileSvg(tree, svgTreeToString, request.idPrefix) : undefined;
+-			if (svg) {
++			if (svg && !combines) {
+ 				const vector = await request.vector(svg.markup, { pathClips: false, images: svg.images });
+ 				if (vector !== undefined) return { vector };
+ 			}
+@@ -197,7 +214,8 @@ export async function convertMetafilePicture<T>(
+ 		const raster = await (combines ? replayTransparent(bytes, replay) : replay(bytes));
+ 		if (raster)
+ 			return { raster: { width: raster.width, height: raster.height, rgba: raster.data } };
+-		// Clip paths are approximated as vectors, which still beats a missing picture.
++		// The built-in replay has no letters. Clip paths and bitmaps that are combined with what is
++		// under them are approximated as vectors, which still beats a missing picture.
+ 		const vector =
+ 			svg &&
+ 			request.vector &&
+diff --git a/src/core/drawingml/metafile-transparency.ts b/src/core/drawingml/metafile-transparency.ts
+index bd9c8ed..7dd2ef0 100644
+--- a/src/core/drawingml/metafile-transparency.ts
++++ b/src/core/drawingml/metafile-transparency.ts
+@@ -27,9 +27,9 @@ const readsDestination = (operation: number) => {
+ 	return table !== 0xaa && (table & 0x55) !== ((table >> 1) & 0x55);
+ };
+ 
+-const isEmf = (view: DataView) => view.byteLength >= 88 && view.getUint32(0, true) === 1;
++export const isEmf = (view: DataView) => view.byteLength >= 88 && view.getUint32(0, true) === 1;
+ 
+-function* emfRecords(view: DataView) {
++export function* emfRecords(view: DataView) {
+ 	for (let at = 0; at + 8 <= view.byteLength; ) {
+ 		const type = view.getUint32(at, true);
+ 		const size = view.getUint32(at + 4, true);

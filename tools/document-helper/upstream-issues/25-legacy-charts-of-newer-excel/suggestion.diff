@@ -1,0 +1,1018 @@
+diff --git a/src/core/chart/render/chart-svg-cartesian.ts b/src/core/chart/render/chart-svg-cartesian.ts
+index e532f5d..b96ec9d 100644
+--- a/src/core/chart/render/chart-svg-cartesian.ts
++++ b/src/core/chart/render/chart-svg-cartesian.ts
+@@ -631,6 +631,7 @@ export function cartesianAxes(
+ 	out.push(...dateMarkup);
+ 	const step = Math.max(
+ 		1,
++		(excel && turnedCategory ? model.axes?.category?.source.tickLabelSkip : undefined) ??
+ 		(options?.measureText && !options.calcPrint && !horizontal && !turnedCategory && !drawnLevels
+ 			? levelLabelStep(model, bandSize, (label) => chartTextWidth(label, categoryAttrs, options))
+ 			: undefined) ??
+diff --git a/src/core/drawingml/drawing-text.ts b/src/core/drawingml/drawing-text.ts
+index 2fafc3d..89c2561 100644
+--- a/src/core/drawingml/drawing-text.ts
++++ b/src/core/drawingml/drawing-text.ts
+@@ -79,6 +79,32 @@ function parseParagraph(paragraph: XmlElement, strikes: boolean): DrawingTextPar
+ 	};
+ }
+ 
++/** The look `a:lstStyle` gives a paragraph's level, which the paragraph and its runs go over. */
++export function withDrawingListStyle(
++	text: DrawingTextBody,
++	body: XmlElement | undefined,
++): DrawingTextBody {
++	const list = first(body, 'lstStyle', NS.a);
++	const written = body ? children(body, 'p', NS.a) : [];
++	if (!list || !elements(list).length) return text;
++	return {
++		...text,
++		paragraphs: text.paragraphs.map((paragraph, at) => {
++			const own = first(written[at], 'pPr', NS.a);
++			const level = Number(own?.getAttribute('lvl') ?? 0) + 1;
++			const properties = first(list, `lvl${level}pPr`, NS.a) ?? first(list, 'defPPr', NS.a);
++			if (!properties) return paragraph;
++			const align = properties.getAttribute('algn');
++			const run = parseProperties(first(properties, 'defRPr', NS.a), true);
++			return {
++				...(align ? { align } : {}),
++				...paragraph,
++				runs: paragraph.runs.map((entry) => ({ ...run, ...entry })),
++			};
++		}),
++	};
++}
++
+ /**
+  * Reads a text body: anchor, insets and the runs of every paragraph. `strikes` asks for struck text
+  * too, which the chart and diagram models do not hold.
+diff --git a/src/core/drawingml/office-2007-format.ts b/src/core/drawingml/office-2007-format.ts
+new file mode 100644
+index 0000000..5d3ff23
+--- /dev/null
++++ b/src/core/drawingml/office-2007-format.ts
+@@ -0,0 +1,7 @@
++/** The format scheme of Office 2007 to 2010, as Word wrote it. */
++export const OFFICE_2007_FORMAT = `<a:fmtScheme name="Office 2007-2010">
++<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="50000"/><a:satMod val="300000"/></a:schemeClr></a:gs><a:gs pos="35000"><a:schemeClr val="phClr"><a:tint val="37000"/><a:satMod val="300000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:tint val="15000"/><a:satMod val="350000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="16200000" scaled="1"/></a:gradFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:shade val="51000"/><a:satMod val="130000"/></a:schemeClr></a:gs><a:gs pos="80000"><a:schemeClr val="phClr"><a:shade val="93000"/><a:satMod val="130000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="94000"/><a:satMod val="135000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="16200000" scaled="0"/></a:gradFill></a:fillStyleLst>
++<a:lnStyleLst><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"><a:shade val="95000"/><a:satMod val="105000"/></a:schemeClr></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="25400" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="38100" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln></a:lnStyleLst>
++<a:effectStyleLst><a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="20000" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="38000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst><a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="0" rev="0"/></a:camera><a:lightRig rig="threePt" dir="t"><a:rot lat="0" lon="0" rev="1200000"/></a:lightRig></a:scene3d><a:sp3d><a:bevelT w="63500" h="25400"/></a:sp3d></a:effectStyle></a:effectStyleLst>
++<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="40000"/><a:satMod val="350000"/></a:schemeClr></a:gs><a:gs pos="40000"><a:schemeClr val="phClr"><a:tint val="45000"/><a:shade val="99000"/><a:satMod val="350000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="20000"/><a:satMod val="255000"/></a:schemeClr></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="-80000" r="50000" b="180000"/></a:path></a:gradFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="80000"/><a:satMod val="300000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="30000"/><a:satMod val="200000"/></a:schemeClr></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill></a:bgFillStyleLst>
++</a:fmtScheme>`;
+diff --git a/src/core/drawingml/theme-formats-featured.ts b/src/core/drawingml/theme-formats-featured.ts
+index 9e25802..922a9d5 100644
+--- a/src/core/drawingml/theme-formats-featured.ts
++++ b/src/core/drawingml/theme-formats-featured.ts
+@@ -1,5 +1,7 @@
+ // Captured from DOCX files saved by Word 16.0.20625. See PROVENANCE.md.
+ // Picture fills with package relationships are replaced with solid phClr.
++import { OFFICE_2007_FORMAT } from './office-2007-format';
++
+ export const FEATURED_THEME_FORMATS = {
+ 	office: `<a:fmtScheme name="Office Theme">
+ <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:lumMod val="110000"/><a:satMod val="105000"/><a:tint val="67000"/></a:schemeClr></a:gs><a:gs pos="50000"><a:schemeClr val="phClr"><a:lumMod val="105000"/><a:satMod val="103000"/><a:tint val="73000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:lumMod val="105000"/><a:satMod val="109000"/><a:tint val="81000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:satMod val="103000"/><a:lumMod val="102000"/><a:tint val="94000"/></a:schemeClr></a:gs><a:gs pos="50000"><a:schemeClr val="phClr"><a:satMod val="110000"/><a:lumMod val="100000"/><a:shade val="100000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:lumMod val="99000"/><a:satMod val="120000"/><a:shade val="78000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></a:fillStyleLst>
+@@ -67,10 +69,5 @@ export const FEATURED_THEME_FORMATS = {
+ <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad="57150" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="63000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst>
+ <a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/><a:satMod val="170000"/></a:schemeClr></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="93000"/><a:satMod val="150000"/><a:shade val="98000"/><a:lumMod val="102000"/></a:schemeClr></a:gs><a:gs pos="50000"><a:schemeClr val="phClr"><a:tint val="98000"/><a:satMod val="130000"/><a:shade val="90000"/><a:lumMod val="103000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="63000"/><a:satMod val="120000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></a:bgFillStyleLst>
+ </a:fmtScheme>`,
+-	'office-2007-2010': `<a:fmtScheme name="Office 2007-2010">
+-<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="50000"/><a:satMod val="300000"/></a:schemeClr></a:gs><a:gs pos="35000"><a:schemeClr val="phClr"><a:tint val="37000"/><a:satMod val="300000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:tint val="15000"/><a:satMod val="350000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="16200000" scaled="1"/></a:gradFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:shade val="51000"/><a:satMod val="130000"/></a:schemeClr></a:gs><a:gs pos="80000"><a:schemeClr val="phClr"><a:shade val="93000"/><a:satMod val="130000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="94000"/><a:satMod val="135000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="16200000" scaled="0"/></a:gradFill></a:fillStyleLst>
+-<a:lnStyleLst><a:ln w="9525" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"><a:shade val="95000"/><a:satMod val="105000"/></a:schemeClr></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="25400" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln><a:ln w="38100" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln></a:lnStyleLst>
+-<a:effectStyleLst><a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="20000" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="38000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst><a:scene3d><a:camera prst="orthographicFront"><a:rot lat="0" lon="0" rev="0"/></a:camera><a:lightRig rig="threePt" dir="t"><a:rot lat="0" lon="0" rev="1200000"/></a:lightRig></a:scene3d><a:sp3d><a:bevelT w="63500" h="25400"/></a:sp3d></a:effectStyle></a:effectStyleLst>
+-<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="40000"/><a:satMod val="350000"/></a:schemeClr></a:gs><a:gs pos="40000"><a:schemeClr val="phClr"><a:tint val="45000"/><a:shade val="99000"/><a:satMod val="350000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="20000"/><a:satMod val="255000"/></a:schemeClr></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="-80000" r="50000" b="180000"/></a:path></a:gradFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="80000"/><a:satMod val="300000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="30000"/><a:satMod val="200000"/></a:schemeClr></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill></a:bgFillStyleLst>
+-</a:fmtScheme>`,
++	'office-2007-2010': OFFICE_2007_FORMAT,
+ } as const;
+diff --git a/src/core/xlsx/load/legacy-xls-chart-looks.ts b/src/core/xlsx/load/legacy-xls-chart-looks.ts
+new file mode 100644
+index 0000000..b29e74a
+--- /dev/null
++++ b/src/core/xlsx/load/legacy-xls-chart-looks.ts
+@@ -0,0 +1,233 @@
++// What the shared ole2 reader leaves out of the charts of a BIFF8 sheet: the display units of the
++// axes, the turn of their labels, text in several fonts, and what Excel 2007 and later write
++// beside the old records for themselves ([MS-XLS] 2.4.269): the DrawingML of a series, which says
++// what the old palette can only come near to, and the number its automatic colours go by.
++import { unwrapXlsBytes } from '@christophervr/ole2/legacy-excel-cfb';
++import {
++	CH,
++	chartBody,
++	field,
++	find,
++	findAll,
++	nodeData,
++	parseChart,
++	type ChartNode,
++} from '@christophervr/ole2/legacy-excel-chart-records';
++import { textPlace } from '@christophervr/ole2/legacy-excel-chart-place';
++import {
++	AXIS_TARGETS,
++	axisNodes,
++	dataSeries,
++	titleNode,
++	type XlsChartAxisName,
++	type XlsChartPlace,
++} from '@christophervr/ole2/legacy-excel-chart-read';
++import type { XlsRec } from '@christophervr/ole2/legacy-excel-stream-model';
++import {
++	ByteReader,
++	readXlsRecords,
++	type XlsRecord,
++} from '@christophervr/ole2/legacy-excel-workbook-records';
++import { NS, parseXml } from '../../xml/index';
++
++const BOF = 0x0809;
++const EOF = 0x000a;
++const CONTINUE = 0x003c;
++const BOUNDSHEET = 0x0085;
++const CHART_STREAM = 0x20;
++const Y_MULT = 0x0857;
++/** A record of the old kind that programs before 2007 would not expect at its place. */
++const WRAPPER = 0x0851;
++const UNITS = [
++	undefined,
++	'hundreds',
++	'thousands',
++	'tenThousands',
++	'hundredThousands',
++	'millions',
++	'tenMillions',
++	'hundredMillions',
++	'billions',
++	'trillions',
++] as const;
++const CUSTOM = 0xffff;
++const WHOLE_SERIES = 0xffff;
++
++export interface LegacyDisplayUnits {
++	/** A built-in unit, or the divisor. */
++	unit: string | number;
++	/** Whether the unit is named beside the axis. */
++	labelled: boolean;
++	/** Where the name stands and how it is turned, as a title's. */
++	place?: XlsChartPlace;
++	rotation?: number;
++	/** Number of its font in the workbook. */
++	font?: number;
++}
++
++export interface LegacyAxisLooks {
++	units?: LegacyDisplayUnits;
++	/** How the labels are turned, as a title is; missing when Excel chooses. */
++	labelRotation?: number;
++	titleRuns?: LegacyTextRun[];
++}
++
++export interface LegacyTextRun {
++	start: number;
++	/** Number of the font in the workbook. */
++	font: number;
++}
++
++export interface LegacySeriesLooks {
++	/** Which of the automatic colours the series has. */
++	index: number;
++	/** Its line and fill as a `c:spPr`, or nothing when they are automatic. */
++	properties?: string;
++}
++
++export interface LegacyChartLooks {
++	axes: { [K in XlsChartAxisName]?: LegacyAxisLooks };
++	titleRuns?: LegacyTextRun[];
++	/** In the order of the series; a hole for one that only the old records describe. */
++	series: (LegacySeriesLooks | undefined)[];
++}
++
++const fontNumber = (stored: number) => stored - 1;
++
++/** The rotation in the last field of a `Tick`, unless Excel turns the labels as it needs. */
++function labelRotation(list: readonly ChartNode[] | undefined): number | undefined {
++	const tick = find(list, CH.tick);
++	const automatic = 0x20;
++	return tick && tick.rec.data.length >= 30 && !(field(tick, 24) & automatic)
++		? field(tick, 28)
++		: undefined;
++}
++
++function textRuns(text: ChartNode | undefined): LegacyTextRun[] | undefined {
++	const data = find(text?.children, CH.textRuns)?.rec.data;
++	if (!data) return undefined;
++	const reader = new ByteReader(data);
++	const count = Math.min(reader.u16(), Math.floor(reader.remaining / 4));
++	const runs = Array.from({ length: count }, () => ({
++		start: reader.u16(),
++		font: fontNumber(reader.u16()),
++	}));
++	return runs.length > 1 ? runs : undefined;
++}
++
++/** The name of the units, whose records are wrapped for the programs that do not know them. */
++function unitsText(list: readonly ChartNode[]): Partial<LegacyDisplayUnits> {
++	const records: XlsRec[] = [];
++	for (const item of list) {
++		const { op, data } = item.rec;
++		if (op === WRAPPER && data.length >= 8)
++			records.push({ op: field(item, 4), data: data.subarray(8) });
++		else if (op === CH.layout && records.length) records.push(item.rec);
++	}
++	const text = find(parseChart(records), CH.text);
++	if (!text) return {};
++	const place = textPlace(text, 'chart');
++	const font = find(text.children, CH.fontX);
++	return {
++		...(place && { place }),
++		...(text.rec.data.length >= 32 && { rotation: field(text, 30) }),
++		...(font && { font: fontNumber(field(font, 0)) }),
++	};
++}
++
++function readUnits(list: readonly ChartNode[]): LegacyDisplayUnits | undefined {
++	const data = find(list, Y_MULT)?.rec.data;
++	if (!data) return undefined;
++	const reader = new ByteReader(data);
++	reader.skip(4);
++	const kind = reader.u16();
++	const divisor = reader.f64();
++	const labelled = (reader.u16() & 1) !== 0;
++	const unit = kind === CUSTOM ? divisor : UNITS[kind];
++	return unit ? { unit, labelled, ...(labelled && unitsText(list)) } : undefined;
++}
++
++/** The `a:spPr` of a stream as the `c:spPr` of a chart part. */
++function shapeProperties(stream: ChartNode): string | undefined {
++	const header = 24;
++	const xml = new TextDecoder().decode(nodeData(stream).subarray(header)).replace(/\0+$/u, '');
++	if (!xml.trim()) return '';
++	try {
++		const root = parseXml(xml, { label: 'Series format' }).documentElement;
++		if (root.localName !== 'spPr' || root.namespaceURI !== NS.a) return undefined;
++	} catch {
++		return undefined;
++	}
++	const inner = /<(?:\w+:)?spPr\b([^>]*?)(?:\/>|>([\s\S]*)<\/(?:\w+:)?spPr>)/u.exec(xml);
++	return inner?.[2] ? `<c:spPr${inner[1]}>${inner[2]}</c:spPr>` : '';
++}
++
++function seriesLooks(item: ChartNode): LegacySeriesLooks | undefined {
++	const format = findAll(item.children, CH.dataFormat).find(
++		(entry) => field(entry, 0) === WHOLE_SERIES,
++	);
++	const stream = findAll(format?.children, CH.shapeProperties).find(
++		(entry) => field(entry, 12) === 0,
++	);
++	const properties = stream && shapeProperties(stream);
++	if (!format || properties === undefined) return undefined;
++	return { index: field(format, 4), ...(properties && { properties }) };
++}
++
++function chartLooks(records: readonly XlsRec[]): LegacyChartLooks {
++	const looks: LegacyChartLooks = { axes: {}, series: [] };
++	const body = chartBody(parseChart(records));
++	const titleRuns = textRuns(titleNode(body, 1));
++	if (titleRuns) looks.titleRuns = titleRuns;
++	for (const { name, node, parent, type } of axisNodes(body)) {
++		const units = readUnits(node.children ?? []);
++		const rotation = labelRotation(node.children);
++		const runs = textRuns(titleNode(parent.children, AXIS_TARGETS[type] ?? -1));
++		looks.axes[name] = {
++			...(units && { units }),
++			...(rotation !== undefined && { labelRotation: rotation }),
++			...(runs && { titleRuns: runs }),
++		};
++	}
++	looks.series = dataSeries(body).map(seriesLooks);
++	return looks;
++}
++
++const flat = ({ opcode, data, continues }: XlsRecord): XlsRec[] => [
++	{ op: opcode, data },
++	...continues.map((part) => ({ op: CONTINUE, data: part })),
++];
++
++/** The records of each sheet, without those of its charts, and of each of its charts. */
++export function legacySheetRecords(bytes: Uint8Array): { own: XlsRec[]; charts: XlsRec[][] }[] {
++	const records = readXlsRecords(unwrapXlsBytes(bytes).workbookBytes);
++	const starts = new Map(records.map((record, index) => [record.offset, index]));
++	return records
++		.filter(({ opcode }) => opcode === BOUNDSHEET)
++		.map(({ data }) => {
++			const own: XlsRec[] = [];
++			const charts: XlsRec[][] = [];
++			const open: XlsRec[][] = [];
++			const start = starts.get(new ByteReader(data).u32()) ?? records.length;
++			for (const record of records.slice(start)) {
++				if (record.opcode === BOF) {
++					const chart = open.length > 0 && new ByteReader(record.data, 2).u16() === CHART_STREAM;
++					if (chart) charts.push([]);
++					open.push(chart ? charts.at(-1)! : (open.at(-1) ?? own));
++				}
++				open.at(-1)?.push(...flat(record));
++				if (record.opcode === EOF) open.pop();
++				if (!open.length) break;
++			}
++			return { own, charts };
++		});
++}
++
++/** What the old records of a chart do not say; nothing for one that cannot be taken apart. */
++export function legacyChartLooks(records: readonly XlsRec[]): LegacyChartLooks | undefined {
++	try {
++		return chartLooks(records);
++	} catch {
++		return undefined;
++	}
++}
+diff --git a/src/core/xlsx/load/legacy-xls-chart-units.ts b/src/core/xlsx/load/legacy-xls-chart-units.ts
+deleted file mode 100644
+index bef642e..0000000
+--- a/src/core/xlsx/load/legacy-xls-chart-units.ts
++++ /dev/null
+@@ -1,80 +0,0 @@
+-// The display units of the value axes of a BIFF8 sheet's charts (YMult, [MS-XLS] 2.4.344), which
+-// the shared ole2 reader leaves out.
+-import { unwrapXlsBytes } from '@christophervr/ole2/legacy-excel-cfb';
+-import { ByteReader, readXlsRecords } from '@christophervr/ole2/legacy-excel-workbook-records';
+-
+-const BOF = 0x0809;
+-const EOF = 0x000a;
+-const BOUNDSHEET = 0x0085;
+-const CHART = 0x1002;
+-/** AxisParent, whose first field is 1 for the secondary axis group. */
+-const AXIS_PARENT = 0x1041;
+-const Y_MULT = 0x0857;
+-const UNITS = [
+-	undefined,
+-	'hundreds',
+-	'thousands',
+-	'tenThousands',
+-	'hundredThousands',
+-	'millions',
+-	'tenMillions',
+-	'hundredMillions',
+-	'billions',
+-	'trillions',
+-] as const;
+-const CUSTOM = 0xffff;
+-
+-export interface LegacyDisplayUnits {
+-	/** A built-in unit, or the divisor. */
+-	unit: string | number;
+-	/** Whether the unit is named beside the axis. */
+-	labelled: boolean;
+-}
+-
+-/** The units of a chart's value axes. */
+-export interface LegacyAxisUnits {
+-	value?: LegacyDisplayUnits;
+-	secondaryValue?: LegacyDisplayUnits;
+-}
+-
+-function readUnits(data: Uint8Array): LegacyDisplayUnits | undefined {
+-	const reader = new ByteReader(data);
+-	reader.skip(4);
+-	const kind = reader.u16();
+-	const divisor = reader.f64();
+-	const flags = reader.u16();
+-	const unit = kind === CUSTOM ? divisor : UNITS[kind];
+-	return unit ? { unit, labelled: (flags & 1) !== 0 } : undefined;
+-}
+-
+-/** The units of each sheet's charts, in the order of the tabs and of the charts on them. */
+-export function legacyChartUnits(bytes: Uint8Array): LegacyAxisUnits[][] {
+-	const records = readXlsRecords(unwrapXlsBytes(bytes).workbookBytes);
+-	const starts = new Map(records.map((record, index) => [record.offset, index]));
+-	return records
+-		.filter(({ opcode }) => opcode === BOUNDSHEET)
+-		.map(({ data }) => {
+-			const charts: LegacyAxisUnits[] = [];
+-			let depth = 0;
+-			let axes: keyof LegacyAxisUnits = 'value';
+-			for (
+-				let at = starts.get(new ByteReader(data).u32()) ?? records.length;
+-				at < records.length;
+-				at++
+-			) {
+-				const { opcode, data } = records[at]!;
+-				if (opcode === BOF) depth++;
+-				else if (opcode === EOF && --depth === 0) break;
+-				else if (opcode === CHART) {
+-					charts.push({});
+-					axes = 'value';
+-				} else if (opcode === AXIS_PARENT)
+-					axes = new ByteReader(data).u16() ? 'secondaryValue' : 'value';
+-				else if (opcode === Y_MULT && charts.length) {
+-					const units = readUnits(data);
+-					if (units) charts.at(-1)![axes] = units;
+-				}
+-			}
+-			return charts;
+-		});
+-}
+diff --git a/src/core/xlsx/load/legacy-xls-drawings.ts b/src/core/xlsx/load/legacy-xls-drawings.ts
+index e2f042f..77f308b 100644
+--- a/src/core/xlsx/load/legacy-xls-drawings.ts
++++ b/src/core/xlsx/load/legacy-xls-drawings.ts
+@@ -10,7 +10,14 @@ import type { DrawingAnchor, Workbook, Worksheet } from '../model';
+ import type { ChartShapeAnchor } from '../model-shapes';
+ import { anchorToPixelBox } from '../layout/anchors';
+ import { parseChart } from '../read/chart';
+-import type { LegacyAxisUnits, LegacyDisplayUnits } from './legacy-xls-chart-units';
++import type {
++	LegacyAxisLooks,
++	LegacyChartLooks,
++	LegacyDisplayUnits,
++	LegacySeriesLooks,
++	LegacyTextRun,
++} from './legacy-xls-chart-looks';
++import type { legacyNewerShapes } from './legacy-xls-newer-shapes';
+ import { legacyShapeNode } from './legacy-xls-shapes';
+ 
+ type Series = XlsChart['series'][number];
+@@ -72,8 +79,8 @@ const fontXml = (name: 'rPr' | 'defRPr', font: ChartFont) =>
+ 	`<a:${name} sz="${Math.round(font.size * 100)}" b="${Number(font.bold)}" i="${Number(font.italic)}">${font.rgb ? solid(font.rgb) : ''}<a:latin typeface="${escapeAttr(font.name)}"/></a:${name}>`;
+ 
+ /** The font of a part's text; a part that names none takes the font of the chart. */
+-const textXml = (font: ChartFont | undefined) =>
+-	font ? `<c:txPr><a:bodyPr/><a:p><a:pPr>${fontXml('defRPr', font)}</a:pPr></a:p></c:txPr>` : '';
++const textXml = (font: ChartFont | undefined, rotation?: number) =>
++	font ? `<c:txPr>${turnXml(rotation)}<a:p><a:pPr>${fontXml('defRPr', font)}</a:pPr></a:p></c:txPr>` : '';
+ 
+ /** Where a part was put by hand. */
+ function layoutXml(place: Place | undefined, inner?: boolean): string {
+@@ -95,12 +102,50 @@ function turnXml(rotation: number | undefined): string {
+ 	return `<a:bodyPr rot="${degrees * 60_000}" vert="horz"/>`;
+ }
+ 
+-const titleXml = (text: string, font?: ChartFont, place?: Place, rotation?: number) =>
+-	`<c:title><c:tx><c:rich>${turnXml(rotation)}<a:p>${text
+-		.replace(/\n+$/u, '')
+-		.split('\n')
+-		.map((part) => `<a:r>${font ? fontXml('rPr', font) : ''}<a:t>${escapeText(part)}</a:t></a:r>`)
+-		.join('</a:p><a:p>')}</a:p></c:rich></c:tx>${layoutXml(place)}<c:overlay val="0"/></c:title>`;
++const chartFont = ({ name, size, bold, italic, color }: XlsFont): ChartFont => ({
++	name,
++	size,
++	bold,
++	italic,
++	...(color.auto || !color.rgb ? {} : { rgb: color.rgb }),
++});
++
++/** A text with a font for each of its parts, or one for the whole. */
++interface Styled {
++	font?: ChartFont | undefined;
++	runs?: readonly LegacyTextRun[] | undefined;
++	fonts?: readonly XlsFont[];
++}
++
++function titleXml(
++	text: string,
++	{ font, runs, fonts = [] }: Styled,
++	place?: Place,
++	rotation?: number,
++): string {
++	const starts = [
++		...(runs?.[0]?.start === 0 ? [] : [{ start: 0, font }]),
++		...(runs ?? []).map((run) => {
++			const own = fonts[run.font];
++			return { start: run.start, font: own ? chartFont(own) : font };
++		}),
++	];
++	const shown = text.replace(/\n+$/u, '');
++	const parts = starts
++		.map((run, at) =>
++			shown
++				.slice(run.start, starts[at + 1]?.start)
++				.split('\n')
++				.map((part) =>
++					part
++						? `<a:r>${run.font ? fontXml('rPr', run.font) : ''}<a:t>${escapeText(part)}</a:t></a:r>`
++						: '',
++				)
++				.join('</a:p><a:p>'),
++		)
++		.join('');
++	return `<c:title><c:tx><c:rich>${turnXml(rotation)}<a:p>${parts}</a:p></c:rich></c:tx>${layoutXml(place)}<c:overlay val="0"/></c:title>`;
++}
+ 
+ /** The cached values of a series, as numbers or, when one of them is text, as strings. */
+ function dataXml(data: Data | undefined, numeric: boolean): string {
+@@ -138,7 +183,12 @@ function markerXml(marker: Series['marker']): string {
+ 	return `<c:marker>${val('symbol', symbol)}${val('size', Math.min(72, Math.max(2, Math.round(marker.size))))}${paint || border ? `<c:spPr>${paint}${border}</c:spPr>` : ''}</c:marker>`;
+ }
+ 
+-function seriesXml(series: Series, index: number, group: Group): string {
++function seriesXml(
++	series: Series,
++	index: number,
++	group: Group,
++	looks: LegacySeriesLooks | undefined,
++): string {
+ 	const xy = group.type === 'scatter' || group.type === 'bubble';
+ 	const lines = ['line', 'scatter', 'radar'].includes(group.type);
+ 	const name = series.name
+@@ -155,8 +205,10 @@ function seriesXml(series: Series, index: number, group: Group): string {
+ 		.join('');
+ 	const categories = dataXml(series.categories, xy);
+ 	return (
+-		`<c:ser>${val('idx', index)}${val('order', series.order)}${name}` +
+-		shapeXml(lines ? undefined : series.fill, series.line) +
++		`<c:ser>${val('idx', looks?.index ?? index)}${val('order', series.order)}${name}` +
++		(looks
++			? (looks.properties ?? '')
++			: shapeXml(lines ? undefined : series.fill, series.line)) +
+ 		(lines ? markerXml(series.marker) : '') +
+ 		(series.explosion ? val('explosion', series.explosion) : '') +
+ 		points +
+@@ -169,12 +221,17 @@ function seriesXml(series: Series, index: number, group: Group): string {
+ 	);
+ }
+ 
+-function groupXml(chart: XlsChart, group: Group, position: number): string {
++function groupXml(
++	chart: XlsChart,
++	group: Group,
++	position: number,
++	looks: LegacyChartLooks | undefined,
++): string {
+ 	const element = ELEMENTS[group.type];
+ 	const series = chart.series
+ 		.map((entry, index) => ({ entry, index }))
+ 		.filter(({ entry }) => entry.group === position)
+-		.map(({ entry, index }) => seriesXml(entry, index, group))
++		.map(({ entry, index }) => seriesXml(entry, index, group, looks?.series[index]))
+ 		.join('');
+ 	const bars = element === 'barChart';
+ 	const grouping =
+@@ -218,7 +275,8 @@ function axisXml(
+ 	cross: number,
+ 	position: string,
+ 	font: ChartFont | undefined,
+-	units?: LegacyDisplayUnits,
++	looks: LegacyAxisLooks | undefined,
++	fonts: readonly XlsFont[],
+ ): string {
+ 	const scaling =
+ 		(axis?.logarithmic ? val('logBase', 10) : '') +
+@@ -236,14 +294,19 @@ function axisXml(
+ 		gridlines('majorGridlines', axis?.majorGridlineFormat) +
+ 		gridlines('minorGridlines', axis?.minorGridlineFormat) +
+ 		(axis?.title?.text
+-			? titleXml(axis.title.text, axis.titleFont ?? font, axis.titlePlace, axis.titleRotation)
++			? titleXml(
++					axis.title.text,
++					{ font: axis.titleFont ?? font, runs: looks?.titleRuns, fonts },
++					axis.titlePlace,
++					axis.titleRotation,
++				)
+ 			: '') +
+ 		format +
+ 		val('majorTickMark', TICKS[axis?.majorTicks ?? 'outside']) +
+ 		val('minorTickMark', TICKS[axis?.minorTicks ?? 'none']) +
+ 		val('tickLblPos', LABELS[axis?.labels ?? 'nextToAxis']) +
+ 		shapeXml(undefined, axis?.lineFormat) +
+-		textXml(axis?.labelFont ?? font) +
++		textXml(axis?.labelFont ?? font, looks?.labelRotation) +
+ 		val('crossAx', cross) +
+ 		(axis?.crossesAt === 'max' ? val('crosses', 'max') : val('crosses', 'autoZero')) +
+ 		(element === 'valAx' && axis?.betweenCategories !== undefined
+@@ -253,17 +316,28 @@ function axisXml(
+ 		(element === 'catAx' && axis?.tickInterval ? val('tickMarkSkip', axis.tickInterval) : '') +
+ 		(axis?.majorUnit ? val('majorUnit', axis.majorUnit) : '') +
+ 		(axis?.minorUnit ? val('minorUnit', axis.minorUnit) : '') +
+-		(units ? unitsXml(units, font) : '') +
++		(looks?.units ? unitsXml(looks.units, font, fonts) : '') +
+ 		`</c:${element}>`
+ 	);
+ }
+ 
+-const unitsXml = ({ unit, labelled }: LegacyDisplayUnits, font: ChartFont | undefined) =>
+-	`<c:dispUnits>${typeof unit === 'number' ? val('custUnit', unit) : val('builtInUnit', unit)}` +
+-	`${labelled ? `<c:dispUnitsLbl>${textXml(font && { ...font, bold: true })}</c:dispUnitsLbl>` : ''}</c:dispUnits>`;
++function unitsXml(
++	{ unit, labelled, place, rotation, font: number }: LegacyDisplayUnits,
++	font: ChartFont | undefined,
++	fonts: readonly XlsFont[],
++): string {
++	const own = number === undefined ? undefined : fonts[number];
++	const look = own ? chartFont(own) : font && { ...font, bold: true };
++	const label = `<c:dispUnitsLbl>${layoutXml(place)}${textXml(look, rotation)}</c:dispUnitsLbl>`;
++	return `<c:dispUnits>${typeof unit === 'number' ? val('custUnit', unit) : val('builtInUnit', unit)}${labelled ? label : ''}</c:dispUnits>`;
++}
+ 
+ /** The chart part Excel writes for this chart. */
+-export function legacyChartXml(chart: XlsChart, units: LegacyAxisUnits = {}): string {
++export function legacyChartXml(
++	chart: XlsChart,
++	looks?: LegacyChartLooks,
++	fonts: readonly XlsFont[] = [],
++): string {
+ 	const { axes } = chart;
+ 	const flat = chart.groups.every(({ type }) =>
+ 		['pie', 'doughnut', 'pieOfPie', 'barOfPie'].includes(type),
+@@ -272,19 +346,23 @@ export function legacyChartXml(chart: XlsChart, units: LegacyAxisUnits = {}): st
+ 	const xy = chart.type === 'scatter' || chart.type === 'bubble';
+ 	const first = xy ? 'valAx' : 'catAx';
+ 	const plain =
+-		axisXml(axes.category, first, 1, 2, sideways ? 'l' : 'b', chart.font) +
+-		axisXml(axes.value, 'valAx', 2, 1, sideways ? 'b' : 'l', chart.font, units.value);
++		axisXml(axes.category, first, 1, 2, sideways ? 'l' : 'b', chart.font, looks?.axes.category, fonts) +
++		axisXml(axes.value, 'valAx', 2, 1, sideways ? 'b' : 'l', chart.font, looks?.axes.value, fonts);
+ 	const second = chart.groups.some(({ secondary }) => secondary)
+-		? axisXml(axes.secondaryCategory, first, 3, 4, sideways ? 'r' : 't', chart.font) +
+-			axisXml(axes.secondaryValue, 'valAx', 4, 3, sideways ? 't' : 'r', chart.font, units.secondaryValue)
++		? axisXml(axes.secondaryCategory, first, 3, 4, sideways ? 'r' : 't', chart.font, looks?.axes.secondaryCategory, fonts) +
++			axisXml(axes.secondaryValue, 'valAx', 4, 3, sideways ? 't' : 'r', chart.font, looks?.axes.secondaryValue, fonts)
+ 		: '';
+ 	const area = shapeXml(chart.chartArea.fill, chart.chartArea.line);
+ 	return (
+ 		'<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:chart>' +
+-		(chart.title?.text ? titleXml(chart.title.text, chart.titleFont ?? chart.font, chart.titlePlace)
++		(chart.title?.text ? titleXml(
++					chart.title.text,
++					{ font: chart.titleFont ?? chart.font, runs: looks?.titleRuns, fonts },
++					chart.titlePlace,
++				)
+ 			: '') +
+ 		val('autoTitleDeleted', !chart.title && !chart.automaticTitle) +
+-		`<c:plotArea>${layoutXml(chart.plotArea.place, chart.plotArea.place?.inner ?? false)}${chart.groups.map((group, index) => groupXml(chart, group, index)).join('')}` +
++		`<c:plotArea>${layoutXml(chart.plotArea.place, chart.plotArea.place?.inner ?? false)}${chart.groups.map((group, index) => groupXml(chart, group, index, looks)).join('')}` +
+ 		(flat ? '' : plain + second) +
+ 		`${shapeXml(chart.plotArea.fill, chart.plotArea.line)}</c:plotArea>` +
+ 		(chart.legend
+@@ -306,12 +384,20 @@ function anchorOf(sheet: Worksheet, anchor: NonNullable<XlsChart['anchor']>): Dr
+ }
+ 
+ /** The shapes and text boxes drawn over a chart, and how many of them could not be read. */
+-function chartShapes(chart: XlsChart, fonts: readonly XlsFont[]) {
++function chartShapes(chart: XlsChart, fonts: readonly XlsFont[], newer: NewerShapes | undefined) {
+ 	const size = chart.size ?? { width: 0, height: 0 };
+ 	const shapes: ChartShapeAnchor[] = [];
+ 	let left = 0;
+ 	for (const shape of chart.shapes) {
+ 		if (shape.hidden || shape.kind === 'group') continue;
++		const own = newer?.get(shape.id);
++		if (own?.anchor) {
++			const { from, to } = own.anchor;
++			// Excel draws no text in a box without a size.
++			if (!to || (to.x > from.x && to.y > from.y))
++				shapes.push({ ...own.anchor, node: own.node });
++			continue;
++		}
+ 		const { position } = shape;
+ 		const extent = position && {
+ 			width: (position.width * size.width) / 0.75,
+@@ -335,6 +421,14 @@ function chartShapes(chart: XlsChart, fonts: readonly XlsFont[]) {
+ 	return { shapes, left };
+ }
+ 
++type NewerShapes = Awaited<ReturnType<typeof legacyNewerShapes>>;
++
++/** What the file says of a sheet's drawing in the words of newer Excel, by chart and shape. */
++export interface LegacySheetExtras {
++	shapes: NewerShapes;
++	charts: { looks: LegacyChartLooks | undefined; shapes: NewerShapes }[];
++}
++
+ /** Puts a sheet's charts and pictures on it, and names what stays behind. */
+ export function mapLegacyDrawings(
+ 	workbook: Workbook,
+@@ -343,22 +437,22 @@ export function mapLegacyDrawings(
+ 	pictures: ReturnType<typeof legacyPictures>,
+ 	media: Map<string, Uint8Array>,
+ 	fonts: readonly XlsFont[],
+-	units: readonly LegacyAxisUnits[],
++	extras: LegacySheetExtras,
+ ): void {
+ 	const sheet = workbook.sheets[index]!;
+ 	const omit = (kind: string, reason: string) =>
+ 		(workbook.importOmissions ??= []).push({ sheet: index, kind, reason });
+-	for (const chart of source.charts) {
++	for (const [at, chart] of source.charts.entries()) {
+ 		if (!chart.anchor || chart.hidden) continue;
+ 		const partName = `xl/charts/legacy${index + 1}-${chart.id}.xml`;
+ 		try {
+ 			const drawing = parseChart(
+-				legacyChartXml(chart, units[source.charts.indexOf(chart)]),
++				legacyChartXml(chart, extras.charts[at]?.looks, fonts),
+ 				anchorOf(sheet, chart.anchor),
+ 				partName,
+ 				chart.name,
+ 			);
+-			const { shapes, left } = chartShapes(chart, fonts);
++			const { shapes, left } = chartShapes(chart, fonts, extras.charts[at]?.shapes);
+ 			if (shapes.length) drawing.userShapes = shapes;
+ 			if (left) omit('shape', `${left} shapes drawn over a chart of the .xls file are left out.`);
+ 			sheet.drawings.push(drawing);
+@@ -401,7 +495,10 @@ export function mapLegacyDrawings(
+ 		if (shape.hidden || shape.kind === 'group') continue;
+ 		const anchor = shape.anchor && anchorOf(sheet, shape.anchor);
+ 		const box = anchor && anchorToPixelBox(sheet, anchor, metrics);
+-		const node = box && legacyShapeNode(shape, { width: box.w, height: box.h }, fonts);
++		const node =
++			box &&
++			(extras.shapes.get(shape.id)?.node ??
++				legacyShapeNode(shape, { width: box.w, height: box.h }, fonts));
+ 		if (anchor && node)
+ 			sheet.drawings.push({ kind: 'unsupported', description: 'shape', anchor, shape: node });
+ 		else left++;
+diff --git a/src/core/xlsx/load/legacy-xls-newer-shapes.ts b/src/core/xlsx/load/legacy-xls-newer-shapes.ts
+new file mode 100644
+index 0000000..53f9dc1
+--- /dev/null
++++ b/src/core/xlsx/load/legacy-xls-newer-shapes.ts
+@@ -0,0 +1,133 @@
++// Shapes that Excel 2007 or later saved in an .xls file have their DrawingML in the file too, as a
++// small package inside the shape's old properties (`metroBlob`, [MS-ODRAW] 2.3.2.7). It has the
++// text's fonts, theme colours and, over a chart, the place, which the old record has in units of
++// its own. It is used while the old anchor is the one it was written with: a program that knows
++// only the old records and moves the shape leaves the package behind as it was.
++import type { XlsRec } from '@christophervr/ole2/legacy-excel-stream-model';
++import { openZip } from '../../opc/zip-limits';
++import { elements, first, NS, parseXml, type XmlElement } from '../../xml/index';
++import type { ChartShapeAnchor, ShapeNode } from '../model-shapes';
++import { readChartUserShapes } from '../read/chart-user-shapes';
++import { readShapeNode } from '../read/shape';
++
++const MSO_DRAWING = 0x00ec;
++const OBJ = 0x005d;
++const CONTINUE = 0x003c;
++const SHAPE = 0xf004;
++const CONTAINER = 15;
++const PROPERTIES = [0xf00b, 0xf121, 0xf122];
++const ANCHOR = 0xf010;
++const HOST = 0xf011;
++const PACKAGE = 0x03a9;
++/** Far more than one shape takes, and what a package may hold in all. */
++const LIMITS = { label: 'Shape', maxInputBytes: 4 << 20 };
++
++interface StoredShape {
++	anchor?: Uint8Array;
++	blob?: Uint8Array;
++}
++
++/** The shapes with an object of their own, in the order of the objects. */
++function storedShapes(data: Uint8Array): StoredShape[] {
++	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
++	const out: StoredShape[] = [];
++	const walk = (start: number, end: number, shape: StoredShape | undefined, depth: number) => {
++		for (let at = start; at + 8 <= end && depth < 16; ) {
++			const head = view.getUint16(at, true);
++			const type = view.getUint16(at + 2, true);
++			const from = at + 8;
++			const to = Math.min(end, from + view.getUint32(at + 4, true));
++			at = to;
++			if ((head & 15) === CONTAINER) {
++				walk(from, to, type === SHAPE ? {} : shape, depth + 1);
++				continue;
++			}
++			if (!shape) continue;
++			if (type === ANCHOR) shape.anchor = data.subarray(from, to);
++			else if (type === HOST) out.push(shape);
++			else if (PROPERTIES.includes(type)) {
++				const count = head >> 4;
++				let complex = from + count * 6;
++				for (let i = 0; i < count && from + i * 6 + 6 <= to; i++) {
++					const id = view.getUint16(from + i * 6, true);
++					const value = view.getUint32(from + i * 6 + 2, true);
++					if (!(id & 0x8000)) continue;
++					if ((id & 0x3fff) === PACKAGE)
++						shape.blob = data.subarray(complex, Math.min(to, complex + value));
++					complex += value;
++				}
++			}
++		}
++	};
++	walk(0, data.length, undefined, 0);
++	return out;
++}
++
++/** The columns and rows of an old anchor, which over a chart are its own units. */
++function sameAnchor(anchor: Uint8Array | undefined, stamp: string | undefined, chart: boolean) {
++	if (!anchor || anchor.length < 18 || !stamp) return false;
++	const root = parseXml(stamp, { label: 'Shape' }).documentElement;
++	const cells = first(root, 'xlAnchor', NS.a);
++	const view = new DataView(anchor.buffer, anchor.byteOffset, anchor.byteLength);
++	const stored = chart
++		? [2, 6, 10, 14].map((at) => view.getInt32(at, true))
++		: [2, 6, 10, 14].map((at) => view.getUint16(at, true));
++	const [from, to] = ['from', 'to'].map((name) => first(cells, name, NS.a));
++	const written = [from, to].flatMap((cell) =>
++		['col', 'row'].map((name) => Number(cell?.getAttribute(name) ?? Number.NaN)),
++	);
++	// The two are rounded apart, and a box that fits its text can have grown by a hair since.
++	return written.every((value, at) => Math.abs(value - stored[at]!) <= 4);
++}
++
++const inner = (root: XmlElement, names: readonly string[]) =>
++	elements(root).find((entry) => names.includes(entry.localName));
++
++/** The DrawingML of the shapes among a drawing's records, by the number of their object. */
++export async function legacyNewerShapes(
++	records: readonly XlsRec[],
++	chart: boolean,
++): Promise<Map<number, { node: ShapeNode; anchor?: Omit<ChartShapeAnchor, 'node'> }>> {
++	const parts: Uint8Array[] = [];
++	const ids: number[] = [];
++	let last = 0;
++	for (const { op, data } of records) {
++		if (op === MSO_DRAWING || (op === CONTINUE && last === MSO_DRAWING)) parts.push(data);
++		else if (op === OBJ && data.length >= 8) ids.push(data[6]! | (data[7]! << 8));
++		if (op !== CONTINUE) last = op;
++	}
++	const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
++	let at = 0;
++	for (const part of parts) {
++		bytes.set(part, at);
++		at += part.length;
++	}
++	const out: Awaited<ReturnType<typeof legacyNewerShapes>> = new Map();
++	for (const [index, { anchor, blob }] of storedShapes(bytes).entries()) {
++		const id = ids[index];
++		if (!blob || id === undefined) continue;
++		try {
++			const zip = await openZip(blob, LIMITS);
++			const text = (name: string) => zip.file(name)?.async('string');
++			if (!sameAnchor(anchor, await text('drs/downrev.xml'), chart)) continue;
++			const xml = await text('drs/shapexml.xml');
++			if (!xml) continue;
++			if (chart) {
++				const [read] = readChartUserShapes(xml).anchors;
++				if (read) out.set(id, { node: read.node, anchor: read });
++				continue;
++			}
++			const place = inner(parseXml(xml, { label: 'Shape' }).documentElement, [
++				'twoCellAnchor',
++				'oneCellAnchor',
++				'absoluteAnchor',
++			]);
++			const element = place && inner(place, ['sp', 'cxnSp']);
++			const node = element && readShapeNode(element);
++			if (node) out.set(id, { node });
++		} catch {
++			// The old records describe the shape as well.
++		}
++	}
++	return out;
++}
+diff --git a/src/core/xlsx/load/legacy-xls-read.ts b/src/core/xlsx/load/legacy-xls-read.ts
+index 142710e..853bc8e 100644
+--- a/src/core/xlsx/load/legacy-xls-read.ts
++++ b/src/core/xlsx/load/legacy-xls-read.ts
+@@ -16,6 +16,7 @@ import { LegacyXlsError, type LegacyXlsErrorCode } from './legacy-xls';
+ import { liftPrintAreas } from '../read/book-finish';
+ import { applyLegacyPrintSettings, readLegacyPrintSettings } from './legacy-xls-print';
+ import { mapSheet } from './legacy-xls-sheet';
++import { legacyTheme } from './legacy-xls-theme';
+ import { defaultXfIndex, xfToCellStyle } from './legacy-xls-styles';
+ 
+ const MESSAGES: Readonly<Record<LegacyXlsErrorCode, string>> = {
+@@ -99,6 +100,7 @@ export async function readLegacyWorkbook(
+ 	workbook.format = 'xls';
+ 	workbook.date1904 = xls.date1904;
+ 	workbook.properties = properties(bytes);
++	workbook.theme = await legacyTheme(bytes);
+ 	if (xls.structureLocked) workbook.structureLocked = true;
+ 	const warnings = workbook.warnings;
+ 	warnings.push(
+@@ -151,15 +153,31 @@ export async function readLegacyWorkbook(
+ 		warnings.push('The .xls file has no worksheets; an empty sheet was added.');
+ 	}
+ 	if (xls.sheets.some(({ charts, pictures, shapes }) => charts.length + pictures.length + shapes.length)) {
+-		const [{ XlsDocument }, { mapLegacyDrawings, legacyPictures }, { legacyChartUnits }] = await Promise.all([
++		const [
++			{ XlsDocument },
++			{ mapLegacyDrawings, legacyPictures },
++			{ legacyChartLooks, legacySheetRecords },
++			{ legacyNewerShapes },
++		] = await Promise.all([
+ 			import('@christophervr/ole2/xls-document'),
+ 			import('./legacy-xls-drawings'),
+-			import('./legacy-xls-chart-units'),
++			import('./legacy-xls-chart-looks'),
++			import('./legacy-xls-newer-shapes'),
+ 		]);
+ 		const document = new XlsDocument(bytes);
+-		const units = legacyChartUnits(bytes);
++		const records = legacySheetRecords(bytes);
+ 		const media = new Map<string, Uint8Array>();
+-		for (const [tab, index] of sheetIndex)
++		for (const [tab, index] of sheetIndex) {
++			const { own = [], charts = [] } = records[tab] ?? {};
++			const extras = {
++				shapes: await legacyNewerShapes(own, false),
++				charts: await Promise.all(
++					charts.map(async (chart) => ({
++						looks: legacyChartLooks(chart),
++						shapes: await legacyNewerShapes(chart, true),
++					})),
++				),
++			};
+ 			mapLegacyDrawings(
+ 				workbook,
+ 				index,
+@@ -167,8 +185,9 @@ export async function readLegacyWorkbook(
+ 				legacyPictures(document, tab),
+ 				media,
+ 				xls.fonts,
+-				units[tab] ?? [],
++				extras,
+ 			);
++		}
+ 		if (media.size) workbook.importedMedia = media;
+ 	}
+ 	workbook.activeSheet = sheetIndex.get(xls.activeSheet) ?? 0;
+diff --git a/src/core/xlsx/load/legacy-xls-theme.ts b/src/core/xlsx/load/legacy-xls-theme.ts
+new file mode 100644
+index 0000000..60fb98b
+--- /dev/null
++++ b/src/core/xlsx/load/legacy-xls-theme.ts
+@@ -0,0 +1,53 @@
++// The theme of an .xls file (`Theme`, [MS-XLS] 2.4.326). A workbook that keeps none of its own has
++// that of Office 2007, which the colours of its cells, shapes and charts then name.
++import {
++	readXlsRecords,
++	type XlsRecord,
++} from '@christophervr/ole2/legacy-excel-workbook-records';
++import { unwrapXlsBytes } from '@christophervr/ole2/legacy-excel-cfb';
++import { openZip } from '../../opc/zip-limits';
++import { OFFICE_2007_FORMAT } from '../../drawingml/office-2007-format';
++import { OFFICE_2007_COLORS } from '../../drawingml/theme-color-presets';
++import { readCapturedFormatScheme } from '../../drawingml/theme-format-capture';
++import type { ThemePalette } from '../model';
++import { parseTheme } from '../read/theme';
++
++const THEME = 0x0896;
++const CONTINUE_FRT12 = 0x087f;
++const HEADER = 12;
++const LIMITS = { label: 'Theme', maxInputBytes: 32 << 20 };
++
++const office2007 = (): ThemePalette => ({
++	colors: [...OFFICE_2007_COLORS],
++	majorFont: 'Cambria',
++	minorFont: 'Calibri',
++	formatScheme: readCapturedFormatScheme(OFFICE_2007_FORMAT),
++});
++
++/** The package after the version, which goes on in the records that follow. */
++function themePackage(records: readonly XlsRecord[], at: number): Uint8Array {
++	const parts = [records[at]!.data.subarray(HEADER + 4)];
++	for (let next = at + 1; records[next]?.opcode === CONTINUE_FRT12; next++)
++		parts.push(records[next]!.data.subarray(HEADER));
++	const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
++	let filled = 0;
++	for (const part of parts) {
++		out.set(part, filled);
++		filled += part.length;
++	}
++	return out;
++}
++
++export async function legacyTheme(bytes: Uint8Array): Promise<ThemePalette> {
++	const records = readXlsRecords(unwrapXlsBytes(bytes).workbookBytes);
++	const at = records.findIndex(({ opcode }) => opcode === THEME);
++	if (at < 0 || records[at]!.data.length <= HEADER + 4) return office2007();
++	try {
++		const zip = await openZip(themePackage(records, at), LIMITS);
++		const part = Object.keys(zip.files).find((name) => /(?:^|\/)theme\d*\.xml$/u.test(name));
++		const xml = part && (await zip.file(part)?.async('string'));
++		return xml ? parseTheme(xml) : office2007();
++	} catch {
++		return office2007();
++	}
++}
+diff --git a/src/core/xlsx/pdf-export/index.ts b/src/core/xlsx/pdf-export/index.ts
+index 7b1e0c9..e3b2c8d 100644
+--- a/src/core/xlsx/pdf-export/index.ts
++++ b/src/core/xlsx/pdf-export/index.ts
+@@ -389,7 +389,7 @@ export async function exportXlsxPdf(input: Workbook, options: XlsxPdfOptions = {
+ 		// A PDF holds the pages Excel prints past an on-screen preview's bounds, up to its own.
+ 		const paginate = (book: Workbook) =>
+ 			paginateWorksheet(book, index, metrics, {
+-				wholeScalePercent: calcProfile,
++				wholeScalePercent: true,
+ 				...(!calcProfile && { rowOverrun: ROW_OVERRUN }),
+ 				maxPages,
+ 				maxCells,
+diff --git a/src/core/xlsx/read/shape.ts b/src/core/xlsx/read/shape.ts
+index efc466e..d0c128e 100644
+--- a/src/core/xlsx/read/shape.ts
++++ b/src/core/xlsx/read/shape.ts
+@@ -4,7 +4,7 @@
+ import { parseDrawingShapeStyle } from '../../drawingml/shape-style-refs';
+ import { parseDrawingFill, parseDrawingLine } from '../../drawingml/drawing-fill';
+ import { parseDrawingGeometry, parseTransform } from '../../drawingml/drawing-geometry';
+-import { parseDrawingTextBody } from '../../drawingml/drawing-text';
++import { parseDrawingTextBody, withDrawingListStyle } from '../../drawingml/drawing-text';
+ import { readScene3DValues } from '../../drawingml/read-3d-values';
+ import { DOM_3D_READER, parseDrawingTextShape3D } from '../../drawingml/read-text-3d';
+ import { NS, elements, first, type XmlElement } from '../../xml/index';
+@@ -163,7 +163,7 @@ export function readShapeNode(
+ 			const fallback = readEquationFallback(branches?.fallback);
+ 			if (fallback) node.equationFallbackText = fallback;
+ 		}
+-		if (text && (text.text || equations)) node.text = text;
++		if (text && (text.text || equations)) node.text = withDrawingListStyle(text, body);
+ 		const wordArt = node.textBox && readWordArtShape(body);
+ 		if (wordArt) node.wordArt = wordArt;
+ 		else if (local === 'sp' && ns === NS.xdr && node.text && !equations) {

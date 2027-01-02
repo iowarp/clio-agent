@@ -1,0 +1,765 @@
+diff --git a/src/core/chart/axis-nice.ts b/src/core/chart/axis-nice.ts
+index 6a403ae..f3fa287 100644
+--- a/src/core/chart/axis-nice.ts
++++ b/src/core/chart/axis-nice.ts
+@@ -51,7 +51,7 @@ const HEADROOM = 0.05;
+  * for. See {@link axisTargetIntervals}'s doc comment for the PowerPoint COM
+  * measurements these were fit to.
+  */
+-const POINTS_PER_GRIDLINE = 20;
++const POINTS_PER_GRIDLINE = 18.75;
+ const MIN_TARGET_INTERVALS = 1;
+ const MAX_TARGET_INTERVALS = 10;
+ 
+@@ -106,7 +106,8 @@ const ZERO_ANCHOR_RATIO = 5 / 6;
+  * FEWER on a plot area too short to fit that many labels. That saturation
+  * (not a straight line) is why this is clamped at the top, not just scaled.
+  *
+- * Modelled as one gridline interval per ~20pt of plot height (roughly one
++ * Modelled as one gridline interval per 18.75pt of plot height (PDFs of PowerPoint have five
++ * intervals on 87.5pt and no more than seven on 134.7pt; roughly one
+  * axis-label line plus padding), clamped to `[1, 10]`. This will not be exact
+  * for every data range: the actual PowerPoint algorithm also nudges the count
+  * by how the span happens to snap to a nice number (see the module doc
+diff --git a/src/core/chart/built-in-text-style.ts b/src/core/chart/built-in-text-style.ts
+index dcb90a8..c9b60ac 100644
+--- a/src/core/chart/built-in-text-style.ts
++++ b/src/core/chart/built-in-text-style.ts
+@@ -78,6 +78,7 @@ export function builtInChartTextStyle(
+ 		categoryAxis: { ...common },
+ 		valueAxis: { ...common },
+ 		legend: { ...common },
++		axisTitle: { ...common, bold: true },
+ 	};
+ }
+ 
+diff --git a/src/core/chart/render/chart-appearance.ts b/src/core/chart/render/chart-appearance.ts
+index c0bac2f..6642295 100644
+--- a/src/core/chart/render/chart-appearance.ts
++++ b/src/core/chart/render/chart-appearance.ts
+@@ -60,7 +60,8 @@ export function chartAppearance(
+ 		for (const [part, paint] of Object.entries(
+ 			builtInChartPaint(builtIn, automaticLineTransforms(undefined, theme.formatScheme)),
+ 		))
+-			defaults[part as ChartStylePart] = { ...paint, ...defaults[part as ChartStylePart] };
++			if (chart.automaticPaint !== 'slide' || !['chartArea', 'plotArea'].includes(part))
++				defaults[part as ChartStylePart] = { ...paint, ...defaults[part as ChartStylePart] };
+ 	const entries: Record<string, ChartStyleEntry> = {};
+ 	for (const part of CHART_STYLE_PARTS) {
+ 		const base = chart.styleDefinition?.entries[part];
+diff --git a/src/core/chart/render/chart-scale.ts b/src/core/chart/render/chart-scale.ts
+index af42010..31f3683 100644
+--- a/src/core/chart/render/chart-scale.ts
++++ b/src/core/chart/render/chart-scale.ts
+@@ -104,12 +104,12 @@ export function niceScale(
+ }
+ 
+ /**
+- * Bounds and unit of an axis with a bound set by hand: the other end is padded and rounded as
++ * Bounds and unit of an axis with a bound or a unit set by hand: the other end is padded and rounded as
+  * Excel does, and the unit is the smallest of 1/2/5 x 10^n with at most `maxIntervals` steps.
+  */
+ export function boundedScale(
+ 	data: { min: number; max: number },
+-	bounds: { min?: number; max?: number },
++	bounds: { min?: number; max?: number; majorUnit?: number },
+ 	maxIntervals = 10,
+ ): Pick<AxisScale, 'min' | 'max' | 'majorUnit'> | undefined {
+ 	const lo = bounds.min ?? (data.min >= 0 && data.max - data.min >= data.max / 6 ? 0 : data.min);
+@@ -118,7 +118,9 @@ export function boundedScale(
+ 	if (!Number.isFinite(range) || range <= 0) return undefined;
+ 	const top = bounds.max !== undefined || hi === 0 ? hi : hi + range * 0.05;
+ 	const bottom = bounds.min !== undefined || lo === 0 ? lo : lo - range * 0.05;
+-	for (const unit of units(range / maxIntervals)) {
++	const authored = bounds.majorUnit;
++	const steps = authored !== undefined && authored > 0 ? [authored] : units(range / maxIntervals);
++	for (const unit of steps) {
+ 		// A greatest value set by hand is a tick, and the others are whole steps under it.
+ 		const min =
+ 			bounds.min ??
+@@ -126,7 +128,7 @@ export function boundedScale(
+ 				? Math.floor(clean(bottom / unit)) * unit
+ 				: bounds.max - Math.ceil(clean((bounds.max - bottom) / unit)) * unit);
+ 		const max = bounds.max ?? Math.ceil(clean(top / unit)) * unit;
+-		if (clean((max - min) / unit) <= maxIntervals)
++		if (unit === authored || clean((max - min) / unit) <= maxIntervals)
+ 			return { min: clean(min), max: clean(max), majorUnit: unit };
+ 	}
+ 	return undefined;
+diff --git a/src/core/chart/render/chart-svg-analysis.ts b/src/core/chart/render/chart-svg-analysis.ts
+index 24fe5a8..c3645ff 100644
+--- a/src/core/chart/render/chart-svg-analysis.ts
++++ b/src/core/chart/render/chart-svg-analysis.ts
+@@ -8,7 +8,11 @@ import { barLayout } from './chart-spacing';
+ import type { Frame } from './chart-svg-cartesian';
+ import { esc, n, text, type Rect } from './chart-svg-util';
+ import type { ChartSeriesView, ChartViewModel } from './chart-view';
+-import type { ChartErrorBarsView, ChartStrokeView } from './chart-view-analysis';
++import type { ChartErrorBarsView, ChartStrokeView, ChartTrendlineView } from './chart-view-analysis';
++import { applyLabelManualLayout } from '../manual-layout';
++import { chartPointsToPixels } from './chart-appearance';
++import { chartTextStyleAttributes } from './chart-svg-appearance';
++import { chartFontMetrics, chartTextWidth } from './chart-svg-text-metrics';
+ 
+ /** DrawingML preset dashes (`a:prstDash`) as multiples of the line width. */
+ const DASHES: Readonly<Record<string, readonly number[]>> = {
+@@ -43,7 +47,82 @@ const segment = (x1: number, y1: number, x2: number, y2: number, stroke: string)
+ /** Maps a data-space point (x along the categories or x axis, y along the values) to pixels. */
+ type Plane = (x: number, y: number) => [number, number];
+ 
++/** The part of a line that is between the sides of the plot: Office draws a fit no further. */
++function withinPlot(points: [number, number][], { x, w }: Rect): [number, number][] {
++	const sides = [x, x + w];
++	const out: [number, number][] = [];
++	points.forEach((point, at) => {
++		const before = points[at - 1];
++		if (before)
++			for (const side of point[0] < before[0] ? [...sides].reverse() : sides)
++				if ((before[0] - side) * (point[0] - side) < 0)
++					out.push([
++						side,
++						before[1] + ((point[1] - before[1]) * (side - before[0])) / (point[0] - before[0]),
++					]);
++		if (point[0] >= x - 1e-6 && point[0] <= x + w + 1e-6) out.push(point);
++	});
++	return out;
++}
++
++/** The room between the end of a trendline and its text: the box's inset, and the box's own place. */
++const LABEL_ROOM = chartPointsToPixels(9.2);
++const SCRIPT = { size: 2 / 3, raise: 0.3 };
++
++/**
++ * The equation and R² of a trendline as Office prints them: two centred lines beside the end of the
++ * line, moved by the layout the file keeps, with their exponents raised.
++ */
++function trendlineLabel(
++	model: ChartViewModel,
++	{ displayEquation, displayRSquared, labelLayout, labelStyle }: ChartTrendlineView,
++	fit: ReturnType<typeof fitChartTrendline>,
++	end: { x: number; y: number },
++): string {
++	const options = model.excelLabels ?? {};
++	const plain = { fontSize: 10, color: model.appearance?.legend?.color ?? '#000000' };
++	const attrs = chartTextStyleAttributes({ ...plain, ...labelStyle });
++	const size = attrs.size ?? chartPointsToPixels(10);
++	const lines = [
++		...(displayEquation && fit.equation ? [fit.equation] : []),
++		...(displayRSquared ? [`R² = ${Number(fit.rSquared.toFixed(4))}`] : []),
++	].map((line) => {
++		// `x^3` and `e^(2x)`: every other piece is raised.
++		const runs = line
++			.split(/\^(\([^)]*\)|-?[\d.]+)/u)
++			.map((piece, at) => {
++				const raised = at % 2 === 1;
++				const content = raised ? piece.replace(/^\(|\)$/gu, '') : piece;
++				const own = raised ? { ...attrs, size: size * SCRIPT.size } : attrs;
++				return { content, own, raised, width: chartTextWidth(content, own, options) };
++			})
++			.filter(({ content }) => content);
++		return { runs, width: runs.reduce((sum, { width }) => sum + width, 0) };
++	});
++	const font = chartFontMetrics(attrs, options) ?? { ascent: size * 0.95, descent: size * 0.27 };
++	const height = font.ascent + font.descent;
++	const width = Math.max(0, ...lines.map((line) => line.width));
++	const automatic = { x: end.x - LABEL_ROOM - width / 2, y: end.y };
++	const centre = model.frameSize
++		? applyLabelManualLayout(labelLayout, model.frameSize, automatic)
++		: automatic;
++	return lines
++		.map((line, at) => {
++			let left = centre.x - line.width / 2;
++			const baseline = centre.y + (at - lines.length / 2) * height + font.ascent;
++			return line.runs
++				.map(({ content, own, raised, width: advance }) => {
++					const drawn = text(left, baseline - (raised ? SCRIPT.raise * size : 0), content, own);
++					left += advance;
++					return drawn;
++				})
++				.join('');
++		})
++		.join('');
++}
++
+ function trendlines(
++	model: ChartViewModel,
+ 	series: ChartSeriesView,
+ 	si: number,
+ 	xs: number[],
+@@ -55,13 +134,18 @@ function trendlines(
+ 	for (const trendline of series.trendlines ?? []) {
+ 		const fit = fitChartTrendline(trendline.fit, xs, ys);
+ 		if (fit.points.length < 2) continue;
+-		const points = fit.points.map(({ x, y }) => plane(x, y).map(n).join(',')).join(' ');
++		const inside = model.excelLabels && printPlot ? withinPlot(fit.points.map(({ x, y }) => plane(x, y)), printPlot) : fit.points.map(({ x, y }) => plane(x, y));
++		const points = inside.map((point) => point.map(n).join(',')).join(' ');
+ 		out.push(
+ 			`<polyline points="${points}" fill="none" ${strokeAttributes(trendline.stroke)} data-chart-part="trendline" data-chart-series="${si}"/>`,
+ 		);
+ 		if (!printPlot || (!trendline.displayEquation && !trendline.displayRSquared)) continue;
+ 		const last = fit.points.at(-1)!;
+ 		const [x, y] = plane(last.x, last.y);
++		if (model.excelLabels) {
++			out.push(trendlineLabel(model, trendline, fit, { x, y }));
++			continue;
++		}
+ 		const end = Math.min(printPlot.x + printPlot.w - 4, x);
+ 		const top = Math.max(printPlot.y + 12, y - 4);
+ 		const style = { anchor: 'end' as const, size: 13.33 };
+@@ -119,6 +203,7 @@ function plottedPoints(
+ }
+ 
+ function seriesAnalysis(
++	model: ChartViewModel,
+ 	series: ChartSeriesView,
+ 	si: number,
+ 	xOf: (index: number) => number | null,
+@@ -131,7 +216,7 @@ function seriesAnalysis(
+ 	const points = plottedPoints(series, xOf);
+ 	const xs = points.map((p) => p.x);
+ 	const ys = points.map((p) => p.y);
+-	trendlines(series, series.sourceIndex ?? si, xs, ys, plane, out, printPlot);
++	trendlines(model, series, series.sourceIndex ?? si, xs, ys, plane, out, printPlot);
+ 	for (const bars of series.errorBars ?? []) {
+ 		// A category chart has no x error: its x axis is not a value axis.
+ 		if (categoryAxis && bars.direction === 'x') continue;
+@@ -158,6 +243,7 @@ export function categoryAnalysis(model: ChartViewModel, frame: Frame, out: strin
+ 			return model.horizontal ? [px, py + shift] : [px + shift, py];
+ 		};
+ 		seriesAnalysis(
++			model,
+ 			series,
+ 			si,
+ 			(i) => i + 1,
+@@ -165,7 +251,7 @@ export function categoryAnalysis(model: ChartViewModel, frame: Frame, out: strin
+ 			barPlane,
+ 			true,
+ 			out,
+-			frame.powerpointPrint ? frame.plot : undefined,
++			frame.powerpointPrint || model.excelLabels ? frame.plot : undefined,
+ 		);
+ 	});
+ }
+@@ -182,6 +268,7 @@ export function scatterAnalysis(
+ 	model.series.forEach((series, si) => {
+ 		if (!series.trendlines && !series.errorBars) return;
+ 		seriesAnalysis(
++			model,
+ 			series,
+ 			si,
+ 			(i) => series.xValues?.[i] ?? null,
+diff --git a/src/core/chart/render/chart-svg-axis-titles.ts b/src/core/chart/render/chart-svg-axis-titles.ts
+index 8b87e7b..91d79d6 100644
+--- a/src/core/chart/render/chart-svg-axis-titles.ts
++++ b/src/core/chart/render/chart-svg-axis-titles.ts
+@@ -69,7 +69,7 @@ export function chartAxisTitlesSvg(
+ 		const length = vertical ? plot.h : plot.w;
+ 		const depth = vertical ? plot.w : plot.h;
+ 		if (length <= 16 || depth <= 4) continue;
+-		const wrapLength = options.wordAxisTitleLayout
++		const wrapLength = options.wordAxisTitleLayout || options.excelPrint
+ 			? vertical
+ 				? frame.height
+ 				: frame.width
+diff --git a/src/core/chart/render/chart-svg-legend.ts b/src/core/chart/render/chart-svg-legend.ts
+index 70b69e9..42501cb 100644
+--- a/src/core/chart/render/chart-svg-legend.ts
++++ b/src/core/chart/render/chart-svg-legend.ts
+@@ -51,14 +51,18 @@ export function chartLegendSvg(
+ 	const keyGap = size / 4;
+ 	const longest = extentOf(entries.map(({ label }) => chartTextWidth(label, attrs, options))).max;
+ 	const names = entries.map(({ label }) => chartTextWidth(label, attrs, options) + keyGap);
++	const lines = !options.calcPrint && entries.some(({ lineSeries }) => lineSeries);
++	// A legend at the side is a column unless its names and keys fit beside each other.
++	const aside = model.legendPosition === 'l' || model.legendPosition === 'r';
+ 	const horizontal =
+ 		manual.width > manual.height &&
+-		names.reduce((sum, width) => sum + width + size / 2, 0) + size <= manual.width;
++		names.reduce((sum, width) => sum + width + (lines && aside ? LINE_KEY : size / 2), 0) + size <=
++			manual.width;
+ 	// The key of a line in a column of names shows a stretch of it, as far as the box has room.
+ 	const keySize =
+-		!options.calcPrint && !horizontal && entries.some(({ lineSeries }) => lineSeries)
+-			? Math.max(size / 2, Math.min(LINE_KEY, manual.width - size / 2 - keyGap - longest))
+-			: size / 2;
++		!lines || horizontal
++			? size / 2
++			: Math.max(size / 2, Math.min(LINE_KEY, manual.width - size / 2 - keyGap - longest));
+ 	const widths = names.map((width) => width + keySize);
+ 	const rowWidth = horizontal ? manual.width / entries.length : manual.width;
+ 	const rowHeight = horizontal ? manual.height : manual.height / entries.length;
+diff --git a/src/core/chart/render/chart-svg-title-box.ts b/src/core/chart/render/chart-svg-title-box.ts
+index d8eb902..740ed22 100644
+--- a/src/core/chart/render/chart-svg-title-box.ts
++++ b/src/core/chart/render/chart-svg-title-box.ts
+@@ -22,9 +22,8 @@ const ACROSS_SHARE = 0.5;
+ /** The share of its side an automatic title wraps at; a turned one has its own limit instead. */
+ const AUTOMATIC_WRAP = 0.8;
+ 
+-/** The angle a title has when its text body does not say: it runs along its side. */
+-const automaticAngle = (side: ChartTitleSide): number =>
+-	side === 'l' ? -90 : side === 'r' ? 90 : 0;
++/** The angle a title has when its text body does not say: it runs up its side, the right one too. */
++const automaticAngle = (side: ChartTitleSide): number => (side === 'l' || side === 'r' ? -90 : 0);
+ 
+ export interface ChartTitleBoxInput {
+ 	title: Pick<ChartViewModel, 'title' | 'titleText' | 'appearance'>;
+@@ -90,7 +89,8 @@ export function chartTitleBox(input: ChartTitleBoxInput): ChartTitleBox | undefi
+ 		? chartStackedTitleSvg(plain, room, options, part, stacked)
+ 		: chartRichTitleSvg(
+ 				plain,
+-				room,
++				// Excel and PowerPoint let a title be longer than the plot it stands beside.
++				follows && options.excelPrint ? (input.wrapLength ?? room) : room,
+ 				options,
+ 				depth,
+ 				part,
+diff --git a/src/core/chart/render/chart-svg-xy.ts b/src/core/chart/render/chart-svg-xy.ts
+index 2041faa..cf8783b 100644
+--- a/src/core/chart/render/chart-svg-xy.ts
++++ b/src/core/chart/render/chart-svg-xy.ts
+@@ -310,6 +310,8 @@ export function scatter(
+ 		out.push(
+ 			axisLine(model, model.axes?.secondary, 'valueAxis', right, plot.y, right, plot.y + plot.h),
+ 		);
++		if (excel)
++			out.push(axisTickMarks(model, model.axes?.secondary, 'valueAxis', second.ticks.map(y), right, 1, true));
+ 		if (chartAxisLabels(model.axes?.secondary))
+ 			for (const tick of second.ticks)
+ 				out.push(
+@@ -365,7 +367,7 @@ export function scatter(
+ 			);
+ 		});
+ 	pointLabels(model, marks, out);
+-	scatterAnalysis(model, px, py, out, printMetrics ? plot : undefined);
++	scatterAnalysis(model, px, py, out, printMetrics || excel ? plot : undefined);
+ }
+ 
+ function calcBubbleXAxis(model: ChartViewModel, axis: ChartAxisView | undefined) {
+diff --git a/src/core/chart/render/chart-svg.ts b/src/core/chart/render/chart-svg.ts
+index 23f2424..fde8468 100644
+--- a/src/core/chart/render/chart-svg.ts
++++ b/src/core/chart/render/chart-svg.ts
+@@ -75,7 +75,9 @@ export function renderChartSvg(
+ 	model = {
+ 		...paint.model,
+ 		frameSize: { width: Math.max(1, width), height: Math.max(1, height) },
+-		...(options.excelPrint && { excelLabels: options }),
++		...(options.excelPrint && {
++			excelLabels: { ...options, ...(options.measureText ? {} : options.powerpointPrint) },
++		}),
+ 	};
+ 	const w = Math.max(1, width);
+ 	const h = Math.max(1, height);
+diff --git a/src/core/chart/render/chart-view-analysis.ts b/src/core/chart/render/chart-view-analysis.ts
+index cec7f08..1b78a49 100644
+--- a/src/core/chart/render/chart-view-analysis.ts
++++ b/src/core/chart/render/chart-view-analysis.ts
+@@ -6,7 +6,8 @@ import type { DrawingColor, DrawingLine } from '../../drawingml/types';
+ import type { ChartErrorAmountOptions } from '../error-bar-amount';
+ import type { ChartErrorBarDirection, ChartErrorBarType } from '../model-analysis';
+ import type { ChartTrendlineFitOptions } from '../trendline-fit';
+-import { chartPointsToPixels } from './chart-appearance';
++import type { ChartManualLayout } from '../manual-layout';
++import { chartPointsToPixels, type ChartAppearanceEntry } from './chart-appearance';
+ import { TEXT_COLOR } from './chart-svg-util';
+ import type { ChartSummarySeries } from './summary';
+ 
+@@ -24,6 +25,8 @@ export interface ChartTrendlineView {
+ 	name?: string;
+ 	displayEquation?: boolean;
+ 	displayRSquared?: boolean;
++	labelLayout?: ChartManualLayout;
++	labelStyle?: ChartAppearanceEntry;
+ }
+ 
+ export interface ChartErrorBarsView {
+@@ -34,6 +37,8 @@ export interface ChartErrorBarsView {
+ 	stroke: ChartStrokeView;
+ }
+ 
++const TEXT_ONE: DrawingColor = { kind: 'scheme', value: 'tx1', transforms: [] };
++
+ type ColorResolver = (color: DrawingColor | undefined) => string | undefined;
+ 
+ export function strokeOf(
+@@ -63,12 +68,18 @@ export function analysisView(
+ 	source: ChartSummarySeries,
+ 	seriesColor: string,
+ 	resolve: ColorResolver,
++	/** Office prints a trendline that says nothing of its line as a thin black one. */
++	printed = false,
+ ): { trendlines?: ChartTrendlineView[]; errorBars?: ChartErrorBarsView[] } {
+ 	// A series without a plain paint (no fill, a gradient) gives its trendline the text grey.
+ 	const plain = seriesColor === 'none' || seriesColor.startsWith('url(') ? TEXT_COLOR : seriesColor;
+ 	const trendlines = (source.trendlines ?? []).flatMap((entry): ChartTrendlineView[] => {
+-		const { name, displayEquation, displayRSquared, line, ...fit } = entry;
+-		const fallback = { color: plain, width: chartPointsToPixels(1.5), dash: 'sysDot' };
++		const { name, displayEquation, displayRSquared, line, labelLayout, labelStyle, ...fit } = entry;
++		const { textColor, fontRef: _ref, textEffectsXml: _effects, ...look } = labelStyle ?? {};
++		const labelColor = resolve(textColor);
++		const fallback = printed
++			? { color: resolve(TEXT_ONE) ?? '#000000', width: chartPointsToPixels(0.75) }
++			: { color: plain, width: chartPointsToPixels(1.5), dash: 'sysDot' };
+ 		const stroke = strokeOf(line, fallback, resolve);
+ 		return stroke
+ 			? [
+@@ -78,6 +89,10 @@ export function analysisView(
+ 						...(name !== undefined && { name }),
+ 						...(displayEquation && { displayEquation }),
+ 						...(displayRSquared && { displayRSquared }),
++						...(labelLayout && { labelLayout }),
++						...(labelStyle && {
++							labelStyle: { ...look, ...(labelColor && { color: labelColor }) },
++						}),
+ 					},
+ 				]
+ 			: [];
+diff --git a/src/core/chart/render/chart-view-axes.ts b/src/core/chart/render/chart-view-axes.ts
+index d1cc696..72e85be 100644
+--- a/src/core/chart/render/chart-view-axes.ts
++++ b/src/core/chart/render/chart-view-axes.ts
+@@ -161,11 +161,17 @@ export function applyChartAxes(
+ 			range.majorUnit = niceAxisStep(range.span / axisTargetIntervals(powerpointPlotHeight));
+ 		const bounded =
+ 			data &&
+-			powerpointPlotHeight === undefined &&
+-			opts.majorUnit === undefined &&
+ 			!range.logScale &&
+-			(opts.min !== undefined || opts.max !== undefined)
+-				? boundedScale(data, opts)
++			(opts.min !== undefined ||
++				opts.max !== undefined ||
++				(chart.automaticPaint && opts.majorUnit !== undefined))
++				? boundedScale(
++						data,
++						opts,
++						powerpointPlotHeight !== undefined && axis !== category
++							? axisTargetIntervals(powerpointPlotHeight)
++							: undefined,
++					)
+ 				: undefined;
+ 		if (bounded) Object.assign(range, bounded, { span: bounded.max - bounded.min });
+ 		const format = axis.numberFormat;
+@@ -214,6 +220,14 @@ export function applyChartAxes(
+ 			max: Math.max(...each.map(({ max }) => max)),
+ 		};
+ 	};
++	/** The least and the greatest x of a scatter chart, whichever axes its series are on. */
++	const pointExtent = (groups: readonly ChartViewModel['series'][]) => {
++		const xs = groups
++			.flat()
++			.flatMap((series) => series.xValues ?? [])
++			.filter((x): x is number => x !== null);
++		return xs.length ? { min: Math.min(...xs), max: Math.max(...xs) } : undefined;
++	};
+ 	const out: ChartAxesView = {};
+ 	if (value)
+ 		out.value = bind(
+@@ -241,6 +255,8 @@ export function applyChartAxes(
+ 				ticks: [],
+ 			},
+ 			model.series.flatMap((s) => s.xValues ?? []),
++			undefined,
++			xy ? pointExtent([model.series, ...(model.extraGroups ?? []).map(({ series }) => series)]) : undefined,
+ 		);
+ 	if (secondary)
+ 		out.secondary = bind(
+diff --git a/src/core/chart/render/chart-view-series.ts b/src/core/chart/render/chart-view-series.ts
+index 59db5fc..79a187d 100644
+--- a/src/core/chart/render/chart-view-series.ts
++++ b/src/core/chart/render/chart-view-series.ts
+@@ -111,6 +111,8 @@ export interface SeriesContext<S extends ChartSummarySeries> {
+ 		stack?: boolean,
+ 		stackUnit?: number,
+ 	) => ChartPicturePaint | undefined;
++	/** The chart is painted as Office prints it (`automaticPaint`). */
++	printed: boolean;
+ }
+ 
+ /** The part of a pattern its foreground covers: `pct20` says it, the others are near a third. */
+@@ -174,6 +176,7 @@ export function seriesContext<S extends ChartSummarySeries>(
+ 		evaluateRef: options.evaluateRef ?? (() => []),
+ 		seriesColor: options.seriesColor,
+ 		styleColor: builtInStyleColors(chart.formatting, scheme),
++		printed: Boolean(chart.automaticPaint),
+ 		automaticLine:
+ 			chart.automaticPaint && LINE_CHARTS.has(chart.chartType)
+ 				? builtInSeriesLineWidth(effectiveBuiltInChartStyle(chart.formatting))
+@@ -289,7 +292,7 @@ export function seriesView<S extends ChartSummarySeries>(
+ 	if (Object.keys(pictures).length) view.pointPictures = pictures;
+ 	Object.assign(
+ 		view,
+-		analysisView(s, color, ctx.drawingColor),
++		analysisView(s, color, ctx.drawingColor, ctx.printed),
+ 		seriesMarkerViews(s, ctx.drawingColor),
+ 	);
+ 	if (open && view.marker && !s.marker?.spPr?.line)
+diff --git a/src/core/chart/render/summary-analysis.ts b/src/core/chart/render/summary-analysis.ts
+index b585797..bd1f749 100644
+--- a/src/core/chart/render/summary-analysis.ts
++++ b/src/core/chart/render/summary-analysis.ts
+@@ -4,6 +4,7 @@
+ import { chartSourceValues } from '../data-cache';
+ import { chartTrendlineKind, type ChartErrorBars, type ChartTrendline } from '../model-analysis';
+ import type { ChartDataSource } from '../model-series';
++import { chartRunStyle } from './chart-title-text';
+ import type { ChartSummaryErrorBars, ChartSummaryTrendline } from './summary';
+ 
+ function summaryTrendline(source: ChartTrendline): ChartSummaryTrendline | undefined {
+@@ -19,6 +20,9 @@ function summaryTrendline(source: ChartTrendline): ChartSummaryTrendline | undef
+ 	if (source.displayEquation) out.displayEquation = true;
+ 	if (source.displayRSquared) out.displayRSquared = true;
+ 	if (source.spPr?.line) out.line = source.spPr.line;
++	if (source.label?.layout) out.labelLayout = source.label.layout;
++	const properties = source.label?.txPr?.paragraphs[0]?.defaultProperties;
++	if (properties) out.labelStyle = chartRunStyle(properties);
+ 	return out;
+ }
+ 
+diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
+index d0011a2..f7ecf84 100644
+--- a/src/core/chart/render/summary.ts
++++ b/src/core/chart/render/summary.ts
+@@ -149,6 +149,9 @@ export interface ChartSummaryTrendline extends ChartTrendlineFitOptions {
+ 	displayEquation?: boolean;
+ 	displayRSquared?: boolean;
+ 	line?: DrawingLine;
++	/** Where the equation stands and how it looks (`c:trendlineLbl`). */
++	labelLayout?: ChartManualLayout;
++	labelStyle?: import('../style-definition').ChartTextProperties;
+ }
+ 
+ /** Error bars of a summary series, with their amounts resolved to numbers. */
+@@ -228,8 +231,11 @@ export interface ChartSummary<S extends ChartSummarySeries = ChartSummarySeries>
+ 	title?: string;
+ 	/** The chart has no title of its own and shows the name of its only series. */
+ 	titledBySeries?: boolean;
+-	/** Paint what the chart leaves open as Excel prints it (`builtInChartPaint`). */
+-	automaticPaint?: boolean;
++	/**
++	 * Paint what the chart leaves open as Office prints it (`builtInChartPaint`). On a slide the
++	 * chart itself has neither a background nor a frame then.
++	 */
++	automaticPaint?: boolean | 'slide';
+ 	/** The only series has a colour for each point (`c:varyColors`). */
+ 	variesByPoint?: boolean;
+ 	/** How the title's text body turns it (`a:bodyPr/@rot`, `@vert`). */
+diff --git a/src/core/chart/trendline-equation.ts b/src/core/chart/trendline-equation.ts
+index 3f4acad..96cf661 100644
+--- a/src/core/chart/trendline-equation.ts
++++ b/src/core/chart/trendline-equation.ts
+@@ -5,7 +5,7 @@
+  * Excel's own trendline equation display (`c:trendlineLbl` with
+  * `c:dispEq val="1"`) rounds every coefficient to a handful of SIGNIFICANT
+  * digits in plain decimal notation, not a fixed number of decimal places: a
+- * small slope like 0.003742 stays "0.003742"-ish (four significant figures),
++ * small slope like 0.0046185 is "0.0046" and a large one 8.6231 (PDFs of PowerPoint have both),
+  * where `.toFixed(2)` would flatten it to "0.00" and silently erase the fit.
+  * It also lays out each trendline family in its own fixed shape (exponential
+  * as `y = a e^(bx)`, a polynomial in DESCENDING powers), which this module
+@@ -15,7 +15,8 @@
+  */
+ 
+ /** Excel's own significant-digit count for a trendline equation coefficient. */
+-const SIGNIFICANT_DIGITS = 4;
++const SIGNIFICANT_DIGITS = 5;
++const MOST_DECIMALS = 4;
+ 
+ /**
+  * Format one coefficient to `SIGNIFICANT_DIGITS` significant figures in plain
+@@ -32,7 +33,9 @@ export function formatTrendlineCoefficient(value: number): string {
+ 	// `String` drops insignificant trailing zeros and only KEEPS exponential
+ 	// notation where plain decimal would be absurd, matching Excel's own
+ 	// General-format display.
+-	const rounded = Number(value.toPrecision(SIGNIFICANT_DIGITS));
++	// General shows no more than four decimals of a coefficient that has any.
++	const short = Number(value.toFixed(MOST_DECIMALS));
++	const rounded = Number((Math.abs(short) >= 1e-3 ? short : value).toPrecision(SIGNIFICANT_DIGITS));
+ 	return rounded === 0 ? '0' : String(rounded);
+ }
+ 
+diff --git a/src/core/pptx/converter/static-chart.ts b/src/core/pptx/converter/static-chart.ts
+index 33403c7..fbe0396 100644
+--- a/src/core/pptx/converter/static-chart.ts
++++ b/src/core/pptx/converter/static-chart.ts
+@@ -16,6 +16,7 @@ import {
+ 	type ChartStyleEntry,
+ 	type ChartStylePart,
+ 	type ChartTextProperties,
++	type ChartThemePalette,
+ } from 'ooxml-core/chart';
+ import { parseXml, type XmlElement } from 'ooxml-core/xml';
+ import type {
+@@ -194,8 +195,13 @@ export function renderStaticChart(
+ 	theme: PptxTheme | undefined,
+ 	measureText?: ChartSvgOptions['measureText'],
+ 	/** The chart part as the deck holds it, for a chart that was not edited since it was read. */
+-	source?: string,
++	part?: {
++		xml: string;
++		theme?: ChartThemePalette;
++		overlay?: (svg: string, width: number, height: number, theme: ChartThemePalette) => string;
++	},
+ ) {
++	const source = part?.xml;
+ 	const { chartData, width, height } = element;
+ 	if (
+ 		!chartData ||
+@@ -212,6 +218,14 @@ export function renderStaticChart(
+ 	});
+ 	const colors = theme?.colorScheme;
+ 	if (colors) palette.colors = THEME_SLOTS.map((slot) => colors[slot]);
++	const lines = theme?.formatScheme?.lineStyles.map(({ line }) => line ?? {});
++	if (lines?.length)
++		palette.formatScheme = {
++			fillStyles: [],
++			lineStyles: lines,
++			effectStyles: [],
++			backgroundFillStyles: [],
++		};
+ 
+ 	const chartExType = Object.hasOwn(CHART_EX_MAP, chartData.chartType)
+ 		? CHART_EX_MAP[chartData.chartType]
+@@ -224,6 +238,11 @@ export function renderStaticChart(
+ 		});
+ 	}
+ 
++	if (part?.theme) {
++		palette.colors = part.theme.colors;
++		if (part.theme.formatScheme) palette.formatScheme = part.theme.formatScheme;
++	}
++
+ 	// Use the existing generator to project the PowerPoint model into the shared chart painter.
+ 	let root: XmlElement;
+ 	try {
+@@ -234,14 +253,20 @@ export function renderStaticChart(
+ 	}
+ 	const { chartSpace } = parseChartSpace(root);
+ 	const formatting = staticChartFormatting(chartData, readChartFormatting(root));
+-	const summary = chartSummaryFromSpace(chartSpace, { formatting });
+-	return renderChartSvg(
+-		chartSummaryView(summary, palette, { powerpointPlotHeight: height }),
++	// PowerPoint prints a chart as Excel does: what the file leaves open has the paint of its style.
++	const summary = { ...chartSummaryFromSpace(chartSpace, { formatting }), automaticPaint: 'slide' as const };
++	const { heightMode, height: share } = summary.plotLayout ?? {};
++	const svg = renderChartSvg(
++		chartSummaryView(summary, palette, {
++			powerpointPlotHeight: height * (heightMode === 'edge' ? 1 : (share ?? 1)),
++		}),
+ 		width,
+ 		height,
+ 		{
+ 			...(minorFamily && { defaultFontFamily: minorFamily }),
+ 			powerpointPrint: measureText ? { measureText } : {},
++			...(measureText && { measureText, excelPrint: true, physicalMarkers: true }),
+ 		},
+ 	);
++	return part?.overlay ? part.overlay(svg, width, height, palette) : svg;
+ }
+diff --git a/src/core/pptx/pdf-export/chart-source.ts b/src/core/pptx/pdf-export/chart-source.ts
+new file mode 100644
+index 0000000..9fcc47f
+--- /dev/null
++++ b/src/core/pptx/pdf-export/chart-source.ts
+@@ -0,0 +1,52 @@
++// A slide chart as the deck holds it: its chart part, and what lies beside it. A chart pasted with
++// its own look has the theme it came from (`themeOverride`), and a chart can have shapes drawn over
++// it (`chartUserShapes`).
++import { relationshipsPartFor, parseRelationshipsPart, resolvePartPath } from '../../opc/relationships';
++import { decodeXmlPartText } from '../../xml/decode';
++import { withChartUserShapes } from '../../xlsx/layout/chart-user-shapes';
++import { readChartUserShapes } from '../../xlsx/read/chart-user-shapes';
++import { parseTheme } from '../../xlsx/read/theme';
++import type { ChartThemePalette } from '../../chart/render/summary';
++import type { PptxPdfImageLoader } from './pictures';
++
++export interface ChartSource {
++	xml: string;
++	/** The chart's own theme, used in place of the slide's. */
++	theme?: ChartThemePalette;
++	/** Draws the shapes that lie over the chart. */
++	overlay?: (svg: string, width: number, height: number, theme: ChartThemePalette) => string;
++}
++
++export async function loadChartSource(
++	path: string,
++	load: PptxPdfImageLoader,
++): Promise<ChartSource | undefined> {
++	const text = async (part: string) => {
++		const bytes = await load(part);
++		return bytes ? decodeXmlPartText(new Uint8Array(bytes)) : undefined;
++	};
++	const xml = await text(path);
++	if (!xml) return undefined;
++	const source: ChartSource = { xml };
++	const rels = await text(relationshipsPartFor(path));
++	for (const { type, target, mode } of rels ? parseRelationshipsPart(rels) : []) {
++		if (mode === 'External') continue;
++		const kind = type.slice(type.lastIndexOf('/') + 1);
++		if (kind !== 'themeOverride' && kind !== 'chartUserShapes') continue;
++		const part = await text(resolvePartPath(path, target));
++		if (!part) continue;
++		try {
++			if (kind === 'themeOverride') source.theme = parseTheme(part);
++			else {
++				const { anchors } = readChartUserShapes(part);
++				source.overlay = (svg, width, height, theme) =>
++					withChartUserShapes(svg, anchors, width, height, {
++						theme: theme as ReturnType<typeof parseTheme>,
++					});
++			}
++		} catch {
++			// The chart is drawn without a part that cannot be read, as PowerPoint draws it.
++		}
++	}
++	return source;
++}
+diff --git a/src/core/pptx/pdf-export/index.ts b/src/core/pptx/pdf-export/index.ts
+index e63005f..91559d9 100644
+--- a/src/core/pptx/pdf-export/index.ts
++++ b/src/core/pptx/pdf-export/index.ts
+@@ -28,7 +28,7 @@ import { drawPlacedLine } from '../converter/svg-placed-line';
+ import { usesSvgVerticalText } from '../converter/svg-text-runs';
+ import type { SvgTextMeasurer } from '../converter/svg-text-lines';
+ import { substituteFieldText } from '../core/utils/text-field-substitution';
+-import { decodeXmlPartText } from '../../xml/decode';
++import { loadChartSource, type ChartSource } from './chart-source';
+ import { directions, drawDirected, lineWidth } from './directions';
+ import { pptxPdfPictureKind } from './picture-mime';
+ import type { PptxPdfImageLoader } from './pictures';
+@@ -200,14 +200,14 @@ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}
+ 		return undefined;
+ 	};
+ 	let downsampledPictures = 0;
+-	const chartParts = new Map<string, string>();
++	const chartParts = new Map<string, ChartSource>();
+ 	if (options.loadChart)
+ 		for (const index of selected)
+ 			for (const { type, ...element } of flattenElementsDeep(data.slides[index]!.elements)) {
+ 				const path = 'chartData' in element ? element.chartData?.chartPartPath : undefined;
+ 				if (type !== 'chart' || !path || chartParts.has(path)) continue;
+-				const part = await options.loadChart(path);
+-				if (part) chartParts.set(path, decodeXmlPartText(new Uint8Array(part)));
++				const part = await loadChartSource(path, options.loadChart);
++				if (part) chartParts.set(path, part);
+ 			}
+ 	const metafileDrawings = new Map<string, Element>();
+ 	const preparePictures = pictures?.presentationPictures(
+@@ -258,14 +258,13 @@ export async function exportPptxPdf(data: PptxData, options: PptxPdfOptions = {}
+ 			const styled = tableStyler?.withStaticTableStyles(prepared, data, (message) =>
+ 				notes.add(message),
+ 			);
++			const minorFont = prepared.minorFont ?? data.theme?.fontScheme?.minorFont?.latin;
+ 			const markup = await drawDirected(() =>
+ 				SvgExporter.exportSlide(styled ?? prepared, data.width, data.height, {
+ 					...(tiles?.length && { transparentBackground: true }),
+ 					backgroundPictureTiling: false,
+ 					tileSize,
+-					...(data.theme?.fontScheme?.minorFont?.latin && {
+-						defaultFontFamily: data.theme.fontScheme.minorFont.latin,
+-					}),
++					...(minorFont && { defaultFontFamily: minorFont }),
+ 					measureText: (text, style) =>
+ 						substituteTextWidth(text, style) ?? lineWidth(text, style, fonts),
+ 					substituteTextWidth,

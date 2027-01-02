@@ -1,0 +1,20 @@
+diff --git a/src/core/docx/layout/text-box-layout.ts b/src/core/docx/layout/text-box-layout.ts
+index 41e80b3..8592842 100644
+--- a/src/core/docx/layout/text-box-layout.ts
++++ b/src/core/docx/layout/text-box-layout.ts
+@@ -203,7 +203,14 @@ export function layoutTextBoxChain(
+ 	);
+ 	return geometry.map((item, index): TextBoxLayout => {
+ 		const blocksIn = placed[index] ?? [];
+-		const used = Math.max(0, ...blocksIn.filter(inFlow).map((block) => block.yPx + block.heightPx));
++		const bottom = Math.max(0, ...blocksIn.filter(inFlow).map((block) => block.yPx + block.heightPx));
++		const final = flowing.at(-1);
++		// A box that follows its text keeps the space after its last paragraph, as Word prints it.
++		const after =
++			item.last && item.content.autofit === 'shape' && final?.kind === 'paragraph'
++				? (final.spacingAfterTwips ?? 0) / 15
++				: 0;
++		const used = bottom + after;
+ 		// `spAutoFit`: the shape's height (its width for vertical text) follows its text, as Word draws it.
+ 		const depthPx = single && item.content.autofit === 'shape' ? used : item.depthPx;
+ 		const free = depthPx - used;
