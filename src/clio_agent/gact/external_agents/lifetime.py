@@ -19,7 +19,7 @@ from clio_agent.gact.external_agents.types import (
 from clio_agent.gact.off_loop import join_cleanup
 
 logger = logging.getLogger(__name__)
-Revision = tuple[int, int, int]
+Revision = tuple[int, int, int, int]
 
 
 def split_cleanup_exceptions(

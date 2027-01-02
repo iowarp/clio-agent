@@ -29,11 +29,13 @@ a short root on the config drive, see :func:`clio_agent.paths.plugin_store_dir`)
 
 from __future__ import annotations
 
+import copy
 import datetime as _dt
 import hashlib
 import json
 import logging
 import os
+import threading
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -50,7 +52,14 @@ from clio_agent.platform_paths import (
     _replace_with_backoff,
     remove_tree,
 )
-from clio_agent.plugins import marketplace_updates, not_read, peer_names, personal_state, run_holds
+from clio_agent.plugins import (
+    marketplace_updates,
+    not_read,
+    own_reading,
+    peer_names,
+    personal_state,
+    run_holds,
+)
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.environment_errors import PluginPackagesError
@@ -151,7 +160,7 @@ def _runs_from_another_copy(row: dict[str, Any] | None, copies: list[Path]) -> b
 class _StateView:
     """One parsed ``state.json`` revision and what readers derived from it (read-only)."""
 
-    revision: tuple[int, int, int]
+    revision: tuple[int, int, int, int]
     state: dict[str, Any]
     installed: tuple[PluginRecord, ...] | None = None
     specs: dict[str, AgentSpec] | None = None
@@ -263,20 +272,22 @@ class PluginStore:
         temporary.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
         _replace_with_backoff(temporary, self.state_path)
 
-    def revision(self) -> tuple[int, int, int]:
+    def revision(self) -> tuple[int, int, int, int]:
         """An identity of the stored state that changes on every write.
 
         Every write replaces ``state.json`` (``_write_state``), so its inode, size
         and modification time change with it, whichever process wrote it. Readers
         that cache what they derived from the store (A2UI catalogs) compare this
-        instead of relying on the writer to tell them.
+        instead of relying on the writer to tell them. The last number moves when this CLIO
+        has read for itself what a newer one stored (:mod:`.own_reading`).
         """
 
         try:
             stat = self.state_path.stat()
         except FileNotFoundError:
-            return (0, 0, 0)
-        return (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            return (0, 0, 0, 0)
+        times = own_reading.times(str(self.state_path))
+        return (stat.st_ino, stat.st_size, stat.st_mtime_ns, times)
 
     def _view(self) -> _StateView:
         """The parsed state for readers, parsed again only when :meth:`revision` moves.
@@ -287,13 +298,37 @@ class PluginStore:
         revision = self.revision()
         key = str(self.state_path)
         view = _STATE_VIEWS.get(key)
-        if view is not None and view.revision == revision and revision != (0, 0, 0):
+        if view is not None and view.revision == revision and revision[:3] != (0, 0, 0):
             return view
         # A write between the stat and the read stores newer content under the older
         # revision; the next read sees the newer revision and parses again.
-        view = _StateView(revision, self.read_state())
+        state = own_reading.over(key, self.read_state(), self._read_soon)
+        view = _StateView(revision, state)
         _STATE_VIEWS[key] = view
         return view
+
+    def _read_soon(self, market: str) -> None:
+        """Read a marketplace a newer CLIO read, on a thread: no reader of the store waits."""
+
+        threading.Thread(
+            target=self._read_for_itself, args=(market,), name="clio-own-reading", daemon=True
+        ).start()
+
+    def _read_for_itself(self, market: str) -> None:
+        key = str(self.state_path)
+        try:
+            state = self.read_state()
+            if market in state["marketplaces"]:
+                own_reading.keep(key, state, market, self._read_again)
+        except (StoreError, OSError, ValueError) as exc:
+            logger.error(
+                "marketplace not read reason=own_reading_failed marketplace=%s: %r", market, exc
+            )
+        finally:
+            own_reading.done(key, market)
+
+    def _read_again(self, state: dict[str, Any], market: str) -> dict[str, Any]:
+        return self._reapply(state, market, state["marketplaces"][market])
 
     def view(self) -> dict[str, Any]:
         """The stored state for readers: shared, so never to be changed (:meth:`changing`)."""
@@ -302,7 +337,7 @@ class PluginStore:
 
     # ---------------------------------------------------------------- reading
     def marketplaces(self) -> dict[str, dict[str, Any]]:
-        return dict(self.read_state()["marketplaces"])
+        return copy.deepcopy(self._view().state["marketplaces"])
 
     def records(self, project: str | Path | None = None) -> list[PluginRecord]:
         """Every usable plugin record: built-ins first, then installed ones.
@@ -1071,8 +1106,45 @@ class PluginStore:
     ) -> dict[str, Any]:
         """Read what is stored of ``market`` again, with its trust as ``entry`` has it now.
 
-        ``approve``, ``only`` and ``run`` are as for :meth:`trust`.
+        ``approve``, ``only`` and ``run`` are as for :meth:`trust`. What a newer CLIO stored of
+        it stays as that one has it (:mod:`.own_reading`).
         """
+
+        if not own_reading.read_by_newer(entry):
+            return self._reapply(
+                state,
+                market,
+                entry,
+                approve=approve,
+                only=only,
+                preserve_failed=preserve_failed,
+                run=run,
+            )
+        mine = copy.deepcopy(state)
+        summary = self._reapply(
+            mine,
+            market,
+            mine["marketplaces"][market],
+            approve=approve,
+            only=only,
+            preserve_failed=preserve_failed,
+            run=run,
+        )
+        own_reading.merge(state, mine, market)
+        return summary
+
+    def _reapply(
+        self,
+        state: dict[str, Any],
+        market: str,
+        entry: dict[str, Any],
+        *,
+        approve: bool = False,
+        only: frozenset[str] = frozenset(),
+        preserve_failed: bool = False,
+        run: str = "",
+    ) -> dict[str, Any]:
+        """:meth:`reapply` into ``state`` itself."""
 
         if entry.get("place"):
             return personal_state.reapply(
@@ -1219,8 +1291,14 @@ class PluginStore:
         changed keeps its trust, and a record whose executable parts now read
         differently is held for the trust step as on any update. Returns one result
         per re-read marketplace; an unreadable snapshot is reported, not skipped.
+
+        One a newer CLIO read is read for this one alone, and the store keeps it as that one has
+        it (:mod:`.own_reading`).
         """
 
+        for market, entry in self.read_state()["marketplaces"].items():
+            if own_reading.read_by_newer(entry):
+                self._read_for_itself(market)
         with self.lock:
             state = self.read_state()
             # A marketplace records the reader that last read it. A store written before
@@ -1231,12 +1309,15 @@ class PluginStore:
             stale = {
                 market: entry
                 for market, entry in state["marketplaces"].items()
-                if entry.get("reader", READER_VERSION if current else None) != READER_VERSION
-                or not_read.must_read_again(
-                    entry,
-                    unknown=not_read.unknown_to_this_clio(
-                        market, records, stored=state["agents"], specs=specs
-                    ),
+                if not own_reading.read_by_newer(entry)
+                and (
+                    entry.get("reader", READER_VERSION if current else None) != READER_VERSION
+                    or not_read.must_read_again(
+                        entry,
+                        unknown=not_read.unknown_to_this_clio(
+                            market, records, stored=state["agents"], specs=specs
+                        ),
+                    )
                 )
             }
             if not stale:

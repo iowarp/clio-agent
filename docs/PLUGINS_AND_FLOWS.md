@@ -450,9 +450,13 @@ the agent a marketplace ships resolves without it too. The marketplace's `diagno
 `removed` row (with a `message`) say `plugin_needs_newer_clio` where the marketplace's
 `min_clio_version` is above this CLIO, else `plugin_not_read`, and what to do. What requires the
 plugin leaves with `cascade`. After an update that CLIO cannot read, the version before goes on
-where there is one. The store records which CLIO read each marketplace (`read_by`): one a newer
-CLIO read, or an older one could not read in full, is read again from its snapshot at the next
-start, so the plugin comes back by itself once CLIO is updated.
+where there is one. The store records which CLIO read each marketplace (`read_by`): one an
+older CLIO could not read in full is read again from its snapshot at the next start, so the
+plugin comes back by itself once CLIO is updated.
+
+An older CLIO on the same home reads what a newer one stored for itself alone, in memory, and
+leaves the store as the newer one has it, so neither takes a plugin from the other. Trust given
+in the older one is written.
 
 **Session pin.** A new session resolves its agent (the requested ref, else the
 session defaults' `agent_ref`, else `clio/standard`) and pins the result under
