@@ -24,6 +24,7 @@ __all__ = [
     "SHELL_ESCAPE_PACKAGES",
     "Diagnostic",
     "build_failed",
+    "missing_typefaces",
     "parse_diagnostics",
 ]
 
@@ -71,6 +72,12 @@ _UNDEFINED = re.compile(
     r"LaTeX Warning: (?P<what>Reference|Citation) `(?P<key>[^']+)' on page (?P<page>\d+) undefined"
 )
 _FONT = re.compile(r"(?:LaTeX )?Font Warning: (?P<message>.*)")
+#: The lines under a warning that belong to it: ``(Font)              using ...``.
+_CONTINUED = re.compile(r"^\(\w+\) {2,}\S")
+_SUBSTITUTED = re.compile(
+    r"Font shape `(?P<wanted>[^/']+/(?P<family>[^/']+)/[^']+)' undefined\s+"
+    r"(?:\(Font\)\s+)?using `[^/']+/(?P<used>[^/']+)/"
+)
 _BST = re.compile(r"I couldn't open style file (?P<name>\S+)")
 _BIBER = "Running external tool biber"
 _FETCH_FAILED = re.compile(r'failure fetching "(?P<name>[^"]+)" from network')
@@ -199,6 +206,10 @@ def _collect_warning_stanza(lines: list[str], start: int) -> str:
         curr = lines[i].rstrip()
         if not curr.strip():
             break
+        if _CONTINUED.match(curr):
+            collected.append(curr)
+            i += 1
+            continue
         if curr.startswith(("! ", "LaTeX ", "Package ", "Overfull \\", "Underfull \\", "(", "[")):
             break
         if curr.startswith(_LOG_STANZA_END):
@@ -538,3 +549,23 @@ def parse_diagnostics(
 def build_failed(diagnostics: Iterable[Diagnostic]) -> bool:
     """Whether these diagnostics make the build a failure (an error or missing/unsupported asset)."""
     return any(item.kind in FAILING_KINDS for item in diagnostics)
+
+
+def missing_typefaces(diagnostics: Iterable[Mapping[str, object]]) -> dict[str, str]:
+    """The typefaces the paper asks for that the build does not have, by NFSS family, each with
+    the family set in its place.
+
+    A shape a typeface lacks (no bold italic, say) is another shape of the same typeface, and is
+    not one of these.
+
+    Args:
+        diagnostics: A build's findings, as :meth:`Diagnostic.as_dict` gives them.
+    """
+    missing: dict[str, str] = {}
+    for item in diagnostics:
+        if item.get("kind") != "font_warning":
+            continue
+        found = _SUBSTITUTED.search(str(item.get("log_entry") or item.get("message") or ""))
+        if found and found.group("used") != found.group("family"):
+            missing.setdefault(found.group("family"), found.group("used"))
+    return missing

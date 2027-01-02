@@ -38,13 +38,30 @@ plugin, or the first document opened, prepares them in the background, and a too
 them waits. New workspaces reuse the package cache. Later preparation repairs missing or
 damaged packages.
 
-`prepare_document` provides three operations on active-workspace files:
+`prepare_document` provides four operations on active-workspace files:
 
 | Action | Result | Verification boundary |
 | --- | --- | --- |
 | `inspect` | Bounded format-native JSON for PDF/DOCX/PPTX/XLSX/XLSM/CSV/TSV/text | Content extraction, not layout or recalculation |
-| `render` | Separate PDF rendition and selected page PNGs, and what of the document they lack | Rendering, not model visual inspection |
+| `render` | Separate PDF rendition and selected page PNGs, and what of the document they lack; of an HTML page, pictures of all of it as a screen shows it | Rendering, not model visual inspection |
+| `modernize` | A `.docx`, `.xlsx` or `.pptx` beside an old file, with what was not carried over | The same content in a current format, not a check of it |
 | `recalculate` | Separate copy of an XLSX or XLSM workbook with formula-cache/error checks | Evaluated formulas, not semantic correctness |
+
+`render` takes each format by the conversion its preview uses (`clio_agent.gact.documents.agent_render`):
+
+| Format | What is drawn | How a part is named |
+| --- | --- | --- |
+| Word, PowerPoint, OpenDocument, PDF | The pages | `pages="7-12"`, at most 40 in one call |
+| Excel (`.xlsx`, `.xlsm`, `.xls`, `.ods`) | The pages it prints; `sheets` says which are whose | `sheet`, and of `.xlsx` and `.xlsm` a `cell_range` such as `A1:D20` |
+| LaTeX (`.tex`, the paper's main file) | The pages of a new build of the paper, 1020 by 1320 pixels for Letter at the default `dpi`. Its `problems` are the build's; without a PDF they are the answer (`latex_build_failed`) | `pages` |
+| HTML | All of the page, laid out 1280 pixels wide (`width`, 320 to 1920; a phone is 390), in pictures 1500 pixels high of which the first 60 repeat the one before. `page_count` is how many there are, 80 at most; `notes` names what scrolls inside the page or sideways. The `pdf` is its print | `pages`, by picture |
+| Markdown | The pages it prints | `pages` |
+
+A `sheet`, `cell_range` or `width` a format has no use for is refused (`sheet_unsupported`,
+`cell_range_unsupported`, `width_unsupported`), and so is one that is not there (`sheet_not_found`).
+
+Every managed package is imported once for an installation, by whoever prepares it first, and again
+when what is installed changes. Other actions only find the packages and read their versions.
 
 Sources are preserved. Each run gets a new directory and durable manifest with
 source/output SHA-256 hashes and explicit failure information. Long PDFs and decks
@@ -82,7 +99,7 @@ conversion and the plugins that use it; the prepared local fallback needs no Doc
 model download.
 
 Final Office deliverables use `create_artifact(path=..., kind="report")`.
-Word, PowerPoint, Excel and OpenDocument artifacts receive a PDF preview by default.
+Word, PowerPoint and Excel artifacts receive a PDF preview by default.
 `pdf_preview=false` omits it; `pdf_preview=true` also requests one for another
 supported document format.
 For a batch, an item's boolean `pdf_preview` overrides the call-wide option.
@@ -99,9 +116,11 @@ A workspace file opened outside a conversation is previewed without registering
 an artifact: `POST /v1/workspaces/{workspace_id}/file-previews` with
 `{"path": "...", "format": "pdf"}` converts the current bytes and returns their
 `source_sha256` and a `content_url`
-(`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf`) serving the
+(`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf?pdf_sha256=...`) serving the
 PDF. Previews share the prepared-document cache keyed by source checksum, so the
 same bytes are converted once whether a preview or a conversation asks first.
+The PDF of a Markdown or HTML file is used again only while the pictures, styles and other files it
+read are as they were too.
 While the converter is still being prepared both `renditions` and `file-previews` answer
 503 `managed_packages_preparing` (`Retry-After: 5`, `recoverable: true`, plus preparation
 progress fields). `details.reason` says what is prepared: `managed_packages_preparing` for
@@ -142,6 +161,30 @@ as its own. Registration output paths are not consumed inputs: only explicit
 generic output-path guesses with a `registration_output_refs_not_inputs` note,
 retaining explicit source references and the original event log. Preview copying
 and original-byte downloads support extended Windows paths under deep workspaces.
+
+## Old formats
+
+CLIO reads the binary formats of before Office 2007 (`.doc`, `.xls`, `.ppt`, with `.dot`, `.xlt`,
+`.pot` and `.pps`) and never writes them. OpenDocument and `.rtf` files are written as any other; a
+modern copy can be made of them too, for Word, Excel, PowerPoint and CLIO's editor, which opens
+neither. `clio_agent/runtime/old_formats.py` has the rule and what each copy becomes.
+
+- **Writing.** `FileAccessPolicy.validate_write`, which every CLIO writer passes, refuses such a file
+  with the reason `old_format` and the modern file to write. Undo may put back the bytes an old file
+  had; uploads and copies are not writing. A file a command left in an old format is named in that
+  call's result (`old_format_files`, the same reason) and stays; `create_artifact` refuses it. Every
+  folder of the workspace is looked at for files changed since the call began. What a background
+  command left is on the record of the turn it ended in, and is told with the next call's result.
+- **The modern copy.** `prepare_document(path, action="modernize")`, and the button above such a file in
+  the app (`POST /v1/workspaces/{id}/modern-copies`), make a modern copy beside it: `Report.docx`, or
+  `Report (2).docx` when that is taken, and a `.docm` or `.xlsm` when the macros can be kept. The
+  file itself is only read. The copy's history says what it was made from.
+- **What is not carried over.** The helper counts each thing in the old file and in the new one, and
+  `not_carried_over` names what is missing of this file, with its sheets or slides. It is empty when
+  nothing is.
+- **Tracked changes of a `.doc`** are accepted on a copy in memory before it is read, for its pages and
+  its modern copy alike, and their number is said. Where that reader refuses a file that may have
+  some, `tracked_changes_unchecked` says so.
 
 ## The documents helper
 

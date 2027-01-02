@@ -37,6 +37,7 @@ from clio_agent.gact.documents.renditions import (
 )
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime.document_stack.process import scratch_root
+from clio_agent.runtime.old_formats import has_modern_copy
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -78,6 +79,9 @@ class FilePreview:
     converter: str
     reused: bool
     lacks: Mapping[str, object]
+    #: Where a file is that a modern copy can be made of, or what a copy lacks
+    #: (:func:`clio_agent.gact.documents.modern_copy.copy_facts`).
+    copy: Mapping[str, object]
 
     def to_json(self) -> dict[str, object]:
         """The response body, with the URL that serves the PDF."""
@@ -94,8 +98,11 @@ class FilePreview:
             "pdf_bytes": self.pdf_bytes,
             "content_url": (
                 f"/v1/workspaces/{self.workspace_id}/file-previews/{self.source_sha256}/pdf"
+                # The same text can have another PDF, with other pictures beside it.
+                f"?pdf_sha256={self.pdf_sha256}"
             ),
             "reused": self.reused,
+            **self.copy,
             **self.lacks,
         }
 
@@ -128,7 +135,7 @@ def publish(
     pdf = run_dir / f"{source.stem}.pdf"
     shutil.copyfile(win_extended_path(converted.pdf), win_extended_path(pdf))
     pdf_sha256 = sha256_file(pdf)
-    lacks = converted.lacks()
+    facts = converted.facts()
     manifest = {
         "schema": "clio.document-preparation.v1",
         "action": "render",
@@ -140,7 +147,7 @@ def publish(
         "pdf": str(pdf),
         "pdf_sha256": pdf_sha256,
         "converter": converted.converter,
-        **lacks,
+        **facts,
         "visual_review": "not performed",
         "run_directory": str(run_dir),
         "manifest": str(run_dir / "manifest.json"),
@@ -154,7 +161,7 @@ def publish(
         pdf_sha256,
         converted.converter,
         run_dir / "manifest.json",
-        lacks,
+        facts,
     )
 
 
@@ -209,8 +216,8 @@ def preview_file(
         )
     sha = sha256_file(absolute)
     with conversion_lock(cache_root, sha):
-        prepared = find_prepared_pdf(cache_root, sha)
-        reused = prepared is not None and not (again and can_render_again(prepared.lacks))
+        prepared = find_prepared_pdf(cache_root, sha, source=absolute)
+        reused = prepared is not None and not (again and can_render_again(prepared.facts))
         if prepared is not None and not reused:
             keep_earlier(app, workspace_id, absolute, sha)
         if prepared is None or not reused:
@@ -242,12 +249,28 @@ def preview_file(
         pdf_bytes=prepared.pdf.stat().st_size,
         converter=prepared.converter,
         reused=reused,
-        lacks=lacks_of(prepared.lacks),
+        lacks=lacks_of(prepared.facts),
+        copy=_copy_facts(app, workspace_id, absolute, relative, sha),
     )
 
 
-def preview_pdf(app: "FastAPI", workspace_id: str, source_sha256: str) -> PreparedPdf:
-    """The verified PDF preview of the bytes ``source_sha256`` in ``workspace_id``."""
+def _copy_facts(
+    app: "FastAPI", workspace_id: str, file: Path, relative: str, sha256: str
+) -> dict[str, object]:
+    from clio_agent.gact.artifacts.registry import get_registry  # noqa: PLC0415
+    from clio_agent.gact.documents.modern_copy import copy_facts  # noqa: PLC0415
+
+    if has_modern_copy(file):
+        return {"copy_source": relative}
+    found = get_registry(app).find_version_by_path(workspace_id, str(file))
+    same = found is not None and found[1].sha256 == sha256
+    return copy_facts(app, workspace_id, found[1]) if found is not None and same else {}
+
+
+def preview_pdf(
+    app: "FastAPI", workspace_id: str, source_sha256: str, pdf_sha256: str
+) -> PreparedPdf:
+    """The PDF ``pdf_sha256`` of the bytes ``source_sha256`` in ``workspace_id``, verified."""
     from fastapi import HTTPException  # noqa: PLC0415
 
     from clio_agent.gact.artifacts.minting import _workspace_root  # noqa: PLC0415
@@ -270,7 +293,7 @@ def preview_pdf(app: "FastAPI", workspace_id: str, source_sha256: str) -> Prepar
     if root is None:
         raise FilePreviewError(404, "workspace_not_found", f"workspace not found: {workspace_id}")
     cache_root = _preview_cache_root(workspace_id, Path(root).resolve())
-    prepared = find_prepared_pdf(cache_root, source_sha256)
+    prepared = find_prepared_pdf(cache_root, source_sha256, pdf_sha256=pdf_sha256)
     if prepared is None:
         raise FilePreviewError(404, "preview_not_found", "no preview of these bytes exists")
     return prepared

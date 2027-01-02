@@ -49,6 +49,8 @@ class DocumentHelperAction(StrEnum):
 
     CONVERT = "convert"
     RECALCULATE = "recalculate"
+    #: An old file as a new one in the format of today.
+    MODERNIZE = "modernize"
 
 
 class DocumentTarget(StrEnum):
@@ -72,12 +74,50 @@ class OmissionPlace(StrEnum):
     SLIDE = "slide"
 
 
+class LostKind(StrEnum):
+    """What an old file has and the modern copy of it has not, as ``src/losses.mjs`` counts it."""
+
+    #: They were accepted: what they delete is gone, and what they insert is ordinary text.
+    TRACKED_CHANGES = "tracked_changes"
+    #: They could not be accepted, so what they delete is ordinary text.
+    TRACKED_CHANGES_KEPT = "tracked_changes_kept"
+    #: The reader of them refused the file, which may have some.
+    TRACKED_CHANGES_UNCHECKED = "tracked_changes_unchecked"
+    #: The comment stays, and which words it is about does not.
+    COMMENT_RANGES = "comment_ranges"
+    FORM_FIELDS = "form_fields"
+    CONTENTS_LISTS = "contents_lists"
+    PROTECTION = "protection"
+    TEXT_BOXES = "text_boxes"
+    CHART_LABELS = "chart_labels"
+    CONDITIONAL_FORMATS = "conditional_formats"
+    DROP_DOWN_LISTS = "drop_down_lists"
+    INPUT_RULES = "input_rules"
+    FILTERS = "filters"
+    MIXED_CELL_TEXT = "mixed_cell_text"
+    NAMED_STYLES = "named_styles"
+    CONTROLS = "controls"
+    SKIPPED_SHEETS = "skipped_sheets"
+    #: Their last values stay.
+    FORMULAS = "formulas"
+    SPEAKER_NOTES = "speaker_notes"
+    TRANSITIONS = "transitions"
+    ANIMATIONS = "animations"
+    LINKS = "links"
+    TITLE_BOXES = "title_boxes"
+    MACROS = "macros"
+    DOCUMENT_PROPERTIES = "document_properties"
+    #: The two files could not be compared, so more may be missing.
+    UNCHECKED = "unchecked"
+
+
 #: The formats the helper converts, by extension.
 CONVERTIBLE_SUFFIXES = frozenset(
     {
         *(".docx", ".docm", ".doc", ".rtf", ".odt"),
         *(".xlsx", ".xlsm", ".xls", ".ods", ".csv"),
         *(".pptx", ".pptm", ".ppt", ".odp"),
+        *(".dot", ".xlt", ".pot", ".pps"),
     }
 )
 
@@ -189,6 +229,33 @@ class RecalculationRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class ModernizationRequest:
+    """One old file to make a modern one of.
+
+    Attributes:
+        source: The old file, absolute, which is only read.
+        output_dir: The folder to write in, absolute. The new file has the old one's name with a
+            modern extension.
+        now: The time of the run.
+    """
+
+    source: Path
+    output_dir: Path
+    now: datetime
+
+    def to_json(self) -> str:
+        """The request as the helper reads it."""
+        return json.dumps(
+            {
+                "action": DocumentHelperAction.MODERNIZE,
+                "source": str(self.source),
+                "output_dir": str(self.output_dir),
+                "now": _utc(self.now),
+            }
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ReplacedFont:
     """A font the document names and the one its text was drawn with."""
 
@@ -223,6 +290,35 @@ class Omission:
 
 
 @dataclass(frozen=True, slots=True)
+class Lost:
+    """Something of an old file that is not in the modern copy of it.
+
+    Attributes:
+        kind: What it is.
+        count: How many.
+        message: It said in English, with the count and without its places.
+        unit: What ``places`` names; nothing for what has no place.
+        places: The sheets or slides it is on.
+    """
+
+    kind: LostKind
+    count: int
+    message: str
+    unit: OmissionPlace | None
+    places: tuple[str, ...]
+
+    def to_json(self) -> dict[str, Any]:
+        """The loss as the wire, a tool's result and the app have it."""
+        return {
+            "kind": self.kind.value,
+            "count": self.count,
+            "message": self.message,
+            "unit": self.unit.value if self.unit else None,
+            "places": list(self.places),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class SheetPages:
     """A sheet of a workbook and how many pages of the PDF it takes; the sheets are in order."""
 
@@ -244,6 +340,7 @@ class DocumentHelperResult:
         omitted: What is missing from the output.
         missing_characters: Characters none of the fonts has, drawn as a question mark.
         notes: What may look different from Office, as sentences.
+        not_carried_over: What a modern copy lacks of the old file it was made of.
     """
 
     output: Path
@@ -255,6 +352,7 @@ class DocumentHelperResult:
     omitted: tuple[Omission, ...] = ()
     missing_characters: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    not_carried_over: tuple[Lost, ...] = ()
 
     @property
     def converter(self) -> str:
@@ -342,6 +440,16 @@ def read_answer(stdout: str, returncode: int, stderr: str = "") -> DocumentHelpe
         ),
         missing_characters=tuple(answer["missing_characters"]),
         notes=tuple(answer["notes"]),
+        not_carried_over=tuple(
+            Lost(
+                kind=LostKind(entry["kind"]),
+                count=entry["count"],
+                message=entry["message"],
+                unit=OmissionPlace(entry["unit"]) if entry["unit"] else None,
+                places=tuple(entry["places"]),
+            )
+            for entry in answer.get("not_carried_over", ())
+        ),
     )
 
 

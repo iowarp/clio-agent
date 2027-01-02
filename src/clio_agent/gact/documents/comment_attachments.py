@@ -19,12 +19,12 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from clio_agent.gact.documents.anchor_text import TextMap, quote_lines
 from clio_agent.gact.documents.anchors import ResolvedMark, anchor_words, mark_mode
@@ -44,10 +44,13 @@ __all__ = [
     "attachment_images",
     "comment_lines",
     "expand_comment_sessions",
+    "read_comment_parts",
     "register_surface",
 ]
 
-SurfaceKind = Literal["agent-answer", "a2ui-surface", "browser-page", "mcp-app", "file-view"]
+SurfaceKind = Literal[
+    "agent-answer", "a2ui-surface", "browser-page", "mcp-app", "file-view", "file-passage"
+]
 _MAX_IMAGE_BASE64 = 12 * 1024 * 1024
 
 
@@ -74,6 +77,66 @@ class AttachmentMark(BaseModel):
     comment: str = Field(default="", max_length=16_384)
 
 
+def _quotes_file(mark: Any) -> bool:
+    """Whether a stored mark quotes a workspace file: words, and the file they were read in."""
+    anchor = mark.get("anchor") if isinstance(mark, Mapping) else None
+    source = anchor.get("source") if isinstance(anchor, Mapping) else None
+    if not isinstance(anchor, Mapping) or not isinstance(source, Mapping):
+        return False
+    path = source.get("path")
+    return (
+        anchor.get("profile") == "text-quote"
+        and bool(anchor.get("exact"))
+        and isinstance(path, str)
+        and bool(path.strip())
+        and anchor.get("source_path") == path
+        and "surface" not in source
+    )
+
+
+def _as_read(session: Any) -> Any:
+    """A stored comment session as it is read: an ``a2ui-surface`` session whose every mark
+    quotes one workspace file is the ``file-passage`` it always was.
+
+    Before that kind existed, a passage was stored as a comment on a view. Its marks name the
+    file, which a mark on a surface never does, but not the revision the person read: that
+    cannot be told any more, and ``file_revision_unknown`` says so.
+    """
+    if not isinstance(session, Mapping) or session.get("kind") != "a2ui-surface":
+        return session
+    marks = session.get("marks")
+    if not isinstance(marks, list) or not marks or not all(_quotes_file(mark) for mark in marks):
+        return session
+
+    def read(mark: Mapping[str, Any]) -> dict[str, Any]:
+        anchor = mark["anchor"]
+        source = dict(anchor["source"])
+        if not source.get("file_revision"):
+            source["file_revision_unknown"] = True
+        return {**mark, "anchor": {**anchor, "source": source}}
+
+    return {**session, "kind": "file-passage", "marks": [read(mark) for mark in marks]}
+
+
+def read_comment_parts(message: dict[str, Any]) -> dict[str, Any]:
+    """A stored message's wire form with its comment sessions as they are read now."""
+    parts = message.get("parts")
+    if not isinstance(parts, list):
+        return message
+    out = []
+    for part in parts:
+        metadata = part.get("metadata") if isinstance(part, Mapping) else None
+        if (
+            isinstance(metadata, Mapping)
+            and part.get("type") == "comment_session"
+            and (session := _as_read(metadata.get("comment_session")))
+            is not metadata.get("comment_session")
+        ):
+            part = {**part, "metadata": {**metadata, "comment_session": session}}
+        out.append(part)
+    return {**message, "parts": out}
+
+
 class CommentAttachment(BaseModel):
     """What a ``comment_session`` part carries in ``metadata["comment_session"]``."""
 
@@ -83,6 +146,12 @@ class CommentAttachment(BaseModel):
     title: str = Field(default="", max_length=400)
     marks: list[AttachmentMark] = Field(min_length=1, max_length=32)
     images: list[AttachmentImage] = Field(default_factory=list, max_length=33)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_stored(cls, value: Any) -> Any:
+        """Read a session of an earlier release as what it is (:func:`_as_read`)."""
+        return _as_read(value)
 
 
 @dataclass
@@ -275,6 +344,12 @@ def render_attachment(
         )
 
         register_surface("file-view", render_file_view_comments)
+    if attachment.kind == "file-passage" and attachment.kind not in _SURFACES:
+        from clio_agent.gact.documents.file_passage_comments import (  # noqa: PLC0415
+            render_file_passage_comments,
+        )
+
+        register_surface("file-passage", render_file_passage_comments)
     handler = _SURFACES.get(attachment.kind)
     if handler is None:
         text = (
@@ -291,6 +366,7 @@ _KIND_WORDS = {
     "browser-page": "a page",
     "mcp-app": "an app view",
     "file-view": "a file view",
+    "file-passage": "a file",
 }
 
 

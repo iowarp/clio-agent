@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from packaging.requirements import Requirement
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from clio._npm import parse_npm
 from clio.subagent import Derive, Effects
 from clio.tools import Callers
 from clio.versions import PluginRef
@@ -558,6 +559,8 @@ class PluginDeclaration(_Data):
     accounts: tuple[str, ...] = ()
     #: Python packages, as PEP 508 text.
     requirements: tuple[str, ...] = ()
+    #: The npm packages its pages and its Node.js programs import, as ``name@version``.
+    npm_requirements: tuple[str, ...] = ()
     runtimes: tuple[RuntimeId, ...] = ()
     #: What the read found wrong.
     findings: tuple[Finding, ...] = ()
@@ -573,6 +576,14 @@ class PluginDeclaration(_Data):
         for text in value:
             Requirement(text)  # InvalidRequirement is a ValueError
         return value
+
+    @field_validator("npm_requirements")
+    @classmethod
+    def _npm_packages(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        found = [parse_npm(text) for text in value]
+        if len({package.name for package in found}) != len(found):
+            raise ValueError("an npm package is there twice")
+        return tuple(map(str, found))
 
     def of[P: Part](self, kind: type[P]) -> tuple[P, ...]:
         """The parts of one kind, by their class: ``declaration.of(ToolPart)``."""

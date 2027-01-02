@@ -26,6 +26,11 @@ from clio_agent.runtime.package_preparation import (
     REPAIR_ACTION_KEY,
 )
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
+from clio_agent.runtime.stronger_sandbox import (
+    INSTALL_COMMAND,
+    allow_command,
+    settings_in_the_way,
+)
 
 #: The next action of a row that needs nothing from the person.
 NO_ACTION = "No action required."
@@ -254,7 +259,7 @@ SANDBOX_REINSTALL_DESKTOP = _remedy("reinstall_desktop", "Reinstall CLIO Desktop
 SANDBOX_INSTALL_CODEX = _remedy(
     "sandbox_install_codex",
     "Install Codex by running {command}, then restart CLIO.",
-    command=_const("npm install -g @openai/codex"),
+    command=_const(INSTALL_COMMAND),
 )
 SANDBOX_SETUP = _remedy(
     "sandbox_setup",
@@ -269,8 +274,13 @@ SANDBOX_RESTART_OR_SETUP = _remedy(
 )
 SANDBOX_ALLOW_USERNS = _remedy(
     "sandbox_allow_userns",
-    "Allow unprivileged user namespaces on this computer (run {command}), then restart CLIO.",
-    command=_const("sysctl kernel.unprivileged_userns_clone=1"),
+    "Let programs make user namespaces on this computer (run {command}), then restart CLIO.",
+    command=lambda _item: allow_command(settings_in_the_way()),
+)
+SANDBOX_USERNS_BY_HOST = _remedy(
+    "sandbox_userns_by_host",
+    "Programs here may not make user namespaces, and no setting of this system says so. In a "
+    "container, whoever runs it has to allow them. Then restart CLIO.",
 )
 SANDBOX_REINSTALL = _remedy(
     "sandbox_reinstall",
@@ -304,6 +314,12 @@ END_LEFTOVER_PROCESSES = _remedy(
     "end_leftover_processes",
     "End the leftover processes named in the technical details, or restart this computer.",
 )
+PUT_FILE_BACK = _remedy(
+    "put_file_back",
+    "It is kept as {files}. Correct it and put it back under its old name while CLIO is stopped, "
+    "or delete it.",
+    files=_detail("kept"),
+)
 RUN_MIGRATE = _remedy(
     "run_migrate",
     "Stop CLIO, run {command}, then start CLIO again.",
@@ -331,6 +347,10 @@ def _codex_step(item: IntegrationStatus) -> Remedy:
     return SANDBOX_REINSTALL_DESKTOP if bundled else SANDBOX_INSTALL_CODEX
 
 
+def _userns_step(_item: IntegrationStatus) -> Remedy:
+    return SANDBOX_ALLOW_USERNS if settings_in_the_way() else SANDBOX_USERNS_BY_HOST
+
+
 def _weaker_step(item: IntegrationStatus) -> Remedy:
     """What helps against the first warning about a sandbox that is weaker than it could be."""
     details = item.details or {}
@@ -339,7 +359,7 @@ def _weaker_step(item: IntegrationStatus) -> Remedy:
     )
     check = str(warning.get("check") or "")
     if check == "codex_linux_fence_unavailable":
-        return SANDBOX_ALLOW_USERNS
+        return _userns_step(item)
     if check in ("codex_not_installed", "codex_version_unsupported"):
         return _codex_step(item)
     return SANDBOX_SETUP if check.startswith(("codex_mxc", "codex_windows")) else RESTART_REPORT
@@ -444,7 +464,7 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
             "codex_windows_unprovisioned": SANDBOX_SETUP,
             "codex_enforcement_unverified": SANDBOX_SETUP,
             "codex_setup_stale_version": SANDBOX_RESTART_OR_SETUP,
-            "codex_linux_fence_unavailable": SANDBOX_ALLOW_USERNS,
+            "codex_linux_fence_unavailable": _userns_step,
             "codex_mxc_packaged_python": SANDBOX_REINSTALL,
             "disabled_by_config": SANDBOX_ENABLE,
             "degraded": _codex_step,
@@ -466,6 +486,7 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
             "degraded": RESTART_REPORT,
         },
         "store_migrations": {"unavailable": RUN_MIGRATE, "degraded": NOTHING},
+        "unreadable_files": {"degraded": PUT_FILE_BACK},
         "arc_store_format": {"store_in_use": NOTHING},
         "default_marketplace": {
             "default_marketplace_syncing": NOTHING,

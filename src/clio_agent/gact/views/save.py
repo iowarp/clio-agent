@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from clio_agent.gact.views.openings import OpenView
     from clio_agent.gact.views.proposals import Proposal
 
-__all__ = ["SAVE_SOURCE", "Place", "place_of", "review", "save"]
+__all__ = ["SAVE_SOURCE", "Place", "free_name", "place_of", "review", "save"]
 
 #: The injection that tells the agent.
 SAVE_SOURCE = "view_save"
@@ -89,7 +89,7 @@ def _now(path: Path) -> OpenedFile | None:
 def _new_place(app: Any, view: OpenView, name: str, artifact: str = "") -> Place:
     """A new file in the workspace's folder, for what is in none of its files."""
     path = Path(_root(app, view.opening.workspace_id)) / Path(name.replace("\\", "/")).name
-    return Place(_free_name(path) if path.exists() else path, "", artifact)
+    return Place(free_name(path) if path.exists() else path, "", artifact)
 
 
 def _artifact_place(app: Any, view: OpenView, name: str) -> Place:
@@ -268,8 +268,8 @@ def review(proposal: Proposal) -> ProposalReview:
     )
 
 
-def _free_name(path: Path) -> Path:
-    """The name of the edited version beside a file that stays."""
+def free_name(path: Path) -> Path:
+    """The name of a new file beside one that stays: ``Report (2).docx``."""
     number = 2
     while (beside := path.with_name(f"{path.stem} ({number}){path.suffix}")).exists():
         number += 1
@@ -324,7 +324,7 @@ def save(app: Any, view: OpenView, proposal: Proposal, request: SaveRequest) -> 
                 and request.keep is ConflictKeep.both
                 and change.size_now is not None
             )
-            target = _free_name(path) if beside else path
+            target = free_name(path) if beside else path
             writes.append(_Write(file.place, file.source, target, change.changed_since))
         try:
             changes = [
@@ -352,11 +352,15 @@ def save(app: Any, view: OpenView, proposal: Proposal, request: SaveRequest) -> 
             raise ViewProtocolError(
                 ViewErrorReason.unavailable, f"Nothing was saved: {exc.strerror or exc}."
             ) from exc
-        if not done:
+        if done is None:
             return conflict(review(proposal))
-        for made in changes:
+        for made, written in zip(changes, done, strict=True):
             made.after = read_version(made.path)
-        message = _record(app, view, proposal, changes) if changes else ""
+            made.notes = written.notes_to_wire()
+        said = [note["message"] for made in changes for note in made.notes]
+        if changes and (failed := _record(app, view, proposal, changes)):
+            said.append(failed)
+        message = " ".join(said)
     if writes:
         _tell_agent(app, view, proposal, writes)
     made_as = {

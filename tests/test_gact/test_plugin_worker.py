@@ -37,7 +37,7 @@ from clio_agent.hooks._worker import MARK, PartFailed, WorkerProblem, WorkerUnav
 from clio_agent.hooks._worker_messages import PartKind as Kind
 from clio_agent.hooks._workers import end_leftovers, end_unwanted, run_in_worker, workers
 from clio_agent.plugin_host import ServerHost, host_for
-from clio_agent.plugins import environments
+from clio_agent.plugins import installations
 from clio_agent.plugins.declaration import PartKind
 from clio_agent.plugins.running import run_part
 from clio_agent.runtime import sandbox, sandbox_conformance
@@ -122,7 +122,7 @@ def world(
     monkeypatch.setenv("CLIO_SECRET_STATION", "server-t0ken")
     monkeypatch.setenv("OPENAI_API_KEY", "model-k3y")
     # A server has one home; here each test has another.
-    monkeypatch.setattr(environments, "_PROGRAMS", {})
+    monkeypatch.setattr(installations, "_PROGRAMS", {})
     app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
     with TestClient(app) as client:
         yield World(app, client, folder)

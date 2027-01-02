@@ -40,9 +40,11 @@ import shutil
 import stat
 import sys
 import time
-import uuid
+from contextlib import suppress
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
+
+from clio_agent.staged_files import remove_leftovers, staged_name
 
 _EXTENDED_PREFIX = "\\\\?\\"
 _UNC_PREFIX = "\\\\?\\UNC\\"
@@ -67,6 +69,9 @@ _REPLACE_STALL_WARNING_S = 1.0
 _REPLACE_STALL_REPEAT_S = 10.0
 
 logger = logging.getLogger(__name__)
+
+#: Files :func:`atomic_write_bytes` wrote in this process.
+_WRITTEN: set[str] = set()
 
 
 class ReplaceBlockedError(PermissionError):
@@ -234,14 +239,22 @@ def atomic_write_text(
     encoding: str = "utf-8",
     file_mode: int | None = None,
 ) -> None:
-    """Write ``text`` to ``path`` crash-safely: stage, fsync, then :func:`atomic_replace`.
+    """:func:`atomic_write_bytes` of ``text``."""
 
-    The one tmp+replace write for small state files (the infrastructure
+    atomic_write_bytes(path, text.encode(encoding), file_mode=file_mode)
+
+
+def atomic_write_bytes(path: str | Path, data: bytes, *, file_mode: int | None = None) -> None:
+    """Write ``data`` to ``path`` crash-safely: stage, fsync, then :func:`atomic_replace`.
+
+    The one tmp+replace write for small files of CLIO's own (the infrastructure
     store, saved servers, session defaults, ...). ``path`` always holds either
     its previous contents or the new ones, never a partial write; the staged
-    file is removed whenever the write does not complete, so a failure leaves
-    nothing behind. ``file_mode`` creates the staged file with that mode from
-    the start (a credential file is never readable more widely, even briefly).
+    file is removed whenever the write does not complete, and one that a crash
+    left is removed by the next write. ``file_mode`` creates the staged file with
+    that mode from the start (a credential file is never readable more widely,
+    even briefly). Without it a file that is there keeps its mode, and a link to a
+    file, as people keep for their settings, stays one.
 
     Raises:
         ReplaceBlockedError: Another process kept ``path`` open (typed reason).
@@ -249,16 +262,25 @@ def atomic_write_text(
     """
 
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if file_mode is None and target.is_symlink():
+        target = target.resolve()
+    folder = win_extended_path(target.parent)
+    os.makedirs(folder, exist_ok=True)
+    if str(target) not in _WRITTEN:  # this process leaves none: one look for each file is enough
+        remove_leftovers(folder, target.name)
+        _WRITTEN.add(str(target))
     staged = target.parent / short_stage_name(prefix=target.name)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     try:
         # Like open(): 0o666 filtered by the umask unless a mode is required.
         fd = os.open(win_extended_path(staged), flags, 0o666 if file_mode is None else file_mode)
         with os.fdopen(fd, "wb") as stream:
-            stream.write(text.encode(encoding))
+            stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        if file_mode is None:
+            with suppress(FileNotFoundError):
+                shutil.copymode(win_extended_path(target), win_extended_path(staged))
         atomic_replace(staged, target)
     except BaseException:
         try:
@@ -269,18 +291,12 @@ def atomic_write_text(
 
 
 def short_stage_name(*, prefix: str = "part", suffix: str = ".tmp") -> str:
-    """A short, same-directory staging filename for an atomic tmp+rename write.
+    """A same-directory staging filename for an atomic tmp+rename write.
 
-    Earlier staging names embedded the real target filename plus a full
-    32-hex ``uuid4`` (``.<name>.<32 hex>.tmp``), which repeats a
-    potentially-long user filename right at the point the path is already
-    deepest -- observed live pushing a resource-materialization path past 260
-    characters. This carries only enough entropy (8 hex characters) to avoid
-    a same-directory collision between concurrent writers targeting the same
-    final name; the rename into place stays atomic within the same directory
-    either way.
+    :func:`clio_agent.staged_files.staged_name`, which cuts a long name and says whose
+    the file is. A caller that is already deep in a path leaves ``prefix`` out.
     """
-    return f".{prefix}-{uuid.uuid4().hex[:8]}{suffix}"
+    return staged_name(prefix, suffix)
 
 
 def _extended_absolute(path: str | Path) -> str:
@@ -401,6 +417,8 @@ def rename_extended(source: str | Path, destination: str | Path) -> None:
 
 __all__ = [
     "atomic_replace",
+    "atomic_write_bytes",
+    "atomic_write_text",
     "copytree_extended",
     "rename_extended",
     "TreeRemovalError",

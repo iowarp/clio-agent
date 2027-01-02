@@ -56,6 +56,8 @@ def _left_out_because(row: dict[str, str]) -> str:
         return "this peer was removed from the server"
     if row["reason"] == "plugin_uninstalled":
         return "no longer installed on the server"
+    if row.get("message"):  # the server cannot use it, and says why
+        return row["message"].rstrip(".")
     return f"it requires {row['because']}"
 
 

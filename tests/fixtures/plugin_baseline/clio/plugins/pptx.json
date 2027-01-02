@@ -41,7 +41,7 @@
   {
    "id": "work-with-presentations",
    "description": "Create, edit and inspect editable PowerPoint presentations, including slide content, images, notes and rendered layout review.",
-   "content": "213fcbbdedc058bd"
+   "content": "f9a0841176cc81a2"
   }
  ],
  "commands": [],
@@ -290,7 +290,7 @@
       "prepare_document_runtime"
      ]
     },
-    "text": "a78bcc10df6b44e6"
+    "text": "b721a2d7d35557a4"
    },
    {
     "id": "shell.prefer-gh",

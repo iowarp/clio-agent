@@ -16,9 +16,10 @@ import tarfile
 import tempfile
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ from filelock import FileLock
 from clio_agent.runtime.document_helper_contract import (
     CONVERTIBLE_SUFFIXES,
     DocumentHelperError,
+    SheetPages,
 )
 from clio_agent.runtime.document_stack.node_paths import node_path
 from clio_agent.runtime.document_stack.npm_package import managed_npm
@@ -41,6 +43,8 @@ from clio_agent.runtime.document_stack.process import (
 from clio_agent.runtime.document_venv import (
     _document_uv_cache,
     _set_environment_home,
+    mark_checked,
+    was_checked,
 )
 from clio_agent.runtime.document_wheels import bundled_wheel_requirements
 from clio_agent.runtime.execution_environment import (
@@ -724,6 +728,7 @@ def prepare_document_runtime(
                     javascript = _javascript_or_error(cache, workspace, inventory, progress)
             if progress is not None:
                 progress("Python document packages are ready.")
+            mark_checked(cache / "py")
         output = scratch / "output"
         output.mkdir(parents=True, exist_ok=True)
         converter = _converter()
@@ -788,6 +793,24 @@ def prepare_document_runtime(
     return inventory
 
 
+def prepare_checked_runtime(
+    workspace: Path, *, progress: Callable[[str], None] | None = None
+) -> dict[str, Any]:
+    """Prepare the document runtime for one action on a document.
+
+    Importing every package takes most of a preparation, and an installation that has passed it
+    passes it again. So it is done once for each installation, whoever did it, and again when the
+    installation changes; otherwise the packages are only found and their versions read.
+    """
+    environment = document_runtime_cache_root() / _fingerprint() / "py"
+    if was_checked(environment):
+        runtime = prepare_document_runtime(workspace, progress=progress, discovery_only=True)
+        if was_checked(environment):
+            return runtime
+        # Something was missing and it was installed again just now.
+    return prepare_document_runtime(workspace, progress=progress)
+
+
 def _converter() -> dict[str, Any]:
     """The documents helper as the inventory has it."""
     from clio_agent.runtime import document_helper_install as helper  # noqa: PLC0415
@@ -804,7 +827,13 @@ def _converter() -> dict[str, Any]:
 
 
 def run_document_action(
-    runtime: dict[str, Any], action: str, source: Path, options: list[str], *, cwd: Path
+    runtime: dict[str, Any],
+    action: str,
+    source: Path,
+    options: list[str],
+    *,
+    cwd: Path,
+    convert: Callable[[Path], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Inspect or render a document, or recalculate a workbook, for the agent.
 
@@ -818,12 +847,16 @@ def run_document_action(
         source: The document.
         options: The other arguments of ``document_stack/cli.py``.
         cwd: The workspace.
+        convert: Makes the PDF of a file the documents helper does not convert, in the folder it
+            is given, and answers as :func:`helper_conversion` does.
     """
     arguments = [action, str(source), runtime["output_directory"], *options]
     converted = action == "recalculate" or (
         action == "render" and source.suffix.lower() in CONVERTIBLE_SUFFIXES
     )
-    if not converted:
+    if convert is None and converted:
+        convert = partial(helper_conversion, action, source)
+    if convert is None:
         return _run_document_worker(runtime, arguments, cwd=cwd)
     with tempfile.TemporaryDirectory(prefix="convert-", dir=scratch_root(cwd)) as raw:
         folder = Path(raw)
@@ -831,12 +864,12 @@ def run_document_action(
         inherit_parent_access(folder)
         answer = folder / "conversion.json"
         answer.write_text(
-            json.dumps(_converted(action, source, folder / "output")), encoding="utf-8"
+            json.dumps(convert(folder / "output"), ensure_ascii=False), encoding="utf-8"
         )
         return _run_document_worker(runtime, [*arguments, "--conversion", str(answer)], cwd=cwd)
 
 
-def _converted(action: str, source: Path, folder: Path) -> dict[str, Any]:
+def helper_conversion(action: str, source: Path, folder: Path) -> dict[str, Any]:
     """What the helper made of ``source``, or why it made nothing, for the worker to record."""
     from clio_agent.runtime import document_helper  # noqa: PLC0415
     from clio_agent.runtime.document_fonts import missing_note, missing_scripts  # noqa: PLC0415
@@ -852,6 +885,7 @@ def _converted(action: str, source: Path, folder: Path) -> dict[str, Any]:
     return {
         "output": str(result.output),
         "converter": result.converter,
+        **({"sheets": _sheet_pages(result.sheets)} if result.sheets else {}),
         "replaced_fonts": [asdict(font) for font in result.replaced_fonts],
         "omitted": [entry.to_json() for entry in result.omitted],
         "missing_characters": list(result.missing_characters),
@@ -860,6 +894,17 @@ def _converted(action: str, source: Path, folder: Path) -> dict[str, Any]:
         "notes": [*filter(None, [missing_note(result.missing_characters)]), *result.notes],
         "sandbox": asdict(run.sandbox),
     }
+
+
+def _sheet_pages(sheets: Sequence[SheetPages]) -> list[dict[str, str]]:
+    """The pages of the PDF each sheet is on, as the ``pages`` of a render names them; empty for
+    a sheet that is on none."""
+    rows, last = [], 0
+    for sheet in sheets:
+        first, last = last + 1, last + sheet.pages
+        pages = "" if not sheet.pages else str(first) if first == last else f"{first}-{last}"
+        rows.append({"name": sheet.name, "pages": pages})
+    return rows
 
 
 def _run_document_worker(runtime: dict[str, Any], args: list[str], *, cwd: Path) -> dict[str, Any]:

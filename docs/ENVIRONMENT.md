@@ -527,7 +527,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py`, `src/clio_agent/paths.py`, `src/clio_agent/runtime/session_scratch.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
-| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/vault/store/__init__.py`, `src/clio_agent/vault/vault.py` |
+| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/runtime/workspace_limits.py`, `src/clio_agent/vault/store/__init__.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |

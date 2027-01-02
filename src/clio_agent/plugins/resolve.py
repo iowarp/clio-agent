@@ -26,7 +26,7 @@ from typing import Any
 from clio.agent import CORE_PLUGIN, AgentSpec
 from clio.versions import PluginRef, VersionRangeError
 from clio_agent.flows import REACT
-from clio_agent.plugins import peer_names
+from clio_agent.plugins import not_read, peer_names
 from clio_agent.plugins.compose import ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
@@ -96,6 +96,9 @@ class Catalog:
     #: The ids of the plugin classes that script lists. Each stands in for the installed plugin
     #: of its id, wherever that is named.
     stand_ins: frozenset[str] = frozenset()
+    #: The installed plugins that are set aside, by marketplace and id, and why: an agent goes
+    #: without them (:mod:`clio_agent.plugins.not_read`).
+    not_read: Mapping[tuple[str, str], Diagnostic] = field(default_factory=dict)
 
     def candidates(self, plugin_id: str) -> list[PluginRecord]:
         return [record for record in self.records if record.id == plugin_id]
@@ -216,9 +219,24 @@ class _Builder:
         self.entries: dict[str, Entry] = {}
         self.diagnostics: list[Diagnostic] = []
         self.counter = 0
+        #: The ``removed`` rows of the plugins it goes without because they are set aside.
+        self.set_aside: dict[str, dict[str, str]] = {}
 
     def error(self, code: str, message: str, plugin: str = "") -> None:
         self.diagnostics.append(Diagnostic("error", code, message, plugin))
+
+    def leave(self, ref: PluginRef) -> bool:
+        """Go without ``ref`` when it is installed and set aside, saying why."""
+
+        for (market, plugin), why in self.catalog.not_read.items():
+            if plugin == ref.id and ref.marketplace in ("", market):
+                row = not_read.removed_row((market, plugin), why)
+                self.set_aside[plugin] = row
+                self.diagnostics.append(
+                    Diagnostic("warning", row["reason"], row["message"], plugin)
+                )
+                return True
+        return False
 
     def pick(self, ref: PluginRef, wanted_by: str) -> PluginRecord | None:
         if ref.marketplace == SCRIPT_MARKETPLACE:
@@ -232,6 +250,9 @@ class _Builder:
             if r.kind in ("plugin", "pack")
             and (not ref.marketplace or r.marketplace == ref.marketplace)
         ]
+        candidates = [r for r in candidates if (r.marketplace, r.id) not in self.catalog.not_read]
+        if not candidates and self.leave(ref):
+            return None
         if not candidates:
             self.error(
                 "plugin_not_installed",
@@ -339,6 +360,7 @@ def _expand_remove(builder: _Builder, removals: set[str]) -> dict[str, dict[str,
         builder.entries.pop(plugin_id, None)
     # A requirement that was removed (whether or not it had been pulled in yet)
     # takes its dependents with it; any other missing requirement is pulled in.
+    removed |= builder.set_aside
     gone = set(removed) | removals
     unresolvable: set[str] = set()
     changed = True
@@ -358,6 +380,10 @@ def _expand_remove(builder: _Builder, removals: set[str]) -> dict[str, dict[str,
                         ref, "required", plugin_id, entry.depth, wanted_by=f"plugin {plugin_id}"
                     )
                     if ref.id in builder.entries:
+                        changed = True
+                    elif ref.id in builder.set_aside:
+                        removed[ref.id] = builder.set_aside[ref.id]
+                        gone.add(ref.id)
                         changed = True
                     else:
                         # Not installed: diagnosed once; retrying would never converge.
@@ -794,6 +820,11 @@ def _finish(
                 "follows": entry.record.follows,
                 **({"runtimes": list(runtimes)} if (runtimes := entry.record.runtimes) else {}),
                 **({"requirements": list(needs)} if (needs := entry.record.requirements) else {}),
+                **(
+                    {"npm_requirements": list(npm)}
+                    if (npm := entry.record.npm_requirements)
+                    else {}
+                ),
                 **({"peers": _peer_rows(entry.record)} if entry.record.peers else {}),
             }
             for entry in entries

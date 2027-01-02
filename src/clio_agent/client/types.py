@@ -341,13 +341,15 @@ class DocumentAnchor(_WireModel):
     """What one comment points at (the server's ``gact.documents.models.DocumentAnchor``).
 
     ``profile`` is ``text-quote``, ``pdf-quad``, ``region``, ``dom``, ``sheet-range``,
-    ``slide-shape``, ``native-comment`` or ``source-map``.
+    ``slide-shape``, ``native-comment`` or ``source-map``. ``quoted_from`` says which text of
+    the file a quote is of: ``source``, as it is written, or ``rendered``, as a page shows it.
     """
 
     profile: str
     exact: str = ""
     prefix: str = ""
     suffix: str = ""
+    quoted_from: str | None = None
     source_path: str = ""
     start: int | None = None
     end: int | None = None
@@ -409,6 +411,9 @@ class DocumentManifest(_WireModel):
     missing_scripts: list[dict[str, Any]] = Field(default_factory=list)
     can_render_again: bool = False
     omitted: list[dict[str, Any]] = Field(default_factory=list)
+    copy_source: str = ""
+    made_from: str = ""
+    not_carried_over: list[dict[str, Any]] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)
 
 

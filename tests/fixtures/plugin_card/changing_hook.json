@@ -75,6 +75,11 @@
       "requirement": "pymatgen>=2026.1"
     },
     {
+      "kind": "installs_npm",
+      "package": "katex",
+      "version": "0.16.11"
+    },
+    {
       "kind": "behavior",
       "name": "hide_patient_ids",
       "title": "Hide patient ids",

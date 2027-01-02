@@ -1,0 +1,16 @@
+import {serve} from './serve.mjs'; import {open} from './browser.mjs'; import {FILES,path} from './files.mjs';
+const s=await serve();
+for(const variant of ['no onContentChange','autosave default too'])for(const [name,f,ver] of [['drag/API edit then agent',0,0],['typed, left the box, agent 3 s later',1,3000],['typed, left the box, agent at once',1,50],['typed, box open, agent writes, then left',2,0],['other deck: typed, left, agent at once',1,50,1]].map(x=>x)){
+ const deck=name.startsWith('other')?'/home/user/films/2b/mauna-loa/mauna_loa_co2_talk.pptx':FILES.pptx[0];
+ const {b,p}=await open(`${s.url}/pptx/index.html`);await p.evaluate(async([u,variant])=>{window.bytes=new Uint8Array(await(await fetch(u)).arrayBuffer());
+ window.srv={rev:1,bytes:bytes.slice(),saves:[]};const file=()=>({name:'d.pptx',kind:'pptx',rev:srv.rev});
+ const prov={read:async()=>({file:file(),bytes:srv.bytes.slice()}),save:async(f,b)=>{if(f.rev!==srv.rev)throw Object.assign(new Error('stale'),{stale:true});srv.bytes=b.slice();srv.rev++;srv.saves.push(srv.rev);return file();},isConflict:e=>!!e.stale,latest:async()=>file(),sameContent:(a,c)=>a.rev===c.rev,watch:(f,x)=>{window.w=x;x.connection('push');return()=>{}}};
+ await open_(bytes.slice(),{storage:lib.createStorageSession(prov,{file:file(),bytes:bytes.slice()},{live:true}).storage,fileName:'d.pptx',onContentChange:undefined,...(variant!=='no onContentChange'?{autosave:undefined}:{})});window.v=bb.viewer;v.goToSlide(1);
+ window.txt=()=>v.getElements(1).filter(e=>e.text).map(e=>e.text.slice(-28));window.st=()=>JSON.stringify({dirty:v.isDirty(),undo:v.canUndo(),saves:srv.saves,live:log.filter(x=>x[0]==='live').slice(-1)[0]?.[1].state,rec:log.filter(x=>x[0]==='live').slice(-1)[0]?.[1].received,person:JSON.stringify(v.getElements(1)).includes('PERSON'),agent:JSON.stringify(v.getSlides()).includes('AGENT')});
+ window.agent=async()=>{const T=lib.P.pptxTools.find(t=>t.name==='replace_text');const q=v.getElements(0).find(e=>e.text).text.split(' ')[0];const r=await T.run(srv.bytes,{query:q,replacement:'AGENT'});srv.bytes=r.bytes;srv.rev++;await w.check();};},[`/f${path(deck)}`,variant]);await p.waitForTimeout(2500);
+ const first=await p.evaluate(()=>v.getElements(1).filter(e=>e.text&&e.text.length>12)[0].text.slice(0,12));const el=p.locator('#s .pptxv-stage .pptxv-element',{hasText:first}).first();
+ if(f===0)await p.evaluate(()=>{const e=v.getElements(1).find(e=>e.text);v.getAiBridge().updateElement(1,e.id,{text:'PERSON moved'});});
+ else{await el.dblclick();await p.waitForTimeout(300);await p.keyboard.press('End');await p.keyboard.type(' PERSON',{delay:15});if(f===1){await p.mouse.click(1180,840);await p.waitForTimeout(ver);}}
+ console.log('##',variant,'|',name,'| before agent',await p.evaluate(()=>st()));await p.evaluate(()=>agent());if(f===2){await p.waitForTimeout(1500);await p.mouse.click(1180,840);}await p.waitForTimeout(7000);
+ console.log('   after',await p.evaluate(()=>st()),'server',await p.evaluate(async()=>{const T=lib.P.pptxTools.find(t=>t.name==='get_slide');const a=JSON.stringify(await T.run(srv.bytes,{slideIndex:1}))+JSON.stringify(await T.run(srv.bytes,{slideIndex:0}));return [a.includes('PERSON'),a.includes('AGENT')]}));await b.close();}
+s.close();

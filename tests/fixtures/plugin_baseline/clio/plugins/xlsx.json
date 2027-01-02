@@ -36,12 +36,12 @@
   {
    "id": "edit-ooxml-spreadsheet",
    "description": "Use to create or revise .xlsx workbooks, or review selected cells and ranges, preserving formulas, styles, comments, charts and macros for Microsoft Excel.",
-   "content": "a46931286a76c89a"
+   "content": "faeb498c9437543b"
   },
   {
    "id": "work-with-spreadsheets",
    "description": "Create, edit and analyze Excel workbooks and CSV/TSV tables, preserving formulas and checking calculated values and rendered sheets.",
-   "content": "7d10f2bbe0987dd7"
+   "content": "ceb6226445a5d071"
   }
  ],
  "commands": [],
@@ -290,7 +290,7 @@
       "prepare_document_runtime"
      ]
     },
-    "text": "a78bcc10df6b44e6"
+    "text": "b721a2d7d35557a4"
    },
    {
     "id": "shell.prefer-gh",

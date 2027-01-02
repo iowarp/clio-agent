@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.runtime.grant_record import GrantRecord
 from clio_agent.gact.runtime.grant_resolver import migrate_priorities, next_append_priority
+from clio_agent.gact.runtime.newer_rules import not_applied, stored_id
 from clio_agent.gact.runtime.permission_policies import (
     POLICY_LOCK,
     _flush_permission_policies,
@@ -110,7 +111,13 @@ def remove_rule(app: FastAPI, identity: str) -> list[dict[str, Any]]:
         if removed:
             app.state.permission_policies = [row for row in policies if rule_id(row) != identity]
             _flush_permission_policies(app)
-        return [dict(row) for row in removed]
+            return [dict(row) for row in removed]
+        # One that is not in force here is in the file alone.
+        stored = not_applied(getattr(app.state, "permission_policies_path", None))
+        removed = [row for row in stored if stored_id(row) == identity]
+        if removed:
+            _flush_permission_policies(app, without=identity)
+        return removed
 
 
 __all__ = ["InvalidRule", "add_rule", "remove_rule", "rule_id", "rule_view"]

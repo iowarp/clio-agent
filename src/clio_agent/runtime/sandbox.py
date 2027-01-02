@@ -36,6 +36,7 @@ from clio_agent.runtime import (
     read_rules,
     sandbox_landlock,
     sandbox_linux_reads,
+    storage_access,
     windows_containers,
     windows_own_memory,
     windows_read_access,
@@ -170,7 +171,11 @@ class ConfinedSpawn:
                 for key in ("SYSTEMDRIVE", "SYSTEMROOT", *MXC_CONTAINER_ENV_KEYS):
                     if value := os.environ.get(key):
                         result[key] = value
-        result.update(self.env_overlay)
+        overlay = dict(self.env_overlay)
+        if (own := result.get("NODE_OPTIONS")) and (fence := overlay.get("NODE_OPTIONS")):
+            # A program's own, such as what finds its plugin's packages, beside the fence's.
+            overlay["NODE_OPTIONS"] = fence if own in fence else f"{fence} {own}"
+        result.update(overlay)
         if _is_bubblewrap(self.result):
             # Codex closes ``.git`` and the like in every folder a child writes. Where one is
             # missing it makes it, and removes it again when the last child that closes it has
@@ -697,6 +702,11 @@ def _compose_fence_prefix(
             elif sys.platform == "darwin":
                 # Seatbelt rules on paths, whether or not anything is there.
                 reads = replace(reads, denied=(*reads.denied, *reads.later), later=())
+            if sys.platform != "darwin":
+                # What a connected source excludes is closed only where it is there already.
+                excluded = reads.closes(storage_access.storage_access_roots()[1])
+                absent = tuple(path for path in excluded if not path.exists())
+                reads = replace(reads, later=(*reads.later, *absent))
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
             fenced = sandbox_codex.compose_codex_spawn(
                 roots,
@@ -886,10 +896,8 @@ def wrap_confined(
             reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
-    from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415
-
     try:
-        require_storage_fence(
+        storage_access.require_storage_fence(
             resolved_state.mechanism,
             resolved_state.active,
             tuple(Path(root) for root in write_roots),

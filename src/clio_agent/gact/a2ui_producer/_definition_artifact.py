@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent import paths
 from clio_agent.gact.a2ui_producer._refusal import refusal
-from clio_agent.platform_paths import path_is_within
+from clio_agent.platform_paths import atomic_write_text, path_is_within
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -109,8 +109,7 @@ def mint_surface_definition_artifact(
         )
     payload = json.dumps(components, indent=2, sort_keys=False)
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(payload, encoding="utf-8")
+        atomic_write_text(target, payload)
     except OSError as exc:
         return refusal(
             "a2ui_definition_artifact_failed",

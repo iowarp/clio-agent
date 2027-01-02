@@ -479,6 +479,8 @@ def _ask_and_wait(
         "tool_call": {
             "tool_name": name,
             "input": dict(args),
+            # A question about why a call may not run yet shows that call.
+            **((context or {}).get("held_call") or {}),
             # The waiting call's own row identity (the tool entity's id).
             **({"call_id": call_id} if call_id else {}),
         },
@@ -759,8 +761,9 @@ def _judge(
             script_grants.answered(by_person, name, args)
         return decided
     runs_code = name == "shell_bash" or name in _SCRIPT_TOOLS
-    if runs_code and not hooked.answered and not workspace_limits_question.ask(app, sid, cancelled):
-        return workspace_limits_question.refused(app, sid)
+    if runs_code and not hooked.answered:
+        if stopped := workspace_limits_question.settle(app, sid, name, args, cancelled):
+            return stopped
     folders = [] if hooked.answered else requested_folders(name, args)
     approval_mode = script_grants.approval_mode(current)  # a script keeps its accepted mode
     judged = _judged(app, sid, current, name, args, context)

@@ -9,6 +9,9 @@ has. Nothing here names a venue. A template's ``rules`` declare what a build can
 - ``required_packages`` and ``forbidden_packages``;
 - ``paper_size``: ``letter`` or ``a4``.
 
+One check needs no rule: a typeface the class asks for that the build does not have. The paper is
+then set in another one, so its length is not the length the venue will see.
+
 Each check is ``passed``, ``failed`` (with where it failed) or ``to_check`` when it needs a
 person's judgement, such as whether a URL identifies the authors.
 """
@@ -16,9 +19,24 @@ person's judgement, such as whether a URL identifies the authors.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+from clio_agent.gact.documents.latex.diagnostics import missing_typefaces
+
+#: The PostScript names LaTeX knows a typeface by, with its own name and whether it is the one a
+#: paper's text is set in. A family that is not here is taken to be.
+_TYPEFACES = {
+    "ptm": ("Times", True),
+    "ppl": ("Palatino", True),
+    "pbk": ("Bookman", True),
+    "pnc": ("New Century Schoolbook", True),
+    "phv": ("Helvetica", False),
+    "pag": ("Avant Garde", False),
+    "pcr": ("Courier", False),
+}
+_USED_TYPEFACES = {"lmr": "Latin Modern", "lmss": "Latin Modern Sans", "lmtt": "Latin Modern Mono"}
 
 __all__ = ["check_venue", "find_template", "session_template_roots"]
 
@@ -218,6 +236,39 @@ def _page_checks(rules: dict[str, Any], pdf: Path, page_count: int) -> list[dict
     return checks
 
 
+def _typeface_checks(diagnostics: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One check for the text's typeface, and one for each other one the build does not have."""
+    checks: list[dict[str, Any]] = []
+    for family, used in missing_typefaces(diagnostics).items():
+        name, main = _TYPEFACES.get(family, (family, True))
+        instead = _USED_TYPEFACES.get(used, used)
+        if not main:
+            checks.append(
+                _check(
+                    f"Typeface: {name}",
+                    "to_check",
+                    f"The class asks for {name} ({family}), which this build does not have; "
+                    f"{instead} is in its place.",
+                )
+            )
+            continue
+        checks.append(
+            _check(
+                "Main typeface",
+                "failed",
+                f"The class asks for {name} ({family}), which this build does not have, and the "
+                f"text is set in {instead}: pages and line breaks are not those of the venue. A "
+                f"file tu{family}.fd beside the paper that names a font of the build gives it one; "
+                "the IEEE templates have such files for Times, Helvetica and Courier.",
+            )
+        )
+    if not any(check["rule"] == "Main typeface" for check in checks):
+        checks.append(
+            _check("Main typeface", "passed", "The text is set in the typeface the class asks for.")
+        )
+    return checks
+
+
 def _source_checks(rules: dict[str, Any], texts: dict[str, str]) -> list[dict[str, Any]]:
     checks: list[dict[str, Any]] = []
     used = {
@@ -320,9 +371,10 @@ def check_venue(
     entry: Path,
     pdf: Path,
     page_count: int,
+    diagnostics: Iterable[Mapping[str, Any]] = (),
     roots: Iterable[Path] | None = None,
 ) -> dict[str, Any]:
-    """Every rule of template ``name`` checked against the build's PDF and its sources."""
+    """Every rule of template ``name`` checked against the build's PDF, findings and sources."""
     folders = list(roots) if roots is not None else session_template_roots()
     found = _project_template(name, entry) or find_template(name, folders)
     if found is None:
@@ -344,7 +396,11 @@ def check_venue(
         }
     _, template = found
     rules = template.get("rules") or {}
-    checks = [*_page_checks(rules, pdf, page_count), *_source_checks(rules, _project_texts(entry))]
+    checks = [
+        *_page_checks(rules, pdf, page_count),
+        *_typeface_checks(diagnostics),
+        *_source_checks(rules, _project_texts(entry)),
+    ]
     status = "failed" if any(check["status"] == "failed" for check in checks) else "passed"
     return {
         "venue": name,

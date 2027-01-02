@@ -1,0 +1,85 @@
+Subject: fix(xls): save the pictures and the text boxes of an .xls file in its .xlsx copy
+Upstream: issue 36-legacy-drawings-in-a-copy, not filed yet
+Needs: 08, 14, 25
+Test: test/modernize.test.mjs
+
+What the .xls reader finds on a sheet was drawn and not saved. A copy as .xlsx failed on a picture, whose
+bytes it looked for in a source package that an .xls file does not have, and a text box came out empty,
+since a shape's text is saved from the XML it was read from and none was kept.
+---
+diff --git a/src/core/xlsx/load/legacy-xls-newer-shapes.ts b/src/core/xlsx/load/legacy-xls-newer-shapes.ts
+index 53f9dc1..7c60662 100644
+--- a/src/core/xlsx/load/legacy-xls-newer-shapes.ts
++++ b/src/core/xlsx/load/legacy-xls-newer-shapes.ts
+@@ -9,6 +9,7 @@ import { elements, first, NS, parseXml, type XmlElement } from '../../xml/index'
+ import type { ChartShapeAnchor, ShapeNode } from '../model-shapes';
+ import { readChartUserShapes } from '../read/chart-user-shapes';
+ import { readShapeNode } from '../read/shape';
++import { selfContainedXml } from '../read/xml-util';
+ 
+ const MSO_DRAWING = 0x00ec;
+ const OBJ = 0x005d;
+@@ -124,7 +125,11 @@ export async function legacyNewerShapes(
+ 			]);
+ 			const element = place && inner(place, ['sp', 'cxnSp']);
+ 			const node = element && readShapeNode(element);
+-			if (node) out.set(id, { node });
++			if (!node) continue;
++			// A picture it fills with is in the small package, which a saved shape cannot name.
++			const source = selfContainedXml(element);
++			if (!/\sr:(?:embed|link|id)=/u.test(source)) node.sourceShapeXml = source;
++			out.set(id, { node });
+ 		} catch {
+ 			// The old records describe the shape as well.
+ 		}
+diff --git a/src/core/xlsx/load/legacy-xls-shapes.ts b/src/core/xlsx/load/legacy-xls-shapes.ts
+index 3fe55a0..291e78a 100644
+--- a/src/core/xlsx/load/legacy-xls-shapes.ts
++++ b/src/core/xlsx/load/legacy-xls-shapes.ts
+@@ -141,5 +141,7 @@ export function legacyShapeNode(
+ 		`<xdr:spPr><a:xfrm${turn}${flips}><a:off x="0" y="0"/><a:ext cx="${width}" cy="${height}"/></a:xfrm>` +
+ 		`${geometry}${fillXml(shape.fill)}${lineXml(shape.line)}</xdr:spPr>` +
+ 		`${shape.text ? textXml(shape.text, fonts) : ''}</xdr:sp>`;
+-	return readShapeNode(parseXml(xml, { label: 'XLS shape' }).documentElement);
++	const node = readShapeNode(parseXml(xml, { label: 'XLS shape' }).documentElement);
++	if (node) node.sourceShapeXml = xml;
++	return node;
+ }
+diff --git a/src/core/xlsx/write/drawing.ts b/src/core/xlsx/write/drawing.ts
+index 812d080..a22ff54 100644
+--- a/src/core/xlsx/write/drawing.ts
++++ b/src/core/xlsx/write/drawing.ts
+@@ -240,7 +240,7 @@ export function writeDrawing(
+ 	};
+ 	let body = '';
+ 	const pictureLink = (part: Pick<ImageObject, 'partName' | 'contentType'>): string => {
+-		const bytes = source?.bytes(part.partName);
++		const bytes = source?.bytes(part.partName) ?? writer.importedMedia?.get(part.partName);
+ 		if (!bytes?.length) throw new Error(`Cannot save the missing image ${part.partName}.`);
+ 		if (!writer.has(part.partName)) writer.add(part.partName, bytes, part.contentType);
+ 		return rels.ensure(RELATIONSHIP_TYPES.image, relativeTarget(partName, part.partName));
+diff --git a/src/core/xlsx/write/package-writer.ts b/src/core/xlsx/write/package-writer.ts
+index 1db109f..85d22fd 100644
+--- a/src/core/xlsx/write/package-writer.ts
++++ b/src/core/xlsx/write/package-writer.ts
+@@ -66,6 +66,8 @@ export class RelationshipSet {
+ const NOT_INFLATED = new Uint8Array(0);
+ 
+ export class PackageWriter {
++	/** Pictures a legacy reader found: they have no part in a source package. */
++	importedMedia?: ReadonlyMap<string, Uint8Array> | undefined;
+ 	/** The InkML writer, loaded by the save when the workbook holds ink. */
+ 	inkml?: typeof import('#inkml-runtime');
+ 	/**
+diff --git a/src/core/xlsx/write/save.ts b/src/core/xlsx/write/save.ts
+index 9ce0145..95670e0 100644
+--- a/src/core/xlsx/write/save.ts
++++ b/src/core/xlsx/write/save.ts
+@@ -221,6 +221,7 @@ async function packageOf(
+ 		source = copies.source;
+ 	}
+ 	const writer = new PackageWriter(source);
++	writer.importedMedia = workbook.importedMedia;
+ 	writer.compressedParts = memo;
+ 	if (workbook.sheets.some((sheet) => sheet.drawings.some((drawing) => drawing.kind === 'ink'))) {
+ 		writer.inkml = await import('#inkml-runtime');

@@ -345,6 +345,10 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             "Your data was upgraded when CLIO started, because installation skipped it.",
             unavailable="Your data couldn't be upgraded.",
         ),
+        "unreadable_files": _row(
+            "CLIO read all your files.",
+            "CLIO couldn't read one of your files, kept it beside the new one and started without it.",
+        ),
         "arc_store_format": _row(
             "Your conversation data can be read.",
             "Some of your conversation data needs attention.",

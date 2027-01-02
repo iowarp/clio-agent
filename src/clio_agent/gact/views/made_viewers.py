@@ -34,8 +34,9 @@ if TYPE_CHECKING:
 #: The types of file the app itself has a viewer for, beside plain text. The app's own rule is
 #: ``clioViewerOf``; both are held to ``tests/fixtures/plugin_views/app-viewers.json``.
 APP_FILE_TYPES = frozenset(
-    ".avif .csv .diff .docx .gif .htm .html .ipynb .jpeg .jpg .markdown .md .mermaid .mmd .odp "
-    ".ods .odt .patch .pdf .png .pptx .svg .tex .webp .xlsx".split()
+    ".avif .csv .diff .doc .docx .dot .gif .htm .html .ipynb .jpeg .jpg .markdown .md .mermaid "
+    ".mmd .odp .ods .odt .patch .pdf .png .pot .pps .ppt .pptx .rtf .svg .tex .webp .xls .xlsx "
+    ".xlt".split()
 )
 
 

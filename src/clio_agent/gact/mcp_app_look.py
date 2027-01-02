@@ -63,6 +63,7 @@ __all__ = [
     "build_look_at_view_tool",
     "decode_snapshot_png",
     "keep_picture",
+    "lacks_text",
     "look_table",
     "publish_look",
     "view_context_lines",
@@ -80,6 +81,8 @@ VIEW_NONE = "mcp_app_view_none"
 VIEW_NEXT_MESSAGE = "plugin_view_next_message"
 VIEW_AMBIGUOUS = "mcp_app_view_ambiguous"
 VIEW_CLOSED = "mcp_app_view_closed"
+#: What the picture leaves out when the page's own text could not be drawn in it.
+HTML_NOT_DRAWN = "html_not_drawn"
 #: How much of a view's context the agent reads with one look or one comment.
 CONTEXT_CHARS = 4000
 
@@ -92,7 +95,13 @@ _SKIP_WORDS = {
     "not_drawable": "an element the browser could not draw",
     "wrapped_text_not_drawn": "text that wraps over several lines",
     "canvas_not_readable": "a canvas the browser would not read",
-    "html_not_drawn": "the labels and panels over the view",
+    HTML_NOT_DRAWN: "the page's text and controls, which the browser could not draw",
+    "page_empty": "anything: the page has nothing on it at this moment, and may still be loading",
+    "picture_not_readable": "a picture the browser would not read again",
+    "video_not_readable": "a video with no frame the browser would read",
+    "media_not_drawn": "the page's pictures, drawings and frames: only its text is drawn",
+    "scroll_not_kept": "where the page's panes are scrolled to: each is drawn from its top",
+    "font_not_readable": "a font the page made itself: its text is in another font",
 }
 
 
@@ -568,9 +577,14 @@ def _context_for(
 
 
 def _model_text(view: ViewIdentity, context: list[str], snapshot: Mapping[str, Any]) -> str:
+    size = f"({snapshot.get('width')}x{snapshot.get('height')} CSS pixels on screen)"
     lines = [
-        f"This image is what the view {view.describe()} shows now, as the person sees it "
-        f"({snapshot.get('width')}x{snapshot.get('height')} CSS pixels on screen)."
+        f"This image is not what the person sees: their window could not draw the text and "
+        f"controls of the view {view.describe()} {size} in it, so they are missing here and an "
+        "empty picture says nothing of the view."
+        if lacks_text(snapshot)
+        else f"This image is what the view {view.describe()} shows now, as the person sees it "
+        f"{size}."
     ]
     if context:
         lines.append(
@@ -708,10 +722,34 @@ def _pictured(
     return delivered
 
 
+def lacks_text(snapshot: Mapping[str, Any]) -> bool:
+    """Whether a surface's picture lacks the page's own text and controls."""
+    skipped = snapshot.get("skipped")
+    return isinstance(skipped, list) and any(
+        isinstance(row, Mapping) and row.get("reason") == HTML_NOT_DRAWN for row in skipped
+    )
+
+
 def _behind(
-    app: Any, sid: str, name: str, chosen: ViewIdentity | None, file: str
+    app: Any,
+    sid: str,
+    name: str,
+    chosen: ViewIdentity | None,
+    file: str,
+    *,
+    not_drawn: str = "",
 ) -> dict[str, Any] | None:
-    """Look at a page of a plugin that the person has not on screen; ``None``: none is meant."""
+    """Look at a page of a plugin in CLIO's own browser; ``None``: none is meant.
+
+    Args:
+        app: The app.
+        sid: The conversation.
+        name: The view as the agent named it.
+        chosen: The open view it means, if one is.
+        file: The workspace file it means, if one is.
+        not_drawn: Why the person's window, which has it on screen, gave no picture of it;
+            empty when it is not on screen.
+    """
     from clio_agent.gact.views import background_look  # noqa: PLC0415
     from clio_agent.gact.views.trial_run import NotShown  # noqa: PLC0415
 
@@ -737,8 +775,13 @@ def _behind(
     _raw, width, height = decode_snapshot_png(base64.b64encode(seen.png).decode("ascii"))
     text = [
         f"This image is what {target.title} looks like in the {view.renderer}, {width}x{height} "
-        "pixels. CLIO showed it to itself: it is not on the person's screen, and nothing they have "
-        "open changed.",
+        "pixels. CLIO showed it to itself: "
+        + (
+            f"the person has it on screen, and their window could not draw it ({not_drawn}). What "
+            "they picked, scrolled to or typed in theirs is not in this one."
+            if not_drawn
+            else "it is not on the person's screen, and nothing they have open changed."
+        ),
         *_older_words(app, sid, view),
         *seen.lines(),
     ]
@@ -753,6 +796,7 @@ def _behind(
         (state, digest),
         "\n".join(text),
         in_background=True,
+        **({"not_drawn_on_screen": not_drawn} if not_drawn else {}),
         errors=list(seen.facts["errors"]),
         failed_requests=list(seen.facts["failed_requests"]),
     )
@@ -853,6 +897,9 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         error = error if isinstance(error, Mapping) else {}
         reason = str(error.get("reason") or "snapshot_failed")
         message = str(error.get("message") or "The view did not return a snapshot.")
+        seen = _behind(app, sid, view, chosen, file, not_drawn=reason)
+        if seen is not None and seen.get("ok") is not False:
+            return seen
         return _refusal(
             reason,
             f"The view {chosen.describe()} could not be looked at: {message} ({reason}).",
@@ -861,6 +908,10 @@ def look_at_view(view: str = "") -> dict[str, Any]:
     png, width_px, height_px = decode_snapshot_png(str(answer["image"]))
     context, context_sha = _context_for(app, sid, chosen, answer)
     skipped = answer.get("skipped") or []
+    if lacks_text(answer):
+        seen = _behind(app, sid, view, chosen, file, not_drawn=HTML_NOT_DRAWN)
+        if seen is not None and seen.get("ok") is not False:
+            return seen
     trace.event(
         "APPS",
         "mcp_app_look app=%s pixels=%sx%s skipped=%d",

@@ -448,7 +448,7 @@ def test_what_no_accepted_version_uses_is_removed(
     old = environments.install(PLUGIN, "v1", with_a)
     new = environments.install(PLUGIN, "v2", with_b)
     assert environments.collect({"v2"}) == []  # just made: its version may follow
-    monkeypatch.setattr("clio_agent.plugins.environments._GRACE_S", 0.0)
+    monkeypatch.setattr("clio_agent.plugins.installations._GRACE_S", 0.0)
     assert [row["path"] for row in environments.collect({"v2"}, dry_run=True)] == [str(old.root)]
     assert old.root.is_dir()
     environments.collect({"v2"})
@@ -475,8 +475,8 @@ def test_removing_a_plugin_ends_the_installation_that_runs_for_it(
 def test_an_environment_stays_while_the_plugin_store_names_its_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("clio_agent.plugins.environments._GRACE_S", 0.0)
-    monkeypatch.setattr("clio_agent.plugins.environments.paths.user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr("clio_agent.plugins.installations._GRACE_S", 0.0)
+    monkeypatch.setattr("clio_agent.plugins.installations.paths.user_data_dir", lambda: tmp_path)
     environments = PluginEnvironments()
     lock = environments.lock([])
     by = {

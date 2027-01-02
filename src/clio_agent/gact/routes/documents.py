@@ -28,6 +28,7 @@ from clio_agent.gact.documents.models import (
     DocumentWorkingCopy,
     ResolveWorkingCopyConflictRequest,
 )
+from clio_agent.gact.documents.modern_copy import copy_facts
 from clio_agent.gact.documents.profiles import document_format
 from clio_agent.gact.documents.render_again import render_again
 from clio_agent.gact.documents.renditions import (
@@ -159,6 +160,17 @@ def _artifact_source(
         raise _error(409, exc.code, str(exc), artifact_id=version.artifact_id) from exc
 
 
+def _place(app: FastAPI | None, record: ArtifactRecord, version: ArtifactVersion) -> str:
+    """Where the version's file lies in its workspace; empty when it is none of its files."""
+    from clio_agent.gact.artifacts.minting import _workspace_root  # noqa: PLC0415
+
+    root = _workspace_root(app, record.workspace_id) if app is not None else None
+    if root is None or not version.path:
+        return ""
+    path, root = Path(version.path).resolve(), root.resolve()
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else ""
+
+
 def _manifest(
     record: ArtifactRecord, version: ArtifactVersion, app: FastAPI | None = None
 ) -> DocumentManifest:
@@ -187,7 +199,9 @@ def _manifest(
         native_open=format_row.native_open,
         rendition_formats=list(format_row.rendition_formats),
         pdf_rendition_artifact_id=rendition.version.artifact_id if rendition else "",
+        path=_place(app, record, version),
         **lacks_of(version.producer),
+        **copy_facts(app, record.workspace_id, version),
         provenance={
             "custody": version.custody.value,
             "mechanism": version.mechanism.value,

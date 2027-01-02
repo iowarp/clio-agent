@@ -23,6 +23,7 @@ from clio_agent.plugins.card import (
     HandsWorkLine,
     IdentityLine,
     InstallsLine,
+    InstallsNpmLine,
     NamesLine,
     OnlineLine,
     OwnAccessLine,
@@ -216,6 +217,8 @@ def _line(line: CardLine) -> str:
             return f"Uses {what}, on {', '.join(line.hosts)}{views}"
         case InstallsLine():
             return f"Installs {line.requirement}"
+        case InstallsNpmLine():
+            return f"Installs the npm package {line.package} {line.version}, and those it needs"
         case DownloadsLine():
             size = f", about {line.size_bytes / 1e6:.0f} MB" if line.size_bytes else ""
             return f"Downloads {line.runtime.value}{size}, the first time it is used here"

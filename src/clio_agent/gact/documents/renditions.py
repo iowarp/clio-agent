@@ -9,7 +9,7 @@ import os
 import shutil
 import tempfile
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -34,6 +34,7 @@ from clio_agent.gact.documents.latex.rendition import (
     is_latex,
     sources_current,
 )
+from clio_agent.gact.documents.print_reads import READ_FILES, ReadFile, unchanged
 from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import document_helper
 from clio_agent.runtime.document_fonts import families_for, missing_scripts
@@ -112,25 +113,28 @@ class ConvertedPdf:
 
     ``missing_characters`` are the characters no font of the computer or of CLIO has. The PDF
     shows a question mark for each, so whoever shows the PDF has to say which they are.
-    ``omitted`` is what else the document has and the PDF does not.
+    ``omitted`` is what else the document has and the PDF does not. ``read`` are the files it read
+    beside the document: ``None`` for a format that has all of itself in its file.
     """
 
     pdf: Path
     converter: str
     missing_characters: tuple[str, ...] = ()
     omitted: tuple[Omission, ...] = ()
+    read: tuple[ReadFile, ...] | None = None
 
     @classmethod
     def by_helper(cls, result: DocumentHelperResult) -> ConvertedPdf:
         """The PDF of a run of the documents helper."""
         return cls(result.output, result.converter, result.missing_characters, result.omitted)
 
-    def lacks(self) -> dict[str, Any]:
-        """What the PDF does not show, as a manifest and a producer keep it."""
+    def facts(self) -> dict[str, Any]:
+        """What the PDF does not show and what it was made of, as a manifest and a producer keep it."""
         return {
             MISSING_CHARACTERS: list(self.missing_characters),
             FONTS_TRIED: list(families_for(self.missing_characters)),
             OMITTED: [entry.to_json() for entry in self.omitted],
+            **({} if self.read is None else {READ_FILES: [one.to_json() for one in self.read]}),
         }
 
 
@@ -138,14 +142,15 @@ class ConvertedPdf:
 class PreparedPdf:
     """A complete render manifest whose PDF still matches its recorded checksum.
 
-    ``lacks`` is what the manifest keeps of it; :func:`lacks_of` makes an answer of that.
+    ``facts`` is what the manifest keeps of it, as :meth:`ConvertedPdf.facts` has it;
+    :func:`lacks_of` makes an answer of that.
     """
 
     pdf: Path
     pdf_sha256: str
     converter: str
     manifest: Path
-    lacks: Mapping[str, Any]
+    facts: Mapping[str, Any]
 
 
 class RenditionPreparingError(RenditionUnavailableError):
@@ -261,9 +266,17 @@ def _require(runtime: Runtime, ready: Callable[[], bool]) -> None:
 
 
 def _convert_to_pdf(
-    source: Path, output_dir: Path, *, original: Path | None = None, workspace: Path | None = None
+    source: Path,
+    output_dir: Path,
+    *,
+    original: Path | None = None,
+    workspace: Path | None = None,
+    then: Callable[[Any], Awaitable[None]] | None = None,
 ) -> ConvertedPdf:
-    """Convert a staged copy of ``original``, whose links lead to files of ``workspace``."""
+    """Convert a staged copy of ``original``, whose links lead to files of ``workspace``.
+
+    ``then`` is given the browser's page of a Markdown or HTML file after it is printed.
+    """
     suffix = source.suffix.lower()
     if suffix == ".pdf":
         return ConvertedPdf(source, "identity")
@@ -271,7 +284,7 @@ def _convert_to_pdf(
         # LaTeX renders through the one project build (latex.rendition), never here.
         raise RenditionError("LaTeX sources render through the project build")
     if suffix in browser_pdf.SUFFIXES:
-        return _print_to_pdf(source, output_dir, original, workspace)
+        return _print_to_pdf(source, output_dir, original, workspace, then)
     try:
         _require(Runtime.documents, document_helper.ready)
         # The staged source is in ``output_dir``: the helper writes in a folder of its own.
@@ -284,7 +297,11 @@ def _convert_to_pdf(
 
 
 def _print_to_pdf(
-    source: Path, output_dir: Path, original: Path | None, workspace: Path | None
+    source: Path,
+    output_dir: Path,
+    original: Path | None,
+    workspace: Path | None,
+    then: Callable[[Any], Awaitable[None]] | None,
 ) -> ConvertedPdf:
     from clio_agent.gact.browser import install  # noqa: PLC0415
     from clio_agent.gact.browser.settings import BrowserError  # noqa: PLC0415
@@ -292,12 +309,16 @@ def _print_to_pdf(
     pdf = output_dir / f"{source.stem}.pdf"
     try:
         _require(Runtime.chromium, install.ready)
-        omitted = browser_pdf.print_pdf(source, pdf, original=original, workspace=workspace)
+        printed = browser_pdf.print_pdf(
+            source, pdf, original=original, workspace=workspace, then=then
+        )
     except BrowserError as exc:
         raise RenditionUnavailableError(exc.message, reason=exc.reason) from exc
     except HtmlRenderError as exc:
         raise RenditionError(str(exc), reason=exc.code) from exc
-    return ConvertedPdf(pdf, browser_pdf.CONVERTER, omitted=omitted)
+    return ConvertedPdf(
+        pdf, browser_pdf.converter_of(source.name), omitted=printed.omitted, read=printed.read
+    )
 
 
 def find_pdf_rendition(
@@ -324,6 +345,7 @@ def find_pdf_rendition(
             or producer.get("source_artifact_id") != version.artifact_id
             or producer.get("source_sha256") != version.sha256
             or not sources_current(version, producer)
+            or (browser_pdf.names_files(record.name) and not unchanged(producer))
         ):
             continue
         retained = CASStore(workspace_root).blob_path(derived.sha256) if derived.sha256 else None
@@ -377,6 +399,10 @@ def kept_lacks(record: Mapping[str, Any]) -> dict[str, list[Any]]:
     return {key: list(value) if isinstance(value, list) else [] for key, value in values.items()}
 
 
+def _reads(record: Mapping[str, Any]) -> dict[str, Any]:
+    return {READ_FILES: record[READ_FILES]} if READ_FILES in record else {}
+
+
 def unseen_characters(record: Mapping[str, Any]) -> str:
     """The characters the PDF shows a question mark for, as one string."""
     return "".join(str(character) for character in kept_lacks(record)[MISSING_CHARACTERS])
@@ -392,14 +418,36 @@ def _prepared_pdf(workspace_root: Path, version: ArtifactVersion) -> PreparedPdf
     """Reuse a successful agent render only when both immutable checksums still match."""
     if not version.sha256:
         return None
-    return find_prepared_pdf(workspace_root, version.sha256)
+    return find_prepared_pdf(
+        workspace_root, version.sha256, source=Path(version.path) if version.path else None
+    )
 
 
-def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf | None:
+def _still_so(manifest: Mapping[str, Any], source: Path | None) -> bool:
+    """Whether the kept PDF shows what a new one of ``source`` would.
+
+    The same Markdown or HTML in another folder has other files beside it.
+    """
+    kept = str(manifest.get("source") or "")
+    if not browser_pdf.names_files(kept or str(source or "")):
+        return True
+    return source is not None and Path(kept) == source and unchanged(manifest)
+
+
+def find_prepared_pdf(
+    workspace_root: Path, source_sha256: str, *, source: Path | None = None, pdf_sha256: str = ""
+) -> PreparedPdf | None:
     """The newest complete render of ``source_sha256`` in the workspace's prepared output.
 
     Agent document renders and workspace file previews both write here; a match needs both
-    immutable checksums to hold, so a changed source or a damaged PDF is never served.
+    immutable checksums to hold, so a changed source or a damaged PDF is never served. Nor is one
+    whose files beside it have changed, unless it is asked for by itself.
+
+    Args:
+        workspace_root: Whose output is looked through.
+        source_sha256: The bytes of the document.
+        source: Where it lies.
+        pdf_sha256: This one PDF of it, as an answer named it.
     """
     if not source_sha256:
         return None
@@ -425,8 +473,14 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
                 or manifest.get("action") != "render"
                 or manifest.get("status") != "complete"
                 or manifest.get("source_sha256") != source_sha256
+                or manifest.get("cell_range")  # a part of a sheet, not the document
                 or not isinstance(manifest.get("pdf"), str)
                 or not manifest.get("pdf_sha256")
+                or not (
+                    manifest["pdf_sha256"] == pdf_sha256
+                    if pdf_sha256
+                    else _still_so(manifest, source)
+                )
             ):
                 continue
             pdf = Path(manifest["pdf"]).resolve(strict=True)
@@ -442,7 +496,7 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
                 manifest["pdf_sha256"],
                 str(manifest.get("converter") or "prepared document"),
                 manifest_path,
-                kept_lacks(manifest),
+                {**kept_lacks(manifest), **_reads(manifest)},
             )
         except (OSError, ValueError, TypeError) as exc:
             _LOGGER.debug("Ignoring unavailable prepared PDF manifest %s: %s", candidate, exc)
@@ -539,7 +593,7 @@ def _render_pdf(
         )
     if prepared is not None:
         _copy_preview(prepared.pdf, target, prepared.pdf_sha256)
-        converter, lacks = prepared.converter, dict(prepared.lacks)
+        converter, facts = prepared.converter, dict(prepared.facts)
     else:
 
         def stage(temporary_root: Path) -> Path:
@@ -557,7 +611,7 @@ def _render_pdf(
             publish,
             original=Path(version.path) if version.path else None,
         )
-        converter, lacks = converted.converter, converted.lacks()
+        converter, facts = converted.converter, converted.facts()
     ingested = ingest_identity(target, workspace_root=workspace_root)
     output_name = f"{record.name}.v{version.version}.pdf"
     call_id = f"document-rendition:{version.artifact_id}:{ingested.evidence.sha256}"
@@ -575,7 +629,7 @@ def _render_pdf(
             "source_artifact_id": version.artifact_id,
             "source_sha256": version.sha256,
             "converter": converter,
-            **lacks,
+            **facts,
         },
         custody=ingested.custody,
         path=str(target),

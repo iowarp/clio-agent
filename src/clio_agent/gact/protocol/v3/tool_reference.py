@@ -64,6 +64,16 @@ def approximate_chars(value: Any, limit: int | None = None) -> int:
     return total
 
 
+def inline_boundary(output: Any) -> Mapping[str, Any] | None:
+    """What the sandbox did to the call of a large ``output``: its row says it before it is opened."""
+
+    held = output.get("structuredContent", output) if isinstance(output, Mapping) else None
+    boundary = held.get("boundary") if isinstance(held, Mapping) else None
+    if not isinstance(boundary, Mapping) or not boundary:
+        return None
+    return boundary if approximate_chars(boundary, TOOL_INLINE_CHARS) <= TOOL_INLINE_CHARS else None
+
+
 def _bounded_input(value: Any) -> tuple[Any, bool]:
     if isinstance(value, str):
         return (
@@ -107,6 +117,8 @@ def tool_reference(tool: dict[str, Any], message_id: str) -> dict[str, Any]:
         row["output"] = _bounded_tool_call_result(output)
     else:
         row.pop("output", None)
+        if boundary := inline_boundary(output):
+            row["output"] = {"structuredContent": {"boundary": boundary}}
         deferred = True
     if (
         isinstance(presentation, Mapping)
@@ -156,6 +168,7 @@ __all__ = [
     "TOOL_INLINE_CHARS",
     "approximate_chars",
     "bound_input",
+    "inline_boundary",
     "stamp_body_revisions",
     "tool_reference",
     "transcript_page_chars",

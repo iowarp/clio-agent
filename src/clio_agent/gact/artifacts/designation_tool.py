@@ -147,7 +147,9 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
                 format_row = document_format(record.name)
                 if "pdf" not in format_row.rendition_formats:
                     continue
-                if preview_option is None and not format_row.profile.startswith(("ooxml-", "odf-")):
+                if preview_option is None and not format_row.profile.startswith(
+                    ("ooxml-", "odf-", "old-")
+                ):
                     continue
                 try:
                     try:
@@ -208,7 +210,7 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
             "final answer rather than linking local paths. To show an accepted image inline, "
             "embed it with ![alt](artifact://<artifact_id>). Each item "
             "returns its record or a typed rejection (path_missing, escapes_root, over_cap, "
-            "invalid_kind, missing_input) you can correct and retry; check every batch "
+            "invalid_kind, missing_input, old_format) you can correct and retry; check every batch "
             "item's accepted flag. promotion_budget gives this turn's remaining slots. "
             "Registering a path again records its new bytes as the next version, and a view "
             "bound to artifact://<workspace>/<name>@latest follows it; from a background "
@@ -225,7 +227,7 @@ def build_create_artifact_tool(agent_def: "AgentDef") -> Any:
             "pdf_preview": {
                 "type": ["boolean", "null"],
                 "default": None,
-                "description": "Word, Excel, PowerPoint and OpenDocument files get a PDF preview for the viewer automatically, kept in lineage rather than as a deliverable; false omits it, true requests one for another supported format.",
+                "description": "Word, Excel, PowerPoint, OpenDocument and RTF files get a PDF preview for the viewer automatically, kept in lineage rather than as a deliverable; false omits it, true requests one for another supported format.",
             },
             "name": {
                 "type": "string",

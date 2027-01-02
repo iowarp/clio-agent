@@ -225,9 +225,11 @@ def rules_from_policies(
     policies: Iterable[Mapping[str, Any]], seeded: Mapping[str, Any] | None = None
 ) -> tuple[ReadRule, ...]:
     """The read rules a policy list holds; the defaults for a list CLIO never seeded them in."""
+    from clio_agent.gact.runtime.newer_rules import why_not_applied  # noqa: PLC0415 - import cycle
+
     rules: list[ReadRule] = []
     for policy in policies:
-        if str(policy.get("kind") or "") != KIND_FS_READ:
+        if str(policy.get("kind") or "") != KIND_FS_READ or why_not_applied(policy):
             continue
         pattern = str(policy.get("path_pattern") or "").strip()
         if not pattern or pattern == BESIDE_SIGN_INS:
@@ -281,10 +283,13 @@ def allowed_beside_sign_ins(workspace: str) -> set[str]:
     except (OSError, ValueError):
         return set()  # nothing says that they did
     rows = data.get("policies") if isinstance(data, Mapping) else None
+    from clio_agent.gact.runtime.newer_rules import why_not_applied  # noqa: PLC0415 - import cycle
+
     return {
         str(subject)
         for row in rows or ()
         if isinstance(row, Mapping) and row.get("path_pattern") == BESIDE_SIGN_INS
+        if not why_not_applied(row)
         for metadata in [row.get("metadata") or {}]
         if metadata.get(WORKSPACE_ROOT) == workspace and row.get("action") == "allow"
         for subject in metadata.get(BESIDE_KEY) or ()

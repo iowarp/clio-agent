@@ -29,10 +29,12 @@ from PIL import Image
 from pypdf import PdfReader
 
 from clio_agent.gact.browser import install
+from clio_agent.gact.documents import agent_render
+from clio_agent.gact.documents.renditions import find_prepared_pdf
 from clio_agent.runtime import document_helper, sandbox
 from clio_agent.runtime.document_helper_contract import DocumentHelperError, DocumentHelperReason
 from clio_agent.runtime.document_runtime import STACK_ROOT, run_document_action
-from clio_agent.runtime.document_stack.process import DocumentCancelled, watched
+from clio_agent.runtime.document_stack.process import DocumentCancelled, scratch_root, watched
 from tests.test_gact._document_app import document_app
 
 TOOL = Path(__file__).parents[2] / "tools" / "document-helper"
@@ -231,12 +233,31 @@ def test_the_agents_render_and_recalculation(tmp_path: Path) -> None:
     book.save(source)
     runtime = {
         "helper_argv": [sys.executable, str(STACK_ROOT / "cli.py")],
-        "output_directory": str(tmp_path / "output"),
+        "output_directory": str(scratch_root(tmp_path) / "output"),
     }
     drawn = run_document_action(runtime, "render", source, [], cwd=tmp_path)
     assert (drawn["status"], len(drawn["images"])) == ("complete", 1), drawn
     assert Path(drawn["pdf"]).parent == Path(drawn["run_directory"])
     assert drawn["converter"].startswith("document-helper ")
+    # A part of a sheet is the agent's to look at, and never what a preview of the workbook shows.
+    part = tmp_path / "part.xlsx"
+    shutil.copy(source, part)
+    book["Sheet"]["A9"] = "outside"
+    book.create_sheet("Notes")["A1"] = "elsewhere"
+    book.save(part)
+    convert = agent_render.conversion_of(part, tmp_path, sheet="Sheet", cell_range="A1:C1", width=0)
+    drawn = run_document_action(
+        runtime,
+        "render",
+        part,
+        ["--sheet", "Sheet", "--cell-range", "A1:C1"],
+        cwd=tmp_path,
+        convert=convert,
+    )
+    assert (drawn["status"], drawn["selected_pages"]) == ("complete", [1]), drawn
+    text = PdfReader(drawn["pdf"]).pages[0].extract_text()
+    assert "4" in text and "outside" not in text
+    assert find_prepared_pdf(tmp_path, drawn["source_sha256"]) is None
     calculated = run_document_action(runtime, "recalculate", source, [], cwd=tmp_path)
     assert (calculated["status"], calculated["formula_count"]) == ("complete", 1), calculated
     assert openpyxl.load_workbook(calculated["path"], data_only=True).active["C1"].value == 7
@@ -272,27 +293,42 @@ def chromium(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathF
 def test_markdown_and_html_are_printed_without_a_network(
     client: TestClient, listener: tuple[str, list[str]]
 ) -> None:
-    """The table, the code and the picture beside the file are there; a remote one is named."""
+    """Markdown is printed as the app's reading view draws it, pictures beside it included.
+
+    What is missing is named: a remote picture, and a diagram that is none.
+    """
     address, asked = listener
     root = root_of(client)
     (root / "figures").mkdir()
     (root / "notes").mkdir()
     Image.new("RGB", (80, 40), (200, 30, 30)).save(root / "figures" / "plot.png")
     (root / "notes" / "week.md").write_text(
-        "# Week 12\n\n| Site | Runs |\n| --- | --- |\n| Tahoe | 31 |\n\n"
+        "---\ntitle: Kept out\n---\n# Week 12\n\n| Site | Runs |\n| --- | --- |\n| Tahoe | 31 |\n\n"
         "```python\nprint(31 * 2)\n```\n\n"
+        "$$\\frac{\\alpha}{2}$$\n\n- [x] sampled[^1]\n\n[^1]: By hand.\n\n"
+        "```mermaid\nflowchart LR\n  A[Sample] --> B[Count]\n```\n\n"
+        "```mermaid\nno diagram\n```\n\n"
         f"![plot](../figures/plot.png)\n![remote]({address}/remote.png)\n",
         encoding="utf-8",
     )
     made, pdf = preview(client, "notes/week.md")
-    text = pdf.pages[0].extract_text()
-    for part in ("Week 12", "Tahoe 31", "print(31 * 2)"):
+    text = "\n".join(page.extract_text() for page in pdf.pages)
+    for part in ("Week 12", "Tahoe 31", "print(31 * 2)", "α", "Sample", "Count", "By hand."):
         assert part in text
-    assert "| ---" not in text and "```" not in text
-    assert any(image.image.size == (80, 40) for image in pdf.pages[0].images)
-    assert made["converter"] == "chromium"
-    [left_out] = made["omitted"]
-    assert left_out["kind"] == "picture" and f"{address}/remote.png" in left_out["reason"]
+    for source in ("| ---", "```", "\\frac", "[x]", "[^1]", "flowchart", "Kept out"):
+        assert source not in text
+    sizes = [image.image.size for page in pdf.pages for image in page.images]
+    assert (80, 40) in sizes
+    missing = {row["kind"]: row["reason"] for row in made["omitted"]}
+    assert set(missing) == {"picture", "diagram"}
+    assert f"{address}/remote.png" in missing["picture"]
+
+    # The PDF is kept while the picture beside the file is, too.
+    assert preview(client, "notes/week.md")[0]["reused"]
+    Image.new("RGB", (50, 50), (30, 30, 200)).save(root / "figures" / "plot.png")
+    made, pdf = preview(client, "notes/week.md")
+    assert not made["reused"]
+    assert (50, 50) in [image.image.size for page in pdf.pages for image in page.images]
 
     (root / "page.html").write_text(
         "<p id=said>not run</p><script>document.getElementById('said').textContent = 'script ran';"
@@ -303,3 +339,28 @@ def test_markdown_and_html_are_printed_without_a_network(
     _, pdf = preview(client, "page.html")
     assert "script ran" in pdf.pages[0].extract_text()
     assert asked == []
+
+
+@pytest.mark.usefixtures("chromium")
+def test_the_agent_sees_all_of_a_long_page(tmp_path: Path) -> None:
+    """An HTML page is pictured from its top to its end, with what scrolling makes appear."""
+    pytest.importorskip("pymupdf")
+    page = tmp_path / "report.html"
+    page.write_text(
+        "<body style='margin:0'><div style='height:4000px'></div>"
+        "<div id=end style='height:300px'></div><script>new IntersectionObserver((seen) => "
+        "seen.some((it) => it.isIntersecting) && (end.style.background = 'rgb(0, 128, 0)'))"
+        ".observe(end)</script>",
+        encoding="utf-8",
+    )
+    runtime = {
+        "helper_argv": [sys.executable, str(STACK_ROOT / "cli.py")],
+        "output_directory": str(tmp_path / "output"),
+    }
+    convert = agent_render.conversion_of(page, tmp_path, sheet="", cell_range="", width=390)
+    drawn = run_document_action(runtime, "render", page, [], cwd=tmp_path, convert=convert)
+    assert (drawn["status"], drawn["page_count"]) == ("complete", 3), drawn
+    assert drawn["screen"]["page_height"] == 4300
+    with Image.open(drawn["images"][-1]["path"]) as last:
+        assert last.width == 390
+        assert last.convert("RGB").getpixel((10, last.height - 10)) == (0, 128, 0)

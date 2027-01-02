@@ -26,6 +26,7 @@ same selected artifact store as an existing-path proposal.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -68,6 +69,7 @@ from clio_agent.gact.artifacts.storage import (
     ingest_artifact_identity,
 )
 from clio_agent.gact.artifacts.wire import declare_create_artifact_structured_content
+from clio_agent.runtime import old_formats
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -143,6 +145,7 @@ class RejectionReason(str, Enum):
     WOULD_OVERWRITE = "would_overwrite"  # inline content would clobber a non-owned file
     POLICY_DENIED = "policy_denied"  # a permission policy denied the content write
     PERMISSION_REQUIRED = "permission_required"  # policy=ask, no inline approver
+    OLD_FORMAT = "old_format"  # a format CLIO reads and does not write (runtime.old_formats)
 
 
 @dataclass(frozen=True)
@@ -209,6 +212,8 @@ class ProposalOutcome:
     #: ``""`` (nothing to merge) omits the key from ``to_wire`` — a plain dedup's wire
     #: shape stays byte-identical to before this field existed.
     enrichment: str = ""
+    #: What is worth knowing of the write of inline content, as ``{"reason", "message"}``.
+    notes: Sequence[Mapping[str, str]] = ()
 
     def to_wire(self) -> dict[str, Any]:
         """Project to the model-facing observation dict (bounded-repair-friendly)."""
@@ -234,6 +239,8 @@ class ProposalOutcome:
         }
         if self.enrichment:
             wire["enrichment"] = self.enrichment
+        if self.notes:
+            wire["notes"] = [dict(note) for note in self.notes]
         return wire
 
 
@@ -322,6 +329,26 @@ def promote_proposal(
         )
         return outcome
 
+    target_name = (proposal.name if proposal.content else proposal.path) or proposal.name
+    if old_formats.is_old_format(target_name):
+        outcome = _rejected(
+            proposal.name or artifact_name_for_path(target_name),
+            RejectionReason.OLD_FORMAT,
+            f"{old_formats.rule(target_name)}. Write and register "
+            f"{old_formats.modern_name(target_name).name}.",
+        )
+        _emit_proposal_event(
+            app,
+            sid,
+            turn_id=turn_id,
+            trace_id=trace_id,
+            agent_id=agent_id,
+            outcome=outcome,
+            proposal=proposal,
+            source="none",
+        )
+        return outcome
+
     root = _workspace_root(app, workspace_id)
     if root is None:
         outcome = _rejected(
@@ -343,6 +370,7 @@ def promote_proposal(
     source = "inline" if proposal.content else "path"
     # The selected store's ingestion outcome for both path and inline channels.
     path_ingest: Optional[IngestedIdentity] = None
+    notes: list[dict[str, str]] = []
     if proposal.content:
         # A content write is destructive — gate it (mode/overwrite/policy) BEFORE
         # touching disk, so the native tool honors the same write discipline every
@@ -360,7 +388,7 @@ def promote_proposal(
                 source=source,
             )
             return gate_reject
-        target, evidence, reject = _write_inline_content(proposal, root)
+        target, evidence, reject, notes = _write_inline_content(proposal, root)
         if reject is not None:
             _emit_proposal_event(
                 app,
@@ -489,6 +517,7 @@ def promote_proposal(
         )
         outcome = ProposalOutcome(
             accepted=True,
+            notes=notes,
             name=name,
             reason="already_registered",
             created=False,
@@ -590,6 +619,7 @@ def promote_proposal(
         )
         outcome = ProposalOutcome(
             accepted=True,
+            notes=notes,
             name=name,
             reason="already_registered",
             created=False,
@@ -620,6 +650,7 @@ def promote_proposal(
     _increment_proposal_count(app, sid, turn_id, workspace_id, name)
     outcome = ProposalOutcome(
         accepted=True,
+        notes=notes,
         name=name,
         created=True,
         version=mint.version,

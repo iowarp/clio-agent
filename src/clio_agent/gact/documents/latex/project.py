@@ -41,6 +41,7 @@ _SOURCE_SUFFIXES = frozenset(
         ".clo",
         ".cfg",
         ".def",
+        ".fd",
         ".png",
         ".jpg",
         ".jpeg",

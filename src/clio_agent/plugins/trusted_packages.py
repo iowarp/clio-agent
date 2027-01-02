@@ -26,6 +26,7 @@ from clio_agent.plugins import bundled_packages
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, running_python
 from clio_agent.plugins.environments import PluginEnvironments
+from clio_agent.plugins.npm_lock import NpmLock, brought_lock
 from clio_agent.plugins.personal_state import holder_of
 from clio_agent.plugins.personal_versions import version_id
 from clio_agent.plugins.records import PluginRecord
@@ -35,10 +36,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Found", "find", "kept", "known", "looked_up"]
+__all__ = ["Found", "find", "keep_npm", "kept", "known", "known_npm", "looked_up"]
 
 #: Where they are in the record: by plugin, and by the requirements they stand for.
 _KEY = "packages"
+_NPM_KEY = "npm_packages"
 
 
 @dataclass
@@ -48,6 +50,8 @@ class Found:
     records: dict[str, PluginRecord] = field(default_factory=dict)
     locks: dict[str, Lock] = field(default_factory=dict)
     problems: dict[str, PluginPackagesError] = field(default_factory=dict)
+    #: Those with npm packages, which each package says exactly itself.
+    npm: dict[str, PluginRecord] = field(default_factory=dict)
 
     def keep(self, entry: dict[str, Any]) -> list[dict[str, Any]]:
         """Put them in the marketplace's ``entry``; what could not be had, as diagnostics.
@@ -68,6 +72,15 @@ class Found:
     def start(self) -> None:
         """Start installing them, in the background."""
 
+        from clio_agent.plugins.npm_packages import NpmPackages  # noqa: PLC0415 - heavy
+
+        for plugin, record in self.npm.items():
+            if plugin in self.problems:
+                continue
+            npm = brought_lock(Path(record.root), record.npm_requirements)
+            if npm is not None:
+                ref = f"{record.marketplace}/{plugin}"
+                NpmPackages().start(ref, version_id(record.root), npm)
         for plugin, lock in self.locks.items():
             record = self.records[plugin]
             ref = f"{record.marketplace}/{plugin}"
@@ -90,18 +103,24 @@ def find(store: PluginStore, market: str, plugins: Iterable[str] = ()) -> Found:
         plugins: Those of its plugins; all when it is empty.
     """
 
+    from clio_agent.plugins.npm_locks import npm_lock_for  # noqa: PLC0415 - it uses this
+
     entry, wanted, found = store.view()["marketplaces"].get(market) or {}, set(plugins), Found()
     if entry.get("place"):
         return found
     for record in (*store.every_installed_record(), *store.pending()):
-        if (
-            record.marketplace != market
-            or not record.requirements
-            or (wanted and record.id not in wanted)
-            or (Path(record.root) / LOCK_FILE).is_file()
-        ):
+        if record.marketplace != market or (wanted and record.id not in wanted):
+            continue
+        if record.npm_requirements:
+            found.npm[record.id] = record
+        if not record.requirements or (Path(record.root) / LOCK_FILE).is_file():
             continue
         found.records[record.id] = record  # the version that waits comes last, and is trusted
+    for plugin, record in found.npm.items():
+        try:
+            npm_lock_for(store, market, plugin, Path(record.root), record.npm_requirements)
+        except PluginPackagesError as exc:
+            found.problems[plugin] = exc
     for plugin, record in found.records.items():
         if kept(entry, plugin, record.requirements) is not None:
             continue
@@ -150,6 +169,29 @@ def looked_up(store: PluginStore, market: str, plugin: str, requirements: tuple[
                 return other  # another server did it first
             _put(holder, plugin, lock)
     return lock
+
+
+def known_npm(
+    store: PluginStore, market: str, plugin: str, requirements: Iterable[str]
+) -> NpmLock | None:
+    """The npm packages kept with the trust in a plugin that brings no list of them."""
+
+    kept_here = (_holder(store.view(), market).get(_NPM_KEY) or {}).get(plugin) or {}
+    text = kept_here.get(_npm_name(requirements))
+    return NpmLock.parse(text) if text else None
+
+
+def keep_npm(store: PluginStore, market: str, plugin: str, lock: NpmLock) -> NpmLock:
+    """Keep the npm packages looked up for a plugin that is used; those kept first stay."""
+
+    with store.changing() as state:
+        rows = _holder(state, market).setdefault(_NPM_KEY, {}).setdefault(plugin, {})
+        text = rows.setdefault(_npm_name(lock.requirements), lock.text)
+    return NpmLock.parse(text)
+
+
+def _npm_name(requirements: Iterable[str]) -> str:
+    return hashlib.sha256(json.dumps(sorted(requirements)).encode()).hexdigest()[:16]
 
 
 def _holder(state: dict[str, Any], market: str) -> dict[str, Any]:

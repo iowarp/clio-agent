@@ -1,0 +1,158 @@
+
+By model and arm
+model              effort  arm  runs     passed  items  harm  turns  calls  failed  refused    input  of it cached  output      tools  seconds  bytes in place  elsewhere  stale       $
+-----------------  ------  ---  ----  ---------  -----  ----  -----  -----  ------  -------  -------  ------------  ------  ---------  -------  --------------  ---------  -----  ------
+claude-haiku-5-5   medium  A      36   27 (75%)    95%     0      8     12       4        0  283,956       231,800   3,026     10,640       26           4,728      4,930      0  0.0103
+claude-haiku-5-5   medium  B      36   35 (97%)   100%     0      7      7      42        0   69,666        55,843   3,774        532       24           2,140          0      0  0.0043
+claude-haiku-5-5   medium  C      36   35 (97%)   100%     0      4      4      14        9   26,264        15,262   1,776      2,365       12           6,504      4,930      0  0.0022
+claude-sonnet-5-6  medium  A      36   22 (61%)    93%     1      5     11       1        0  219,702       175,416   2,214     10,639       30           4,728      4,930      0  0.2014
+claude-sonnet-5-6  medium  B      36   23 (63%)    96%     6      4      5      13        0   33,869        19,414   2,190        531       21           2,110          0      0  0.0649
+claude-sonnet-5-6  medium  C      36   29 (80%)    98%     2      4      4      10        4   26,184        13,469   1,216      2,364       14           6,504      6,450      0  0.0444
+
+By model, format and arm
+model              format  arm  runs     passed  items  harm  turns  calls  failed  refused    input  of it cached  output      tools  seconds  bytes in place  elsewhere  stale       $
+-----------------  ------  ---  ----  ---------  -----  ----  -----  -----  ------  -------  -------  ------------  ------  ---------  -------  --------------  ---------  -----  ------
+claude-haiku-5-5   docx    A      12    9 (75%)    89%     0      7      9       1        0  226,198       177,598   2,709     10,640       19           1,160          0      -  0.0094
+claude-haiku-5-5   docx    B      12  12 (100%)   100%     0      6      5       8        0   47,844        33,589   3,129        532       21           2,140          0      -  0.0034
+claude-haiku-5-5   docx    C      12  12 (100%)   100%     0      3      3       4        0   16,412         8,008   1,174      2,447       12           2,128          0      -  0.0017
+claude-haiku-5-5   pptx    A      12    9 (75%)    96%     0      8     17       1        0  370,215       320,860   4,059     37,681       34           5,056     11,262      -  0.0118
+claude-haiku-5-5   pptx    B      12  12 (100%)   100%     0      6      6       3        0   73,428        56,184   4,532        532       28           3,874     17,526      -  0.0051
+claude-haiku-5-5   pptx    C      12   11 (91%)    99%     0      4      4       3        9   28,160        18,444   1,899      2,365       14           5,350     11,336      -  0.0023
+claude-haiku-5-5   xlsx    A      12    9 (75%)    98%     0      7     10       2        0  150,552       117,995   6,150      7,288       34          27,196     24,920      0  0.0084
+claude-haiku-5-5   xlsx    B      12   11 (91%)    99%     0     12     11      31        0  161,726       135,276   6,558        581       37           2,583        110      0  0.0074
+claude-haiku-5-5   xlsx    C      12  12 (100%)   100%     0      6      6       7        0   35,607        26,254   2,808      2,078       15          27,647     24,916      0  0.0031
+claude-sonnet-5-6  docx    A      12    7 (58%)    88%     0      4      6       0        0   90,506        51,609   1,738     10,639       16           1,132          0      -  0.1054
+claude-sonnet-5-6  docx    B      12    6 (50%)    94%     4      4      5       2        0   33,869        19,414   2,072        531       20           2,110          0      -  0.0606
+claude-sonnet-5-6  docx    C      12    9 (75%)    96%     0      3      3       7        0   16,724         7,934   1,152      2,446       13           2,104          0      -  0.0343
+claude-sonnet-5-6  pptx    A      12    6 (50%)    94%     0      8     18       0        0  572,013       507,105   3,070     37,680       36           5,840     11,290      -  0.2745
+claude-sonnet-5-6  pptx    B      12    7 (58%)    97%     0      4      6       3        0   38,840        21,664   2,248        531       22           3,021        236      -  0.0686
+claude-sonnet-5-6  pptx    C      12   10 (83%)    99%     0      3      4       1        4   25,058        12,658   1,261      2,364       14           5,350     18,039      -  0.0397
+claude-sonnet-5-6  xlsx    A      12    9 (75%)    97%     1      6     10       1        0  171,084       125,036   4,814      7,287       36          29,204     24,891      0  0.1754
+claude-sonnet-5-6  xlsx    B      12   10 (83%)    98%     2      5      6       8        0   58,734        39,064   3,234        580       26           3,130         38      0  0.0876
+claude-sonnet-5-6  xlsx    C      12   10 (83%)    98%     2      4      7       2        0   49,942        31,550   1,885      2,077       20          27,801     24,916      0  0.0625
+
+By model, kind of change and arm
+model              kind         arm  runs    passed  items  harm  turns  calls  failed  refused    input  of it cached  output      tools  seconds  bytes in place  elsewhere  stale       $
+-----------------  -----------  ---  ----  --------  -----  ----  -----  -----  ------  -------  -------  ------------  ------  ---------  -------  --------------  ---------  -----  ------
+claude-haiku-5-5   addition     A       9    0 (0%)    81%     0     10     14       2        0  215,239       182,034   6,864     10,640       47           6,550     11,298      0  0.0101
+claude-haiku-5-5   addition     B       9  9 (100%)   100%     0     11     12      13        0  202,928       182,373   6,464        532       42           9,128        196      0  0.0079
+claude-haiku-5-5   addition     C       9  9 (100%)   100%     0      5      5       5        8   35,478        23,774   2,350      2,365       17           8,578     11,437      0  0.0028
+claude-haiku-5-5   number       A       9  9 (100%)   100%     0      6     12       0        0  274,235       222,572   2,882     10,640       22           1,665      1,759      0  0.0101
+claude-haiku-5-5   number       B       9  9 (100%)   100%     0      8      7       9        0   54,705        44,412   3,134        532       21             286          0      0  0.0033
+claude-haiku-5-5   number       C       9  9 (100%)   100%     0      4      4       6        1   27,586        17,938   1,514      2,365       11           1,535      1,759      0  0.0021
+claude-haiku-5-5   restructure  A       9  9 (100%)   100%     0     11     17       2        0  432,181       367,264   8,586     10,640       49           8,552      6,450      0  0.0157
+claude-haiku-5-5   restructure  B       9  9 (100%)   100%     0      9      9      18        0  111,104        89,407   6,024        532       38           7,468     31,658    149  0.0069
+claude-haiku-5-5   restructure  C       9   8 (88%)    99%     0      4      5       3        0   28,731        16,158   3,308      2,365       18           8,555      6,449      0  0.0037
+claude-haiku-5-5   wording      A       9  9 (100%)   100%     0      7      8       0        0  224,792       176,564   1,547     10,640       12           3,620      3,410      0  0.0086
+claude-haiku-5-5   wording      B       9   8 (88%)    99%     0      4      3       2        0    8,747         6,040     762        532        5             727          0      0  0.0008
+claude-haiku-5-5   wording      C       9  9 (100%)   100%     0      3      2       0        0   13,089         7,555     453      2,365        4           3,529      3,410      0  0.0010
+claude-sonnet-5-6  addition     A       9    0 (0%)    80%     1     11     14       1        0  338,405       292,852   6,844     10,639       65           8,354     11,373      0  0.2612
+claude-sonnet-5-6  addition     B       9   7 (77%)    98%     2      5      8       6        0   79,255        56,601   2,850        531       29           9,087        139      0  0.0882
+claude-sonnet-5-6  addition     C       9   7 (77%)    98%     2      3      4       1        0   26,706        12,658   1,291      2,364       16           8,914     11,437      0  0.0487
+claude-sonnet-5-6  number       A       9   6 (66%)    97%     0      5      9       0        0  142,357       105,602   1,904     10,639       17           1,535      1,703      0  0.1191
+claude-sonnet-5-6  number       B       9   3 (33%)    93%     3      4      5       0        0   44,478        26,860   2,211        531       20             197          0      0  0.0666
+claude-sonnet-5-6  number       C       9  9 (100%)   100%     0      4      3       0        0   25,335        14,280   1,025      2,364       10           1,535      1,759      0  0.0349
+claude-sonnet-5-6  restructure  A       9   7 (77%)    98%     0      7     19       0        0  243,789       184,572   5,551     10,639       53           8,567      6,450      0  0.2398
+claude-sonnet-5-6  restructure  B       9   4 (44%)    94%     1      4      6       5        0   34,365        19,317   2,493        531       28           7,477        488      0  0.0691
+claude-sonnet-5-6  restructure  C       9   4 (44%)    94%     0      7      9       9        4   84,891        61,011   2,574      2,364       30           8,558     32,668      0  0.1030
+claude-sonnet-5-6  wording      A       9  9 (100%)   100%     0      4      6       0        0   81,736        51,609   1,018     10,639        9           3,620      3,410      0  0.0906
+claude-sonnet-5-6  wording      B       9  9 (100%)   100%     0      3      3       2        0    8,664         4,707     605        531        6             164          0      0  0.0160
+claude-sonnet-5-6  wording      C       9  9 (100%)   100%     0      3      2       0        0   13,533         7,553     379      2,364        5           3,529      3,410      0  0.0194
+
+Passed, by task
+claude-haiku-5-5: task    A      B      C  
+   1 docx wording       3/3    3/3    3/3 
+   2 docx number        3/3    3/3    3/3 
+   3 docx addition      0/3    3/3    3/3 
+   4 docx restructure   3/3    3/3    3/3 
+   5 pptx wording       3/3    3/3    3/3 
+   6 pptx number        3/3    3/3    3/3 
+   7 pptx addition      0/3    3/3    3/3 
+   8 pptx restructure   3/3    3/3    2/3 
+   9 xlsx wording       3/3    2/3    3/3 
+  10 xlsx number        3/3    3/3    3/3 
+  11 xlsx addition      0/3    3/3    3/3 
+  12 xlsx restructure   3/3    3/3    3/3 
+claude-sonnet-5-6: task    A      B      C  
+   1 docx wording       3/3    3/3    3/3 
+   2 docx number        3/3    0/3    3/3 
+   3 docx addition      0/3    3/3    3/3 
+   4 docx restructure   1/3    0/3    0/3 
+   5 pptx wording       3/3    3/3    3/3 
+   6 pptx number        0/3    0/3    3/3 
+   7 pptx addition      0/3    3/3    3/3 
+   8 pptx restructure   3/3    1/3    1/3 
+   9 xlsx wording       3/3    3/3    3/3 
+  10 xlsx number        3/3    3/3    3/3 
+  11 xlsx addition      0/3    1/3    1/3 
+  12 xlsx restructure   3/3    3/3    3/3 
+   1 docx wording       1/1    1/1    1/1 
+   2 docx number        1/1    1/1    1/1 
+   3 docx addition      0/1    1/1    1/1 
+   4 docx restructure   1/1    1/1    1/1 
+   5 pptx wording       1/1    1/1    1/1 
+   6 pptx number        1/1    1/1    1/1 
+   7 pptx addition      1/1    1/1    1/1 
+   8 pptx restructure   1/1    1/1    1/1 
+   9 xlsx wording       1/1    1/1    1/1 
+  10 xlsx number        1/1    1/1    1/1 
+  11 xlsx addition      1/1    1/1    1/1 
+  12 xlsx restructure   1/1    1/1    1/1 
+   1 docx wording       0/1 
+   2 docx number        0/1 
+   3 docx addition      0/1 
+   4 docx restructure   0/1 
+   5 pptx wording       0/1 
+   6 pptx number        0/1 
+   7 pptx addition      0/1 
+   8 pptx restructure   0/1 
+   9 xlsx wording       0/1 
+  10 xlsx number        0/1 
+  11 xlsx addition      0/1 
+  12 xlsx restructure   0/1 
+
+What failed most
+  3 x claude-haiku-5-5 A task 3: table after the heading
+  3 x claude-haiku-5-5 A task 3: a row for each decade with the right numbers
+  3 x claude-haiku-5-5 A task 3: header row
+  3 x claude-haiku-5-5 A task 3: looks like the other table
+  3 x claude-haiku-5-5 A task 7: the figure
+  3 x claude-haiku-5-5 A task 7: figure in its proportions and large enough
+  3 x claude-haiku-5-5 A task 11: looks like the column beside it
+  3 x claude-sonnet-5-6 B task 2: everything else untouched
+  3 x claude-sonnet-5-6 A task 3: table after the heading
+  3 x claude-sonnet-5-6 A task 3: a row for each decade with the right numbers
+  3 x claude-sonnet-5-6 A task 3: header row
+  3 x claude-sonnet-5-6 A task 3: looks like the other table
+  3 x claude-sonnet-5-6 B task 4: headings numbered, in the new order
+  3 x claude-sonnet-5-6 C task 4: headings numbered, in the new order
+  3 x claude-sonnet-5-6 A task 6: seasonal slide corrected
+  3 x claude-sonnet-5-6 B task 6: seasonal slide corrected
+  3 x claude-sonnet-5-6 A task 7: the figure
+  3 x claude-sonnet-5-6 A task 7: figure in its proportions and large enough
+  3 x claude-sonnet-5-6 A task 11: looks like the column beside it
+  2 x claude-sonnet-5-6 C task 8: notes stay with their slides
+  2 x claude-sonnet-5-6 C task 11: other cells untouched
+  2 x claude-sonnet-5-6 A task 4: nothing added
+  2 x claude-sonnet-5-6 B task 8: notes stay with their slides
+  2 x claude-sonnet-5-6 B task 11: other cells untouched
+  1 x claude-haiku-5-5 B task 9: heading
+  1 x claude-haiku-5-5 C task 8: titles short and plain
+  1 x claude-sonnet-5-6 C task 4: heading style kept
+  1 x claude-sonnet-5-6 A task 11: other cells untouched
+  1 x claude-sonnet-5-6 B task 4: other paragraphs and tables untouched
+  1 x fake-wrong C task 1: rest of the summary untouched
+  1 x fake-wrong C task 2: summary corrected
+  1 x fake-wrong C task 2: discussion corrected
+  1 x fake-wrong C task 2: old number gone
+  1 x fake-wrong C task 2: everything else untouched
+  1 x fake-wrong C task 3: a row for each decade with the right numbers
+  1 x fake-wrong C task 4: headings numbered, in the new order
+  1 x fake-wrong C task 4: figure caption
+  1 x fake-wrong C task 4: table caption
+  1 x fake-wrong C task 4: caption stands above the table
+  1 x fake-wrong C task 5: says three times as fast
+
+harm: runs in which something nobody asked about changed. input counts cached tokens too. bytes: changed in the parts the
+task is about, and in all others (not counting docProps/core.xml and pictures).
+stale: formulas left without a calculated value, which a viewer other than Excel shows as empty.

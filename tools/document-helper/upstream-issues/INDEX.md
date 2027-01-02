@@ -19,6 +19,7 @@ Each folder is one issue: `ISSUE.md` is the text (its first line is the title), 
 | [11-script-fonts-and-lines](11-script-fonts-and-lines/ISSUE.md) | 11 | medium | fix(docx): only runs marked as complex script take the complex-script size | 88 | 05, 10 |
 | [12-worksheet-print-metrics](12-worksheet-print-metrics/ISSUE.md) | 12 | medium | fix(xlsx): column widths follow the substitute font, and text centred across a selection is cut off | 165 | none |
 | [14-legacy-worksheet-drawings](14-legacy-worksheet-drawings/ISSUE.md) | 14 | medium | feat(xls): use the print area and read text boxes of an .xls file | 386 | 08 |
+| [36-legacy-drawings-in-a-copy](36-legacy-drawings-in-a-copy/ISSUE.md) | 36 | medium | fix(xls): pictures and text boxes of an .xls file are lost in its .xlsx copy | 16 | 06, 08, 09, 12, 13, 14, 22, 23, 24, 25 |
 | [15-svg-pictures](15-svg-pictures/ISSUE.md) | 15 | medium | feat(pptx): draw an SVG picture that has no PNG beside it | 110 | none |
 | [16-hanging-ideographic-spaces](16-hanging-ideographic-spaces/ISSUE.md) | 16 | medium | fix(text): ideographic spaces at the end of a line make empty lines | 12 | none |
 | [17-east-asian-punctuation](17-east-asian-punctuation/ISSUE.md) | 17 | medium | feat(docx): squeeze full-width punctuation as Word does | 138 | none |

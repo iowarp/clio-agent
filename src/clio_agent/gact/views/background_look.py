@@ -172,7 +172,7 @@ def look(app: Any, session_id: str, target: Target) -> Seen:
 
     async def opened() -> tuple[OpenView, bool]:
         try:
-            view = await open_view(app, _workspace(app, session_id), request)
+            view = await open_view(app, _workspace(app, session_id), request, wait=True)
         except PageSourceError as exc:
             raise NotShown(exc.reason.value, str(exc)) from exc
         except (HTTPException, LookupError) as exc:

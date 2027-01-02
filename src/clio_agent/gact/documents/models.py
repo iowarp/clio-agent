@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any, Literal, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -17,6 +18,9 @@ DocumentProfile = Literal[
     "odf-text",
     "odf-sheet",
     "odf-slides",
+    "old-word",
+    "old-sheet",
+    "old-slides",
     "image",
     "binary",
 ]
@@ -34,6 +38,17 @@ AnchorProfile = Literal[
 #: advertised in the ``x_clio_document_artifacts`` capability.
 DOCUMENT_PROFILES: tuple[str, ...] = tuple(p for p in get_args(DocumentProfile) if p != "binary")
 ANCHOR_PROFILES: tuple[str, ...] = get_args(AnchorProfile)
+
+
+class QuotedText(StrEnum):
+    """Which text of a file a quote was selected in."""
+
+    #: The file as it is written, its markup included.
+    source = "source"
+    #: The file as a page shows it, without its markup.
+    rendered = "rendered"
+
+
 ReviewStatus = Literal[
     "draft", "queued", "dispatched", "human-note", "failed", "stale", "discarded"
 ]
@@ -45,7 +60,9 @@ class DocumentAnchor(BaseModel):
     """What one comment points at, in the coordinates of the thing it was made on.
 
     The one selection model for comments, reviews and attachments (comments plan rule 1).
-    ``text-quote`` and ``pdf-quad`` carry text; ``region`` a normalized rectangle (``rect``
+    ``text-quote`` and ``pdf-quad`` carry text, and a ``text-quote`` says in ``quoted_from``
+    which text of the file ``exact``, ``prefix``, ``suffix``, ``start`` and ``end`` are of
+    (``None``: whoever made it did not say); ``region`` a normalized rectangle (``rect``
     as x, y, width, height in 0..1 of the page or image shown, with ``page_index`` when
     paged and the natural size of what was shown); ``dom`` a picked element (``selector``,
     ``tag``, excerpts, and its ``rect`` in CSS pixels of a ``viewport_width`` wide view; an
@@ -53,7 +70,8 @@ class DocumentAnchor(BaseModel):
     ``source`` names a target that is not an artifact: a browser page (``page``:
     ``{id, url, title}``, ``captured_at``, and for a picked element its accessibility
     target ``ax``: ``{role, name}``), an agent answer (``message_id``) or an A2UI
-    surface (``surface``, ``component_id``, ``revision``, and the data under the mark).
+    surface (``surface``, ``component_id``, ``revision``, and the data under the mark), or
+    the workspace file a quoted passage is in (``path``, ``lines``, ``file_revision``).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -62,6 +80,7 @@ class DocumentAnchor(BaseModel):
     exact: str = ""
     prefix: str = ""
     suffix: str = ""
+    quoted_from: Optional[QuotedText] = None
     source_path: str = ""
     start: Optional[int] = Field(default=None, ge=0)
     end: Optional[int] = Field(default=None, ge=0)
@@ -278,6 +297,8 @@ class DocumentManifest(BaseModel):
     native_open: bool
     rendition_formats: list[str] = Field(default_factory=list)
     pdf_rendition_artifact_id: str = ""
+    #: Its file, from the workspace's folder: the pictures it names lie beside it.
+    path: str = ""
     #: For a PDF CLIO made: the characters no font has, a question mark each on its pages.
     missing_characters: list[str] = Field(default_factory=list)
     #: The scripts they are of: ``script``, how many ``characters``, and a free ``font`` that has it.
@@ -288,4 +309,11 @@ class DocumentManifest(BaseModel):
     #: What else of the document its PDF does not show: ``kind``, ``reason``, and the ``places``
     #: it is on, counted in ``unit`` (``page``, ``sheet`` or ``slide``).
     omitted: list[dict[str, Any]] = Field(default_factory=list)
+    #: The workspace path of a file a modern copy can be made of
+    #: (``POST /v1/workspaces/{id}/modern-copies``). Empty for any other.
+    copy_source: str = ""
+    #: Of a modern copy: the name of the file it was made from, and what of it is not here
+    #: (:class:`~clio_agent.runtime.document_helper_contract.Lost`).
+    made_from: str = ""
+    not_carried_over: list[dict[str, Any]] = Field(default_factory=list)
     provenance: dict[str, Any] = Field(default_factory=dict)

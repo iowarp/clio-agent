@@ -8,7 +8,7 @@ in Technical details. A failed build is a failure even when a PDF was made.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -17,6 +17,7 @@ __all__ = [
     "latex_build_start",
     "latex_locate_presentation",
     "latex_outline_presentation",
+    "problem_blocks",
 ]
 
 #: Problems shown individually; the rest are counted, never silently dropped.
@@ -34,7 +35,14 @@ _LABELS = {
     "font_warning": "Font substitution",
     "warning": "Warning",
 }
-_SEVERITY = {"overfull_box": "warning", "font_warning": "info", "warning": "warning"}
+_SEVERITY = {
+    # A ``?`` on the page of a paper that builds.
+    "undefined_reference": "warning",
+    "undefined_citation": "warning",
+    "overfull_box": "warning",
+    "font_warning": "info",
+    "warning": "warning",
+}
 _ORDER = list(_LABELS)
 
 
@@ -64,6 +72,61 @@ def _count_text(counts: Mapping[str, Any]) -> str:
             plural = _PLURALS.get(kind, singular + "s")
             parts.append(f"{number} {singular if number == 1 else plural}")
     return ", ".join(parts)
+
+
+def problem_blocks(entry: str, problems: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A build's problems, the gravest first, each opening its file at its line.
+
+    Args:
+        entry: The paper's main file, whose folder the problems' files are named from.
+        problems: The build's diagnostics, as the results have them.
+    """
+    blocks: list[dict[str, Any]] = []
+    diagnostics = sorted(
+        problems,
+        key=lambda item: (
+            _ORDER.index(str(item.get("kind"))) if item.get("kind") in _ORDER else len(_ORDER)
+        ),
+    )
+    for index, item in enumerate(diagnostics[:MAX_LISTED]):
+        kind = str(item.get("kind") or "")
+        label = _LABELS.get(kind, kind.replace("_", " ").capitalize())
+        message = str(item.get("message") or "")
+        file, line = str(item.get("file") or ""), int(item.get("line") or 0)
+        severity = _SEVERITY.get(kind, "error")
+        if file:
+            folder = PurePosixPath(entry).parent if entry else PurePosixPath(".")
+            blocks.append(
+                {
+                    "id": f"problem-{index}",
+                    "type": "link",
+                    "target": "file",
+                    "uri": str(folder / file) if str(folder) != "." else file,
+                    "line": line or None,
+                    "label": f"{label} at {file}{f':{line}' if line else ''}: {message}",
+                    "severity": severity,
+                }
+            )
+        else:
+            blocks.append(
+                {
+                    "id": f"problem-{index}",
+                    "type": "text",
+                    "label": label,
+                    "text": message,
+                    "severity": severity,
+                }
+            )
+    if len(diagnostics) > MAX_LISTED:
+        blocks.append(
+            {
+                "id": "problems-more",
+                "type": "text",
+                "label": "More problems",
+                "text": f"{len(diagnostics) - MAX_LISTED} more are in Technical details.",
+            }
+        )
+    return blocks
 
 
 def latex_build_start(args: Mapping[str, Any]) -> dict[str, Any]:
@@ -170,49 +233,7 @@ def latex_build_presentation(
         )
     pages = int(row.get("page_count") or 0)
     diagnostics = [item for item in row.get("diagnostics") or [] if isinstance(item, Mapping)]
-    diagnostics.sort(
-        key=lambda item: (
-            _ORDER.index(str(item.get("kind"))) if item.get("kind") in _ORDER else len(_ORDER)
-        )
-    )
-    for index, item in enumerate(diagnostics[:MAX_LISTED]):
-        kind = str(item.get("kind") or "")
-        label = _LABELS.get(kind, kind.replace("_", " ").capitalize())
-        message = str(item.get("message") or "")
-        file, line = str(item.get("file") or ""), int(item.get("line") or 0)
-        severity = _SEVERITY.get(kind, "error")
-        if file:
-            folder = PurePosixPath(entry).parent if entry else PurePosixPath(".")
-            blocks.append(
-                {
-                    "id": f"problem-{index}",
-                    "type": "link",
-                    "target": "file",
-                    "uri": str(folder / file) if str(folder) != "." else file,
-                    "line": line or None,
-                    "label": f"{label} at {file}{f':{line}' if line else ''}: {message}",
-                    "severity": severity,
-                }
-            )
-        else:
-            blocks.append(
-                {
-                    "id": f"problem-{index}",
-                    "type": "text",
-                    "label": label,
-                    "text": message,
-                    "severity": severity,
-                }
-            )
-    if len(diagnostics) > MAX_LISTED:
-        blocks.append(
-            {
-                "id": "problems-more",
-                "type": "text",
-                "label": "More problems",
-                "text": f"{len(diagnostics) - MAX_LISTED} more are in Technical details.",
-            }
-        )
+    blocks.extend(problem_blocks(entry, diagnostics))
     venue = row.get("venue") if isinstance(row.get("venue"), Mapping) else None
     if venue:
         for index, check in enumerate(venue.get("checks") or []):

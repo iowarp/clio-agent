@@ -11,6 +11,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |
 | `requirements = ["pymatgen>=2026.1"]` | Python packages, as wheels, in an environment of its own | Installs |
+| `npm_requirements = ["katex@0.16.11"]` | npm packages for its pages and its Node.js programs, by exact version (`references/view.md`, "A library") | Installs |
 | `runtimes = [Runtime.tectonic]` | A program CLIO installs: `chromium`, `tectonic`, `documents`, `ripgrep`, `github_cli` | Downloads |
 | `@tool(read_only=True)` or `permission=Action.allow` | The tool runs without asking | Runs without asking. It says "can only read" with `read_only=True`, "can change files" with `read_only=False`, and neither when you leave it out |
 | `@hook(..., may=[...])` | What the behavior may do | Can see, change, stop or ask |

@@ -42,6 +42,11 @@ PACKAGED_PYTHON_ACTION = (
     "checkout run `uv sync --managed-python` (or set UV_MANAGED_PYTHON=1) to rebuild "
     "its environment, then retry Set up protected execution."
 )
+#: This computer has no MXC, such as a Windows build or edition without it: Codex says so before
+#: it starts anything.
+REASON_MXC_NOT_HERE = "codex_mxc_not_on_this_computer"
+#: How Codex says it. Any other failure to start is a check that failed.
+_NOT_HERE = "native MXC is unavailable on this executor"
 #: Why MXC is not used though this Codex has it: its check ran, and did not come out.
 CHECKS_THAT_FAILED = (
     REASON_MXC_UNVERIFIED,
@@ -203,7 +208,11 @@ def _matching_receipt(binary: str, version: str = "") -> dict[str, Any]:
         or not isinstance(recorded_identity.get("version"), str)
         or receipt.get("status") not in ("verified", "unavailable")
         or receipt.get("reason")
-        not in ((REASON_MXC_VERIFIED,) if receipt["status"] == "verified" else CHECKS_THAT_FAILED)
+        not in (
+            (REASON_MXC_VERIFIED,)
+            if receipt["status"] == "verified"
+            else (*CHECKS_THAT_FAILED, REASON_MXC_NOT_HERE)
+        )
     ):
         return {}
     try:
@@ -226,8 +235,19 @@ def last_outcome(binary: str, version: str) -> dict[str, Any]:
     return _outcome(receipt) if receipt else {}
 
 
+def _not_started(detail: str) -> str:
+    """Why Codex ended before the probe ran, by what it said."""
+    return (
+        REASON_MXC_NOT_HERE if _NOT_HERE in " ".join(detail.split()) else REASON_MXC_LAUNCH_FAILED
+    )
+
+
 def _outcome(receipt: dict[str, Any]) -> dict[str, Any]:
     outcome = {"status": receipt["status"], "reason": receipt["reason"]}
+    if (
+        receipt["reason"] == REASON_MXC_LAUNCH_FAILED
+    ):  # a receipt from before the two were told apart
+        outcome["reason"] = _not_started(str(receipt.get("detail") or ""))
     if receipt.get("detail"):
         outcome["detail"] = receipt["detail"]
     return outcome
@@ -340,8 +360,10 @@ def _prepare_mxc_locked(
         identity = _identity(binary, version)
         outcome = _run_qualification(binary, probe)
         if not outcome.verified:
-            logger.warning(
-                "reason=%s MXC qualification unavailable: %s", outcome.reason, outcome.detail
+            logger.log(
+                logging.INFO if outcome.reason == REASON_MXC_NOT_HERE else logging.WARNING,
+                "reason=%s MXC qualification unavailable: %s",
+                *(outcome.reason, outcome.detail),
             )
         result = {
             "status": "verified" if outcome.verified else "unavailable",
@@ -405,7 +427,7 @@ def _probe_mxc(binary: str) -> MxcProbe:
         if run.timed_out:
             return MxcProbe(False, REASON_MXC_PROBE_TIMEOUT, run.describe())
         if run.returncode != 0 or not (workspace / "checks.json").is_file():
-            return MxcProbe(False, REASON_MXC_LAUNCH_FAILED, run.describe())
+            return MxcProbe(False, _not_started(said := run.describe()), said)
         checks = json.loads((workspace / "checks.json").read_text())
         witnesses = {
             name: isinstance(checks, dict) and checks.get(name) is True for name in sorted(_CHECKS)

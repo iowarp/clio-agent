@@ -35,9 +35,26 @@ ALLOWED = {
     "tools/document-helper/patches/12-worksheet-print-metrics.patch": (
         "a workbook names the program that saved it"
     ),
+    "tools/document-helper/test/files/everything.rtf": "a test file it saved names it",
     "tools/document-helper/test/files/layouts.py": "makes test files; CI never runs it",
     "tools/document-helper/test/files/make.py": "makes test files; CI never runs it",
+    "tools/document-helper/test/files/old.py": "makes old-format test files; CI never runs it",
     "tools/document-helper/test/files/report.rtf": "a test file it saved names it",
+    "tools/document-helper/upstream-issues/08-legacy-and-opendocument/ISSUE.md": (
+        "an issue for the engine's author says which program wrote the example"
+    ),
+    "tools/document-helper/upstream-issues/08-legacy-and-opendocument/section.rtf": (
+        "an example file it saved names it"
+    ),
+    "tools/document-helper/upstream-issues/12-worksheet-print-metrics/suggestion.diff": (
+        "the suggested fix is patch 12, where a workbook names the program that saved it"
+    ),
+    "tools/document-helper/upstream-issues/25-legacy-charts-of-newer-excel/ISSUE.md": (
+        "an issue for the engine's author says which program wrote the example"
+    ),
+    "tools/document-helper/upstream-issues/36-legacy-drawings-in-a-copy/ISSUE.md": (
+        "an issue for the engine's author says which program wrote the example"
+    ),
 }
 
 

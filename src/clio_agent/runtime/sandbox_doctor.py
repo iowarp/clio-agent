@@ -19,6 +19,7 @@ from clio_agent.runtime import sandbox as sb
 from clio_agent.runtime import sandbox_weaker
 from clio_agent.runtime.health_remedies import next_step
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
+from clio_agent.runtime.stronger_sandbox import allow_command, settings_in_the_way
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,17 @@ LANDLOCK_NOTE = (
     "It cannot close a folder inside a workspace: where a workspace holds your keys or CLIO's own "
     "folders, CLIO asks you before a command runs there."
 )
+
+
+def _let_namespaces() -> str:
+    """How programs of this Linux computer may make user namespaces."""
+    command = allow_command(settings_in_the_way())
+    if command:
+        return f"Let programs make user namespaces (`{command}`)"
+    return (
+        "Programs may not make user namespaces here, and no setting of this system says so: in a "
+        "container, have whoever runs it allow them"
+    )
 
 
 def emit_boot_state_event(app: Any, state: "sb.SandboxResult | None") -> None:
@@ -201,10 +213,7 @@ def probe_sandbox(
         detail = (resolved.details.get("codex_probe") or {}).get("detail") or "no detail"
         next_action = (
             f"Codex is installed, but its bubblewrap fence cannot start a child here ({detail}). "
-            "Allow unprivileged user namespaces (`sysctl kernel.unprivileged_userns_clone=1`; "
-            "on Ubuntu 23.10+ `sysctl kernel.apparmor_restrict_unprivileged_userns=0`; in a "
-            "container, a seccomp profile that permits them), or use a Landlock-capable "
-            "kernel (>=5.13), then restart CLIO."
+            f"{_let_namespaces()}, or use a Landlock-capable kernel (>=5.13), then restart CLIO."
         )
     elif resolved.reason == REASON_CODEX_LINUX_CHECK_FAILED:
         detail = (resolved.details.get("codex_probe") or {}).get("detail") or "no detail"

@@ -86,7 +86,9 @@ def _bounded_target(app: "FastAPI", session: Any, path: str) -> tuple[Path, str 
     plugin_places.open_once(target)  # the person asks for this one change to be undone
     try:
         with tool_workspace_context(workspace_root):
-            return Path(validate_write_path(str(target), field="path")), workspace_root
+            return Path(
+                validate_write_path(str(target), field="path", restores=True)
+            ), workspace_root
     except FilePolicyError as exc:
         raise FileChangeRefusal(
             "file_policy", exc.message, 403, {"path": str(target), "code": exc.code}
@@ -206,7 +208,7 @@ def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str
         target.unlink()
     else:
         with tool_workspace_context(workspace_root):
-            written = write_text_with_policy(str(target), str(previous))
+            written = write_text_with_policy(str(target), str(previous), restores=True)
         from clio_agent.gact.artifacts.minting import mint_harness_write  # noqa: PLC0415
 
         mint_harness_write(app, session, str(target), written, tool="diffs.revert")
@@ -214,6 +216,8 @@ def revert_file_change(app: "FastAPI", session: Any, change_id: str) -> dict[str
         row["status"] = "reverted"
         row["reverted_at"] = datetime.now(timezone.utc).isoformat()
         row["previous_content"] = None  # restored; never needed again
+        if not created:
+            row["notes"] = [*(row.get("notes") or []), *written.get("notes", [])]
     wire = file_change_to_wire(row)
     _announce(app, session, wire, deleted=created)
     session_changes.record_revert(app, session, row, row["reverted_at"])
@@ -249,13 +253,15 @@ def _revert_recorded(app: "FastAPI", session: Any, change_id: str) -> dict[str, 
         target.unlink()
     else:
         with tool_workspace_context(workspace_root):
-            written = write_bytes_with_policy(str(target), data)
+            written = write_bytes_with_policy(str(target), data, restores=True)
         from clio_agent.gact.artifacts.minting import mint_harness_write  # noqa: PLC0415
 
         mint_harness_write(app, session, str(target), written, tool="diffs.revert")
     at = datetime.now(timezone.utc).isoformat()
     session_changes.record_revert(app, session, row, at)
     wire = {**row, "status": "reverted", "undo_available": False, "reverted_at": at}
+    if not delete and written.get("notes"):
+        wire["notes"] = [*(row.get("notes") or []), *written["notes"]]
     _announce(app, session, wire, deleted=delete)
     return wire
 

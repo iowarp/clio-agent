@@ -218,6 +218,7 @@ def require_storage_fence(
             protected.is_relative_to(grant.resolve()) or grant.resolve().is_relative_to(protected)
             for grant in write_roots
             for protected in read_only
+            if protected.exists()  # a folder the person deleted holds nothing to keep
         )
     )
     if has_credentials or protected:

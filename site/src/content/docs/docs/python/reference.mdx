@@ -1076,6 +1076,7 @@ One change the run's agents made to a file, whichever tool or command made it.
 | `tool` | The tool whose call made it, such as `fs_edit_file` or `shell_bash`. |
 | `status` | `applied`, or `reverted` once undone. |
 | `undo_unavailable_reason` | Why the server can not undo it, when it can not. |
+| `notes` | What is worth knowing of the write, each with its `reason` and a `message`: `written_in_place`, or `other_names_unchanged` for a file with hard links. |
 
 Also: `id`, `path`, `lines_added`, `lines_removed`.
 
@@ -1839,9 +1840,9 @@ Records of the server. One may carry more fields than its class names: they are 
 | `PermissionList` | Permission requests, newest first | `permissions`, `metadata` |
 | `UserQuestion` | A question an agent asked | `id`, `session_id`, `owner_session_id`, `attended_session_id`, `prompt`, `status`, `kind`, `options`, `allow_freeform`, `created_at`, `updated_at`, `expires_at`, `source`, `turn_id`, `attempt_id`, `answer`, `selected_options`, `answer_metadata`, `answer_input`, `metadata` |
 | `ArtifactReview` | A comment on an artifact | `id`, `session_id`, `workspace_id`, `artifact_id`, `artifact_name`, `artifact_version`, `artifact_sha256`, `anchor`, `text`, `status`, `native`, `message_id`, `created_at`, `error` |
-| `DocumentManifest` | A document an agent made, and how it can be shown | `artifact_id`, `workspace_id`, `name`, `version`, `sha256`, `mime_type`, `profile`, `content_url`, `anchors`, `native_open`, `rendition_formats`, `missing_characters`, `missing_scripts`, `can_render_again`, `omitted`, `provenance` |
+| `DocumentManifest` | A document an agent made, and how it can be shown | `artifact_id`, `workspace_id`, `name`, `version`, `sha256`, `mime_type`, `profile`, `content_url`, `anchors`, `native_open`, `rendition_formats`, `missing_characters`, `missing_scripts`, `can_render_again`, `omitted`, `copy_source`, `made_from`, `not_carried_over`, `provenance` |
 | `DocumentWorkingCopy` | A document under edit | `id`, `session_id`, `workspace_id`, `artifact_name`, `base_artifact_id`, `head_artifact_id`, `base_version`, `head_version`, `base_sha256`, `last_sha256`, `path`, `writable`, `auto_checkpoint`, `status`, `conflict_head_artifact_id`, `error` |
-| `DocumentAnchor` | The place in a document that a comment is about | `profile`, `exact`, `prefix`, `suffix`, `source_path`, `start`, `end`, `page_index`, `quads`, `selector`, `stable_id`, `sheet`, `cell_range`, `slide_id`, `shape_id`, `native_comment_id`, `rect`, `natural_width`, `natural_height`, `crop_asset`, `tag`, `text_excerpt`, `html_excerpt`, `src`, `viewport_width`, `source` |
+| `DocumentAnchor` | The place in a document that a comment is about | `profile`, `exact`, `prefix`, `suffix`, `quoted_from`, `source_path`, `start`, `end`, `page_index`, `quads`, `selector`, `stable_id`, `sheet`, `cell_range`, `slide_id`, `shape_id`, `native_comment_id`, `rect`, `natural_width`, `natural_height`, `crop_asset`, `tag`, `text_excerpt`, `html_excerpt`, `src`, `viewport_width`, `source` |
 | `Health` | Whether the server works | `healthy`, `uptime_s`, `overall_status`, `integrations` |
 | `Integration` | One part of the server, and whether it works | `name`, `status`, `detail`, `summary`, `config_source`, `next_action`, `endpoint`, `required` |
 | `Capabilities` | What the server can do, and its versions | `contract_version`, `backend`, `capabilities`, `transports`, `auth`, `extensions` |

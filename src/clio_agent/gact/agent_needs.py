@@ -258,7 +258,7 @@ def ensure_card(app: Any, session_id: str, resolution: Any = None) -> dict[str, 
     except (SessionAgentUnavailable, RuntimeError) as exc:
         trace.event("TOOLS", "agent_needs_unresolved session=%s (%s)", session_id, exc)
         return None
-    _refs, ref, name = session_agent(app, session_id)
+    _refs, ref, name = session_agent(app, session_id, resolution)
     ref = ref or str(resolution.agent.get("ref") or "")
     declined = not_now(app, session_id, ref)
     from clio_agent.gact.connector_values import session_choice  # noqa: PLC0415

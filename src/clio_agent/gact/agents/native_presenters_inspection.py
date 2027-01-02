@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping
 from pathlib import PureWindowsPath
 from typing import Any
 
+from clio_agent.gact.agents.native_presenters_latex import problem_blocks
+
 
 def _text(key: str, label: str, value: Any) -> dict[str, Any]:
     return {"id": key, "type": "text", "label": label, "text": str(value)}
@@ -137,8 +139,79 @@ def runtime_inventory(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
     return _view(summary, blocks, row, **({"status": "degraded"} if missing else {}))
 
 
+#: The sheets or slides a line names before it only counts them; the result has them all.
+_NAMED_PLACES = 8
+
+
+def _loss_line(item: Mapping[str, Any]) -> str:
+    """One thing a modern copy lacks, and the sheets or slides it was on."""
+    message = str(item.get("message") or item.get("kind") or "")
+    places, unit = item.get("places") or [], item.get("unit")
+    if not places:
+        return message[:1].upper() + message[1:]
+    noun = f"{unit}{'' if len(places) == 1 else 's'}"
+    named = ", ".join(map(str, places))
+    where = f"{noun} {named}" if len(places) <= _NAMED_PLACES else f"on {len(places)} {noun}"
+    return f"{message[:1].upper()}{message[1:]} ({where})"
+
+
+def _modern_copy(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    """The old file, the new one, and what of the old one is not in it."""
+    path = str(args.get("path") or "")
+    blocks = [_link("document", "file", path, PureWindowsPath(path).name)] if path else []
+    made = str(row.get("path") or "")
+    lost = [item for item in row.get("not_carried_over") or [] if isinstance(item, Mapping)]
+    if made:
+        blocks.append(_link("copy", "file", made, PureWindowsPath(made).name))
+    if lost:
+        text = "\n".join(_loss_line(item) for item in lost)
+        blocks.append(_text("not-carried-over", "Not carried over", text))
+    elif made:
+        blocks.append(_text("not-carried-over", "Not carried over", "Nothing is missing."))
+    return _view(
+        PureWindowsPath(made).name or "No copy was made",
+        blocks,
+        row,
+        action="Make a modern copy",
+        subject="document" if path else None,
+    )
+
+
+#: No more pages than this are shown each by itself: more are read on their overviews.
+_SHOWN_ALONE = 2
+
+
+def _drawn_pages(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The pictures a render made: each page of a few, and of more the overviews of six."""
+    from clio_agent.gact.agents.native_presenters_workspace_file import (  # noqa: PLC0415
+        viewed_file_block,
+    )
+
+    images = [item for item in row.get("images") or [] if isinstance(item, Mapping)]
+    overviews = [item for item in row.get("contact_sheets") or [] if isinstance(item, Mapping)]
+    noun = "Part" if row.get("screen") else "Page"
+    blocks = []
+    for index, item in enumerate(images if len(images) <= _SHOWN_ALONE else overviews):
+        numbers = item.get("pages") or [item.get("page")]
+        # The run's folder is in the workspace, from which the app reads a file.
+        _, found, inside = str(item.get("path") or "").replace("\\", "/").rpartition("/.tmp/")
+        block = viewed_file_block(
+            {**item, "path": f".tmp/{inside}" if found else "", "media_type": "image/png"},
+            f"drawn-{index}",
+        )
+        if block is None:
+            continue
+        first, last = numbers[0], numbers[-1]
+        block.pop("pages", None)
+        block["label"] = f"{noun} {first}" if first == last else f"{noun}s {first} to {last}"
+        blocks.append(block)
+    return blocks
+
+
 def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     """Name the document, requested selection and actual retained derivatives."""
+    if args.get("action") == "modernize":
+        return _modern_copy(args, row)
     action = {
         "inspect": "Inspect document",
         "render": "Render document",
@@ -147,22 +220,56 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
     path = str(args.get("path") or "")
     blocks = [_link("document", "file", path, PureWindowsPath(path).name)] if path else []
     selection = _facts(
-        "selection", "Selection", args, {"pages": "Pages", "sheet": "Sheet", "cell_range": "Cells"}
+        "selection",
+        "Selection",
+        args,
+        {
+            "pages": "Pages",
+            "sheet": "Sheet",
+            "cell_range": "Cells",
+        },
     )
-    if selection["text"]:
+    if selection["text"] and str(args.get("action") or "inspect") != "render":
         blocks.append(selection)
-    for field, label in (("manifest", "Preparation manifest"), ("content", "Extracted content")):
+    problems = [item for item in row.get("problems") or [] if isinstance(item, Mapping)]
+    blocks.extend(
+        {key: value for key, value in block.items() if value is not None}
+        for block in problem_blocks(path, problems)
+    )
+    blocks.extend(_drawn_pages(row))
+    if row.get("images") and row.get("notes"):
+        blocks.append(_text("notes", "Notes", "\n".join(map(str, row["notes"]))))
+    missing = [item for item in row.get("omitted") or [] if isinstance(item, Mapping)]
+    if missing:
+        blocks.append(
+            _text(
+                "omitted",
+                "Not on the pages",
+                "\n".join(
+                    f"{item.get('kind')}: {item.get('reason')}"
+                    + (
+                        f" ({item.get('unit')} {', '.join(map(str, item['places']))})"
+                        if item.get("places")
+                        else ""
+                    )
+                    for item in missing
+                ),
+            )
+        )
+    for field, label in (
+        ("pdf", "PDF"),
+        ("content", "Extracted content"),
+        ("manifest", "Preparation manifest"),
+    ):
+        # A render's pictures are its result; its manifest is in Technical details.
+        if field == "manifest" and args.get("action") == "render":
+            continue
         if isinstance(row.get(field), str) and row[field]:
             blocks.append(_link(field, "file", row[field], label))
-    for field, label in (("images", "Rendered pages"), ("contact_sheets", "Contact sheets")):
-        value = row.get(field)
-        if isinstance(value, list):
-            blocks.append(_text(field, label, f"{len(value)} saved"))
     if row.get("path"):
         blocks.append(_link("recalculated", "file", row["path"], "Recalculated workbook"))
-    for field, label in (("visual_review", "Visual review"), ("semantic_review", "Formula review")):
-        if row.get(field):
-            blocks.append(_text(field, label, row[field]))
+    if row.get("semantic_review"):
+        blocks.append(_text("semantic_review", "Formula review", row["semantic_review"]))
     if "formula_count" in row:
         blocks.append(
             _facts(
@@ -191,8 +298,18 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
                 "Only the first 100 calculation issues are included.",
             )
         )
+    drawn, total = len(row.get("images") or []), row.get("page_count") or 0
+    if row.get("sheet") and not args.get("pages"):
+        total = drawn  # all there is of what was asked for
+    if problems and row.get("error"):
+        row = {**row, "error": "The build made no PDF."}  # its problems are above
+    noun = ("picture" if row.get("screen") else "page") + ("" if total == 1 else "s")
     return _view(
-        "Document preparation completed"
+        f"{total} {noun}"
+        if drawn and drawn == total
+        else f"{drawn} of {total} {noun}"
+        if drawn
+        else "Document preparation completed"
         if row.get("status") == "complete"
         else str(row.get("status") or "Document inspected"),
         blocks,

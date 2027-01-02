@@ -37,7 +37,7 @@
   {
    "id": "edit-opendocument",
    "description": "Use to create or revise ODT, ODS or ODP files natively, or apply OpenDocument review comments, preserving metadata, styles, formulas, comments and media.",
-   "content": "988d51f68c9ac285"
+   "content": "4c1e912a1111ccbd"
   }
  ],
  "commands": [],
@@ -285,7 +285,7 @@
       "prepare_document_runtime"
      ]
     },
-    "text": "a78bcc10df6b44e6"
+    "text": "b721a2d7d35557a4"
    },
    {
     "id": "shell.prefer-gh",

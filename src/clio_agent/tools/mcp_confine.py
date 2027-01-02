@@ -30,6 +30,7 @@ def confine_stdio_server(
     source: str = "",
     handed: Sequence[str] = (),
     kit: bool = False,
+    packages: Path | None = None,
 ) -> tuple[Any, dict[str, str]]:
     """``(confined, env)``: the fenced spawn of ``command`` and the environment it runs with.
 
@@ -43,6 +44,7 @@ def confine_stdio_server(
     (:mod:`clio_agent.runtime.clear_secrets`); the data folder of its plugin it also writes.
     ``served`` is what the person is asked by about what it is given, where it is no plugin's own
     (:func:`clio_agent.connectors.shared_sandbox.served`). ``kit`` says that it is declared as a server of ``clio-kit``'s.
+    ``packages`` is the folder of its plugin's npm packages, for it to read.
 
     A ``connector`` whose person allowed its server outside the sandbox
     (:mod:`clio_agent.connectors.outside_sandbox`) spawns unconfined instead.
@@ -80,7 +82,7 @@ def confine_stdio_server(
         sharing = partial(shared_sandbox.check, served)
     own = [Path(folder) for folder in handed]
     data = [folder for folder in own if folder.is_relative_to(plugin_data_root())]
-    container = _container(command, args, env, cwd, source, data, kit)
+    container = _container(command, args, env, cwd, source, data, kit, packages)
 
     def fenced(inside: Any) -> tuple[Any, str]:
         """Its spawn, in a container where ``inside`` says what it has there."""
@@ -103,7 +105,10 @@ def confine_stdio_server(
             cwd=cwd if cwd is not None else os.getcwd(),
             egress_root=cwd,
             handed=own,
-            runs_from=[Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else (),
+            runs_from=[
+                *([Path(env["PLUGIN_ROOT"])] if env.get("PLUGIN_ROOT") else ()),
+                *([packages] if packages is not None else ()),
+            ],
             of_plugin=source.startswith("plugin:"),
             before_sharing=sharing,
             container=inside,
@@ -135,6 +140,7 @@ def _container(
     source: str,
     data: Sequence[Path],
     kit: bool,
+    packages: Path | None,
 ) -> Any:
     """What a plugin's server has in a Windows container of its own; None where there are none."""
     from clio_agent.runtime import sandbox, windows_containers  # noqa: PLC0415 - import cycle
@@ -155,7 +161,9 @@ def _container(
         workspace=cwd or os.getcwd(),
         own=data,
         kit=kit,
-        prepared=packages_of(command, args),
+        prepared=tuple(
+            folder for folder in (packages_of(command, args), packages) if folder is not None
+        ),
     )
 
 

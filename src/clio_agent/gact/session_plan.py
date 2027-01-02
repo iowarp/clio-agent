@@ -29,7 +29,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from clio_agent.platform_paths import win_extended_path
+from clio_agent.platform_paths import atomic_write_text, win_extended_path
 
 __all__ = [
     "ACTIVE_STATUSES",
@@ -117,10 +117,7 @@ def _read_plan_text(path: Path) -> str:
 
 
 def _write_plan_text(path: Path, text: str) -> None:
-    ext = win_extended_path(path.absolute())
-    os.makedirs(os.path.dirname(ext), exist_ok=True)
-    with open(ext, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    atomic_write_text(path.absolute(), text)
 
 
 def plan_state(session: Any) -> dict[str, Any]:

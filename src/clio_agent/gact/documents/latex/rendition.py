@@ -20,7 +20,7 @@ from clio_agent.gact.documents.latex.project import ProjectError
 if TYPE_CHECKING:
     from clio_agent.gact.artifacts.records import ArtifactVersion
 
-__all__ = ["LatexRenditionError", "build_rendition", "is_latex", "sources_current"]
+__all__ = ["LatexRenditionError", "build_rendition", "failure_text", "is_latex", "sources_current"]
 
 
 class LatexRenditionError(RuntimeError):
@@ -76,7 +76,8 @@ def sources_current(version: ArtifactVersion, producer: dict[str, Any]) -> bool:
     return True
 
 
-def _failure(result: BuildResult) -> str:
+def failure_text(result: BuildResult) -> str:
+    """Why a build made no PDF: its first problems, as the compiler gave them."""
     failing = [item for item in result.diagnostics if item.kind != "font_warning"][:5]
     parts = [
         f"{item.kind}: {item.message}" + (f" ({item.file}:{item.line})" if item.file else "")
@@ -102,7 +103,7 @@ def build_rendition(
     except (ProjectError, LatexBuildError) as exc:
         raise LatexRenditionError(f"{exc.reason}: {exc}") from exc
     if not result.pdf:
-        raise LatexRenditionError(_failure(result), result)
+        raise LatexRenditionError(failure_text(result), result)
     temporary = target.with_name(f".{target.name}.build")
     temporary.write_bytes(result.pdf)
     temporary.replace(target)

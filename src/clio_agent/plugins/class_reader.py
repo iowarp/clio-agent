@@ -329,7 +329,7 @@ class _Class(Reader):
             )
         if name == "catalogs":
             return self._catalog(module, str(entry), node)
-        if name in ("network", "requirements"):
+        if name in ("network", "requirements", "npm_requirements"):
             checked = self.maker.checked({name: [str(entry)]}, module, node)
             return getattr(checked, name)[0]
         return str(entry)

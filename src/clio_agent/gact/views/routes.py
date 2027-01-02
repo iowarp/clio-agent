@@ -36,9 +36,9 @@ from clio_agent.gact.views.direct_save import save_file
 from clio_agent.gact.views.file_reads import read_file
 from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, frame_document
 from clio_agent.gact.views.hosts import blocked_hosts, host_questions, reachable_hosts
-from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.openings import OpenView, open_view, view_openings
-from clio_agent.gact.views.page_files import file_response
+from clio_agent.gact.views.page_files import content_response, file_response, media_type
+from clio_agent.gact.views.page_packages import document_with_imports, served_file
 from clio_agent.gact.views.page_source import PageSourceError, is_current
 from clio_agent.gact.views.page_tools import call_tool, deliver_action
 from clio_agent.gact.views.policy import (
@@ -52,7 +52,6 @@ from clio_agent.gact.views.proposals import proposals, register_proposal_routes
 from clio_agent.gact.views.protocol import PageCapability, ViewErrorReason, ViewProtocolError
 from clio_agent.gact.views.viewer_routes import register_viewer_routes
 from clio_agent.plugin_host.reach import Reach
-from clio_agent.plugins.view_pages import view_file
 
 __all__ = ["register_view_routes"]
 
@@ -68,6 +67,8 @@ _STATUS = {
     ViewOpeningRefusal.view_file_not_matched: 422,
     ViewOpeningRefusal.view_page_missing: 404,
     ViewOpeningRefusal.view_address_unsupported: 400,
+    ViewOpeningRefusal.view_packages_preparing: 409,
+    ViewOpeningRefusal.view_packages_failed: 502,
 }
 
 
@@ -89,8 +90,8 @@ _READ_STATUS = {
 }
 
 
-def _error(status: int, code: str, message: str, detail: str = "") -> HTTPException:
-    details = {"detail": detail} if detail else {}
+def _error(status: int, code: str, message: str, detail: str = "", **more: Any) -> HTTPException:
+    details = {**more, **({"detail": detail} if detail else {})}
     return HTTPException(
         status_code=status,
         detail=ErrorEnvelope(
@@ -103,8 +104,8 @@ def _unread(exc: ViewProtocolError) -> HTTPException:
     return _error(_READ_STATUS.get(exc.reason, 500), exc.reason.value, str(exc), exc.detail)
 
 
-def _refusal(reason: ViewOpeningRefusal, message: str) -> HTTPException:
-    return _error(_STATUS[reason], reason.value, message)
+def _refusal(reason: ViewOpeningRefusal, message: str, **more: Any) -> HTTPException:
+    return _error(_STATUS[reason], reason.value, message, **more)
 
 
 def _closed() -> HTTPException:
@@ -165,7 +166,7 @@ def register_view_routes(app: FastAPI) -> None:
         try:
             view = await open_view(app, workspace, body)
         except PageSourceError as exc:
-            raise _refusal(exc.reason, str(exc)) from exc
+            raise _refusal(exc.reason, str(exc), **exc.details) from exc
         except LookupError as exc:
             raise _error(404, "not_found", str(exc)) from exc
         watch_views(app)
@@ -347,7 +348,7 @@ def register_view_routes(app: FastAPI) -> None:
         view = await current(opening)
         service = _service(request)
 
-        def read() -> tuple[Path | None, dict[str, str]]:
+        def read() -> tuple[Path | None, bytes | None, dict[str, str]]:
             hosts = reachable_hosts(
                 app,
                 *view.source.plugin,
@@ -358,20 +359,26 @@ def register_view_routes(app: FastAPI) -> None:
             live = view.loaded is None and Capability.live_connections in page_capabilities(
                 app, view.source.plugin, view.source.capabilities, view.opening.session_id
             )
-            if path.startswith(KIT_FOLDER):
-                target = kit_file(path)
-            else:
-                target = view_file(view.source.folder, path)
-            return target, page_headers(
-                page_address(service, opening),
-                hosts,
-                report=report_address(service, opening),
-                live=live,
+            target, document, imports = served_file(view, path), None, ""
+            if target is not None and view.npm is not None and path == view.source.entry:
+                document, imports = document_with_imports(view, path, target.read_bytes())
+            return (
+                target,
+                document,
+                page_headers(
+                    page_address(service, opening),
+                    hosts,
+                    report=report_address(service, opening),
+                    live=live,
+                    imports=imports,
+                ),
             )
 
-        target, headers = await asyncio.to_thread(read)
+        target, document, headers = await asyncio.to_thread(read)
         if target is None:
             return Response("Not found", status_code=404, headers=headers)
         if view.loaded is not None:
             view.loaded.add(path)
+        if document is not None:
+            return content_response(request, document, media_type(target), headers)
         return await asyncio.to_thread(file_response, request, target, headers)

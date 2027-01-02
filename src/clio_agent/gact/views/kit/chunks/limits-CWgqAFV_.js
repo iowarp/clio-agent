@@ -1,0 +1,1 @@
+var e=256e6,t=5e4,n=16384,r={staleTime:1/0},i=[10,25,50,100];export{t as a,e as i,r as n,n as r,i as t};

@@ -48,6 +48,7 @@ documentation first. Of the face, all but the picture and sound was seen here; y
 | What holds | Here | CI Linux | CI Windows | CI macOS |
 | --- | --- | --- | --- | --- |
 | Recall, save and edit your prompts; a draft survives a switch and a reload (in a browser) | yes | apps: editing a sent message | | |
+| A prompt that comes back brings its files, pictures and comments: a draft, a saved prompt, a recalled and an edited message (in a browser; merged 2 January, after the last CI round) | yes | | | |
 | Each shell marks its prompt, so that CLIO knows when it is free | yes | | apps: PowerShell 7, Windows PowerShell 5.1, cmd | apps: zsh, bash |
 | The desktop app builds, and its inner parts pass their tests | | apps | apps | apps |
 | The texts of this work are in Spanish, Greek and Japanese (written by machine: no native reader has read them) | yes | | | |
@@ -61,6 +62,11 @@ documentation first. Of the face, all but the picture and sound was seen here; y
 | The tests of the install and uninstall scripts | yes | Mac smoke, its first job | Mac smoke, its first job | Mac smoke, its first job |
 | The server moves the plugins and conversations of an older release | | ci | ci | |
 | CLIO and a run that was stopped tell the truth after a crash and a restart | yes | ci | ci | |
+
+## Editing documents
+
+Nothing of the document editor is in CLIO yet. What was studied and tried for it, outside CLIO, with what each study did not show, is kept in
+[document-editor/README.md](document-editor/README.md), and its rows come here as each part is merged and run.
 
 ## Not proven anywhere, and not in the three prompts
 

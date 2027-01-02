@@ -30,7 +30,7 @@ def _hash(path: Path) -> str:
 
 
 class ConversionFailed(DocumentError):
-    """The documents helper made no file; ``reason`` is the fixed reason it gave."""
+    """There is nothing to draw; ``reason`` is the fixed reason whoever converts gave."""
 
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
@@ -40,12 +40,22 @@ class ConversionFailed(DocumentError):
 #: What a manifest keeps of the conversion before it.
 _KEPT = (
     "converter",
+    "sheet",
+    "sheets",
+    "problems",
+    "screen",
     "replaced_fonts",
     "omitted",
     "missing_characters",
     "missing_scripts",
     "notes",
     "sandbox",
+)
+
+
+_REVIEW = (
+    "pending: inspect contact sheets, then choose individual pages for closer review "
+    "where the overview leaves text or layout unclear; revise and render again after fixes"
 )
 
 
@@ -61,11 +71,45 @@ def _converted(conversion: dict[str, Any], output: Path) -> Path:
     return Path(shutil.copyfile(made, output / made.name))
 
 
+def _sheet_selection(
+    sheet: str, pages: str, conversion: dict[str, Any] | None, page_count: int
+) -> list[int]:
+    """The pages to draw: those ``pages`` names, of the ones ``sheet`` is on when one is named."""
+    if not sheet:
+        return select_pages(pages, page_count)
+    sheets = {row["name"]: row["pages"] for row in (conversion or {}).get("sheets", [])}
+    if sheet not in sheets:
+        raise ConversionFailed(
+            "sheet_not_found",
+            f"No sheet {sheet!r} is drawn; a hidden one never is. Available: {list(sheets)}",
+        )
+    taken = sheets[sheet]
+    if not taken:
+        raise ConversionFailed(
+            "sheet_has_no_page",
+            f"Sheet {sheet!r} is empty, so it has no page to draw.",
+        )
+    first, _, last = taken.partition("-")
+    own = range(int(first), int(last or first) + 1)
+    if not pages:
+        try:
+            return select_pages(taken, page_count)
+        except DocumentError as exc:
+            raise DocumentError(
+                f"Sheet {sheet!r} is on pages {taken}; name at most 40 of them in pages"
+            ) from exc
+    selected = select_pages(pages, page_count)
+    if not set(selected) <= set(own):
+        raise DocumentError(f"Sheet {sheet!r} is on pages {taken}; pages names others: {pages}")
+    return selected
+
+
 def render(
     source: Path,
     output: Path,
     *,
     pages: str = "",
+    sheet: str = "",
     dpi: int = 120,
     conversion: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -80,11 +124,13 @@ def render(
         pdf = _converted(conversion, output)
     else:
         raise DocumentError(f"Rendering is unsupported for {source.suffix}")
+    if pictures := (conversion or {}).get("pictures"):
+        return _pictured(pdf, [Path(path) for path in pictures], output, pages)
     images: list[dict[str, Any]] = []
     with pymupdf.open(pdf) as document:
         if document.needs_pass:
             raise DocumentError("Encrypted PDF requires a password")
-        selected = select_pages(pages, document.page_count)
+        selected = _sheet_selection(sheet, pages, conversion, document.page_count)
         # Preflight the WHOLE requested render before allocating a pixel buffer.
         pixels = [
             math.ceil(document[number - 1].rect.width * dpi / 72)
@@ -110,11 +156,26 @@ def render(
             "images": images,
             "contact_sheets": make_contact_sheets(images, output),
             "dpi": dpi,
-            "visual_review": (
-                "pending: inspect contact sheets, then choose individual pages for closer review "
-                "where the overview leaves text or layout unclear; revise and render again after fixes"
-            ),
+            "visual_review": _REVIEW,
         }
+
+
+def _pictured(pdf: Path, pictures: list[Path], output: Path, pages: str) -> dict[str, Any]:
+    """Keep the pictures ``pages`` names of a page that whoever converted it pictured."""
+    selected = select_pages(pages, len(pictures))
+    images = []
+    for number in selected:
+        path = Path(shutil.copyfile(pictures[number - 1], output / f"screen-{number:04d}.png"))
+        images.append({"page": number, "path": str(path), "sha256": _hash(path)})
+    return {
+        "pdf": str(pdf),
+        "pdf_sha256": _hash(pdf),
+        "page_count": len(pictures),
+        "selected_pages": selected,
+        "images": images,
+        "contact_sheets": make_contact_sheets(images, output),
+        "visual_review": _REVIEW,
+    }
 
 
 def recalculate(output: Path, conversion: dict[str, Any]) -> dict[str, Any]:
@@ -166,6 +227,8 @@ def prepare(
         "visual_review": "not performed",
         "run_directory": str(run_dir),
         "manifest": str(run_dir / "manifest.json"),
+        # A render of a part of a sheet is not the document's PDF, for whoever finds it here.
+        **{key: value for key, value in (("sheet", sheet), ("cell_range", cell_range)) if value},
     }
     if conversion is not None:
         manifest.update({key: conversion[key] for key in _KEPT if key in conversion})
@@ -197,7 +260,21 @@ def prepare(
                 if name in result:
                     manifest[name] = result[name]
         elif action == "render":
-            manifest.update(render(source, run_dir, pages=pages, dpi=dpi, conversion=conversion))
+            manifest.update(
+                render(
+                    source,
+                    run_dir,
+                    pages=pages,
+                    sheet=manifest.get("sheet", ""),
+                    dpi=dpi,
+                    conversion=conversion,
+                )
+            )
+            if named := manifest.get("sheet"):  # what was said of the sheets that are not drawn
+                others = [f"{row['name']}: " for row in manifest["sheets"] if row["name"] != named]
+                manifest["notes"] = [
+                    note for note in manifest["notes"] if not note.startswith(tuple(others))
+                ]
             manifest["status"] = "complete"
         else:
             manifest.update(recalculate(run_dir, conversion or {}))

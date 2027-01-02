@@ -202,9 +202,17 @@ class FlowWorkspace:
         return self._path(relative).read_text(encoding="utf-8")
 
     def write(self, relative: str, text: str) -> str:
+        from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+        from clio_agent.tools.file_policy import FilePolicyError  # noqa: PLC0415
+        from clio_agent.tools.fs_replace import replace_file  # noqa: PLC0415
+
         path = self._path(relative)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        try:
+            with tool_workspace_context(self.root):
+                replace_file(str(path), text.encode("utf-8"))
+        except FilePolicyError as exc:
+            raise CallRefused(f"{exc.message} {exc.next_action}", reason_code=exc.code) from exc
         self._record(path)
         return str(path)
 

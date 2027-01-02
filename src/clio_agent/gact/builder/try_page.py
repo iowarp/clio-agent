@@ -163,6 +163,7 @@ async def _opened(app: Any, session_id: str, asked: _Asked, kept: Path) -> tuple
         OpenView,
         open_file,
     )
+    from clio_agent.gact.views.page_packages import page_packages  # noqa: PLC0415
     from clio_agent.gact.views.page_source import PageSourceError, source_of  # noqa: PLC0415
     from clio_agent.gact.views.protocol import PageCapability, ViewPlacement  # noqa: PLC0415
     from clio_agent.plugins.declaration import ViewerPart  # noqa: PLC0415
@@ -172,6 +173,19 @@ async def _opened(app: Any, session_id: str, asked: _Asked, kept: Path) -> tuple
     session = app.state.sessions.get(session_id)
     workspace = str(getattr(session, "workspace_id", "") or "")
     source = source_of(record, part, workspace, session_id)
+    npm = None
+    if source.npm_requirements:
+        if not accepted:
+            raise NotShown(
+                "packages_not_accepted",
+                f"{part.name} imports npm packages ({', '.join(source.npm_requirements)}). CLIO "
+                "fetches and runs none before the person has accepted the plugin. Ask them to "
+                "use it, then look at the page with look_at_view.",
+            )
+        try:
+            npm = await asyncio.to_thread(page_packages, app, source, wait=True)
+        except PageSourceError as exc:
+            raise NotShown(exc.reason.value, str(exc)) from exc
     viewer = isinstance(part, ViewerPart)
     placement = (
         ViewPlacement.viewer
@@ -222,7 +236,7 @@ async def _opened(app: Any, session_id: str, asked: _Asked, kept: Path) -> tuple
             ViewScope.conversation, placement, edits=source.edits, file_writable=writable
         ),
     )
-    return OpenView(opening, source, file, on_screen=False), accepted
+    return OpenView(opening, source, file, on_screen=False, npm=npm), accepted
 
 
 def _in_workspace(app: Any, workspace_id: str, file: str) -> str:

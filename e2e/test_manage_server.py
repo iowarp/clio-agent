@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -116,8 +117,8 @@ def test_a_script_manages_a_server(clio: Clio, tmp_path: Path) -> None:
         assert not (folder / "counted.txt").exists(), clio.explain()
 
         # Data attached from a script is copied by the server, as work of a conversation.
-        data = tmp_path / "flows"
-        data.mkdir()
+        data = tmp_path / "measured" / "flows"
+        data.mkdir(parents=True)
         (data / "daily.csv").write_text("site,flow\nA,1\n", encoding="utf-8")
         (tmp_path / "study").mkdir()
         study = client.workspaces.create("study", root_path=str(tmp_path / "study")).id
@@ -131,6 +132,24 @@ def test_a_script_manages_a_server(clio: Clio, tmp_path: Path) -> None:
         assert kept.local_path and (Path(kept.local_path) / "daily.csv").read_text() == (
             "site,flow\nA,1\n"
         )
+
+        # The person deletes the folder they attached. Commands run as before, and nothing
+        # appears where it was.
+        shutil.rmtree(data.parent)
+        clio.model.play(
+            tool_turn(
+                "what is there",
+                "shell_bash",
+                {"command": f"ls '{tmp_path}'"},
+                say="Looking.",
+                then="There is: {{tool_result}}",
+            )
+        )
+        looked = agent.run("Say what is there.", workspace=tmp_path / "study")
+        assert looked.status == "completed", f"{looked.error}{clio.explain()}"
+        # The answer repeats the whole listing: the model's journal keeps the start of each text.
+        assert "lab-plugins" in looked.text, f"{looked.text}{clio.explain()}"
+        assert "measured" not in looked.text and not data.parent.exists(), looked.text
         client.sessions.delete(result.session_id)
         shared_client(target).close()
 

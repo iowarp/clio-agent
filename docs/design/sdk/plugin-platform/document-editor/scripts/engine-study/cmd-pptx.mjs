@@ -1,0 +1,19 @@
+import {serve} from './serve.mjs';import {open} from './browser.mjs';import {FILES,path} from './files.mjs';import {HOST} from './theme-css.mjs';
+const s=await serve();const {b,p}=await open(`${s.url}/pptx/index.html`);await p.addStyleTag({content:HOST+`.pptxv,.pptxv-viewport{background:#1c1b19!important}.pptxv-sel-box{border-color:#d97757!important}.pptxv-sel-handle,.pptxv-rotate-knob{background:#1c1b19!important;border-color:#d97757!important}`});
+await p.evaluate(async u=>{const x=new Uint8Array(await(await fetch(u)).arrayBuffer());await open_(x,{onContentChange:undefined});window.v=bb.viewer;v.goToSlide(1);window.sg=()=>JSON.stringify(v.getSlides().map(s=>[s.id,s.layoutPath,s.elements]));},`/f${path(FILES.pptx[0])}`);await p.waitForTimeout(1500);
+console.log('actions',await p.evaluate(()=>JSON.stringify(Object.fromEntries(Object.entries(bb.actions).map(([k,x])=>[k,x&&typeof x==='object'?Object.keys(x).slice(0,14):typeof x]))).slice(0,1400)));
+console.log('viewer methods',await p.evaluate(()=>{const o=new Set;for(let q=v;q&&q!==Object.prototype;q=Object.getPrototypeOf(q))Object.getOwnPropertyNames(q).forEach(n=>typeof v[n]==='function'&&o.add(n));return [...o].filter(n=>/format|bold|text|style|align|shape|insert|select|layout|slide|element|toolbar/i.test(n)).join(' ')}).catch(e=>e.message));
+const run=async(n,f)=>{await p.evaluate(()=>{v.goToSlide(1);window.b0=sg();});let e;try{e=await p.evaluate(f);}catch(x){e='ERR '+x.message.slice(0,160);}await p.waitForTimeout(500);const c=await p.evaluate(()=>sg()!==b0);let k=0;for(;k<4;k++){if(await p.evaluate(()=>sg()===b0))break;await p.evaluate(()=>v.undo());await p.waitForTimeout(200);}console.log(n.padEnd(14),JSON.stringify(e)?.slice(0,160),'|',c?'changed':'NO CHANGE','| undo',await p.evaluate(()=>sg()===b0)?k:'not restored');};
+await run('add slide',()=>v.addSlide());
+await run('layout',async()=>{const l=bb.actions.layout;return [l.current?.name,l.available.map(x=>x.name),await l.apply(l.available[0].path)]});
+await run('bridge bold',()=>{const e=v.getElements(1).find(e=>/^The record/.test(e.text||''));v.getAiBridge().updateElement(1,e.id,{bold:false,italic:true,fontSize:20,fontColor:'#c00000',align:'center',fontFamily:'Georgia'})});
+await run('text box',()=>v.addElement({type:'text',id:'x',x:100,y:100,width:300,height:60,text:'New box',textSegments:[{text:'New box',style:{}}],textStyle:{}}));
+await run('shape',()=>v.addElement({type:'shape',id:'y',x:100,y:200,width:120,height:80,shapeType:'ellipse',shapeStyle:{fillColor:'#d97757'}}));
+await run('chart',()=>bb.actions.chart.insert('column'));
+await run('link',()=>{const e=v.getElements(1).find(e=>/^The record/.test(e.text||''));v.selectElements([e.id]);return bb.actions.hyperlink.apply({kind:'url',url:'https://example.org',type:'url',target:'https://example.org'})});
+// selection of words inside a box
+await p.evaluate(()=>v.goToSlide(1));await p.waitForTimeout(300);await p.locator('#s .pptxv-stage .pptxv-element',{hasText:'The record'}).first().dblclick();await p.waitForTimeout(300);await p.keyboard.press('Home');await p.keyboard.press('Shift+End');for(const k of ['Control+b','Control+i','Control+u']){await p.keyboard.press(k);await p.waitForTimeout(80);}console.log('while typing',await p.evaluate(()=>[v.getSelectedElementIds(),document.activeElement.isContentEditable,document.activeElement.innerHTML.slice(0,260)]));
+await p.screenshot({path:'pptx-dark-around.png'});
+// the compact toolbar of theirs: which groups and state
+console.log('toolbar groups',await p.evaluate(async()=>{const h=document.createElement('div');document.body.append(h);bb.mountToolbar(h);await new Promise(r=>setTimeout(r,500));return [...h.querySelectorAll('button,select,input')].map(e=>(e.getAttribute('aria-label')||e.title||e.textContent).slice(0,24)+(e.getAttribute('aria-pressed')?'='+e.getAttribute('aria-pressed'):'')).slice(0,70).join(' | ')}));
+await b.close();s.close();

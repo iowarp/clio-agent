@@ -187,6 +187,8 @@ class LocalSource:
             )
             if actual != expected:
                 raise ValueError(f"Upstream changed after review: {path}")
+            if actual is not None:
+                shutil.copymode(win_extended_path(destination), win_extended_path(stage))
             os.replace(win_extended_path(stage), win_extended_path(destination))
         return file_hash(destination)
 

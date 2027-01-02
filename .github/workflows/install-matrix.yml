@@ -87,7 +87,7 @@ jobs:
           for scale in $SCALES; do
             store="$RUNNER_TEMP/stores/x$scale"
             uv run --frozen --no-sync python scripts/ci/record_step.py --file "$TIMINGS" \
-              --name "generate reference store x$scale" -- \
+              --name "generate reference store x$scale" --required -- \
               uv run --frozen --no-sync python scripts/create_reference_store.py \
                 --out "$store" --scale "$scale" --capacity "$((scale > 1 ? 4 : 1))GB"
             uv run --frozen --no-sync python scripts/measure_startup.py --store "$store" \
@@ -102,7 +102,7 @@ jobs:
         run: |
           store="$RUNNER_TEMP/stores/backlog"
           uv run --frozen --no-sync python scripts/ci/record_step.py --file "$TIMINGS" \
-            --name "generate backlog store" -- \
+            --name "generate backlog store" --required -- \
             uv run --frozen --no-sync python scripts/create_reference_store.py --out "$store" \
               --flows 10 --chats 5 --chat-turns 3 --children 3 --open 20 --interrupted 60 \
               --settle 30 --capacity 512MB

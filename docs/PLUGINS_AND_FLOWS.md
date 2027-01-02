@@ -433,7 +433,8 @@ and an optional user delta into a `Resolution`:
 Any error raises `ResolutionError` with every typed diagnostic. A successful
 resolution carries each plugin's provenance (`core`, the agent layer, `pack
 <id>`, `required by <id>`, or `user`), what was removed and why, and a content
-digest that excludes install paths.
+digest that excludes install paths. Resolving to the digest of an earlier pin moves that pin to
+the copies installed now.
 
 **What has left since.** A user or script agent is saved only when everything it names is
 installed. When one of those plugins leaves later, the agent resolves without it and what
@@ -443,6 +444,19 @@ session added are treated the same way, and each comes back when it is there aga
 session keeps the pinned copy of an uninstalled plugin until its agent is next resolved; a
 removed peer has no copy, so it leaves at once. A reference given for the first time, and an
 agent a marketplace ships, still fail with `plugin_not_installed`.
+
+**Plugins newer than CLIO.** A plugin this CLIO cannot read is set aside alone, whoever names it:
+the agent a marketplace ships resolves without it too. The marketplace's `diagnostics` and the
+`removed` row (with a `message`) say `plugin_needs_newer_clio` where the marketplace's
+`min_clio_version` is above this CLIO, else `plugin_not_read`, and what to do. What requires the
+plugin leaves with `cascade`. After an update that CLIO cannot read, the version before goes on
+where there is one. The store records which CLIO read each marketplace (`read_by`): one an
+older CLIO could not read in full is read again from its snapshot at the next start, so the
+plugin comes back by itself once CLIO is updated.
+
+An older CLIO on the same home reads what a newer one stored for itself alone, in memory, and
+leaves the store as the newer one has it, so neither takes a plugin from the other. Trust given
+in the older one is written.
 
 **Session pin.** A new session resolves its agent (the requested ref, else the
 session defaults' `agent_ref`, else `clio/standard`) and pins the result under

@@ -20,7 +20,13 @@ from clio_agent.gact.artifacts.registry import get_registry
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-__all__ = ["CommentTargetError", "find_target", "register_target", "resolve_workspace_file"]
+__all__ = [
+    "CommentTargetError",
+    "artifact_name",
+    "find_target",
+    "register_target",
+    "resolve_workspace_file",
+]
 
 
 class CommentTargetError(RuntimeError):
@@ -72,7 +78,8 @@ def find_target(
     return get_registry(app).find_version_by_path(workspace_id, str(absolute))
 
 
-def _name(app: "FastAPI", workspace_id: str, root: Path, absolute: Path) -> str:
+def artifact_name(app: "FastAPI", workspace_id: str, root: Path, absolute: Path) -> str:
+    """The name a file is registered under: its own, or its path when another file has that."""
     from clio_agent.gact.artifacts.minting import artifact_name_for_path  # noqa: PLC0415
 
     name = artifact_name_for_path(absolute)
@@ -128,7 +135,7 @@ def register_target(
     version = mint_artifact(
         app,
         session_id,
-        name=_name(app, workspace_id, root, absolute),
+        name=artifact_name(app, workspace_id, root, absolute),
         workspace_id=workspace_id,
         evidence=ingested.evidence,
         kind=kind_for_path(absolute),

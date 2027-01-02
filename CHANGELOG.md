@@ -8,6 +8,19 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- The PDF of a Markdown file is the rendering of the app's reading view: formulas, diagrams, ticked
+  tasks, footnotes and coloured code are drawn and the front matter is left out. Its `converter` is
+  `chromium-reading-view`. A kept PDF of a Markdown or HTML file is used again only while the
+  pictures and other files it read, and CLIO's own rendering, are as they were. The `content_url` of
+  a file preview names its PDF with `pdf_sha256`, which the route now needs. `omitted` names a diagram or formula
+  that is shown as source. `GET /v1/artifacts/{id}/document` has the file's `path` in the workspace.
+- A plugin's page can draw a Markdown document as CLIO does, with `@clio/view-kit-markdown.js`.
+- `clio/look` says what its picture lacks with more reasons: `page_empty`, `picture_not_readable`,
+  `video_not_readable`, `media_not_drawn`, `font_not_readable` and `scroll_not_kept`.
+- A folder that was connected as a source and then deleted no longer stops commands, plugins and MCP
+  servers from starting on Linux. Where the sandbox does not start at all, a plugin's failure and the
+  refusal of a turn whose required server is missing (`required_mcp_server_failed`) say so, in place
+  of the sandbox's own words or `Connection closed`.
 - CLIO says when its sandbox is weaker than it could be: the `sandbox` row of `/v1/health`,
   `/v1/system/sandbox` and the doctor has `weaker`, and is `degraded` with `sandbox_check_failed`,
   `sandbox_weaker_than_before` or `sandbox_proxy_failed` while `active` stays true. `clio-agent

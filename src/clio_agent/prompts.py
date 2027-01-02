@@ -31,8 +31,11 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Optional
+
+from clio_agent.platform_paths import atomic_write_text
 
 
 @dataclass
@@ -116,11 +119,16 @@ def default_prompt_sources(
     ]
 
 
+@lru_cache(maxsize=1)
 def builtin_prompt_definitions() -> dict[str, PromptDefinition]:
     """The built-in prompts: core's injections (``clio_agent.injections``), so a person
     can switch one off, edit it or override it per workspace or session on the Prompts
     page. They ship in the core plugin (``plugins/builtin/core/ai.iowarp.clio/
-    injections``), used verbatim."""
+    injections``), used verbatim.
+
+    Read once for the process (:meth:`PromptRegistry.reload` reads them again): a
+    registry is made for each request and each queued message. Shared: copy a row
+    before changing it."""
     from clio_agent.injections.declarations import core_dir  # noqa: PLC0415
 
     rows: dict[str, PromptDefinition] = {}
@@ -147,7 +155,6 @@ class PromptRegistry:
     ) -> None:
         self.sources = list(sources or default_prompt_sources())
         self.builtins = builtins
-        self._builtin_cache: Optional[dict[str, PromptDefinition]] = None
         self.write_root = write_root or (self.sources[0].root if self.sources else None)
 
     def list(self) -> list[PromptDefinition]:
@@ -155,7 +162,17 @@ class PromptRegistry:
         return sorted(definitions.values(), key=lambda row: row.id)
 
     def get(self, prompt_id: str) -> Optional[PromptDefinition]:
-        return self._load_all().get(prompt_id)
+        """One prompt with the person's copies applied, in source order."""
+        shipped = self._builtins().get(prompt_id)
+        definition = _clone_definition(shipped) if shipped is not None else None
+        for source in self.sources:
+            for path in _prompt_files(source.root):
+                parsed = parse_prompt_file(path, scope=source.scope)
+                if parsed.id == prompt_id:
+                    definition = (
+                        parsed if definition is None else _merge_definition(definition, parsed)
+                    )
+        return definition
 
     def resolve(self, prompt_id: str, *, profile: str = "") -> Optional[ResolvedPrompt]:
         row = self.get(prompt_id)
@@ -266,7 +283,7 @@ class PromptRegistry:
             for key, value in metadata.items():
                 if _is_frontmatter_scalar(value):
                     frontmatter[f"x_{key}"] = str(value)
-        path.write_text(_render_prompt_file(frontmatter, text), encoding="utf-8")
+        atomic_write_text(path, _render_prompt_file(frontmatter, text))
         saved = self.get(clean_id)
         if saved is None:  # pragma: no cover - save then read should normally succeed
             raise ValueError(f"prompt was not saved: {clean_id}")
@@ -297,13 +314,13 @@ class PromptRegistry:
         else:
             frontmatter: dict[str, Any] = {"id": prompt_id, "profile": profile, "x_overlay": "true"}
             frontmatter.update({f"x_{key}": value for key, value in settings.items()})
-            path.write_text(_render_prompt_file(frontmatter, ""), encoding="utf-8")
+            atomic_write_text(path, _render_prompt_file(frontmatter, ""))
         # A plugin's reminder has no shipped row here: back to its declared settings.
         return self.get(prompt_id) or PromptDefinition(id=prompt_id, profiles={})
 
     def reload(self) -> dict[str, Any]:
         """Clear cached packaged prompts and return a fresh registry summary."""
-        self._builtin_cache = None
+        builtin_prompt_definitions.cache_clear()
         definitions = self._load_all()
         return {
             "prompt_count": len(definitions),
@@ -326,11 +343,7 @@ class PromptRegistry:
         return definitions
 
     def _builtins(self) -> dict[str, PromptDefinition]:
-        if self.builtins is not None:
-            return self.builtins
-        if self._builtin_cache is None:
-            self._builtin_cache = builtin_prompt_definitions()
-        return self._builtin_cache
+        return self.builtins if self.builtins is not None else builtin_prompt_definitions()
 
 
 def parse_prompt_file(path: Path, *, scope: str) -> PromptDefinition:

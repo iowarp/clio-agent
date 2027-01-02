@@ -263,7 +263,14 @@ def _refuse_in_script(cls: type[Plugin], stated: dict[str, Any]) -> None:
         if part["kind"] not in _IN_SCRIPT or part.get("native"):
             what = f"{part['name']!r} is a {part['kind'].replace('_', ' ')}"
             raise _error(cls, f"{what}, which a class in the script itself cannot have.", fix)
-    for key in ("network", "capabilities", "requirements", "runtimes", "catalogs"):
+    for key in (
+        "network",
+        "capabilities",
+        "requirements",
+        "npm_requirements",
+        "runtimes",
+        "catalogs",
+    ):
         if stated.get(key):
             what = f"`{key}` is for code that runs in a process of its own"
             raise _error(cls, f"{what}, and the script runs what it defines itself.", fix)

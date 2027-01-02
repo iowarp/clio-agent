@@ -82,6 +82,7 @@ CARD_LINES: Mapping[str, tuple[str, str]] = {
     "connection": ("Uses", "`connections` in `plugin.json`"),
     "sign_in": ("Uses", "`sign_ins`"),
     "installs": ("Installs", "`requirements`"),
+    "installs_npm": ("Installs", "`npm_requirements`"),
     "downloads": ("Downloads", "`runtimes`"),
     "requires": ("Needs, Contains", "`requires`, and `members` of a pack"),
     "uses": ("Works with CLIO to", "`capabilities`"),
@@ -107,7 +108,7 @@ FIXES: Mapping[str, str] = {
     "plugin_part_missing": "Define the function, or put the file, where the class says it is.",
     "plugin_names_credential": "Take the file out of the plugin. Use `SignIn`, or `Secret.env` for a server.",
     "plugin_path_outside": "Copy the file into the plugin's folder, and write its path from there.",
-    "requirements_failed": "Name a package that exists and has a wheel for your system, with a version that does.",
+    "requirements_failed": "Name a package that exists, with a version that does: of Python, one with a wheel for your system. A plugin package without its `npm-lock.json` is exported again.",
     "manifest_out_of_date": "Export the plugin again. Do not edit what the export wrote.",
     "capability_not_listed": "Add the capability: `capabilities = [Capability.records]`.",
     "part_needs_own_module": "Move the flow, launcher or `host_call` function to a module of its own beside `plugin.py`, without the plugin's packages.",
@@ -130,8 +131,8 @@ PAGE_FINDINGS: Mapping[str, tuple[str, str]] = {
         "Correct the path, counted from the page, or add the file to the page's folder.",
     ),
     "page_import_unresolved": (
-        "A script imports a package by its name, which a browser cannot find.",
-        "Import the kit from `./@clio/view-kit.js`. Put a library's own file beside the page.",
+        "A script imports a package by its name, and the class does not state it.",
+        "Add it to [`npm_requirements`](/docs/plugins/packages-and-programs/#npm-packages) with its version. Import the kit from `./@clio/view-kit.js`.",
     ),
     "page_host_not_listed": (
         "A warning: the page loads from a host the class does not list, so the person will be asked.",

@@ -6,16 +6,19 @@ from pathlib import Path
 from typing import Any
 
 from clio.runtime import Runtime
-from clio_agent.runtime import managed_runtimes
+from clio_agent.runtime import document_helper, managed_runtimes, trace
+from clio_agent.runtime.document_helper_contract import DocumentHelperError
 from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
     inspect_execution_runtime,
     inspect_python_imports,
+    prepare_checked_runtime,
     prepare_document_runtime,
     run_document_action,
 )
 from clio_agent.tools.execution import get_active_tool_workspace_root
 from clio_agent.tools.file_policy import FileAccessPolicy
+from clio_agent.tools.result_errors import ToolFailure
 
 
 def _workspace() -> Path:
@@ -184,6 +187,25 @@ def build_prepare_execution_runtime_tool() -> Any:
     return build_prepare_document_runtime_tool(execution=True)
 
 
+def _modernized(source: Path, root: Path) -> dict[str, Any]:
+    """The answer to ``action="modernize"``: the new file, or why there is none."""
+    from clio_agent.gact import context  # noqa: PLC0415
+    from clio_agent.gact.documents import modern_copy  # noqa: PLC0415
+
+    try:
+        # Of the document packages, the documents helper needs only their Node.js.
+        if not document_helper.ready() and (busy := _packages_not_ready()) is not None:
+            return busy
+        made = modern_copy.copy_for_agent(
+            context.active_app(), context.active_session_id() or "", source, root
+        )
+    except DocumentHelperError as exc:
+        return ToolFailure({"status": "failed", "reason": exc.reason.value, "error": str(exc)})
+    except modern_copy.ModernCopyError as exc:
+        return ToolFailure({"status": "failed", "reason": exc.reason, "error": str(exc)})
+    return {"status": "complete", "action": "modernize", **made.to_json()}
+
+
 def build_prepare_document_tool() -> Any:
     """Build bounded extraction, rendering and spreadsheet-recalculation access."""
     from clio_agent.gact.agents.tool_instrumentation import native_tool
@@ -195,19 +217,32 @@ def build_prepare_document_tool() -> Any:
         sheet: str = "",
         cell_range: str = "",
         dpi: int = 120,
+        width: int = 0,
     ) -> dict[str, Any]:
-        """Inspect or render a workspace document, or recalculate a copy of a workbook.
+        """Inspect or render a workspace document, recalculate a copy of a workbook, or make a
+        modern copy of an old or OpenDocument file.
 
         Source files remain unchanged. Read the returned manifest and bounded content
-        derivative. Rendering produces full PNG pages and labelled six-page contact
-        sheets. Inspect the overviews for consistency and full pages for fine detail
+        derivative. Rendering draws Office files, PDF, LaTeX and Markdown as pages: full
+        PNG pages and labelled six-page contact sheets. An .html page is pictured
+        whole as a screen shows it, from its top to its end, in pieces of 1500 pixels,
+        1280 wide or as wide as width says; its printed form is the pdf. Inspect the overviews for consistency and full pages for fine detail
         with view_image or view_pdf; rendering alone does not perform visual review.
-        Long PDFs/decks require pages such
-        as '1-5,8'; large workbooks require a sheet and cell_range such as 'A1:D20'.
+        A .tex file is the paper's main one, built with the files beside it; its
+        problems come with the pages, or in their place when no PDF was made.
+        Long documents require pages such as '1-5,8'. A sheet of a workbook draws the
+        pages of that sheet, and a cell_range such as 'A1:D20' that part of it; inspecting
+        a large workbook requires both.
         Recalculation checks cached formulas and errors, not business correctness.
+        modernize makes a .docx, .xlsx or .pptx beside a file, with its pages, styles and
+        objects, and returns the path of that new file. It is how an old .doc, .xls or .ppt is
+        changed, which CLIO only reads. An .rtf, .odt, .ods or .odp can be changed as it is,
+        and gets such a copy when the person wants to go on in Word, Excel, PowerPoint or the
+        editor. not_carried_over lists what of this file is not in the copy; it is empty when
+        nothing is missing.
         """
-        if action not in {"inspect", "render", "recalculate"}:
-            raise ValueError("action must be inspect, render or recalculate")
+        if action not in {"inspect", "render", "recalculate", "modernize"}:
+            raise ValueError("action must be inspect, render, recalculate or modernize")
         if not 72 <= dpi <= 200:
             raise ValueError("dpi must be between 72 and 200")
         root = _workspace()
@@ -218,9 +253,27 @@ def build_prepare_document_tool() -> Any:
         )
         if not _is_workspace_document(source, root):
             raise ValueError("Document must be inside the active workspace")
+        if action == "modernize":
+            return _modernized(source, root)
+        from clio_agent.gact.documents import agent_render  # noqa: PLC0415 - lazy
+
+        refusal = agent_render.refused_selection(
+            source, action, sheet=sheet, cell_range=cell_range, width=width
+        )
+        if refusal is not None:
+            return ToolFailure(refusal)
+        drawn = action == "render"
         if (busy := _packages_not_ready()) is not None:
             return busy  # typed: the turn was stopped, or their installation failed
-        runtime = prepare_document_runtime(root, progress=_show_progress)
+        if drawn and (busy := agent_render.not_ready(source)) is not None:
+            return busy
+        convert = (
+            agent_render.conversion_of(
+                source, root, sheet=sheet, cell_range=cell_range, width=width
+            )
+            if drawn
+            else None
+        )
         options = [
             "--pages",
             pages,
@@ -231,7 +284,21 @@ def build_prepare_document_tool() -> Any:
             "--dpi",
             str(dpi),
         ]
-        return run_document_action(runtime, action, source, options, cwd=root)
+        runtime = prepare_checked_runtime(root, progress=_show_progress)
+        try:
+            result = run_document_action(
+                runtime, action, source, options, cwd=root, convert=convert
+            )
+        except DocumentRuntimeError as exc:
+            if runtime["inventory_scope"] == "documents":  # its packages were all just checked
+                raise
+            # A package can be damaged where the light check does not look.
+            trace.event("PACKAGES", "document packages checked again cause=%s", str(exc)[-300:])
+            runtime = prepare_document_runtime(root, progress=_show_progress)
+            result = run_document_action(
+                runtime, action, source, options, cwd=root, convert=convert
+            )
+        return ToolFailure(result) if result.get("error") else result
 
     return native_tool(
         prepare_document,
@@ -247,17 +314,31 @@ def build_prepare_document_tool() -> Any:
             },
             "action": {
                 "type": "string",
-                "enum": ["inspect", "render", "recalculate"],
+                "enum": ["inspect", "render", "recalculate", "modernize"],
                 "default": "inspect",
             },
             "pages": {
                 "type": "string",
                 "default": "",
-                "description": "1-based page/slide selection, at most 40.",
+                "description": "1-based pages, slides or pieces of an .html page, at most 40; "
+                "page_count says how many there are.",
             },
-            "sheet": {"type": "string", "default": ""},
-            "cell_range": {"type": "string", "default": ""},
+            "sheet": {
+                "type": "string",
+                "default": "",
+                "description": "Workbooks: the sheet to read or draw.",
+            },
+            "cell_range": {
+                "type": "string",
+                "default": "",
+                "description": ".xlsx and .xlsm: one rectangle of the sheet, such as A1:D20.",
+            },
             "dpi": {"type": "integer", "minimum": 72, "maximum": 200, "default": 120},
+            "width": {
+                "type": "integer",
+                "default": 0,
+                "description": ".html only: the window's width in pixels; a phone is 390.",
+            },
         },
         presentation="document_inspection",
     )

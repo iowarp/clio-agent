@@ -1,0 +1,3 @@
+import http from 'node:http'; import {readFileSync,existsSync} from 'node:fs'; import {extname,join} from 'node:path';
+const T={'.js':'text/javascript','.html':'text/html','.css':'text/css'};
+export const serve=(headers={})=>new Promise(r=>{const s=http.createServer((q,a)=>{const u=new URL(q.url,'http://x');const p=u.pathname;let f=p.startsWith('/f')?decodeURIComponent(p.slice(2)):join('web/dist',p.endsWith('/')?p+'index.html':p);if(!existsSync(f)){a.writeHead(404);return a.end();}a.writeHead(200,{'content-type':T[extname(f)]||'application/octet-stream',...headers});a.end(readFileSync(f));}).listen(0,'127.0.0.1',()=>r({url:`http://127.0.0.1:${s.address().port}`,close:()=>s.close()}));});

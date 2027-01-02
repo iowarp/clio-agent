@@ -108,6 +108,7 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   "network": ["api.materialsproject.org"],
   "capabilities": ["records"],
   "requirements": ["pymatgen>=2026.1"],
+  "npm_requirements": ["katex@0.16.11"],
   "runtimes": ["tectonic"],
   "roles": {"summary": {"title": "Summary", "description": "Writes the summary", "kind": "text",
                         "prefers": {"role": "small"}}},
@@ -135,6 +136,8 @@ Under `extensions."ai.iowarp.clio"` of `plugin.json`:
   `port`. An IPv6 address is refused, because a page's policy cannot name one. A page and the
   plugin's worker share the one list. The rule is `plugins/network_hosts.py`.
 - `requirements` refuses a URL or a path.
+- `npm_requirements` holds `name@version` with one exact version. A package that states it has
+  `npm-lock.json` beside `plugin.json`.
 - `roles` needs `description`. `kind` is `text` when it is left out.
 
 `clio_extension(manifest, plugin)` checks them all. `manifest_parts(ext, plugin)` then gives
@@ -175,6 +178,7 @@ A line has a `kind` and values, never a sentence. They come in this order:
 | `secret` | Uses your secret | `name`, `part`, `holder`, `host` |
 | `connection` | Uses your saved connection | `name`, `connection` |
 | `installs` | Installs | `package`, `requirement` |
+| `installs_npm` | Installs, with those it needs | `package`, `version` |
 | `downloads` | Downloads | `runtime`, `size_bytes` (null when not known) |
 | `requires` | Brings another plugin | `plugin`, `range`, `marketplace`, `member` |
 | `uses` | Uses a part of CLIO | `capability` |
@@ -441,8 +445,10 @@ speaks that version, and otherwise answers `protocol_version_unsupported`.
 
 | `view-kit-a2ui.js` | `A2uiView`: CLIO's renderer of A2UI surfaces (`packages/view-kit/src/a2ui`), over the messages of the page's view |
 | `view-kit-a2ui.css` | What `view-kit-react.css` has, and the surfaces' own styles and the map's. A page with surfaces links only this one |
+| `view-kit-markdown.js` | `DocumentMarkdown`: a Markdown document as the app's reading view draws it, which is made of the same source (`packages/view-kit/src/markdown`); `printMarkdown`, which `gact/documents/browser_pdf.py` prints a Markdown file to PDF with |
+| `view-kit-markdown.css` | What `view-kit-react.css` has of tokens, and the documents' own styles with KaTeX's fonts in it. A page with documents links only this one |
 
-`chunks/` has what the last three scripts share, React first, and what a surface loads only when it
+`chunks/` has what the last four scripts share, React first, and what a surface loads only when it
 has such a component. A page never names a file in it: the names change with each build.
 
 | A page that imports | Loads at once | gzip |
@@ -1672,6 +1678,31 @@ as a value or as a folder of a path (`plugins/environment_gc.py`).
 **Failures** are one `PluginPackagesError` with a `PackageProblem` as `reason`, a `detail`, a
 `fix` and the `finding` (`requirements_failed`). The background worker keeps it in its record,
 so `prepare` raises the same one in every server that waits.
+
+## A plugin's npm packages
+
+| Module (`src/clio_agent/plugins/`) | Holds |
+| --- | --- |
+| `npm_lock.py` | `NpmLock` (`parse`, `digest`, `covers`, `packages`, `size`, `hosts`), `NPM_LOCK_FILE` |
+| `npm_resolve.py`, `npm_ranges.py`, `npm_registry.py` | `resolve(requirements)`; npm's version ranges; where the registry is, and its two requests |
+| `npm_packages.py`, `installations.py` | `NpmPackages`: `start`, `prepare`, `under_way`, `find`, `remove`, `collect`, as for Python; `InstalledNpm` with `modules`, `imports` and `environment(given)` |
+| `npm_locks.py` | Which lock a version has: `npm_lock_for`, `npm_for`, `installed_npm`, `look_up` |
+| `gact/views/page_packages.py` | `@packages/` and the import map of a page |
+
+The lock is npm's `package-lock.json` (`lockfileVersion` 3) with `unpackedSize` beside npm's
+fields. It is `npm-lock.json` in a package, and beside `pylock.toml` in a kept version, whose digest
+it is part of. Failures are `PluginPackagesError` with a `PackageProblem` that starts with `npm_`.
+
+**On the card.** The question about a plugin and the waiting version of `GET /v1/plugins/mine` have
+`npm`, null when there are none or they are not known:
+
+```json
+{"packages": [{"name": "katex", "version": "0.16.11"}], "hosts": ["registry.npmjs.org"], "size_bytes": 4113682}
+```
+
+**Opening a page** whose packages are not there is refused with 409 `view_packages_preparing` and
+`details` `{done, total}`, in packages; the request starts them, and the app asks again in a second.
+502 `view_packages_failed` has the reason in its message; asking again tries again.
 
 ## Runtimes
 
