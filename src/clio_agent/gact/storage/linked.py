@@ -214,6 +214,8 @@ class FsspecFolder:
             try:
                 if isinstance(self.fs, LocalFileSystem):
                     shutil.copyfile(win_extended_path(content), win_extended_path(stage))
+                    if current is not None:
+                        shutil.copymode(win_extended_path(target), win_extended_path(stage))
                     atomic_replace(Path(stage), Path(target))
                 else:
                     self.fs.put_file(win_extended_path(content), stage)
