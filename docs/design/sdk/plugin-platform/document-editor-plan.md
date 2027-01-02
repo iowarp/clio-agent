@@ -134,6 +134,15 @@ After a crash in an open run the words are on disk; only the author of that last
 
 ### Tools: native tools of the server, claimed by `document-editor`, all deferred
 
+> **On hold, 2 January 2027.** Registering the project's 114 tools breaks CLIO's own rule (five to seven curated tools for an
+> expert, none generated from a schema), and the study of what others do
+> ([document-editor-tooling-research.md](document-editor-tooling-research.md)) found no product that gives one agent a flat list of
+> that size, and evidence that a flat list does worse. The direction is six tools at most: `document_read`, one edit tool for each
+> format that carries a list of typed edits as one guarded save (`docx_edit`, `xlsx_edit`, `pptx_edit`), the existing
+> `prepare_document` to render and look, and scripts for new documents and large rework. A measured comparison of the three ways
+> (the project's tools, scripts, the few tools) on twelve real tasks decides it before package E4 starts; this section is
+> rewritten then. The guard, the records of what the agent has seen, and "one call, one revision" below hold for either outcome.
+
 A tool's read, change and save must sit under the lock that the person's save takes. A separate MCP server cannot hold it: a
 person's save between its read and its write would be lost. So the project's tools run as functions from bytes to bytes in the
 helper, and the server commits. They are registered like `prepare_document` (`gact/document_tools.py`,
