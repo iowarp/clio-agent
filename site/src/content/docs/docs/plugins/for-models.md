@@ -417,10 +417,10 @@ on hover, and folds into More when the bar is narrow, so give a lone button an i
 does. Modes, menu, facts and exports are in the frame's bar. Their icons:
 
 arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check, crosshair, eye,
-eye-off, filter, flask-conical, gem, grid, hand, image, info, layers, link, list, lock, map,
-maximize, minus, move, palette, panel-left, panel-right, pause, pencil, play, plus, refresh-cw,
-rotate-3d, rotate-ccw, ruler, scan, scissors, search, settings, skip-back, skip-forward, sun,
-table, tags, text, type, undo, zoom-in, zoom-out.
+eye-off, file-text, filter, flask-conical, gem, grid, hand, image, info, layers, link, list,
+lock, map, maximize, minus, move, palette, panel-left, panel-right, pause, pencil, play, plus,
+refresh-cw, redo, rotate-3d, rotate-ccw, ruler, save, scan, scissors, search, settings,
+skip-back, skip-forward, sun, table, tags, text, type, undo, zoom-in, zoom-out.
 
 ### A data function
 
@@ -504,7 +504,8 @@ request in the message box, and the person sends it.
 ### An editor
 
 Give the viewer `edits=True`. The page offers the whole edited file, CLIO shows what would change above
-the page, and the person's **Save** writes it. Nothing else of a page writes a file.
+the page, and the person's **Save** writes it. Only an editor that saves as the person works does without
+that click (`view.save`, below).
 
 ```text
 import { ProposalState, connect } from './@clio/view-kit.js';
@@ -526,6 +527,10 @@ async function save() {
   be saved is thrown, with the reason as the message.
 - A file beside the open one: `{ target: { kind: 'companion', name: 'run.meta' }, bytes }`, when
   `companions` names it. Files offered together are saved together.
+- An editor that saves at each pause lists `Capability.save_changes` and calls
+  `view.save({ bytes, version }, summary)`, which answers the file's new `version`. It throws `file_changed`
+  when somebody else wrote the file: read that version, put the edits into it, save again. The person can turn
+  it off (`context.allowed`): offer the file with `propose` then.
 - Write the format as you read it: the same separators, line ends and order, so that only the edit differs.
 - When Python writes the format, use a data function that returns the new file as `bytes`, and offer those.
 
@@ -552,6 +557,7 @@ when the page first needs it.
 | --- | --- |
 | `answer`, `thinking` | `view.followAnswer(({ id, text, added, ended }) => {...}, { thinking: true })`: the agent's answer as it writes it. `added` is what is new, to speak. Another `id` is a new answer; with `revised`, start again from `text` |
 | `send_messages` | What the person says is sent as their message. Without it, it waits in the message box |
+| `save_changes` | `view.save`: what the person changes is saved without their Save. Without it, `view.propose` |
 | `live_connections` | `RTCPeerConnection`, also inside a library. The service's web hosts still go in `network` |
 | `microphone`, `camera` | `navigator.mediaDevices.getUserMedia({ audio: true })` or `view.media('microphone')`. Only for a service that has to hear the person itself |
 
@@ -713,7 +719,7 @@ something on it. State what the plugin uses and nothing more: each addition is a
 | In the class | What it gives | On the card |
 | --- | --- | --- |
 | `capabilities = [Capability.records]` | `host.records` in its code ([The plugin file](#the-plugin-file)) | Keeps records of its own in the context engine (clio-core). They are the plugin's and no other's: nothing of the conversation is read. `calls`, `context`, `tasks`, `artifacts` and `session` read the conversation, which the card lists under "Can see" |
-| `capabilities = [Capability.live_connections]` | For a page: `RTCPeerConnection`, as a service with live video needs. The others for pages are `microphone`, `camera`, `answer`, `thinking` and `send_messages` ([Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer)). Sound and video need none | Connects to any computer; hears, sees, reads or sends |
+| `capabilities = [Capability.live_connections]` | For a page: `RTCPeerConnection`, as a service with live video needs. The others for pages are `microphone`, `camera`, `answer`, `thinking`, `send_messages` and `save_changes` ([Views: a tab, a page or a viewer](#views-a-tab-a-page-or-a-viewer)). Sound and video need none | Connects to any computer; hears, sees, reads or sends |
 | `network = ["api.example.org"]` | Its pages and code may reach that host: `fetch`, a library, a map. Exact names, no `https://` or `*`; `localhost:8888` for this computer | Goes online |
 | `sign_ins = [SignIn(...)]` | `host.web.request(url, sign_in="name")`, for its hosts only | Uses your key, and where |
 | `roles = {"summary": Role("Writes the summary")}` | `host.models.complete("summary", text)`, on the model the person picks | Adds a role |

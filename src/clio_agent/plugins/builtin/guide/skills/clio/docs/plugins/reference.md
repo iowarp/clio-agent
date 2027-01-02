@@ -570,6 +570,7 @@ What a plugin uses of CLIO, for `capabilities` on its class.
 | `Capability.answer` | In a page: the agent's answer in the conversation, as it is written. |
 | `Capability.thinking` | In a page: the agent's visible thinking, beside its answer. |
 | `Capability.send_messages` | In a page: send what the person said to CLIO as their message, when they stop talking. |
+| `Capability.save_changes` | In a viewer's page: save what the person changes in it without them pressing Save. |
 
 ### `Connection`
 

@@ -233,6 +233,7 @@ show first, the remembered settings, and the requests that are `off`.
 | `clio/data {name, args, follow, _meta?}` | `{revision, value}` or `{revision, bytes, mimeType, start?, size?}`, then `clio/data/changed`. `start` and `size` say which part of something larger the bytes are |
 | `clio/file/read {target, start, length, version?}` | `{bytes, size, version, mimeType}` |
 | `clio/file/propose {files: [{target, bytes, version?}], summary}` | `{proposal}`, then `clio/file/proposal`: see [Saving](#saving) |
+| `clio/file/save {target, version, bytes, summary}` | `{file}`: what it is now, with its new `version`. For a page with `save_changes`, without a click: see [Saving](#saving) |
 | `tools/call {name, arguments, _meta?}` | The MCP tool result, with `notifications/progress` |
 | `clio/controls {buttons, modes, menu, facts, exports, contents, title?, unsaved}` | `{}`, then `clio/control` on a click. With `unsaved` the frame says "Not saved", the tab stays mounted, and closing it or the window asks the person first; so does a proposal that waits |
 | `clio/state {lines}`, `clio/selection {selection}` | `{}` |
@@ -344,6 +345,16 @@ keeps its permissions. What a file held is kept as an earlier version up to
 `artifacts.cas_max_file_bytes`; for a larger one the app says before the click that it is lost. The
 new version has `made_by: person` and the mechanism `harness`, whatever the type of the file. In a
 conversation the change is a row of `GET /v1/sessions/{sid}/diffs` that Undo can take back.
+
+**A page that saves by itself** (`gact/views/direct_save.py`). An editor saves at each pause, and the
+person does not press Save for it. `clio/file/save` is `PUT .../views/openings/{opening}/file`, with
+the target, `summary` and `size` in the query, the version in `If-Match` and the file as the body. It
+needs `save_changes`, which the plugin lists or the person allows, and writes what a save writes: the
+person is the author, and the version before is kept. It asks nothing: when the file is not that
+version any more it answers `file_changed` and writes nothing, and the page reads the newer one, puts
+the edits into it and saves again. The agent is told once of what several saves say in the same words.
+It is off with `fixed_version` for a view on a version of an artifact and for an attached file, whose
+save is another file than the one that is open.
 
 **Conflict.** A file has changed when it is not the version the page edited: `version` of the
 proposed file, else the one the page read last through `clio/file/read`, else the one it was opened
@@ -683,6 +694,7 @@ it (for an `AudioContext`, which stays `suspended`, the button calls `resume()`)
 | `microphone`, `camera` | `clio/media`. No browser gives either to a page, which has no origin, so CLIO opens it and passes on what it gives |
 | `answer`, `thinking` | `clio/answer`: the text the agent writes, and its visible thinking. Never a tool's call or result: those need `calls`, in a data function |
 | `send_messages` | What the person said to `clio/listen` is sent as their message |
+| `save_changes` | `clio/file/save`: what the person changes in a viewer is saved without their Save |
 
 A page that needs one its plugin does not list is not refused: the person is asked. The app calls `POST
 .../views/openings/{opening}/capabilities/{capability}`, which answers `{allowed}` once they have. In a
@@ -695,7 +707,7 @@ no holds for that plugin in that conversation or workspace while the server runs
 `send_messages` is not asked about by itself: without it the words wait in the message box.
 
 `allowed` of the opening, of `view.reload` and of the page's context is what holds now. The app has a
-row above the page, in words, with a switch for the microphone, the camera and `send_messages`. A switch
+row above the page, in words, with a switch for the microphone, the camera, `send_messages` and `save_changes`. A switch
 is kept on the device for that view, and turning one off ends what runs at once, with no reload.
 
 **The answer as it is written.** The app passes on what its live stream gives, with one message for
@@ -734,6 +746,7 @@ person presses it.
 | `clio/answer`, `clio/listen` | on | off | off, but on for a tab of a new conversation: nothing to follow yet, and what is said becomes its first message |
 | `tools/call`, `clio/a2ui/action` | on, when it has the plugin | on, in the page's own context session | off |
 | `clio/file/propose` | a viewer with `edits`, on a file CLIO may write | off | as in a conversation |
+| `clio/file/save` | the same, and not on a kept version or an attached file | off | as in a conversation |
 
 Without a conversation the agent does not look at the view and region comments are not
 offered. Records and data functions then have the workspace as their scope.

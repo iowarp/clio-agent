@@ -351,13 +351,14 @@ A name with a capital letter is a shape, below. A call with `await` that fails t
 | `view.context` | `ViewContext` | The language and look, the place to show first (`locator`), and what `remember` kept (`memory`, `settings`). |
 | `view.file` | `ViewFileFacts` | The open file, in a viewer. |
 | `view.companions` | `ViewFileFacts[]` | The files beside it that `companions` of the class names. |
-| `view.offers(request)` | `boolean` | Whether it works in this opening, so that its control can be left out if not: `'tools/call'`, `'clio/file/propose'`, `'clio/draft'` and `'clio/listen'` can be off. |
+| `view.offers(request)` | `boolean` | Whether it works in this opening, so that its control can be left out if not: `'tools/call'`, `'clio/file/propose'`, `'clio/file/save'`, `'clio/draft'` and `'clio/listen'` can be off. |
 | `view.ready()` |  | The page has drawn: CLIO takes its loading state away. |
 | `await view.data(name, args?: object, { progress?: (at: { message?, progress: number, total?: number }) => void, signal?: AbortSignal })` | `DataResult` | A data function's result, once. `progress` hears `{ message }` while the plugin's packages are installed for the first use, which can take minutes. |
 | `view.follow(name, args: object, changed: (result: DataResult) => void, failed?: (error: ViewRequestError) => void)` | `() => void` | The function's result now, and again when a record, call, task, artifact or file it read has changed. Answers a function that stops it: for other `args`, call that and follow again. `failed` is told when following cannot start or ends by itself. |
 | `await view.read(start: number, length: number, { target?: ViewFileTarget, version?, signal?: AbortSignal })` | `{ mimeType, size: number, version, bytes: ArrayBuffer }` | `length` bytes from `start` of the open file, or of `target`: fewer at its end, at most 64 MiB. With `version` it fails with `file_changed` when the file is another now. |
 | `await view.readAll({ target?: ViewFileTarget, version?, signal?: AbortSignal })` | `ArrayBuffer` | The whole file, for one that fits in memory. |
 | `await view.propose(files: EditedFile[], summary, { signal?: AbortSignal })` | `ProposalOutcome` | Offers edited files to the person's Save, with one sentence that says what changed, and answers once that is over: see "An editor". |
+| `await view.save(file: { version, target?: ViewFileTarget, bytes: ArrayBuffer }, summary, { signal?: AbortSignal })` | `ViewFileFacts` | Saves one edited file now, for an editor that saves as the person works. Answers what the file is from then on: its `version` is the one you edit next. The person is the author, and the version before stays. |
 | `await view.callTool(name, args?: object, { progress?: (at: { message?, progress: number, total?: number }) => void, signal?: AbortSignal })` | `{ content: { type }[], structuredContent?: object, isError?: boolean }` | Runs a tool of the plugin, when the person uses the page. `isError` is the tool's own failure, with its text in `content[0].text`; a refusal is thrown. |
 | `await view.controls(controls: PageControls)` |  | The page's controls, drawn by CLIO, the whole set each time. `unsaved: true` while the person has edits that are not saved: CLIO says so, and asks before the view is closed. |
 | `await view.state(lines: string[])` |  | What is on screen, at most 64 lines of 600 characters. The agent reads them with the person's next message, and when it looks. |
@@ -408,7 +409,7 @@ EditedFile = { target?: ViewFileTarget, bytes: ArrayBuffer, version? }
 ProposalOutcome = { message, files: ViewFileFacts[], proposal, state: 'discarded' | 'conflict' | 'saved' | 'failed' }
 ViewOpenTarget = { kind: 'file', path, page?: number, locator?, line?: number } | { kind: 'folder', path } | { kind: 'artifact', id } | { kind: 'call' | 'run' | 'task' | 'question', id, conversation? } | { kind: 'conversation', id, call? }
 Answer = { id, text, added, thinking, addedThinking, revised: boolean, ended: boolean }
-PageCapability = 'live_connections' | 'microphone' | 'camera' | 'answer' | 'thinking' | 'send_messages'
+PageCapability = 'live_connections' | 'microphone' | 'camera' | 'answer' | 'thinking' | 'send_messages' | 'save_changes'
 ViewPicture = { image: ArrayBuffer, width: number, height: number, scale: number, skipped?: { what, reason, count?: number }[] }
 ListenOutcome = 'sent' | 'drafted' | 'nothing' | 'discarded'
 ViewRequestError = { message, reason: 'off' | 'invalid_request' | 'unknown_method' | 'too_large' | 'not_initialized' | 'protocol_version_unsupported' | 'not_declared' | 'not_found' | 'file_changed' | 'refused' | 'cancelled' | 'timed_out' | 'plugin_failed' | 'read_only' | 'plugin_stopped' | 'unavailable' | 'view_closed' }
@@ -420,10 +421,10 @@ on hover, and folds into More when the bar is narrow, so give a lone button an i
 does. Modes, menu, facts and exports are in the frame's bar. Their icons:
 
 arrow-left, arrow-right, atom, axis-3d, box, boxes, camera, chart-line, check, crosshair, eye,
-eye-off, filter, flask-conical, gem, grid, hand, image, info, layers, link, list, lock, map,
-maximize, minus, move, palette, panel-left, panel-right, pause, pencil, play, plus, refresh-cw,
-rotate-3d, rotate-ccw, ruler, scan, scissors, search, settings, skip-back, skip-forward, sun,
-table, tags, text, type, undo, zoom-in, zoom-out.
+eye-off, file-text, filter, flask-conical, gem, grid, hand, image, info, layers, link, list,
+lock, map, maximize, minus, move, palette, panel-left, panel-right, pause, pencil, play, plus,
+refresh-cw, redo, rotate-3d, rotate-ccw, ruler, save, scan, scissors, search, settings,
+skip-back, skip-forward, sun, table, tags, text, type, undo, zoom-in, zoom-out.
 
 ### A data function
 
@@ -506,7 +507,8 @@ request in the message box, and the person sends it.
 ### An editor
 
 Give the viewer `edits=True`. The page offers the whole edited file, CLIO shows what would change above
-the page, and the person's **Save** writes it. Nothing else of a page writes a file.
+the page, and the person's **Save** writes it. Only an editor that saves as the person works does without
+that click (`view.save`, below).
 
 ```text
 
@@ -527,6 +529,10 @@ async function save() {
   be saved is thrown, with the reason as the message.
 - A file beside the open one: `{ target: { kind: 'companion', name: 'run.meta' }, bytes }`, when
   `companions` names it. Files offered together are saved together.
+- An editor that saves at each pause lists `Capability.save_changes` and calls
+  `view.save({ bytes, version }, summary)`, which answers the file's new `version`. It throws `file_changed`
+  when somebody else wrote the file: read that version, put the edits into it, save again. The person can turn
+  it off (`context.allowed`): offer the file with `propose` then.
 - Write the format as you read it: the same separators, line ends and order, so that only the edit differs.
 - When Python writes the format, use a data function that returns the new file as `bytes`, and offer those.
 
@@ -553,6 +559,7 @@ when the page first needs it.
 | --- | --- |
 | `answer`, `thinking` | `view.followAnswer(({ id, text, added, ended }) => {...}, { thinking: true })`: the agent's answer as it writes it. `added` is what is new, to speak. Another `id` is a new answer; with `revised`, start again from `text` |
 | `send_messages` | What the person says is sent as their message. Without it, it waits in the message box |
+| `save_changes` | `view.save`: what the person changes is saved without their Save. Without it, `view.propose` |
 | `live_connections` | `RTCPeerConnection`, also inside a library. The service's web hosts still go in `network` |
 | `microphone`, `camera` | `navigator.mediaDevices.getUserMedia({ audio: true })` or `view.media('microphone')`. Only for a service that has to hear the person itself |
 

@@ -121,6 +121,7 @@ Call it when the person is done with an edit, from a button of your page or of `
 - Set `unsaved: true` in `view.controls` from the first edit until it is saved or undone. The frame then says **Not saved**, and closing the tab asks the person first.
 - A version of an artifact is saved as its next version, and the tab goes to that one. An attached file is saved as a new file in the workspace's folder.
 - `view.offers('clio/file/propose')` is false when the file is read-only. Leave the button out then.
+- An editor that saves as the person works lists `Capability.save_changes` and calls `view.save({ bytes, version }, summary)` at each pause, without the click. It answers the file's new version. When somebody else wrote the file meanwhile, it throws `file_changed` and writes nothing: read the newer file, put the edits into it and save again. The person can turn it off above the view, and `context.allowed` then no longer has `save_changes`: offer the file with `propose`.
 - A file CLIO does not write is thrown as `refused`, with the reason as the message.
 
 The earlier version of the file is kept, and the change is the person's in the conversation's list of changes, where it can be undone.
