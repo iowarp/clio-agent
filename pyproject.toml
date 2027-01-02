@@ -366,6 +366,7 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+tmp_path_retention_policy = "failed"  # a journey's folder can hold a whole home
 asyncio_mode = "auto"  # SSE tests use async httpx
 asyncio_default_fixture_loop_scope = "function"
 markers = [
