@@ -1,0 +1,22 @@
+import { createRequire } from 'node:module';
+import { readFileSync, readdirSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const R='/tmp/claude-0/s/916673350983/scratchpad/tooling-eval/node_modules/ooxml-core/';
+const pkg=JSON.parse(readFileSync(R+'package.json'));
+const imp=(s)=>{const e=pkg.exports[s]; const p=typeof e==='string'?e:(e.import?.default??e.import??e.default); return import(pathToFileURL(R+p).href)};
+const docx={...await imp('./docx'),...await imp('./docx/load')}; const auto=await imp('./automation');
+const t=async(n,f,k=5)=>{const a=[];let r;for(let i=0;i<k;i++){const s=performance.now();r=await f();a.push(performance.now()-s)}a.sort((x,y)=>x-y);console.log(n.padEnd(46),'median',a[k>>1].toFixed(0),'ms  worst',a[k-1].toFixed(0));return r};
+// The study's conflict: theirs changes a paragraph and adds one after it, mine types in that paragraph.
+const base=new Uint8Array(readFileSync('/tmp/claude-0/s/916673350983/scratchpad/tooling-eval/files/report.docx'));
+const L=await docx.loadDocument(base);const p=L.model.blocks.find(b=>b.type==='paragraph'&&b.runs?.length===1&&b.runs[0].text?.length>80);const s=p.runs[0].text;
+const E=(l)=>auto.applyDocxEdits(base,l).then(r=>r.bytes);const set=x=>({op:'setRunText',paragraphId:p.id,runIndex:0,text:x});
+const mine=await E([set(s.replace(/^(\S+ \S+)/,'$1 TYPED'))]);const theirs=await E([set(s+' ADDED BY CLIO.'),{op:'insertParagraphs',paragraphId:p.id,paragraphs:[{text:'NEW PARAGRAPH BY CLIO'}]}]);
+const e=await docx.mergeDocxSnapshots(base,mine,theirs);console.log('engine, one save:',e.status,e.issues??'');
+const drop=(k,v)=>k==='id'?undefined:v,h=x=>JSON.stringify(x,drop);
+const [b,m,t2]=await Promise.all([base,mine,theirs].map(x=>docx.loadDocument(x)));
+const W=x=>x.match(/\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu)??[];
+const dw=(a,c)=>{const n=a.length,k=c.length,T=Array.from({length:n+1},()=>new Uint16Array(k+1));for(let i=n;i--;)for(let j=k;j--;)T[i][j]=a[i]===c[j]?T[i+1][j+1]+1:Math.max(T[i+1][j],T[i][j+1]);const g=[];let i=0,j=0,x=0,y=0;while(i<n||j<k){if(i<n&&j<k&&a[i]===c[j]){if(i>x||j>y)g.push([x,i,c.slice(y,j)]);i++;j++;x=i;y=j}else if(j>=k||(i<n&&T[i+1][j]>=T[i][j+1]))i++;else j++}if(i>x||j>y)g.push([x,i,c.slice(y,j)]);return g};
+const words=(o,mi,th)=>{const B=W(o),M=dw(B,W(mi)),T=dw(B,W(th)),offers=[];const all=M.map(g=>[...g,'m']);for(const g of T){if(M.some(q=>g[0]<q[1]&&q[0]<g[1]||g[0]===q[0]&&g[1]===q[1]))offers.push(g[2].join(''));else all.push([...g,'t'])}all.sort((a,c)=>a[0]-c[0]||a[1]-c[1]);let out='',x=0;for(const [f,z,w] of all){out+=B.slice(x,f).join('')+w.join('');x=z}return {text:out+B.slice(x).join(''),offers}};
+const i=b.model.blocks.findIndex((x,k)=>h(x)!==h(m.model.blocks[k]));const r=words(b.model.blocks[i].runs[0].text,m.model.blocks[i].runs[0].text,t2.model.blocks[i].runs[0].text);
+t2.model.blocks[i].runs[0].text=r.text;const out=(await docx.loadDocument(await t2.save(t2.model))).model.blocks.map(x=>x.runs?.map(q=>q.text).join('')??'');
+console.log('by block and word:',['TYPED','ADDED BY CLIO','NEW PARAGRAPH BY CLIO'].map(w=>[w,out.filter(x=>x.includes(w)).length]),'offers',r.offers.length);
