@@ -1,11 +1,11 @@
-Subject: fix: draw every size of text in a table cell and paint shading as Office does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Subject: fix: table cells: text under the next row, missing bullets, and missing pattern shading
+Upstream: issue 05-table-cells, not filed yet
 Test: test/slides.test.mjs and test/documents.test.mjs
 
-A slide's table cell was drawn with the size and colour of its first run, and text ran under
-the next row. Every run now has its own, paragraphs keep their bullets and alignment, and a
-row grows with its text. In Word tables a solid or a lined shading was left out, and the cell had
-the pattern's ground alone. (Shading that is too dark is in .ppt tables: patch 08.)
+3.11.0 draws each run of a slide's table cell at its own size. What is left: text
+higher than its row is covered by the row below, bullets of a cell's paragraphs are missing, and a
+run without a size takes that of the first run. In Word tables a solid or a lined shading is left
+out. (Shading that is too dark is in .ppt tables: patch 08.)
 ---
 diff --git a/src/core/docx/percentage-shading.ts b/src/core/docx/percentage-shading.ts
 index 0cb8b93..b1cc3b4 100644
@@ -61,10 +61,10 @@ index 0cb8b93..b1cc3b4 100644
  		const from = (background >> shift) & 255;
  		const to = (foreground >> shift) & 255;
 diff --git a/src/core/pptx/converter/SvgExporter.ts b/src/core/pptx/converter/SvgExporter.ts
-index dd8c8ec..d73af48 100644
+index 0166c2d..1911766 100644
 --- a/src/core/pptx/converter/SvgExporter.ts
 +++ b/src/core/pptx/converter/SvgExporter.ts
-@@ -39,7 +39,9 @@ import {
+@@ -41,7 +41,9 @@ import {
  	svgTableCells,
  	SvgTableEdges,
  	type CellSpan,
@@ -74,7 +74,7 @@ index dd8c8ec..d73af48 100644
  import { svgTextArea } from './svg-text-area';
  import {
  	svgBaselineSegments,
-@@ -1780,10 +1782,12 @@ function renderTable(
+@@ -1786,10 +1788,12 @@ function renderTable(
  
  	const parts: string[] = [];
  	/** Effects belong to the fills and borders; the text then lies on top of them all. */
@@ -89,7 +89,7 @@ index dd8c8ec..d73af48 100644
  	};
  	const backdrop = tableBackdrop(tableData.tableFill, ctx);
  	if (backdrop !== 'none')
-@@ -1884,8 +1888,8 @@ function renderTable(
+@@ -1890,8 +1894,8 @@ function renderTable(
  			);
  	}
  	const table = parts.join('') + edges.markup(columns, tops, strokeDashArray) + diagonals.join('');
@@ -100,30 +100,32 @@ index dd8c8ec..d73af48 100644
  		: defaults.objects!.table(
  				table,
  				lifted.join(''),
-@@ -1930,7 +1934,8 @@ function renderCellText(
+@@ -1936,13 +1940,14 @@ function renderCellText(
  	ctx: RenderContext,
  	onHeight?: (height: number, line: number) => void,
  ): string {
 -	const own = cell.style;
+ 	// Loaded runs can override a table region's font, including explicit regular weight
+ 	// in a bold header. Use the same runs to measure row growth and to draw the cell.
+ 	const loaded =
+ 		!cell.textSegments?.length && cell.textRuns?.length ? tableCellRunSegments(cell) : undefined;
+ 	const segments =
+ 		loaded && tableCellSegmentsText(loaded) === cell.text ? loaded : cell.textSegments;
 +	const own: StaticTableCellStyle | undefined = cell.style;
 +	const inheritedSize = table.type === 'table' ? table.tableData?.defaultCellFontSize : undefined;
  	const style: TextStyle = {
  		fontSize,
  		fontFamily: own?.fontFamily ?? defaults.defaultFontFamily,
-@@ -1964,10 +1969,22 @@ function renderCellText(
+@@ -1976,10 +1981,21 @@ function renderCellText(
  			height: box.height,
  			text: cell.text,
  			textStyle: style,
--			textSegments: cell.textSegments?.map((segment) => ({
+-			textSegments: segments?.map((segment) => ({
 -				...segment,
 -				style: { ...style, ...segment.style },
 -			})),
-+			textSegments: cell.textSegments?.length
-+				? cell.textSegments.map((segment) => ({
-+						...segment,
-+						style: { ...style, ...segment.style },
-+					}))
-+				: cell.textRuns?.length && defaults.physicalTextSize
++			textSegments:
++				!cell.textSegments?.length && cell.textRuns?.length && defaults.physicalTextSize
 +					? cellTextSegments(cell, {
 +							...(own && cellTextEffects(own)),
 +							align: own?.align,
@@ -133,7 +135,10 @@ index dd8c8ec..d73af48 100644
 +							italic: own?.tableStyleText?.italic,
 +							color: own?.tableStyleText?.color ?? '#000000',
 +						})
-+					: undefined,
++					: segments?.map((segment) => ({
++							...segment,
++							style: { ...style, ...segment.style },
++						})),
  		},
  		defaults,
  		ctx,
@@ -313,7 +318,7 @@ index b2ec8d6..86d3cfb 100644
   * Read each paragraph's own layout in a table cell.
   *
 diff --git a/src/core/pptx/core/types/table.ts b/src/core/pptx/core/types/table.ts
-index 225905c..f1326d2 100644
+index ffc587e..658d8b3 100644
 --- a/src/core/pptx/core/types/table.ts
 +++ b/src/core/pptx/core/types/table.ts
 @@ -12,7 +12,7 @@
@@ -325,7 +330,7 @@ index 225905c..f1326d2 100644
  
  /**
   * The transparency of one fill colour. It applies only while the colour is still {@link of}, so
-@@ -360,6 +360,8 @@ export type PptxTableCellParagraph = Pick<
+@@ -368,6 +368,8 @@ export type PptxTableCellParagraph = Pick<
  	 * points, from `a:endParaRPr@sz` (cell runs give their sizes in points too).
  	 */
  	endParaFontSize?: number | undefined;

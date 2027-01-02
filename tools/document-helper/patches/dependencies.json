@@ -5,7 +5,7 @@
     "version": "5.1.3",
     "file": "dist/node-chunks/chunk-GUNI27LI.mjs",
     "why": "The built-in bitmap reader ignores the alpha channel a bitmap's header declares, so a picture an EMF+ record holds as ARGB pixels is black where it is transparent. Only the canvas backend, which Node.js does not have, reads it.",
-    "issue": "To open at https://github.com/ChristopherVR/emf-converter/issues: 'Bitmaps with a V4 header lose their alpha channel without a canvas'",
+    "issue": "03b-emf-converter-bitmap-alpha, not filed yet (https://github.com/ChristopherVR/emf-converter/issues)",
     "test": "test/metafiles.test.mjs",
     "find": "ut(t,14,n,t.byteLength-n)",
     "replace": "ut(t,14,n,t.byteLength-n,void 0,t.getUint32(14,true)>=56&&t.getUint32(66,true)!==0)",

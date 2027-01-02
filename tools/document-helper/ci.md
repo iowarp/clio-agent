@@ -74,6 +74,14 @@ A source install has no build of it: the installer and the first preview say wha
 
 ## A newer `ooxml-core`
 
-Change `version`, `tag` and `commit` in a copy of `upstream.json` to the newest release, build once
-for each patch left out, and run that patch's test file. A patch whose test passes without it is
-one to delete.
+CLIO follows the library's releases, and each move deletes the patches the release has made unnecessary.
+
+1. Change `version`, `tag`, `commit` and `sha256` in `upstream.json`. When the bundle then names a package
+   it cannot find, the library has begun to use it: add it to `package.json` at the version the
+   library's own `package.json` has (`zod`, with 3.11.0). Change no other package.
+2. Apply the patches in order. One that does not apply is made again against the new source.
+3. For each patch, build without it and run its test file. When the whole test passes without the
+   patch, the release has corrected the fault: delete the patch, its row and its section in
+   `patches/README.md`. When a part of it passes, make the patch and its text what is left.
+4. Run `npm test`, the document tests with the archive, and `e2e/test_document_preview.py`, and compare
+   every pair with the release before. A pair that got worse is an issue for the library.

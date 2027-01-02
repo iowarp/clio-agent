@@ -27,12 +27,12 @@ test('every size and colour in a table cell is drawn as it is', async () => {
 		assert.ok(page.pixels.share(near(...colour, 40)) > 0, name);
 });
 
-test('without patch 05 the cell has one size', async () => {
+test('without patch 05 the row under a cell covers its text', async () => {
 	const page = (await pages('fitted.pptx', { helper: await helperWithout('05') }))[1];
-	assert.equal(new Set([...sizes(page).entries()].filter(([text]) => /Big|small|mid/u.test(text)).map(([, size]) => size)).size, 1);
+	assert.equal(page.pixels.share(near(0, 160, 80, 40)), 0);
 });
 
-test('shapes and pictures glow (fault 7, which 3.8.1 has fixed: no patch)', async () => {
+test('shapes and pictures glow (fault 7, which 3.8.1 fixed: no patch)', async () => {
 	const [{ pixels }] = await pages('glow.pptx');
 	// Beside the white square on the left and the white picture on the right, both a fifth down.
 	for (const x of [0.32, 0.82]) {

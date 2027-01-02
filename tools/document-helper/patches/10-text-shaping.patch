@@ -1,5 +1,5 @@
 Subject: feat(text): shape Arabic, Indic and other joined scripts with HarfBuzz
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 10-text-shaping, not filed yet
 Test: test/scripts.test.mjs
 Needs: 05
 
@@ -189,7 +189,7 @@ index a764974..22a75c4 100644
 +export const clusterAdvance = (font: TrueTypeFont, { glyph, advance }: GlyphCluster): number =>
 +	advance === undefined ? font.advance(glyph) : (advance * font.unitsPerEm) / 1000;
 diff --git a/src/core/package.json b/src/core/package.json
-index ea8ab54..39c465a 100644
+index a3f6f01..74c73bc 100644
 --- a/src/core/package.json
 +++ b/src/core/package.json
 @@ -539,6 +539,7 @@
@@ -308,7 +308,7 @@ index d55a225..f2bd4d3 100644
  		const symbolCode =
  			(rawCode >= 0xf000 && rawCode <= 0xf0ff) ||
 diff --git a/src/core/pdf/write/pdf-svg-directed.ts b/src/core/pdf/write/pdf-svg-directed.ts
-index 3ad2212..cbaf0e0 100644
+index eb86b05..471c2c7 100644
 --- a/src/core/pdf/write/pdf-svg-directed.ts
 +++ b/src/core/pdf/write/pdf-svg-directed.ts
 @@ -11,7 +11,8 @@ import { arabicForms, hasArabicLetters, type ArabicForm } from '../../text/arabi
@@ -350,7 +350,7 @@ index 3ad2212..cbaf0e0 100644
  	const levels = bidiLevels(line, (plain && firstStrongDirection(line)) || own);
  	const forms = lineForms(line);
 diff --git a/src/core/pdf/write/pdf-svg-text.ts b/src/core/pdf/write/pdf-svg-text.ts
-index 24633b8..67f3b72 100644
+index 41a5bc5..749e0d0 100644
 --- a/src/core/pdf/write/pdf-svg-text.ts
 +++ b/src/core/pdf/write/pdf-svg-text.ts
 @@ -1,4 +1,6 @@
@@ -369,7 +369,7 @@ index 24633b8..67f3b72 100644
  	/** In em. */
  	width: number;
  	/** How many glyphs letter spacing follows: none in joined letters, which would come apart. */
-@@ -72,6 +74,7 @@ export async function prepareSvgText(
+@@ -75,6 +77,7 @@ export async function prepareSvgText(
  ): Promise<void> {
  	if (
  		hasRtlCharacters(svg.textContent ?? '') ||

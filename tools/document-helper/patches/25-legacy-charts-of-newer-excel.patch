@@ -1,5 +1,5 @@
 Subject: feat(xls): read what newer versions of Excel add to a chart of an .xls file
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 25-legacy-charts-of-newer-excel, not filed yet
 Test: test/legacy.test.mjs
 Needs: 08, 12, 14, 22, 23, 24
 

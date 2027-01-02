@@ -1,5 +1,5 @@
 Subject: fix(docx): draw text frames, picture-filled shapes and headers as Word does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 19-frames-and-page-stories, not filed yet
 Test: test/documents.test.mjs
 
 A frame with a height of its own is shaded and bordered down to it. A shape filled with a picture
@@ -8,7 +8,7 @@ hid. The space around a frame is that of the paragraphs beside it, and a row tha
 keeps with it may split although paragraphs inside it stay together.
 ---
 diff --git a/src/core/docx/drawing.ts b/src/core/docx/drawing.ts
-index 2049fca..1d15905 100644
+index de58353..5498513 100644
 --- a/src/core/docx/drawing.ts
 +++ b/src/core/docx/drawing.ts
 @@ -439,6 +439,14 @@ function parseModernDrawing(node: XmlElement, context: DrawingContext): InlineIm

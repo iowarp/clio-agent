@@ -70,7 +70,7 @@ def helper_answer(output: Path, missing: list[str] = MISSING) -> str:
             "ok": True,
             "output": str(output),
             "helper_version": "1.0.0",
-            "library_version": "3.8.1",
+            "library_version": "3.11.0",
             "pages": 1,
             "sheets": [],
             "replaced_fonts": [],

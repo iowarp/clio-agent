@@ -1,5 +1,5 @@
 Subject: fix(pptx): never shrink fitted text to nothing
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 04-shrink-to-fit, not filed yet
 Test: test/slides.test.mjs
 
 Text in a box that shrinks to fit was scaled until it fitted, down to nothing for a box less

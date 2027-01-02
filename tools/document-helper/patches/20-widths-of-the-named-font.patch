@@ -1,5 +1,5 @@
 Subject: fix(docx): measure text in the font the document names
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 20-widths-of-the-named-font, not filed yet
 Test: test/documents.test.mjs
 Needs: 05, 10, 11
 
@@ -82,10 +82,10 @@ index c78e528..8b2792d 100644
  				: wordOfficeVerticalMetrics(wanted);
  		if (office) {
 diff --git a/src/core/text/font-metrics/advance-width.ts b/src/core/text/font-metrics/advance-width.ts
-index 4901d08..7875048 100644
+index fe8fec2..511be11 100644
 --- a/src/core/text/font-metrics/advance-width.ts
 +++ b/src/core/text/font-metrics/advance-width.ts
-@@ -2,6 +2,18 @@ import { DESIGN_ADVANCES } from './design-advances.generated';
+@@ -3,6 +3,18 @@ import { BROWSER_DESIGN_ADVANCES } from './design-advances-browser.generated';
  import { POWERPOINT_DESIGN_ADVANCES } from './design-advances-powerpoint.generated';
  
  const FIRST = 32;
@@ -104,14 +104,17 @@ index 4901d08..7875048 100644
  const decoded = new Map<string, readonly number[]>();
  
  function advances(family: string, bold: boolean): readonly number[] | undefined {
-@@ -15,7 +27,9 @@ function advances(family: string, bold: boolean): readonly number[] | undefined
- 		? DESIGN_ADVANCES[name]
- 		: Object.hasOwn(POWERPOINT_DESIGN_ADVANCES, name)
- 			? POWERPOINT_DESIGN_ADVANCES[name]
--			: undefined;
-+			: Object.hasOwn(MORE_ADVANCES, name)
-+				? MORE_ADVANCES[name]
-+				: undefined;
+@@ -12,7 +24,12 @@ function advances(family: string, bold: boolean): readonly number[] | undefined
+ 	if (known) return known;
+ 	// Visio's measurements first, then the fonts measured through PowerPoint (cloud fonts, and the
+ 	// fonts PowerPoint draws with a look-alike), then the rest as a browser measures them.
+-	const table = [DESIGN_ADVANCES, POWERPOINT_DESIGN_ADVANCES, BROWSER_DESIGN_ADVANCES].find(
++	const table = [
++		DESIGN_ADVANCES,
++		POWERPOINT_DESIGN_ADVANCES,
++		BROWSER_DESIGN_ADVANCES,
++		MORE_ADVANCES,
++	].find(
+ 		(tables) => Object.hasOwn(tables, name),
+ 	)?.[name];
  	if (!table) return undefined;
- 	const values = (bold ? table.bold : table.regular).split(' ').map(Number);
- 	decoded.set(key, values);

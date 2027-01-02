@@ -45,18 +45,20 @@ const place = ({ items }, text) => {
 	const { transform } = items.find(({ str }) => str.trim() === text);
 	return [transform[4], transform[5], transform[0]];
 };
-const MILEAGE = office('road-mileage-chart.xls');
 
-test('the labels of a crowded axis are turned as Excel turns them', async () => {
-	const turned = ([page]) => page.items.find(({ str }) => str === '1900').transform[1];
-	assert.ok(turned(await pages(MILEAGE)) > 4);
-	assert.equal(turned(await pages(MILEAGE, { helper: await helperWithout('22') })), 0);
+test('a value axis has its line and its marks', async () => {
+	const red = ([{ pixels }]) => pixels.share(near(255, 0, 0));
+	const drawn = red(await pages('marks.xlsx'));
+	// The line alone is 3 points of a Letter page wide and 150 high.
+	assert.ok(drawn > 0.0005, String(drawn));
+	assert.equal(red(await pages('marks.xlsx', { helper: await helperWithout('22') })), 0);
 });
 
 test("a line without a colour has the one of the theme's line style", async () => {
-	const drawn = ([{ pixels }]) => pixels.share(near(152, 185, 84, 2));
-	assert.ok(drawn(await pages(MILEAGE)) > 0.00005);
-	assert.equal(drawn(await pages(MILEAGE, { helper: await helperWithout('23') })), 0);
+	// Excel prints accent 1 (4F81BD) as 4A7EBB.
+	const line = ([{ pixels }]) => pixels.share(near(0x4a, 0x7e, 0xbb, 1));
+	assert.ok(line(await pages('marks.xlsx')) > 0.0001);
+	assert.equal(line(await pages('marks.xlsx', { helper: await helperWithout('23') })), 0);
 });
 
 test('a label moved by hand is where Excel prints it', async () => {

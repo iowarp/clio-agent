@@ -101,7 +101,7 @@ def test_a_file_becomes_a_pdf_and_an_answer_in_types(command: list[str], tmp_pat
     assert [round(float(side)) for side in pdf.pages[0].mediabox[2:]] == [595, 842]
     assert result.omitted == ()
     assert {font.wanted for font in result.replaced_fonts} == {"Calibri"}
-    assert result.library_version == "3.8.1"
+    assert result.library_version == "3.11.0"
 
 
 def test_a_recalculated_workbook_has_the_values_openpyxl_reads(

@@ -1,5 +1,5 @@
 Subject: feat(xlsx): draw slicers and timelines in a PDF
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 09-slicers-and-timelines, not filed yet
 Test: test/workbooks.test.mjs
 
 They were left out and reported. They are drawn from the workbook with the layout, the items and

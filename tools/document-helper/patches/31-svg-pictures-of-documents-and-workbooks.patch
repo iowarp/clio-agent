@@ -1,5 +1,5 @@
 Subject: feat(docx, xlsx): draw an SVG picture as vectors, with or without a PNG beside it
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 31-svg-pictures-of-documents-and-workbooks, not filed yet
 Test: test/documents.test.mjs
 Needs: 15
 
@@ -7,7 +7,7 @@ Pictures saved as SVG alone were left out of Word documents and workbooks. Word 
 one with a PNG beside it is drawn as vectors too, and its text stays text.
 ---
 diff --git a/src/core/docx/drawing.ts b/src/core/docx/drawing.ts
-index 1d15905..ba4d7c4 100644
+index 5498513..2ac46b1 100644
 --- a/src/core/docx/drawing.ts
 +++ b/src/core/docx/drawing.ts
 @@ -331,9 +331,12 @@ function parseModernDrawing(node: XmlElement, context: DrawingContext): InlineIm

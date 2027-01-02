@@ -1,5 +1,5 @@
 Subject: fix(docx): keep the last space in a text box that follows its text
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 33-word-text-boxes, not filed yet
 Test: test/documents.test.mjs
 
 Word sizes a text box that follows its text (`a:spAutoFit`) with the space after the last paragraph in

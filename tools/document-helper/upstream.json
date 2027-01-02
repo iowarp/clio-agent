@@ -1,9 +1,9 @@
 {
   "name": "ooxml-core",
-  "version": "3.8.1",
+  "version": "3.11.0",
   "repository": "https://github.com/ChristopherVR/ooxml",
-  "tag": "ooxml-core@3.8.1",
-  "commit": "4e279bd6465e8251565bf498c6996dba1c926c00",
+  "tag": "ooxml-core@3.11.0",
+  "commit": "e85f8b8d5e62668d56e86c8887f34b4d8d475da2",
   "folder": "src/core",
-  "sha256": "6d9d7e68327a29dbdb571d0f4fa1172abc63da22f2fda543bf40c001471842ab"
+  "sha256": "f874b888aa9c47b37ae9a4981edffd5d6f6964d8e67b809205137980afbfef62"
 }

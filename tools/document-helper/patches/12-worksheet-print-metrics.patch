@@ -1,5 +1,5 @@
 Subject: fix(xlsx): print columns and rows as wide and as high as Excel does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 12-worksheet-print-metrics, not filed yet
 Test: test/workbooks.test.mjs
 
 Columns were as wide as the digits of whatever font stood in for the workbook's own, so a table

@@ -1,5 +1,5 @@
 Subject: fix(xlsx): print anchors, overruns and automatic borders as Excel does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 28-worksheet-print-details, not filed yet
 Test: test/workbooks.test.mjs
 Needs: 12
 
@@ -84,10 +84,10 @@ index 757c986..94abfe8 100644
  			x: from.x,
  			y: from.y,
 diff --git a/src/core/xlsx/model.ts b/src/core/xlsx/model.ts
-index 9bc28d4..85f381e 100644
+index ba8bc03..032175d 100644
 --- a/src/core/xlsx/model.ts
 +++ b/src/core/xlsx/model.ts
-@@ -1092,6 +1092,8 @@ export interface SheetView {
+@@ -1094,6 +1094,8 @@ export interface SheetView {
  	/** Top-left visible cell of the scrollable (bottom-right) pane. */
  	topLeft?: CellAddress;
  	selection?: { active: CellAddress; ranges: CellRange[] };

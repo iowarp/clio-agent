@@ -1,5 +1,5 @@
 Subject: fix(docx): do not round lines of Indic text up to the line grid
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 35-indic-lines-on-a-grid, not filed yet
 Needs: 11, 17
 Test: test/scripts.test.mjs
 

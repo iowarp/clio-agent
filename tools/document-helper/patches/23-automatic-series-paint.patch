@@ -1,5 +1,5 @@
 Subject: fix(xlsx): paint a chart's automatic series as Excel does
-Upstream: open as a pull request with this title at https://github.com/ChristopherVR/ooxml
+Upstream: issue 23-automatic-series-paint, not filed yet
 Test: test/charts.test.mjs
 Needs: 06, 09, 13, 22
 
@@ -320,10 +320,10 @@ index 8a2a339..59db5fc 100644
  	return view;
  }
 diff --git a/src/core/chart/render/chart-view.ts b/src/core/chart/render/chart-view.ts
-index 7552b41..1fa86fe 100644
+index 7b32f26..4d0db2e 100644
 --- a/src/core/chart/render/chart-view.ts
 +++ b/src/core/chart/render/chart-view.ts
-@@ -57,6 +57,8 @@ export interface ChartSeriesView extends ChartMarkerSeriesView {
+@@ -58,6 +58,8 @@ export interface ChartSeriesView extends ChartMarkerSeriesView {
  	smooth?: boolean;
  	showLine?: boolean;
  	stroke?: import('./chart-view-analysis').ChartStrokeView;
@@ -333,19 +333,19 @@ index 7552b41..1fa86fe 100644
  	/** Document-order position, retained when combination groups are painted together. */
  	sourceIndex?: number;
 diff --git a/src/core/chart/render/summary-from-space.ts b/src/core/chart/render/summary-from-space.ts
-index 966631f..d594003 100644
+index fc8eed6..4863025 100644
 --- a/src/core/chart/render/summary-from-space.ts
 +++ b/src/core/chart/render/summary-from-space.ts
-@@ -71,6 +71,7 @@ export function chartSummarySeries(
- 		categories: chartSourceValues(categories),
- 		values: chartSourceValues(values).map(numeric),
+@@ -88,6 +88,7 @@ export function chartSummarySeries(
+ 			: chartSourceValues(categories),
+ 		values: data,
  	};
 +	if (source.index !== undefined) out.formatIndex = source.index;
  	const smooth = source.smooth ?? groupSmooth;
  	if (smooth !== undefined) out.smooth = smooth;
  	if (source.spPr?.line) out.line = source.spPr.line;
 diff --git a/src/core/chart/render/summary.ts b/src/core/chart/render/summary.ts
-index a0da4ac..ae1fbcd 100644
+index f86a632..c366f4f 100644
 --- a/src/core/chart/render/summary.ts
 +++ b/src/core/chart/render/summary.ts
 @@ -87,6 +87,8 @@ export interface Chart3DSurfacesSummary {
@@ -357,7 +357,7 @@ index a0da4ac..ae1fbcd 100644
  	regionMap?: import('../region-map/types').RegionMapOptions;
  	boxWhisker?: import('../ex/model').ChartExLayoutProperties;
  	hidden?: boolean;
-@@ -276,4 +278,5 @@ export interface ChartThemePalette {
+@@ -278,4 +280,5 @@ export interface ChartThemePalette {
  	colors: string[];
  	majorFont: string;
  	minorFont: string;

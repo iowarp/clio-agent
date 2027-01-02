@@ -26,6 +26,7 @@
     "pdfjs-dist": "6.5.438",
     "utif": "3.1.0",
     "vba-interpreter": "0.2.134",
-    "xpath": "0.1.0"
+    "xpath": "0.1.0",
+    "zod": "4.6.7"
   }
 }
