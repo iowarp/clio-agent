@@ -8,6 +8,10 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- A folder that was connected as a source and then deleted no longer stops commands, plugins and MCP
+  servers from starting on Linux. Where the sandbox does not start at all, a plugin's failure and the
+  refusal of a turn whose required server is missing (`required_mcp_server_failed`) say so, in place
+  of the sandbox's own words or `Connection closed`.
 - CLIO says when its sandbox is weaker than it could be: the `sandbox` row of `/v1/health`,
   `/v1/system/sandbox` and the doctor has `weaker`, and is `degraded` with `sandbox_check_failed`,
   `sandbox_weaker_than_before` or `sandbox_proxy_failed` while `active` stays true. `clio-agent

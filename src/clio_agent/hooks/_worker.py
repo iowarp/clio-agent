@@ -441,6 +441,10 @@ class PluginWorker:
         return found.strip().replace(f"{self.root}{os.sep}", "")
 
     def _last_words(self) -> str:
+        from clio_agent.runtime.sandbox_diagnosis import fence_start_failure  # noqa: PLC0415
+
+        if failed := fence_start_failure("\n".join(self._said)):
+            return failed
         said = [line for line in self._said if line.strip()][-5:]
         return f"It last wrote: {' | '.join(said)}"[:1000] if said else ""
 

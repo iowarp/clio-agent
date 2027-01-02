@@ -206,6 +206,7 @@ _RUNTIME = Path(sandbox.__file__).parent
         ("codex", "Error: default_permissions requires a `[permissions]` table", "configuration"),
         ("codex", "Error: {codex}/config.toml:1:8: unclosed array, expected `]`", "configuration"),
         ("codex", "bwrap: Can't mount tmpfs on /newroot{codex}: Permission denied", "setup"),
+        ("codex", "error building bubblewrap command: Not a directory (os error 20)", "setup"),
         ("landlock", "landlock_exec reason=landlock_apply_failed detail=[Errno 1]", "setup"),
         ("codex", "python: can't open file '{runtime}/net_github.py': {gone}", "helper"),
     ],

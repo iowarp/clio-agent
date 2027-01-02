@@ -613,6 +613,14 @@ def format_stderr_note(text: str, log_path: Path) -> str:
     return f"{STDERR_NOTE}{log_path}):\n{text}"
 
 
+def fence_failure(namespace: str | None) -> str:
+    """Why ``namespace``'s server never ran, when the sandbox around it did not start; else ``""``."""
+    from clio_agent.runtime.sandbox_diagnosis import fence_start_failure  # noqa: PLC0415 - cycle
+
+    excerpt = _failure_excerpt(namespace)
+    return fence_start_failure(excerpt[0]) if excerpt is not None else ""
+
+
 def append_stderr_to_reason(
     reason: str,
     namespace: str | None,
@@ -627,6 +635,8 @@ def append_stderr_to_reason(
     text, log_path = excerpt
     if text in reason:
         return reason
+    if not_started := fence_failure(namespace):
+        return not_started
     note = format_stderr_note(text, log_path)
     return f"{reason}\n{note}" if reason else note
 
@@ -771,6 +781,7 @@ __all__ = [
     "current_offset",
     "current_run_id",
     "enrich_error_with_stderr",
+    "fence_failure",
     "find_sink",
     "format_stderr_note",
     "get_or_create_sink",

@@ -36,6 +36,7 @@ from clio_agent.runtime import (
     read_rules,
     sandbox_landlock,
     sandbox_linux_reads,
+    storage_access,
     windows_containers,
     windows_own_memory,
     windows_read_access,
@@ -694,6 +695,10 @@ def _compose_fence_prefix(
                 )
                 if inner:
                     command, args = inner[0], [*inner[1:], command, *args]
+                # Nor what a connected source excludes, where nothing is yet (`there`).
+                excluded = reads.closes(storage_access.storage_access_roots()[1])
+                absent = tuple(path for path in excluded if not path.exists())
+                reads = replace(reads, later=(*reads.later, *absent))
             elif sys.platform == "darwin":
                 # Seatbelt rules on paths, whether or not anything is there.
                 reads = replace(reads, denied=(*reads.denied, *reads.later), later=())
@@ -886,10 +891,8 @@ def wrap_confined(
             reads = windows_read_access.same_for_all(reads)
     reads_enforced = False
 
-    from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415
-
     try:
-        require_storage_fence(
+        storage_access.require_storage_fence(
             resolved_state.mechanism,
             resolved_state.active,
             tuple(Path(root) for root in write_roots),
