@@ -17,7 +17,7 @@ See [Answering questions](docs/commands.md#answering-questions-from-the-agent) f
 
 Select an observation with a click, drag a box around several, or Ctrl-click to select a trajectory. Shift-click adds or removes observations. **Reference this** attaches the selected records and current filters to your next question.
 
-*Recording on the site: Select observations. Ask when winds peaked..* A box selection near the Bahamas carries thirteen observations into the next question. Watch the question being typed and the real answer identifying both 160 kt peaks.
+*Recording on the site: Select observations. Ask when winds peaked..* A box drawn near the Bahamas puts its observations on the next question. The answer names both 160 kt peaks.
 
 ### Why use selection
 
@@ -26,7 +26,7 @@ Ask about a specific change or an unusual observation without describing where i
 
 Choose **Capture labelled regions**, draw a box, and add a comment. **Add 1 mark to message** carries the image and marked area into your request.
 
-*Recording on the site: Mark a region. Turn it into a figure..* Draw a box, add a comment, and open the attached image before asking for a PNG. The figure appears directly in the answer. Review it, ask for more detailed coastlines, then open the complete close-up with both peak UTC labels.
+*Recording on the site: Mark a region. Turn it into a figure..* Draw a box on the map, say what you want, and ask for a PNG. The close-up appears in the answer and opens large, with both peak times.
 
 [Download the hurricane observations used in these recordings](https://clio.iowarp.ai/datasets/atlantic-hurricanes-noaa.csv)
 
