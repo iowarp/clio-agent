@@ -63,6 +63,7 @@ __all__ = [
     "build_look_at_view_tool",
     "decode_snapshot_png",
     "keep_picture",
+    "lacks_text",
     "look_table",
     "publish_look",
     "view_context_lines",
@@ -575,7 +576,7 @@ def _model_text(view: ViewIdentity, context: list[str], snapshot: Mapping[str, A
         f"This image is not what the person sees: their window could not draw the text and "
         f"controls of the view {view.describe()} {size} in it, so they are missing here and an "
         "empty picture says nothing of the view."
-        if _without_text(snapshot)
+        if lacks_text(snapshot)
         else f"This image is what the view {view.describe()} shows now, as the person sees it "
         f"{size}."
     ]
@@ -715,7 +716,7 @@ def _pictured(
     return delivered
 
 
-def _without_text(snapshot: Mapping[str, Any]) -> bool:
+def lacks_text(snapshot: Mapping[str, Any]) -> bool:
     """Whether a surface's picture lacks the page's own text and controls."""
     skipped = snapshot.get("skipped")
     return isinstance(skipped, list) and any(
@@ -901,7 +902,7 @@ def look_at_view(view: str = "") -> dict[str, Any]:
     png, width_px, height_px = decode_snapshot_png(str(answer["image"]))
     context, context_sha = _context_for(app, sid, chosen, answer)
     skipped = answer.get("skipped") or []
-    if _without_text(answer):
+    if lacks_text(answer):
         seen = _behind(app, sid, view, chosen, file, not_drawn=HTML_NOT_DRAWN)
         if seen is not None and seen.get("ok") is not False:
             return seen

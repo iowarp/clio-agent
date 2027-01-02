@@ -139,6 +139,37 @@ def runtime_inventory(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[s
     return _view(summary, blocks, row, **({"status": "degraded"} if missing else {}))
 
 
+#: No more pages than this are shown each by itself: more are read on their overviews.
+_SHOWN_ALONE = 2
+
+
+def _drawn_pages(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The pictures a render made: each page of a few, and of more the overviews of six."""
+    from clio_agent.gact.agents.native_presenters_workspace_file import (  # noqa: PLC0415
+        viewed_file_block,
+    )
+
+    images = [item for item in row.get("images") or [] if isinstance(item, Mapping)]
+    overviews = [item for item in row.get("contact_sheets") or [] if isinstance(item, Mapping)]
+    noun = "Part" if row.get("screen") else "Page"
+    blocks = []
+    for index, item in enumerate(images if len(images) <= _SHOWN_ALONE else overviews):
+        numbers = item.get("pages") or [item.get("page")]
+        # The run's folder is in the workspace, from which the app reads a file.
+        _, found, inside = str(item.get("path") or "").replace("\\", "/").rpartition("/.tmp/")
+        block = viewed_file_block(
+            {**item, "path": f".tmp/{inside}" if found else "", "media_type": "image/png"},
+            f"drawn-{index}",
+        )
+        if block is None:
+            continue
+        first, last = numbers[0], numbers[-1]
+        block.pop("pages", None)
+        block["label"] = f"{noun} {first}" if first == last else f"{noun}s {first} to {last}"
+        blocks.append(block)
+    return blocks
+
+
 def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     """Name the document, requested selection and actual retained derivatives."""
     action = {
@@ -151,28 +182,23 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
     selection = _facts(
         "selection",
         "Selection",
-        {**args, "width": args.get("width") or None},
+        args,
         {
             "pages": "Pages",
             "sheet": "Sheet",
             "cell_range": "Cells",
-            "width": "Window width in pixels",
         },
     )
-    if selection["text"]:
+    if selection["text"] and str(args.get("action") or "inspect") != "render":
         blocks.append(selection)
-    for field, label in (
-        ("manifest", "Preparation manifest"),
-        ("pdf", "PDF"),
-        ("content", "Extracted content"),
-    ):
-        if isinstance(row.get(field), str) and row[field]:
-            blocks.append(_link(field, "file", row[field], label))
     problems = [item for item in row.get("problems") or [] if isinstance(item, Mapping)]
     blocks.extend(
         {key: value for key, value in block.items() if value is not None}
         for block in problem_blocks(path, problems)
     )
+    blocks.extend(_drawn_pages(row))
+    if row.get("images") and row.get("notes"):
+        blocks.append(_text("notes", "Notes", "\n".join(map(str, row["notes"]))))
     missing = [item for item in row.get("omitted") or [] if isinstance(item, Mapping)]
     if missing:
         blocks.append(
@@ -191,25 +217,19 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
             )
         )
     for field, label in (
-        ("images", "Pictures" if row.get("screen") else "Rendered pages"),
-        ("contact_sheets", "Contact sheets"),
+        ("pdf", "PDF"),
+        ("content", "Extracted content"),
+        ("manifest", "Preparation manifest"),
     ):
-        value = row.get(field)
-        if isinstance(value, list):
-            blocks.append(
-                _text(
-                    field,
-                    label,
-                    f"{len(value)} of {row['page_count']} saved"
-                    if field == "images" and row.get("page_count")
-                    else f"{len(value)} saved",
-                )
-            )
+        # A render's pictures are its result; its manifest is in Technical details.
+        if field == "manifest" and args.get("action") == "render":
+            continue
+        if isinstance(row.get(field), str) and row[field]:
+            blocks.append(_link(field, "file", row[field], label))
     if row.get("path"):
         blocks.append(_link("recalculated", "file", row["path"], "Recalculated workbook"))
-    for field, label in (("visual_review", "Visual review"), ("semantic_review", "Formula review")):
-        if row.get(field):
-            blocks.append(_text(field, label, row[field]))
+    if row.get("semantic_review"):
+        blocks.append(_text("semantic_review", "Formula review", row["semantic_review"]))
     if "formula_count" in row:
         blocks.append(
             _facts(
@@ -239,6 +259,10 @@ def document_inspection(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict
             )
         )
     drawn, total = len(row.get("images") or []), row.get("page_count") or 0
+    if row.get("sheet") and not args.get("pages"):
+        total = drawn  # all there is of what was asked for
+    if problems and row.get("error"):
+        row = {**row, "error": "The build made no PDF."}  # its problems are above
     noun = ("picture" if row.get("screen") else "page") + ("" if total == 1 else "s")
     return _view(
         f"{total} {noun}"

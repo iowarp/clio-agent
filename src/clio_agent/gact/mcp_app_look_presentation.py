@@ -1,6 +1,6 @@
 """How ``look_at_view`` reads in the transcript (CM1; file views FV-D3).
 
-The row is "Look at view" on the view's title, and says "in the background" of one that is not on
+The row is "Look at view" on the view's title; the app says "in the background" of one that is not on
 the person's screen. Expansion shows the image the agent saw
 (a link to the kept image), what the view last reported, and what the snapshot could not
 paint. A look that did not happen (no such view, a view not on screen, a refused
@@ -41,7 +41,7 @@ def _listed(item: Mapping[str, Any]) -> str:
 
 def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
     """The finished look: the image, the view's report, and the gaps."""
-    from clio_agent.gact.mcp_app_look import coverage_lines  # noqa: PLC0415
+    from clio_agent.gact.mcp_app_look import coverage_lines, lacks_text  # noqa: PLC0415
 
     row = structured if isinstance(structured, Mapping) else result
     row = row if isinstance(row, Mapping) else {}
@@ -71,6 +71,7 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
                 "type": "link",
                 "target": "artifact",
                 "uri": row["artifact_id"],
+                "media_type": "image/png",
                 "label": f"What {title} showed",
             }
         )
@@ -120,17 +121,15 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         )
     pixels = row.get("pixels")
     size = f"{pixels[0]}×{pixels[1]} image" if isinstance(pixels, list) and len(pixels) == 2 else ""
-    behind = (
-        "in CLIO's own browser"
-        if row.get("not_drawn_on_screen")
-        else "in the background"
-        if row.get("in_background")
-        else ""
-    )
     seen = "shown to the model" if row.get("attached_to_model") else ""
+    partial = lacks_text(coverage)
     return {
         "action": "Look at view",
         "subject": title,
         "blocks": blocks,
-        "summary": ", ".join(item for item in (size, behind, seen) if item) or "Looked",
+        "summary": ", ".join(
+            item for item in (size, "its text is missing" if partial else "", seen) if item
+        )
+        or "Looked",
+        **({"status": "degraded"} if partial else {}),
     }
