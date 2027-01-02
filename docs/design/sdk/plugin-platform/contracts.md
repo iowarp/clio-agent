@@ -430,8 +430,10 @@ speaks that version, and otherwise answers `protocol_version_unsupported`.
 
 | `view-kit-a2ui.js` | `A2uiView`: CLIO's renderer of A2UI surfaces (`packages/view-kit/src/a2ui`), over the messages of the page's view |
 | `view-kit-a2ui.css` | What `view-kit-react.css` has, and the surfaces' own styles and the map's. A page with surfaces links only this one |
+| `view-kit-markdown.js` | `DocumentMarkdown`: a Markdown document as the app's reading view draws it, which is made of the same source (`packages/view-kit/src/markdown`); `printMarkdown`, which `gact/documents/browser_pdf.py` prints a Markdown file to PDF with |
+| `view-kit-markdown.css` | What `view-kit-react.css` has of tokens, and the documents' own styles with KaTeX's fonts in it. A page with documents links only this one |
 
-`chunks/` has what the last three scripts share, React first, and what a surface loads only when it
+`chunks/` has what the last four scripts share, React first, and what a surface loads only when it
 has such a component. A page never names a file in it: the names change with each build.
 
 | A page that imports | Loads at once | gzip |

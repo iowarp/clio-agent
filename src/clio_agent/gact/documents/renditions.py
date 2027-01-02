@@ -297,7 +297,7 @@ def _print_to_pdf(
         raise RenditionUnavailableError(exc.message, reason=exc.reason) from exc
     except HtmlRenderError as exc:
         raise RenditionError(str(exc), reason=exc.code) from exc
-    return ConvertedPdf(pdf, browser_pdf.CONVERTER, omitted=omitted)
+    return ConvertedPdf(pdf, browser_pdf.converter_of(source.name), omitted=omitted)
 
 
 def find_pdf_rendition(
@@ -324,6 +324,7 @@ def find_pdf_rendition(
             or producer.get("source_artifact_id") != version.artifact_id
             or producer.get("source_sha256") != version.sha256
             or not sources_current(version, producer)
+            or not browser_pdf.is_current(record.name, str(producer.get("converter", "")))
         ):
             continue
         retained = CASStore(workspace_root).blob_path(derived.sha256) if derived.sha256 else None
@@ -427,6 +428,9 @@ def find_prepared_pdf(workspace_root: Path, source_sha256: str) -> PreparedPdf |
                 or manifest.get("source_sha256") != source_sha256
                 or not isinstance(manifest.get("pdf"), str)
                 or not manifest.get("pdf_sha256")
+                or not browser_pdf.is_current(
+                    str(manifest.get("source") or ""), str(manifest.get("converter") or "")
+                )
             ):
                 continue
             pdf = Path(manifest["pdf"]).resolve(strict=True)

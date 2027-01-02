@@ -1,0 +1,1 @@
+import{a as e}from"./createLucideIcon-DIYOXEJp.js";import{t}from"./jsx-runtime-DXbX6AED.js";var n=t();function r({className:t,...r}){return/* @__PURE__ */ (0,n.jsx)(`div`,{"data-slot":`skeleton`,className:e(`animate-pulse rounded-md bg-muted motion-reduce:animate-none`,t),...r})}export{r as t};
