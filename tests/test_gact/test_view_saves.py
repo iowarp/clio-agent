@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from clio_agent.gact.agents.resolution import plugin_service
 from clio_agent.gact.app import build_app
 from clio_agent.gact.artifacts.registry import get_registry
+from clio_agent.plugins.store import Approved
 
 SAMPLE_BENCH = Path(__file__).resolve().parents[1] / "fixtures/view_plugin/sample-bench"
 FILE = b"depth,site\n1,Dune\n"
@@ -273,3 +274,40 @@ def test_what_a_page_may_not_save_says_why(bench: _Bench, tmp_path: Path) -> Non
     bench.client.delete(opening)
     assert _reason(bench.save(opening, review, "mine")) == (404, "view_closed")
     assert bench.file.read_bytes() == FILE
+
+
+def test_a_page_that_may_saves_by_itself_and_never_over_another_version(bench: _Bench) -> None:
+    session = bench.session()
+    opening = bench.open(session)
+    theirs = b"depth,site\n1,Dune\n2,Terrace\n"
+
+    def put(data: bytes, version: str) -> Any:
+        query = {**OPEN, "summary": "1 cell changed", "size": str(len(data))}
+        headers = {"If-Match": f'"{version}"'}
+        return bench.client.put(f"{opening}/file", params=query, content=data, headers=headers)
+
+    first = bench.version(opening)
+    assert _reason(put(EDITED, first)) == (403, "refused")
+    store = plugin_service(bench.app).store
+    plugin = next(row for row in store.records() if row.id == "sample-bench")
+    store.approve(plugin.marketplace, plugin.id, Approved.capability, "save_changes")
+
+    saved = put(EDITED, first).json()
+    assert saved["message"] == ""
+    assert saved["file"]["version"] == bench.version(opening)
+    assert bench.file.read_bytes() == EDITED
+    assert bench.versions() == [(FILE, ""), (EDITED, "person")]
+
+    bench.file.write_bytes(theirs)
+    assert _reason(put(FILE, saved["file"]["version"])) == (412, "file_changed")
+    assert bench.file.read_bytes() == theirs
+
+    # A kept version stays what it is, so a page cannot go on saving over it.
+    (version, *_) = (
+        get_registry(bench.app).find_version_by_path(bench.workspace, str(bench.file))[0].versions
+    )
+    opening = bench.open(
+        session,
+        file={"kind": "artifact", "id": version.artifact_id, "version": version.version},
+    )
+    assert _reason(put(EDITED, version.artifact_id)) == (403, "off")
