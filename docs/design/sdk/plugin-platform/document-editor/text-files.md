@@ -14,7 +14,7 @@ a CLIO ledger. **[assumed]** believed, not checked. `GD` is `clio-agent/src/clio
 2. **The agent keeps `fs_read_file`, `fs_edit_file` and `fs_write_file`.** They go through the live file's lock. Exact-text editing is already a guard; what is
    missing is the lock, a base for whole-file writes, and being told. No new tool.
 3. **The page is CodeMirror 6**, a fourth viewer of `document-editor`. It takes the place of CLIO's read-only *source* wherever that appears: a
-   code file, the Source mode of Markdown, the source pane of the LaTeX workspace. The rendered Markdown, the PDF, the build and the outline stay as they are.
+   code file and the source pane of the LaTeX workspace. **A Markdown file opens in it rendered, and the person types there** (section 9, which corrects the first version of this study). The PDF, the build and the outline stay as they are.
 4. **Build the text format first inside the live layer, not last.** It needs no engine and no helper, so it is the cheapest proof of `live.py`.
    Cheap enough to go with the base formats: the neutral contracts, the text format and the agent's side (T0 to T2). The page and LaTeX (T3 to T5) follow E5's shared parts.
 
@@ -99,7 +99,7 @@ a CLIO ledger. **[assumed]** believed, not checked. `GD` is `clio-agent/src/clio
 | --- | --- | --- | --- |
 | **CodeMirror 6** | 108 KB for the editor with search, folding and undo; 207 KB with Markdown at the start; 611 KB with every language, loaded when used | MIT | Chosen |
 | Monaco | 1,219 KB and 28 KB of styles, with everything in one file | MIT | Six times as much at the start. Workers by address, which the frame refuses. Its makers do not support phones [assumed] |
-| ProseMirror for Markdown | 107 KB | MIT | **It rewrites the file.** Reading and writing back unchanged documents altered 84 of 175 lines of clio-agent's README, 343 of 458 of the plan; one file lost its tables [ran, default Markdown schema] |
+| ProseMirror for Markdown | 107 KB | MIT | Written back whole, **it rewrites the file**; section 9 tries one block by block. Reading and writing back unchanged documents altered 84 of 175 lines of clio-agent's README, 343 of 458 of the plan; one file lost its tables [ran, default Markdown schema] |
 | Ace | Not measured | BSD | Older model for changes and collaboration [assumed] |
 | A text area over Shiki, as today | None | | No marks, no mapping of positions, poor on long files |
 
@@ -117,14 +117,14 @@ a CLIO ledger. **[assumed]** believed, not checked. `GD` is `clio-agent/src/clio
 `FileTextView` and the LaTeX workspace then use it in place of `FileSourceView` and `LatexSourcePane`. Without the plugin, without a conversation's right to write, for an older version, or for a file outside the limits, the read-only source of today stays.
 
 *Why a plugin page and not a part of the app?* Saving, revisions, the agent's mark, review, offers, versions and comments reach the editor by one protocol; a second way for the app would be written and kept twice.
-*Why not the page for everything, rendered Markdown and PDF too?* Both exist in the app with their comments, and neither is in the kit a page may import. *Why not a plugin of its own?* Toolbar, review, versions and comments are `document-editor/viewer/src/shared`.
+*Why not the page for the PDF too?* It exists in the app with its comments, and is not in the kit a page may import. *Rendered Markdown* is the exception: a view to type in has to be the editor itself. The app's own renderer stays for chat, older versions, exports and files outside the limits. *Why not a plugin of its own?* Toolbar, review, versions and comments are `document-editor/viewer/src/shared`.
 *What would change my mind:* a frame that takes more than half a second to open when the person switches to Source.
 
 **What the person gets in every text file:** typing with undo of their own; save at each pause of about a second, as in documents; colours; find and replace; line numbers; folding; brackets and indent that follow; the agent's changes tinted and underlined, with Keep and Revert; "CLIO is writing at lines 40 to 52"; comments; versions; "Ask CLIO" on a selection.
 The look is CLIO's: its mono font and its token colours, no bar of an IDE. Prose gets the reading font, wrapping and no line numbers until asked. Code does not wrap on a desktop and does on a phone.
 
-- **Markdown:** you edit the source. Reading stays as it is and is where a file opens. Modes: *Read*, *Edit*, and *Both* when there is room; the reading side follows each save and keeps to the heading the caret is under. Typing in the rendered view is out, because it rewrites the file.
-  A few keys and a small bar help: bold, italic, heading, list, link, code, table row. They insert characters, nothing hidden.
+- **Markdown:** opens as *Text*: rendered, and you click and type. *Source* is the other mode of the same page. Nothing the person did not touch changes, byte for byte. How, and what was tried: section 9.
+  A bar on the selection has bold, italic, heading, list, link and code; `/` inserts a table, a formula or a picture.
 - **LaTeX:** the workspace stays; its left pane becomes the page, and its file list switches files. Line to PDF and back as today, over `clio/selection` and `clio/focus`. `PluginFileView` must pass `locatorAt`, or a second jump to one line does nothing [code].
   - Jumps use the **built** text: the line is followed from the text now to the text of the build, and the reverse. They never start a build.
   - The PDF says "3 changes since this PDF". **Build** makes a paper version, as now. **Build when I pause** makes a *preview*: the same build, kept as a rendition, no paper version. It is off until the time of a rebuild is measured; I found none recorded and Tectonic is not installed here.
@@ -182,7 +182,7 @@ Place  = (locator: str, label: str)              # "line:41-43", "sheet:B4:B9", 
 4. **E2:** "becomes an artifact" is decided by *being edited by a person*, beside `ARTIFACT_SUFFIXES`. Adding `.py` to that list would put every script of every run among the artifacts. The first save keeps the version before it; `register_versions` already does this for a person's save [code].
 5. **E4:** the merge after a call asks `format_of(path)`, not a list of office suffixes. `document_reads` becomes `file_reads`. The injection is `file_edited.md`, and its words come from `Change.place.label`.
 6. **E5:** the shared parts (review bar, offers, versions, comments, "CLIO is writing") take `Change` and `Place`, never an engine object. T3 is the check that they do.
-7. **E8:** an anchor says which text it quotes: the rendered or the raw. That is the defect of section 1.
+7. **E8:** an anchor says which text it quotes: the rendered or the raw. That is the defect of section 1. The Markdown page sends raw text and its offsets from both of its modes.
 8. **E9:** "a card opens the file, not a version" by *has an editor*, not by office type. The working copies it deletes are also used by Markdown and LaTeX.
 
 **Why text in Python when the plan shares one `blocks.ts`?** The agent's file tools must work before Node is installed and must not wait for a process. The cost is one algorithm written twice, about 150 lines each, with the same golden cases on both sides. *What would change my mind:* the two drifting in practice; then the server sends the page its changes.
@@ -199,13 +199,14 @@ Sizes as in the plan: S under 500 changed lines, M to 1,500.
 | **T1** | The text format: compare, merge, names, limits, endings; golden cases | `GD/formats/{base,text}.py`, golden files | M | E0 |
 | **T2** | The agent: three tools through the live file, `seen_whole`, refusals, note, merge after scripts for text; results shown readably | `tools/{fs_edit,live_files}.py`, `servers/fs_server.py`, `GD/reads.py` with E4, `fs_presentation.py` | M | T1, E2; shares E4's records |
 | **T3** | The page: editor, save and take revisions, marks, review, comments, bar, phone | `document-editor/viewer/src/text/`, `text-diff.ts` | M | E2, E5's shared parts, T1's golden cases. **Not E1 or E3** |
-| **T4** | In the app: `source=True`, Markdown's Read, Edit, Both; code; cards | `clio/views.py`, `views/contract.py`, `file-text-view.tsx`, `workspace-text-view.tsx` | M | T3; after or with E9 |
+| **T3m** | Markdown's *Text* mode on `@osdlc/markdown-editor`: CLIO's plugin for it, look, pictures, diagrams, bar, switch (section 9) | `document-editor/viewer/src/text/markdown/`, a Markdown part of the view kit | M | T3 |
+| **T4** | In the app: `source=True`; `.md` opens the page; code; cards | `clio/views.py`, `views/contract.py`, `file-text-view.tsx`, `workspace-text-view.tsx` | M | T3m; after or with E9 |
 | **T5** | LaTeX: the pane, jumps on the built text, no build on a jump, preview builds, problems | `latex-workspace.tsx`, `routes/latex.py`, `GD/latex/{paper,rendition}.py` | M | T4 |
 | **T6** | Comments in source and in code files, both ways | `GD/anchor_text.py`, comment requests | S | E8, T3 |
 | **T7** | Proof: one journey for Markdown and one for LaTeX, WebKitGTK, phone brief | `web/e2e/`, verify briefs | S | T5, in E10 |
 
 - **Do with the base formats: T0, T1 and T2.** They are about 2,000 lines. T1 first gives E2 a real format to prove itself on while E3 is being built. Alone they change little for a person: until T3, a text file is live only after a save from a plugin's view.
-- **T3 beside E6 and E7,** when E5's shared parts are on the branch. **T4, T5 and T6 after E9.** None is on the plan's longest chain. If time is short, T3 and T4 give Markdown and code; LaTeX goes on with its read-only pane.
+- **T3 beside E6 and E7,** when E5's shared parts are on the branch. **T4, T5 and T6 after E9.** None is on the plan's longest chain. If time is short, T3, T3m and T4 give Markdown and code; LaTeX goes on with its read-only pane.
 - **Checks.** T1: golden cases on both sides, and the random one of section 2. T2: contract tests on a real store: the person changes line 41, the agent edits line 90 and is told; the agent sends its old line 41 and is refused with both texts; `fs_write_file` from an old copy keeps the person's sentence; a file without a live file behaves as today. One journey in `e2e/` with the scripted model. T3 to T5: type while the agent writes, undo, revert, close, open; 390 px and both themes.
   Live, plain request naming no tool: "tighten the introduction" while typing in the next section; "rename this function" while editing its body; "fix the LaTeX errors" while typing.
 
@@ -229,3 +230,108 @@ Sizes as in the plan: S under 500 changed lines, M to 1,500.
 - Whether versions of edited code files clutter the artifact list. I read how they are registered, not how the list shows them.
 - That models keep to `fs_edit_file` and act well on the new refusals. Only live runs show it.
 - The original `live-documents-plan.md` is in no repository; I did not see it. The only trace is that the LaTeX and comments plans leave "typing in the source pane" to it.
+
+## 9. Typing in rendered Markdown
+
+Added 2 January 2027, after the owner rejected the first conclusion ("typing in the rendered view is out"). He was right: the 84 changed lines were a fact about one component, not about the idea. He also asked to adopt, not write.
+
+**Decision: way A. The source stays the document and is drawn rendered in place, on the CodeMirror 6 page already chosen. CLIO adopts `@osdlc/markdown-editor` 0.7.4 (MIT or Apache-2.0) for the drawing and the tables, and adds a small plugin of its own.**
+
+Tried as in section 3: Chromium, a sandboxed frame, CLIO's real page headers; nothing was blocked. Everything is **[ran]** unless marked. Scratch folder deleted.
+Files: clio-agent's `README.md` (174 lines); the `ecmwf-cds-ads` skill (front matter, a comment, nested lists); `DESKTOP-AUTOUPDATE.md` (388 lines, tables, reference links); a 386-line report with Windows line endings (put aside by the page's storage, section 3); and a 60-line **hard file I wrote**, since I found
+no titled links or footnotes in the repositories and almost no formulas. It adds those, HTML blocks, mixed list markers, hard-wrapped lines and an aligned table.
+
+### A. The source, drawn in place: who does it already
+
+Each was given the same work. "Kept" means the whole text was equal except for the typed words.
+
+| Package | Licence, upkeep | Open, and type in a paragraph (5 files) | One table cell edited | Draws |
+| --- | --- | --- | --- | --- |
+| **`@osdlc/markdown-editor` 0.7.4** | MIT or Apache-2.0. Released 29 Dec 2026; one author; public for two weeks | **Kept** | **Only that cell** | Tables, formulas, diagrams, tasks, HTML made safe, `<details>` |
+| `@atomic-editor/editor` 0.6.2 | MIT. July 2026; 5 authors; 66,000 downloads a month | Kept | 3 of 4 lines rewritten, **alignment lost** | No formulas; front matter as a heading |
+| `@plannotator/atomic-editor` 0.9.0 | MIT. Sept 2026; a fork of it | Kept | The same loss | The same |
+| `codemirror-markdown-tables` 1.0.1 (tables only) | MIT. July 2026; one author | **Rewrote all 5 files at opening**: it tidies every table | All 4 lines | The richest tables: drag, sort, menus |
+| `@prosemark/core` 0.0.11 | MIT. Oct 2026, its project active in Dec; 13 authors | Kept | No tables | Front matter, HTML; formulas by MathJax |
+| `codemirror-live-markdown` 0.5.1-alpha | MIT. Jan 2026 | Kept | 3 lines rewritten | Some lists wrong in my set-up |
+| `codemirror-markdown-hybrid` 1.2.2 | MIT. Jan 2026 | Typing went wrong in 4 of 5 | Typed outside the cell | |
+| `@retronav/ixora` 0.3.3 | Apache-2.0. April 2023 | Kept | No tables | |
+
+Not run: `ink-mde` (MIT, last release Sept 2024: colours Markdown, not this kind of editor [assumed]); `codemirror-rich-markdoc` (MIT, 0.0.2, Oct 2024). SilverBullet (MIT) is an application, not a library. **Excluded for their licence:** Zettlr (GPL-3.0), Joplin (AGPL by default), `@moraya/core` (GPL-3.0).
+
+**What the chosen one did, beyond the table:**
+- **Every edit replaces an exact range.** It is the package's stated rule, and each test agreed, tables included: typing, undo in the cell, a new row (`| new |  |  |`, one added line), bold, ticking a box.
+- **The agent's revision while typing.** In a paragraph: both stay, and undo takes only the person's. **In a table cell**, with the agent changing the title, another row, or adding a row above: the caret stays in the cell, typing goes on, undo leaves the agent's. A simulated IME word survived one, in a cell.
+- **Speed:** in a 3,500-line file it opened in about 30 ms and a key took about 20 ms, slowest 45. Over 600 KB it turns itself to source.
+- **Phone:** at 390 px it fits, and a tap in a cell and typing worked. Real keyboards not tried.
+- **Made to be extended:** parts can be left out by name, and a host adds plugins of the same form. Commands for a bar and a `/` menu come with it, without any look of its own.
+
+**What is ours to write.** I wrote most of it as a trial, about 20 dense lines, and it worked as a plugin:
+
+| Ours | Why |
+| --- | --- |
+| Hard-wrapped lines flow as one paragraph; the file keeps its breaks | The package shows each source line as a line. CLIO's own README would look broken |
+| Enter makes a new paragraph, a list item in a list | In flowing text a single line end is invisible |
+| Front matter folded to one line | The package handles only the body |
+| Bullets drawn, underlined headings, quotes, `<links>` without brackets, colours in code blocks | It leaves these as source |
+| CLIO's look, the bar, the menus | It has none, on purpose |
+| Pictures in folders below the file | A page may read only files *beside* the open one, by name [code, `CompanionFile`]. `figs/a.png` needs a small addition to `clio/file/read` |
+
+Left out of it: wiki links, tags, callouts, and Vim keys, which it always loads and which my build replaced with an empty file.
+
+**How it feels.** You see a document, click, and the caret is where you clicked. Markers show only on the source line the caret is in, so that text shifts a little. A typed `*` is Markdown: quick for those who know it, a surprise for those who do not.
+**Tables, the usual weak spot, are good here:** Tab, Enter and undo in cells, selecting a range, pasting from a spreadsheet, adding rows and columns, aligning [code, its documentation; I ran cells, undo and a new row]. Missing: dragging rows and columns, sorting, multi-line cells. The source of an edited table is not re-aligned; a *Tidy this table* command can be offered.
+
+**The parts under it, all MIT:** `@lezer/markdown` 1.8.3 with its tables, task lists and strikethrough (the package adds formulas; **footnotes have no parser** and stay as source); `@codemirror/lang-markdown` 6.5.3; `@codemirror/language-data` 6.5.2 for code blocks and code files; KaTeX.
+
+**The same look as the reading view.** The app reads Markdown with `streamdown` 2, KaTeX 0.16.47, Shiki and Mermaid 12.3 [code, `ai-elements/markdown.tsx`]. None of that is offered to a plugin's page: the kit has the code block and the diagram component inside, and exports no Markdown [code]. So:
+- **Share, in a new kit file** `view-kit-markdown.js`: the diagram component, KaTeX, and the classes of `document-markdown.ts`. The package's own Mermaid part is left out, since it wants Mermaid 11; a CLIO plugin draws the fence with the kit's component. It asks for KaTeX 0.19, so the app moves up, or 0.16 is tried with it [unverified].
+- **Not shared:** `streamdown` itself, which draws whole documents and knows no source positions; and Shiki, which colours finished text. Code in the editor is coloured by CodeMirror with CLIO's colour names, so two engines may differ on a word.
+
+**Size:** 382 KB compressed at the start, with KaTeX (77 KB) and diagrams loaded only when used. Plain CodeMirror with Markdown is 207 KB. Much of the rest makes HTML safe; the author can be asked to load that on demand. Code and LaTeX files load none of it.
+
+**The risk is its youth:** two weeks public, one author, 1,830 downloads in December. Answers: an exact pin; every use of it kept in one folder of ours; the checks below on every new version; a licence that lets CLIO keep a copy. It is small enough for that (about 115 KB of minified code).
+*If it fails:* keep this page and its look, take the drawing from `@atomic-editor/editor` or `@prosemark/core`, and write the tables. I did that too: 53 dense lines passed the same file tests, cells included, but are perhaps 1,000 to 1,500 lines when finished.
+
+### B. A rich-text editor that writes back only changed blocks
+
+Milkdown 8 (ProseMirror, MIT). Each top-level block keeps its source; an untouched block is copied. A changed block is written in two ways: by Milkdown's writer, or that writer's *change* laid onto the author's own source.
+
+| On the hard file, one word typed in | Milkdown's writer | Its change on the author's source |
+| --- | --- | --- |
+| The hard-wrapped paragraph | 3 lines: `[text][ref]` became an inline link, `<http://…>` a full link, two spaces a `\`, `&amp;` an `&` | **1 line** |
+| A list | 3 to 4 lines: nesting of 4 spaces became 2 | **1 line** |
+| `1)` `1)` | Became `2)` | **1 line** |
+| A quote continued without `>` | `>` added | **1 line** |
+| A table cell | Whole table realigned | Whole table realigned |
+
+- **It can keep a file too.** Untouched blocks were identical in all five files; the second way changed more than the edit only in tables. Written back whole, Milkdown changed 3 lines of the README, and 106 of the Windows report.
+- **One failure worth knowing:** when a table row had a cell too many, Milkdown repaired the table at opening, and the file changed though nobody typed. Any repair by any part breaks the promise.
+- **Cannot be represented in my set-up:** front matter, HTML blocks, comments, block formulas, link definitions, footnote texts. They became grey blocks nobody can type in. Plugins exist for some.
+- **Revision while typing:** the agent's block was replaced, the caret and the person's undo stayed. Two writers in *one* block need a text merge, on a source this editor does not hold.
+- **Anchors** are positions in its own tree: comments, line numbers, offers and review each need a mapping to source lines and back.
+- **Feel:** the best for prose: markers never show. **Size:** 192 KB. **Only Markdown**, so CodeMirror comes along for the rest.
+
+### Why A, and where the line is
+
+1. **In A nothing can change that nobody typed.** There is no writer to get wrong. In B the promise rests on a parser, a writer, a merge and every plugin.
+2. **The agent, the merge, the review and the comments all speak lines of source.** A is already that, and it is the page LaTeX and code use. Comments and marks sit on source positions and serve both modes.
+3. With the chosen package, tables no longer speak for B.
+
+**What B would have bought:** markers a person never sees. *What would change my mind:* people who do not know Markdown still stumbling on them after T3m. Then B's second way, with tables written cell by cell, is a real option.
+
+**The line:** every `.md` and `.markdown` file, A. Text not stored as Markdown has its own editor, as a Word document has the Word page. Nothing gets B. LaTeX and code use the same page without this drawing. Text cells of notebooks stay read-only for now.
+
+### The switch
+
+*Text* and *Source* are two modes in the frame's bar, *Text* first, remembered for the file type. It is the same page, document and undo list; only the drawing changes, in 6 to 50 ms. Selection, focus and undo stay. Heights differ, so the page must measure and correct the scroll: then the caret's line stayed within 1 px in the short files.
+**Not solved:** in the 3,500-line file CodeMirror warned that its view did not settle, and in one of two runs the line ended outside the window. I suspect my flowing of hard-wrapped lines. T3m has to fix it before anything else.
+Older versions, files outside the limits and a workspace without the plugin open in the app's reading view of today, where nothing can be typed.
+
+### Building it (T3m, after T3)
+
+1. Pin `@osdlc/markdown-editor` 0.7.4 and the versions above; the empty Vim file; the parts left out. 2. Flowing lines and Enter, in long files first. 3. Front matter, lists, headings, quotes, code colours. 4. The kit's Markdown file: look, formulas, diagrams. 5. Pictures in folders. 6. Bar, `/`, comments and marks from T3. 7. The switch.
+**Checks:** the five files opened, and edited in a paragraph, a cell and a box, differ only there; the agent's revision arriving in a paragraph and in a table; on every new version of the package.
+
+### Not verified
+
+CLIO's look, real phones, WebKit, screen readers (an editor inside a table cell is the likely trouble), right-to-left text, pasting from Word or Excel, pictures, diagrams, very wide tables. I did not read the package's code for safety. The other packages had plain set-ups; a careful one may do more than I saw.
