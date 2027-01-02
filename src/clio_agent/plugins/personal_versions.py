@@ -10,6 +10,8 @@ written again::
         card.json           the card the person accepted; absent until they do
         pylock.toml         its Python packages (plugins/environment_lock.py). A version whose
                             packages were not looked up yet has none
+        npm-lock.json       its npm packages (plugins/npm_lock.py), in the same way; absent
+                            too for a plugin that needs none
 
 A folder of another host's format (a Claude Code plugin, or skills alone) has no class and no
 card: its ``package/`` is a copy, and there is no ``declaration.json``.
@@ -40,8 +42,10 @@ from clio_agent.plugins.declaration import PluginDeclaration
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.environment_lock import LOCK_FILE, Lock, resolve
 from clio_agent.plugins.findings import Finding, FindingCode, ManifestError
+from clio_agent.plugins.installations import PackageLock
 from clio_agent.plugins.loader import PluginLoadError, load_plugin, tree_digests
 from clio_agent.plugins.marketplace import detect_format, read_marketplace
+from clio_agent.plugins.npm_lock import NPM_LOCK_FILE, NpmLock
 from clio_agent.plugins.package_contents import LeftOut
 from clio_agent.plugins.package_files import outside_link, source_stamp
 from clio_agent.plugins.packager import PackageFiles, pack, tree, write_file
@@ -53,6 +57,14 @@ DECLARATION_FILE = "declaration.json"
 CARD_FILE = "card.json"
 #: Bumped when reading the same files gives something else: every file is then read again.
 FILE_READER = 1
+
+
+@dataclass(frozen=True)
+class Locks:
+    """The packages kept with a version; ``None`` where they were not looked up, or it has none."""
+
+    python: Lock | None = None
+    npm: NpmLock | None = None
 
 
 @dataclass(frozen=True)
@@ -110,7 +122,7 @@ def source_digest(path: Path) -> str:
 
 
 def read_file(
-    store_root: Path, market: str, path: Path, locks: Callable[[str], Iterable[Lock]]
+    store_root: Path, market: str, path: Path, locks: Callable[[str], Iterable[Locks]]
 ) -> FileReading:
     """Read the plugin file at ``path`` without running it, and keep the version it is now.
 
@@ -153,7 +165,7 @@ def _read_plugin(
     market: str,
     path: Path,
     reading: FileReading,
-    locks: Callable[[str], Iterable[Lock]],
+    locks: Callable[[str], Iterable[Locks]],
 ) -> FileReading:
     seen = load_plugin(path, marketplace=market, trusted=False)
     reading = replace(reading, plugin=seen.id)
@@ -166,11 +178,7 @@ def _read_plugin(
     if packed.findings:
         rows = tuple(finding.diagnostic(seen.id) for finding in packed.findings)
         return replace(reading, diagnostics=rows, left_out=left_out)
-    lock = next(
-        (lock for lock in locks(seen.id) if lock.covers(declaration.requirements)),
-        _no_packages(declaration),
-    )
-    root = _write(store_root, market, packed.files, lock)
+    root = _write(store_root, market, packed.files, _still(declaration, locks(seen.id)))
     record = load_version(root, market, seen.id, trusted=False)
     # The package is what was read last: a file saved in between is judged by its version.
     return replace(
@@ -179,6 +187,21 @@ def _read_plugin(
         record=None if record.errors else record,
         diagnostics=tuple(record.errors or _warnings(seen)),
         left_out=left_out,
+    )
+
+
+def _still(declaration: PluginDeclaration, locks: Iterable[Locks]) -> Locks:
+    """The packages accepted for the lists of requirements the plugin still has."""
+
+    before, npm = list(locks), declaration.npm_requirements
+    python = [row.python for row in before if row.python is not None]
+    other = [row.npm for row in before if row.npm is not None]
+    return Locks(
+        next(
+            (lock for lock in python if lock.covers(declaration.requirements)),
+            _no_packages(declaration),
+        ),
+        next((lock for lock in other if npm and lock.covers(npm)), None),
     )
 
 
@@ -233,13 +256,13 @@ def write_version(store_root: Path, market: str, source: PluginSource) -> Path:
 
     declaration = PluginClassReader().read(source)
     files = pack(declaration, source).files
-    return _write(store_root, market, files, _no_packages(declaration))
+    return _write(store_root, market, files, Locks(_no_packages(declaration)))
 
 
-def with_lock(store_root: Path, market: str, root: Path, lock: Lock) -> Path:
-    """The version whose package is ``root``, kept again with the packages of ``lock``."""
+def with_locks(store_root: Path, market: str, root: Path, locks: Locks) -> Path:
+    """The version whose package is ``root``, kept again with the packages of ``locks``."""
 
-    return _write(store_root, market, tree(root), lock)
+    return _write(store_root, market, tree(root), locks)
 
 
 def _no_packages(declaration: PluginDeclaration) -> Lock | None:
@@ -264,11 +287,29 @@ def lock_of(root: Path) -> Lock | None:
         return None
 
 
+def npm_lock_of(root: Path) -> NpmLock | None:
+    """The npm packages kept with a version; ``None`` when it has none or they were not looked
+    up."""
+
+    if root.name != PACKAGE:
+        return None
+    try:
+        return NpmLock.parse((root.parent / NPM_LOCK_FILE).read_text(encoding="utf-8"))
+    except (OSError, PluginPackagesError):
+        return None
+
+
+def locks_of(root: Path) -> Locks:
+    """All packages kept with a version."""
+
+    return Locks(lock_of(root), npm_lock_of(root))
+
+
 def _write(
     store_root: Path,
     market: str,
     files: PackageFiles,
-    lock: Lock | None = None,
+    locks: Locks = Locks(),
     *,
     described: bool = True,
 ) -> Path:
@@ -276,7 +317,8 @@ def _write(
     for path, file in sorted(files.items()):
         digest.update(f"{path}\0{int(file.executable)}\0{len(file.data)}\0".encode())
         digest.update(file.data)
-    if lock is not None:
+    kept: dict[str, PackageLock | None] = {LOCK_FILE: locks.python, NPM_LOCK_FILE: locks.npm}
+    for lock in filter(None, kept.values()):
         digest.update(lock.digest.encode())
     target = store_root / "snapshots" / market / digest.hexdigest()[:16]
     package = target / PACKAGE
@@ -289,8 +331,9 @@ def _write(
         if described:
             stated = PluginClassReader().read(PluginSource.at(staging / PACKAGE))
             (staging / DECLARATION_FILE).write_text(stated.model_dump_json(), encoding="utf-8")
-        if lock is not None:
-            (staging / LOCK_FILE).write_text(lock.text, encoding="utf-8", newline="\n")
+        for name, said in kept.items():
+            if said is not None:
+                (staging / name).write_text(said.text, encoding="utf-8", newline="\n")
         rename_extended(staging, target)
     except OSError:
         with suppress(OSError):
@@ -337,9 +380,21 @@ def is_version(root: str | Path, version: str) -> bool:
     if path.name != PACKAGE:
         return False
     kept = {it.name: it for it in path.parent.parent.iterdir()}.get(version)
-    if kept is None or not (kept / PACKAGE).is_dir() or (kept / LOCK_FILE).is_file():
+    if kept is None or not (kept / PACKAGE).is_dir():
+        return False
+    if not _had_fewer(kept, path.parent):
         return False
     return tree_digests(kept / PACKAGE) == tree_digests(path)
+
+
+def _had_fewer(kept: Path, now: Path) -> bool:
+    """Whether the version ``now`` only adds to the packages of ``kept``."""
+
+    return all(
+        not (kept / name).is_file()
+        or ((now / name).is_file() and (kept / name).read_bytes() == (now / name).read_bytes())
+        for name in (LOCK_FILE, NPM_LOCK_FILE)
+    )
 
 
 def declaration_of(record: PluginRecord) -> PluginDeclaration | None:
@@ -376,17 +431,20 @@ __all__ = [
     "DECLARATION_FILE",
     "PACKAGE",
     "FileReading",
+    "Locks",
     "declaration_of",
     "is_version",
     "keep_card",
     "left_out_rows",
     "load_version",
     "lock_of",
+    "locks_of",
+    "npm_lock_of",
     "plugin_files",
     "read_file",
     "source_digest",
     "stamp_of",
     "version_id",
-    "with_lock",
+    "with_locks",
     "write_version",
 ]

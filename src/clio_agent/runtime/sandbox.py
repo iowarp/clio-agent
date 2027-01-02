@@ -171,7 +171,11 @@ class ConfinedSpawn:
                 for key in ("SYSTEMDRIVE", "SYSTEMROOT", *MXC_CONTAINER_ENV_KEYS):
                     if value := os.environ.get(key):
                         result[key] = value
-        result.update(self.env_overlay)
+        overlay = dict(self.env_overlay)
+        if (own := result.get("NODE_OPTIONS")) and (fence := overlay.get("NODE_OPTIONS")):
+            # A program's own, such as what finds its plugin's packages, beside the fence's.
+            overlay["NODE_OPTIONS"] = fence if own in fence else f"{fence} {own}"
+        result.update(overlay)
         if _is_bubblewrap(self.result):
             # Codex closes ``.git`` and the like in every folder a child writes. Where one is
             # missing it makes it, and removes it again when the last child that closes it has

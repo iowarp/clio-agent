@@ -22,10 +22,10 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from clio_agent.gact.views.frame_document import SCRIPT_SOURCE, STYLE_SOURCE, frame_document
-from clio_agent.gact.views.kit_files import KIT_FOLDER, kit_file
 from clio_agent.gact.views.look import theme_of
 from clio_agent.gact.views.openings import OpenView
 from clio_agent.gact.views.page_files import media_type
+from clio_agent.gact.views.page_packages import document_with_imports, served_file
 from clio_agent.gact.views.policy import (
     frame_headers,
     page_address,
@@ -423,17 +423,16 @@ class _Served:
             await route.abort()
 
     async def _file(self, route: Any, path: str) -> None:
-        from clio_agent.plugins.view_pages import view_file  # noqa: PLC0415
-
-        folder = self._view.source.folder
-        found = kit_file(path) if path.startswith(KIT_FOLDER) else view_file(folder, path)
-        headers = page_headers(self.page, (), report=self._report)
+        found = served_file(self._view, path)
         if found is None:
+            headers = page_headers(self.page, (), report=self._report)
             trial = self._host.trial
             trial.said(trial.failed, f"{path}: the plugin has no such file beside its page")
             await route.fulfill(status=404, body="Not found", headers=headers)
             return
         content = await asyncio.to_thread(found.read_bytes)
+        content, imports = document_with_imports(self._view, path, content)
+        headers = page_headers(self.page, (), report=self._report, imports=imports)
         await route.fulfill(body=content, headers={**headers, "Content-Type": media_type(found)})
 
 

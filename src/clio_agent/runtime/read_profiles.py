@@ -81,20 +81,20 @@ def plugin_program_profile(
     command: str,
     args: Sequence[str],
     writes: Sequence[Path],
-    prepared: Path | None = None,
+    prepared: Sequence[Path] = (),
 ) -> ReadProfile:
     """What a program a plugin brings has in a Windows container (:mod:`.windows_containers`):
     it reads its plugin, itself and what its command line names, and writes ``writes``, which
     leaves out CLIO's shared cache and the temporary folders of the computer.
 
     The plugin wrote that line, so naming one of :func:`protected_paths` opens nothing.
-    ``prepared`` is the folder of packages CLIO had made for it, which is in CLIO's cache."""
+    ``prepared`` are the folders of packages CLIO had made for it, which are CLIO's own."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
     from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
     from clio_agent.tools.npx_launch import packages_folder  # noqa: PLC0415 - import cycle
 
     program = read_rules.command_read_roots(command, path_folders=False)
-    brought = tuple(folder for folder in (plugin_root, prepared) if folder is not None)
+    brought = tuple(folder for folder in (plugin_root, *prepared) if folder is not None)
     own = (*brought, *program, *writes)
     closed = [path.resolve() for path in protected_paths()]
     inside = [folder.resolve() for folder in own]
@@ -155,7 +155,7 @@ def plugin_server_profile(
     workspace: str,
     own: Sequence[Path],
     kit: bool = False,
-    prepared: Path | None = None,
+    prepared: Sequence[Path] = (),
 ) -> ReadProfile:
     """What a plugin's MCP server has in a Windows container: :func:`plugin_program_profile`.
 

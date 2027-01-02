@@ -16,6 +16,7 @@ from clio_agent.plugins.host_semantics import server_host
 from clio_agent.plugins.records import SCRIPT_MARKETPLACE, PluginRecord
 from clio_agent.plugins.server_limits import declared_limits
 from clio_agent.plugins.server_variables import owner_row
+from clio_agent.plugins.servers import NPM_KEY
 
 
 def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
@@ -36,6 +37,13 @@ def server_row(record: PluginRecord, name: str, spec: Any) -> dict[str, Any]:
     row |= owner_row(record, spec)
     if disclosed.get("timeout_s") is not None:
         row["timeout_s"] = disclosed["timeout_s"]
+    if record.npm_requirements:
+        row[NPM_KEY] = {
+            "marketplace": record.marketplace,
+            "plugin": record.id,
+            "root": record.root,
+            "requirements": list(record.npm_requirements),
+        }
     if record.marketplace == SCRIPT_MARKETPLACE:
         row["from_script"] = True
     if host := server_host(record, name):

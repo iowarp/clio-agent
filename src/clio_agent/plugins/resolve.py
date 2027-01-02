@@ -794,6 +794,11 @@ def _finish(
                 "follows": entry.record.follows,
                 **({"runtimes": list(runtimes)} if (runtimes := entry.record.runtimes) else {}),
                 **({"requirements": list(needs)} if (needs := entry.record.requirements) else {}),
+                **(
+                    {"npm_requirements": list(npm)}
+                    if (npm := entry.record.npm_requirements)
+                    else {}
+                ),
                 **({"peers": _peer_rows(entry.record)} if entry.record.peers else {}),
             }
             for entry in entries

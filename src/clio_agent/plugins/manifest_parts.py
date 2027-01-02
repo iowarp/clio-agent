@@ -2,7 +2,7 @@
 
 ``tabs`` and ``navigation``, ``viewers``, ``data``, ``roles``, ``settings`` and ``sign_ins``
 declare parts;
-``network``, ``capabilities``, ``requirements`` and ``runtimes`` say what the plugin's code
+``network``, ``capabilities``, ``requirements``, ``npm_requirements`` and ``runtimes`` say what the plugin's code
 reaches and needs. :func:`parse_parts` checks them and gives the values the class reader
 gives (:mod:`.declaration`), so a released package and a class are described alike.
 
@@ -22,6 +22,7 @@ from typing import Any
 from packaging.requirements import InvalidRequirement, Requirement
 from pydantic import BaseModel, ConfigDict
 
+from clio._npm import parse_npm
 from clio.model import Prefers
 from clio_agent.plugins.declaration import (
     Capability,
@@ -83,6 +84,7 @@ class ManifestParts(BaseModel):
     network: tuple[str, ...] = ()
     capabilities: tuple[Capability, ...] = ()
     requirements: tuple[str, ...] = ()
+    npm_requirements: tuple[str, ...] = ()
     runtimes: tuple[RuntimeId, ...] = ()
     accounts: tuple[str, ...] = ()
 
@@ -123,6 +125,10 @@ def parse_parts(ext: Mapping[str, Any], where: str, navigation_id: str) -> Manif
         requirements=tuple(
             _requirement(text, f"{where}.requirements[{index}]")
             for index, text in enumerate(_unique(ext, "requirements", where))
+        ),
+        npm_requirements=tuple(
+            _npm_requirement(text, f"{where}.npm_requirements[{index}]")
+            for index, text in enumerate(_unique(ext, "npm_requirements", where))
         ),
         runtimes=_words(ext, "runtimes", where, RuntimeId),
         accounts=tuple(str(row["provider"]) for row in ext.get("accounts") or []),
@@ -423,6 +429,18 @@ def _requirement(value: str, where: str) -> str:
     if requirement.url:
         raise ManifestError(f"{where} {value!r} names an address or a folder", fix=fix)
     return value.strip()
+
+
+def _npm_requirement(value: str, where: str) -> str:
+    """One package of the npm registry, as ``name@version``."""
+
+    try:
+        return str(parse_npm(value))
+    except ValueError as exc:
+        raise ManifestError(
+            f"{where} {value!r} {exc}",
+            fix="Write the package's name and the exact version, such as katex@0.16.11",
+        ) from exc
 
 
 # ------------------------------------------------------------------------- shapes

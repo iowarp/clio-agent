@@ -38,6 +38,7 @@ from clio_agent.plugins.card import (
 )
 from clio_agent.plugins.card_text import card_text, difference_text
 from clio_agent.plugins.declaration import PluginDeclaration, RuntimeId, TabPart, ViewerPart
+from clio_agent.plugins.npm_card import BroughtNpm, brought_npm
 from clio_agent.plugins.personal_state import Place
 from clio_agent.plugins.sign_ins import SignInRow, sign_in_rows
 from clio_agent.plugins.store import Approved, StoreError
@@ -169,6 +170,8 @@ class PluginQuestion(_Payload):
     packages: tuple[PackageRow, ...] = ()
     #: What this computer downloads for them; ``None``: not known.
     packages_bytes: int | None = None
+    #: The npm packages it installs, with where from and how large; ``None``: none, or not known.
+    npm: BroughtNpm | None = None
     #: Hosts the person approved for it before, apart from those the card names.
     approved_hosts: tuple[str, ...] = ()
     #: What its code that only reads may send (``POST api.example.org``), and where it may use
@@ -376,6 +379,10 @@ def _question(
     if uses := kept[Approved.capability]:
         named = ", ".join(word.replace("_", " ") for word in uses)
         text.append(f"You let its pages use {named} before")
+    npm = brought_npm(record, ask=True)
+    if npm is not None:
+        size = f", about {npm.size_bytes / 1e6:.0f} MB" if npm.size_bytes else ""
+        text.append(f"Its npm packages: {len(npm.packages)}{size}, from {', '.join(npm.hosts)}")
     return PluginQuestion(
         question_id=qid,
         plugin=record.id,
@@ -392,6 +399,7 @@ def _question(
         sign_ins=sign_in_lines(stated) if stated else (),
         sign_in_states=sign_in_rows(record.marketplace, stated) if stated else (),
         has_page=pages,
+        npm=npm,
         answers=answers(keep),
         review_action=f"/v1/plugins/questions/{qid}/review",
         text=tuple(text),

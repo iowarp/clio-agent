@@ -52,6 +52,7 @@ from clio_agent.plugins.declaration import PluginDeclaration, RuntimeId
 from clio_agent.plugins.environment_errors import PluginPackagesError
 from clio_agent.plugins.findings import Finding, FindingCode
 from clio_agent.plugins.loader import PluginLoadError
+from clio_agent.plugins.npm_card import BroughtNpm, brought_npm
 from clio_agent.plugins.personal_state import (
     MY_PLUGINS,
     Place,
@@ -131,6 +132,8 @@ class Waiting:
     #: The packages it installs, as ``(name, version)``; empty while they are not looked up,
     #: which accepting it does.
     packages: tuple[tuple[str, str], ...]
+    #: The npm packages it installs, in the same way; ``None``: none, or not looked up.
+    npm: BroughtNpm | None
     #: Those are other than the packages of the version that runs.
     packages_changed: bool
     #: "Accept future edits too" can be offered with it.
@@ -556,6 +559,7 @@ class PersonalPlugins:
             return None
         current = personal_state.running(state, entry, plugin)
         packages, now = _packages(record), _packages(current) if current else ()
+        npm, npm_now = brought_npm(record), brought_npm(current) if current else None
         made = self._made_first(entry, folder, record)
         return Waiting(
             ref=f"{folder.market}/{plugin}",
@@ -566,7 +570,8 @@ class PersonalPlugins:
             difference=self._difference(folder, current, record) if current else None,
             code_changed=current is None or _code_changed(current, record),
             packages=packages,
-            packages_changed=packages != now,
+            npm=npm,
+            packages_changed=(packages, npm) != (now, npm_now),
             can_keep_applying=self._can_keep(folder, record),
             set_aside=personal_state.is_aside(entry, plugin, record.root),
             applies_to=AppliesTo.here if made else self._applies_to(folder, plugin),

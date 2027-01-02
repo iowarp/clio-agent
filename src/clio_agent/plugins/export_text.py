@@ -31,6 +31,7 @@ _BESIDE = {
     BesideParts.catalog: "a catalog of views",
     BesideParts.runtime: "a program CLIO installs",
     BesideParts.requirement: "a Python package",
+    BesideParts.npm_requirement: "an npm package",
     BesideParts.plugin: "a plugin it needs",
 }
 _REASONS = {

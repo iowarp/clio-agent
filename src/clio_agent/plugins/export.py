@@ -84,6 +84,7 @@ class BesideParts(StrEnum):
     catalog = "catalog"
     runtime = "runtime"
     requirement = "requirement"
+    npm_requirement = "npm_requirement"
     #: A plugin it needs, which another host does not bring.
     plugin = "plugin"
 
@@ -252,6 +253,7 @@ def _parts(declaration: PluginDeclaration) -> Iterator[ExportedPart]:
         (BesideParts.catalog, declaration.catalogs),
         (BesideParts.runtime, tuple(word.value for word in declaration.runtimes)),
         (BesideParts.requirement, declaration.requirements),
+        (BesideParts.npm_requirement, declaration.npm_requirements),
         (BesideParts.plugin, (*declaration.requires, *declaration.members)),
     ]
     for kind, names in beside:

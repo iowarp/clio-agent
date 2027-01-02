@@ -587,6 +587,7 @@ def _read(source: PluginSource, *, scripted: bool = False) -> _Reading:
         "network": declaration.network,
         "capabilities": tuple(word.value for word in declaration.capabilities),
         "requirements": declaration.requirements,
+        "npm_requirements": declaration.npm_requirements,
         "runtimes": tuple(word.value for word in declaration.runtimes),
         "workflow_state": ext.get("workflow_state"),
         "executable_digest": executable,

@@ -252,4 +252,11 @@ def resolve_launcher(command: str, path: str | None = None) -> str | None:
     if ships_launcher(command):
         trace.event("TOOLS", "managed_launcher_missing command=%s", command)
         return None
-    return real_which(command) if path is None else real_which(command, path)
+    found = real_which(command) if path is None else real_which(command, path)
+    if found is None and command == "node":
+        # The one `Runtime.documents` brings, on a computer without Node.js of its own.
+        from clio_agent.runtime.document_helper_install import installed_node  # noqa: PLC0415
+
+        node = installed_node()
+        return str(node) if node is not None else None
+    return found

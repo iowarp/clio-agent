@@ -108,6 +108,7 @@ CLASS_KEYS = (
     "network",
     "capabilities",
     "requirements",
+    "npm_requirements",
     "runtimes",
 )
 #: What the class says of a server in its manifest row (``McpServer.limits``).
@@ -521,6 +522,7 @@ def _extension(
         "network": list(stated.network),
         "capabilities": [word.value for word in stated.capabilities],
         "requirements": list(stated.requirements),
+        "npm_requirements": list(stated.npm_requirements),
         "runtimes": [word.value for word in stated.runtimes],
     }
     found = {key: value for key, value in ext.items() if key not in CLASS_KEYS or values[key]}

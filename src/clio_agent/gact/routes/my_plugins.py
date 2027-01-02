@@ -91,6 +91,7 @@ def waiting_row(row: Waiting) -> dict[str, Any]:
         "difference": row.difference.model_dump(mode="json") if row.difference else None,
         "code_changed": row.code_changed,
         "packages": [{"name": name, "version": version} for name, version in row.packages],
+        "npm": row.npm.model_dump(mode="json") if row.npm else None,
         "packages_changed": row.packages_changed,
         "can_keep_applying": row.can_keep_applying,
         "set_aside": row.set_aside,

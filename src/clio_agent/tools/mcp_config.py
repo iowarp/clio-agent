@@ -44,7 +44,7 @@ from clio_agent.errors import MCP_YAML_DECLARATION_UNREADABLE
 from clio_agent.plugins import server_variables
 from clio_agent.plugins.server_limits import with_limits
 from clio_agent.plugins.server_variables import identities_of
-from clio_agent.plugins.servers import HANDED_KEY, IDENTITY_VARIABLES, OWNER_KEY
+from clio_agent.plugins.servers import HANDED_KEY, IDENTITY_VARIABLES, NPM_KEY, OWNER_KEY
 from clio_agent.tools import desktop_mcp_runtime as dmr
 from clio_agent.tools.mcp_cache import _mcp_uv_cache_dir
 from clio_agent.tools.mcp_command_line import split_command
@@ -205,6 +205,8 @@ class MCPServerSpec:
     offered_tools: tuple[str, ...] = ()
     #: The folders of stored secrets its fence opens to it alone (``servers.HANDED_KEY``).
     handed: tuple[str, ...] = ()
+    #: Whose npm packages its program imports (``servers.NPM_KEY``); empty for none.
+    npm: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def usable(self) -> bool:
@@ -480,6 +482,8 @@ def spec_from_declaration(
     spec = with_limits(spec, value)
     if handed := fields.get(HANDED_KEY):
         spec = replace(spec, handed=tuple(handed))
+    if npm := fields.get(NPM_KEY):
+        spec = replace(spec, npm=dict(npm))
     name_error = _validate_server_name(name)
     if name_error:
         spec = replace(spec, validation_errors=(name_error, *spec.validation_errors))
@@ -683,6 +687,13 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
 
         env = stdio_environment(spec.env, command=spec.command, args=spec.args)
         env.update(launcher_env)
+        npm = None
+        if spec.npm:
+            from clio_agent.tools.plugin_npm import npm_of_server  # noqa: PLC0415
+
+            npm = npm_of_server(spec.npm, starting=starting)
+            if npm is not None:
+                env.update(npm.environment(env))
         # A desktop connector's server outside the session CLIO found gets its variables.
         from clio_agent.connectors.desktop_session import with_desktop_session  # noqa: PLC0415
 
@@ -720,7 +731,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
 
         diet = spawn_diet.diet_transport_args(spec.name, resolved, tuple(resolved_args), env)
         direct = None
-        needs_deferred_provision = False
+        needs_deferred_provision = bool(spec.npm) and npm is None
         if diet is None:
             from clio_agent.tools.prepared_launch import prepared_launch  # noqa: PLC0415
 
@@ -744,7 +755,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
             from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
             # The desktop's own clio-kit: where its server starts from is known once prepared.
-            needs_deferred_provision = mcp_prepare.builds_outside_fence() and isinstance(
+            needs_deferred_provision |= mcp_prepare.builds_outside_fence() and isinstance(
                 mcp_prepare.bundled_provision_plan(bundled), mcp_prepare.ProvisionPlan
             )
         if diet is not None:
@@ -785,6 +796,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None, starting: bool
                     source=spec.source or "",
                     handed=spec.handed,
                     kit=Path(spec.command).stem == "clio-kit",
+                    packages=npm.root if npm is not None else None,
                 )
             except (NotAnsweredError, SandboxCompositionError) as exc:
                 asked = isinstance(exc, NotAnsweredError) or isinstance(

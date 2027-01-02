@@ -103,6 +103,9 @@ OWNER_KEY = "plugin_variables"
 #: CLIO alone writes it: one in a file is dropped.
 HANDED_KEY = "handed_folders"
 
+#: The key of a gateway declaration that says whose npm packages its Node.js program imports.
+NPM_KEY = "plugin_npm"
+
 #: The marker between a server set's hash and its connector-values variant.
 VARIANT_MARK = "~cv-"
 #: ``{variant: {connector id: {need: value}}}``: the overlay each variant was minted from.
@@ -282,6 +285,8 @@ def server_declarations(
         if row.get("from_script"):
             extra["from_script"] = True
         if spec.get("type") == "stdio" or spec.get("command"):
+            if row.get(NPM_KEY):
+                extra[NPM_KEY] = row[NPM_KEY]
             accounts = _account_files(str(row["plugin"]), row.get("host") or {})
             env = {
                 key: _expand(str(value), root, data, values, accounts)

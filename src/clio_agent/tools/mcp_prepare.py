@@ -117,7 +117,9 @@ PROVISION_USAGE = "mcp_prepare_provision_usage"
 PROVISION_NETWORK = "mcp_prepare_provision_network"
 PROVISION_UV_MISSING = "mcp_prepare_provision_uv_missing"
 PROVISION_ENVIRONMENT_INVALID = "mcp_prepare_provision_environment_invalid"
+PLUGIN_PACKAGES = "mcp_prepare_plugin_packages"
 PREPARE_REASONS: dict[str, str] = {
+    PLUGIN_PACKAGES: "The npm packages of the server's plugin could not be installed.",
     LAUNCHER_MISSING: "The server's launcher command is not installed or not on PATH.",
     PROVISION_FAILED: "Building the server's environment failed (see detail).",
     PROVISION_ACCESS_DENIED: (
